@@ -1587,3 +1587,202 @@ describe('caching 3-M A-2b1 — CostView.misses', () => {
     });
   });
 });
+
+// ─── Watcher W1: each attempt's start and finish ───────────────────────────────────────────────
+// Each cell names (a) the break that turns it red and (b) what it prints when it fails.
+describe('composeStepViews — watcher W1: each attempt carries when it started and finished', () => {
+  const T = (s: number) => `2026-11-27T09:00:${String(s).padStart(2, '0')}.000Z`;
+  const W1_DEF: WorkflowDefinition = {
+    id: 'wf',
+    name: 'wf',
+    version: 1,
+    steps: {
+      fetch: { description: 'x', execution: 'auto' },
+      draft: { description: 'x', execution: 'agent' },
+      gate: { description: 'x', execution: 'guard' },
+      tidy: { description: 'x', execution: 'finalizer' },
+    },
+  } as unknown as WorkflowDefinition;
+  const entry = (step_id: string, started: unknown, completed: unknown, extra = {}) => ({
+    step_id,
+    kind: 'execution',
+    status: 'success',
+    started_at: started,
+    completed_at: completed,
+    ...extra,
+  });
+  const withRequests = (requests: unknown[], extra: Record<string, unknown> = {}) => ({
+    diagnostics: { cache: { state: 'engaged', basis: 'provider_reported', requests } },
+    ...extra,
+  });
+  /** The three time fields of each attempt of one step, in attempt order. */
+  const timesOf = (evidence: unknown[], step: string, definition?: WorkflowDefinition) =>
+    composeStepViews(makeRun(evidence), definition !== undefined ? { definition } : {})[
+      step
+    ]!.attempts.map(({ started_at, completed_at, started_at_absent }) => ({
+      ...(started_at !== undefined ? { started_at } : {}),
+      ...(completed_at !== undefined ? { completed_at } : {}),
+      ...(started_at_absent !== undefined ? { started_at_absent } : {}),
+    }));
+
+  it('1. Behaviour 2(b) and 4: an auto step tried twice — each attempt shows its own entry’s two times, in attempt order', () => {
+    // (a) red when both attempts are given the last entry's times; (b) prints both attempts' times.
+    const evidence = [entry('fetch', T(1), T(2), { status: 'error' }), entry('fetch', T(5), T(9))];
+    expect(timesOf(evidence, 'fetch', W1_DEF)).toStrictEqual([
+      { started_at: T(1), completed_at: T(2) },
+      { started_at: T(5), completed_at: T(9) },
+    ]);
+  });
+
+  it('2. Behaviour 2(a): an agent attempt with request records 0 and 1 starts when request 0 left, not when its entry was written', () => {
+    // (a) red when the entry's own `started_at` is used for every attempt; (b) prints the times.
+    const evidence = [
+      entry(
+        'draft',
+        T(40),
+        T(41),
+        withRequests([req({ request_start: T(30) }, 1), req({ request_start: T(10) }, 0)]),
+      ),
+    ];
+    expect(timesOf(evidence, 'draft', W1_DEF)).toStrictEqual([
+      { started_at: T(10), completed_at: T(41) },
+    ]);
+  });
+
+  it('3. Behaviour 2(c) and 6: an agent attempt whose first request Realm has no record of the send of says so, with its finish shown', () => {
+    // (a) red when (a) is taken from the lowest record whatever `model_attempts` holds (rows c, d
+    //     and f), or when the entry's `started_at` is used for a step not known to be one Realm runs
+    //     itself (every row but e); (b) prints each row's times.
+    const rows: Record<string, unknown> = {
+      'a: an execute_step answer, no request records': entry('draft', T(5), T(5)),
+      'b: an error entry with failure_kind, no request records': entry('draft', T(5), T(5), {
+        status: 'error',
+        diagnostics: { failure_kind: 'transient' },
+      }),
+      'c: records 0 and 1, and a failed try of request 0': entry(
+        'draft',
+        T(40),
+        T(41),
+        withRequests([req({ request_start: T(10) }, 0), req({ request_start: T(30) }, 1)], {
+          model_attempts: [{ request: 0, kind: 'transient', status: 529 }],
+        }),
+      ),
+      'd: the lowest record is request 1': entry(
+        'draft',
+        T(40),
+        T(41),
+        withRequests([req({ request_start: T(30) }, 1)]),
+      ),
+      'e: control: a failed try of request 1 only leaves request 0 known': entry(
+        'draft',
+        T(40),
+        T(41),
+        withRequests([req({ request_start: T(10) }, 0), req({ request_start: T(30) }, 1)], {
+          model_attempts: [{ request: 1, kind: 'transient', status: 529 }],
+        }),
+      ),
+      'f: model_attempts that is not a list (Behaviour 6)': entry(
+        'draft',
+        T(40),
+        T(41),
+        withRequests([req({ request_start: T(10) }, 0)], { model_attempts: { request: 1 } }),
+      ),
+    };
+    const seen = Object.fromEntries(
+      Object.entries(rows).map(([name, e]) => [name, timesOf([e], 'draft', W1_DEF)]),
+    );
+    const notRecorded = (completed_at: string) => [
+      { completed_at, started_at_absent: 'start_not_recorded' },
+    ];
+    expect(seen).toStrictEqual({
+      'a: an execute_step answer, no request records': notRecorded(T(5)),
+      'b: an error entry with failure_kind, no request records': notRecorded(T(5)),
+      'c: records 0 and 1, and a failed try of request 0': notRecorded(T(41)),
+      'd: the lowest record is request 1': notRecorded(T(41)),
+      'e: control: a failed try of request 1 only leaves request 0 known': [
+        { started_at: T(10), completed_at: T(41) },
+      ],
+      'f: model_attempts that is not a list (Behaviour 6)': notRecorded(T(41)),
+    });
+  });
+
+  it('3b. Behaviour 2(c), no definition or a step it does not name: the kind is unknown, with no fall-back to `agent_profile`', () => {
+    // (a) red when the cost rule's `agent_profile` fall-back is reused (the agent row then shows
+    //     `start_not_recorded`), or when an unnamed step is taken for one Realm runs (the auto rows
+    //     then show a start); (b) prints each row's times.
+    const auto = entry('fetch', T(1), T(2));
+    const agent = entry('draft', T(5), T(5), { agent_profile: 'writer' });
+    const unknown = [{ completed_at: T(2), started_at_absent: 'step_kind_unknown' }];
+    expect({
+      autoNoDefinition: timesOf([auto], 'fetch'),
+      agentNoDefinition: timesOf([agent], 'draft'),
+      notNamed: timesOf([entry('gone', T(1), T(2))], 'gone', W1_DEF),
+      agentWithRequest0NoDefinition: timesOf(
+        [entry('draft', T(40), T(41), withRequests([req({ request_start: T(10) }, 0)]))],
+        'draft',
+      ),
+    }).toStrictEqual({
+      autoNoDefinition: unknown,
+      agentNoDefinition: [{ completed_at: T(5), started_at_absent: 'step_kind_unknown' }],
+      notNamed: unknown,
+      agentWithRequest0NoDefinition: [{ started_at: T(10), completed_at: T(41) }],
+    });
+  });
+
+  it('4. totality: a time that is missing or not text gives an absent field, the other shown, and never a throw', () => {
+    // (a) red when a field is copied whatever its type; (b) prints each row's times.
+    expect({
+      noCompleted: timesOf([entry('fetch', T(1), undefined)], 'fetch', W1_DEF),
+      startedSeven: timesOf([entry('fetch', 7, T(2))], 'fetch', W1_DEF),
+      completedObject: timesOf([entry('fetch', T(1), { at: T(2) })], 'fetch', W1_DEF),
+      requestStartNull: timesOf(
+        [entry('draft', T(40), T(41), withRequests([req({ request_start: null }, 0)]))],
+        'draft',
+        W1_DEF,
+      ),
+    }).toStrictEqual({
+      noCompleted: [{ started_at: T(1) }],
+      startedSeven: [{ completed_at: T(2), started_at_absent: 'unreadable' }],
+      completedObject: [{ started_at: T(1) }],
+      requestStartNull: [{ completed_at: T(41), started_at_absent: 'unreadable' }],
+    });
+  });
+
+  it('5. Behaviour 2(b) and 3, the other kinds: an abort and a guard show equal times as stored; a finalizer shows its entry’s two times', () => {
+    // (a) red when (b) is limited to `auto` (the guard and finalizer attempts then carry
+    //     `start_not_recorded`), or when entries with equal times are skipped; (b) prints them.
+    expect({
+      abort: timesOf([entry('fetch', T(3), T(3), { status: 'error' })], 'fetch', W1_DEF),
+      guard: timesOf([entry('gate', T(4), T(4))], 'gate', W1_DEF),
+      finalizer: timesOf([entry('tidy', T(6), T(8))], 'tidy', W1_DEF),
+    }).toStrictEqual({
+      abort: [{ started_at: T(3), completed_at: T(3) }],
+      guard: [{ started_at: T(4), completed_at: T(4) }],
+      finalizer: [{ started_at: T(6), completed_at: T(8) }],
+    });
+  });
+
+  it('Behaviour 5: an answer and a reclaim’s audit entry are not attempts and gain no times', () => {
+    // (a) red when an answer or a reclaim entry is given attempt times; (b) prints the step's view.
+    const views = composeStepViews(
+      makeRun([
+        {
+          step_id: 'draft',
+          kind: 'gate_response',
+          status: 'success',
+          started_at: T(1),
+          completed_at: T(2),
+          input_summary: { choice: 'yes' },
+        },
+        entry('draft', T(3), T(4), { output_summary: { reclaimed: true } }),
+      ]),
+      { definition: W1_DEF },
+    );
+    const draft = views['draft']!;
+    expect({
+      attempts: draft.attempts,
+      answerKeys: Object.keys(draft.answers?.[0] ?? {}).filter((k) => /started|completed/.test(k)),
+      answerAt: draft.answers?.[0]?.at,
+    }).toStrictEqual({ attempts: [], answerKeys: [], answerAt: T(2) });
+  });
+});

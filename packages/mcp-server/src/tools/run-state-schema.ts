@@ -67,6 +67,7 @@ import {
   RUN_PHASES,
   RUN_STATUSES,
   SKIP_KINDS,
+  STARTED_AT_ABSENT_CAUSES,
   TRIGGER_RULES,
   WAY_VERBS,
   type DisclosureReceipt,
@@ -107,8 +108,23 @@ export const RUN_STATE_ADDED_AFTER: Record<
   'ok' | 'refusal',
   { fields: Record<string, string>; words: Record<string, Record<string, string>> }
 > = {
-  // #625 named keys unit 2: the code of a call outside the caller's limits.
-  ok: { fields: {}, words: { 'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' } } },
+  ok: {
+    // Watcher W1: each attempt's start and finish in the step view.
+    fields: {
+      'steps.*.attempts[].started_at': '0.50.0',
+      'steps.*.attempts[].completed_at': '0.50.0',
+      'steps.*.attempts[].started_at_absent': '0.50.0',
+    },
+    words: {
+      // #625 named keys unit 2: the code of a call outside the caller's limits.
+      'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      'steps.*.attempts[].started_at_absent': {
+        start_not_recorded: '0.50.0',
+        step_kind_unknown: '0.50.0',
+        unreadable: '0.50.0',
+      },
+    },
+  },
   refusal: { fields: {}, words: { error_code: { CALL_OUTSIDE_LIMITS: '0.50.0' } } },
 };
 
@@ -441,6 +457,9 @@ const stepView = z.looseObject({
     z.looseObject({
       attempt: withholdable(z.number()),
       status: z.string(),
+      started_at: z.string().optional(),
+      completed_at: z.string().optional(),
+      started_at_absent: openWord(STARTED_AT_ABSENT_CAUSES).optional(),
       cost: costView.optional(),
       cost_unrecorded: openWord(COST_UNRECORDED_CAUSES).optional(),
       cost_unreadable: withholdable(z.boolean()).optional(),

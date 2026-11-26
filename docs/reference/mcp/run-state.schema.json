@@ -2225,6 +2225,27 @@
                     "status": {
                       "type": "string"
                     },
+                    "started_at": {
+                      "type": "string"
+                    },
+                    "completed_at": {
+                      "type": "string"
+                    },
+                    "started_at_absent": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "start_not_recorded",
+                            "step_kind_unknown",
+                            "unreadable"
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
                     "cost": {
                       "type": "object",
                       "properties": {
