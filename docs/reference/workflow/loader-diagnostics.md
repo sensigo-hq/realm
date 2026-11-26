@@ -193,6 +193,14 @@ In a position, `line` and `column` count from 1, and `endColumn` is one past the
 
 An error that is not a warning, such as a missing required field, appears in `errors` and has no entry in `diagnostics`. The warnings about secrets that could not be found are printed on standard error and are not in `diagnostics`.
 
+## The schema
+
+Realm's loader is the only thing that decides whether a file loads. `docs/reference/workflow/workflow.schema.json` describes the same rules for an editor or a check that runs without Realm. It refuses a key exactly where the loader refuses one — an unknown key at the top of the file or on a step, a key a step of that kind may not carry, a word outside a list — and it accepts every key and every word the loader accepts. For a value's type it follows the field's documented type, which Realm does not yet check everywhere: an `id` written as a number loads in Realm today and fails the schema.
+
+Where the loader only warns — an unknown key inside `retry`, `gate` or `validation_exhaustion` — the schema lists the known keys and accepts others; `x-` keys at the top of the file pass the schema as they pass the loader (the reserved `x-realm-` names excepted, as the loader excepts them); and a step's name is checked by the loader alone.
+
+Each word list in the schema is the list this release accepts. A later release may add words; that release's schema carries them.
+
 ## See also
 
 - [`realm workflow` reference](../cli/realm-workflow.md) covers `validate` and `register` and their flags.
