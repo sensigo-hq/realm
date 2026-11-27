@@ -325,6 +325,14 @@ const ELIGIBLE = flow('eligible-flow', {
   needs: { description: 'Needs.', execution: 'auto', depends_on: [], handler: 'missing_handler' },
   refused: agentStep([], { preconditions: ['run.params.ok == true'] }),
 });
+// Gap 3, unit 1b-ii: steps that remember, one of them gated.
+const REMEMBER = { as: 'customer', key: { id: 'run.params.id' }, keep_days: 30 };
+const MEMORY = flow('memory-flow', {
+  kept: agentStep([], { remember: REMEMBER }),
+  missed: agentStep([], { remember: REMEMBER }),
+  old: agentStep([], { remember: REMEMBER }),
+  asked: agentStep([], { trust: 'human_confirmed', remember: REMEMBER }),
+});
 const exec = (step_id: string, status: string, extra: Json = {}) => ({
   step_id,
   kind: 'execution',
@@ -591,6 +599,44 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
       terminal_reason: 'step broke failed',
     }),
     {},
+  ],
+  [
+    // gap 3, unit 1b-ii: what each step remembered, or why not — a remembered item, a key that was
+    // not there, an entry an older Realm wrote, and a gated step whose question expired
+    'remembered',
+    record('mem-1', MEMORY.id, {
+      completed_steps: ['kept', 'missed', 'old', 'asked'],
+      run_phase: 'completed',
+      terminal_state: true,
+      params: { id: 'C-1' },
+      evidence: [
+        exec('kept', 'success', {
+          remembered: {
+            as: 'customer',
+            key: { id: 'C-1' },
+            value: { name: 'Ana' },
+            expires_at: '2026-01-31T00:00:01.000Z',
+          },
+        }),
+        exec('missed', 'success', {
+          remembered: { as: 'customer', not_remembered: 'key_absent', key_name: 'id' },
+        }),
+        exec('old', 'success'),
+        exec('asked', 'success'),
+        {
+          ...exec('asked', 'success'),
+          kind: 'gate_response',
+          started_at: T1,
+          completed_at: T2,
+          input_summary: { choice: 'approve' },
+          output_summary: { choice: 'approve' },
+          responded_by: 'timeout',
+          resolution: 'expired_default',
+          driven_by: undefined,
+        },
+      ],
+    }),
+    { include_steps: true },
   ],
 ];
 
@@ -969,7 +1015,9 @@ beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'realm-run-state-schema-'));
   await writeTestClockFile(root, new Date('2026-01-01T00:10:00.000Z'));
   home = await makeTempHome({ home: root });
-  for (const d of [FRESH, RICH, WAIT, ELIGIBLE, COSTS]) await home.stores.workflowStore.register(d);
+  for (const d of [FRESH, RICH, WAIT, ELIGIBLE, COSTS, MEMORY]) {
+    await home.stores.workflowStore.register(d);
+  }
   for (const [, run] of PLANTED) await seedRun(home.stores.runStore, run);
   await seedRun(home.stores.runStore, COST_RUN);
   // The default answers setting: the agent never answers a question, so an open one is a wait.
@@ -1535,8 +1583,8 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
       //     each differing path with the type's side first.
       expect({ wordsDiffer, objectsDiffer }).toEqual({ wordsDiffer: [], objectsDiffer: [] });
       expect({ wordPaths: decl.words.size, objects: decl.objects.size }).toEqual({
-        wordPaths: 122,
-        objects: 124,
+        wordPaths: 124,
+        objects: 126,
       });
     },
     BUDGET,
@@ -1727,7 +1775,7 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
         // them, by kind — the numbers and true/false (every path where the file gives such a leaf a
         // string) and the strings.
         met: { value: 12, bounded: 12, choose: 7, question: 2 },
-        shapedLeaves: { numberOrBoolean: 135, string: 122 },
+        shapedLeaves: { numberOrBoolean: 135, string: 134 },
         questions: ['pending_gate.resolution_messages', 'pending_gate.resolved_message'],
       },
       refusal: {
