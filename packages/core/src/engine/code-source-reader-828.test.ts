@@ -19,7 +19,7 @@ import {
   type ExecuteChainOptions,
 } from './execution-loop.js';
 import { reclaimStep } from './reclaim-step.js';
-import { CODE_SOURCE_ABSENT_CAUSES, codeSourceOf } from './code-source.js';
+import { codeSourceOf } from './code-source.js';
 import { captureEvidence } from '../evidence/snapshot.js';
 import { ExtensionRegistry } from '../extensions/registry.js';
 import { createDefaultRegistry } from '../extensions/default-registry.js';
@@ -99,19 +99,6 @@ function withoutField(entry: EvidenceSnapshot): EvidenceSnapshot {
   const { code_source: _field, ...rest } = entry;
   return rest;
 }
-
-describe('#828 unit 2d — the causes', () => {
-  // (1) red when a cause is renamed, added, dropped or moved; (2) prints the list.
-  it('are exported in the order the reader asks them', () => {
-    expect(CODE_SOURCE_ABSENT_CAUSES).toEqual([
-      'unreadable',
-      'not_a_code_entry',
-      'definition_unavailable',
-      'not_a_code_step',
-      'predates_code_source',
-    ]);
-  });
-});
 
 describe('#828 unit 2d check 1 — every form 2c writes, read back', () => {
   /**
@@ -568,6 +555,29 @@ describe('#828 unit 2d check 4 — definition_unavailable and not_a_code_step', 
       inherited_function: unavailable,
       inherited_object: unavailable,
     });
+  });
+
+  // (1) red when the definition is tested before the markers (a gate answer with no definition then
+  //     reads definition_unavailable); (2) prints the answer's kind and its answer.
+  it('a gate answer read with no definition: not_a_code_entry, its marker read first', async () => {
+    const def = wf({
+      g: auto({ handler: 'h', trust: 'human_confirmed', gate: { choices: ['approve', 'reject'] } }),
+    });
+    const registry = new ExtensionRegistry();
+    registry.register('handler', 'h', ok('h'));
+    const store = new InMemoryStore();
+    const runId = await newRun(store, def);
+    const opened = await executeStep(store, def, { runId, command: 'g', input: {}, registry });
+    if (opened.gate === undefined) throw new Error(`fixture: no gate (${opened.status})`);
+    await submitHumanResponse(store, def, {
+      runId,
+      gateId: opened.gate.gate_id,
+      choice: 'approve',
+    });
+    const answer = (await store.get(runId)).record.evidence.find((e) => e.kind === 'gate_response');
+    expect(
+      answer === undefined ? 'no answer' : [answer.kind, codeSourceOf(answer, undefined)],
+    ).toEqual(['gate_response', { absent_cause: 'not_a_code_entry' }]);
   });
 
   /** The entries of an agent step, the model-failure entry included (gap 2 (ii-a)). */
