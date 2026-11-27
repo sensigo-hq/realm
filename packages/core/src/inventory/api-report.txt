@@ -2533,6 +2533,7 @@ NotRemembered · type · public
 NotRememberedReason · type · public
   type NotRememberedReason = (typeof NOT_REMEMBERED_REASONS)[number];
 
+NotRememberedView · type · internal
 NotionAdapter · both · internal
 NotionAdapterConfig · type · internal
 OUTBOUND_LEASE_MAX · value · internal
@@ -2975,6 +2976,7 @@ RECORDED_BY_SOURCE_WORDS · value · internal
 REDACTED_EMAIL_MARKER · value · internal
 REDACTED_MARKER · value · internal
 RELEASE_LINE_KEY · value · internal
+REMEMBERED_ABSENT_CAUSES · value · internal
 REMINDER_BASIS_CLAUSE · value · internal
 REPLY_KINDS · value · public
   const REPLY_KINDS: readonly [
@@ -3164,6 +3166,8 @@ RememberConfig · type · public
       keep_days: number;
   }
 
+RememberedAbsentCause · type · internal
+RememberedFacts · type · internal
 RememberedItem · type · public
   interface RememberedItem {
       as: string;
@@ -3173,9 +3177,12 @@ RememberedItem · type · public
       expires_at: string;
   }
 
+RememberedItemView · type · internal
+RememberedNothing · type · internal
 RememberedStamp · type · public
   type RememberedStamp = RememberedItem | NotRemembered;
 
+RememberedView · type · internal
 ReminderItem · type · internal
 ReminderOccurrence · type · internal
 ReminderSchedule · type · internal
@@ -4896,6 +4903,7 @@ decideIdempotencyPolicy · value · public
 declareReleaseLine · value · public
   function declareReleaseLine(target: object | (abstract new (...args: never[]) => object)): void;
 
+declaredRememberAs · value · internal
 definitionAbsenceOf · value · internal
 deleteIfExists · value · internal
 deprecationLine · value · internal
@@ -5249,6 +5257,10 @@ releaseLineError · value · internal
 releaseLineOf · value · public
   function releaseLineOf(value: unknown): RealmBrand | undefined;
 
+rememberedFactsOf · value · internal
+rememberedNothingLineOf · value · internal
+rememberedNothingSentence · value · internal
+rememberedNothingWords · value · internal
 reminderAnchorOf · value · internal
 reminderEligibility · value · internal
 reminderScheduleOf · value · internal

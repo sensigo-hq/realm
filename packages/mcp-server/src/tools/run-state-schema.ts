@@ -35,6 +35,7 @@ import {
   PREDECESSOR_FROM_WORDS,
   PRICE_SOURCE_CLASSES,
   PROVIDER_MISS_REASONS,
+  REMEMBERED_ABSENT_CAUSES,
   REQUEST_ENDPOINTS,
   REQUEST_FACT_ABSENT_CAUSES,
   ADMITTED_BY_ABSENT_CAUSES,
@@ -107,8 +108,32 @@ export const RUN_STATE_ADDED_AFTER: Record<
   'ok' | 'refusal',
   { fields: Record<string, string>; words: Record<string, Record<string, string>> }
 > = {
-  // #625 named keys unit 2: the code of a call outside the caller's limits.
-  ok: { fields: {}, words: { 'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' } } },
+  ok: {
+    // Gap 3, unit 1b-ii: what a step remembered, or why not, on an attempt and on an answer.
+    fields: Object.fromEntries(
+      ['steps.*.attempts[]', 'steps.*.answers[]'].flatMap((at) =>
+        [
+          'remembered',
+          'remembered.as',
+          'remembered.key',
+          'remembered.expires_at',
+          'remembered.not_remembered',
+          'remembered.key_name',
+          'remembered_absent',
+        ].map((field) => [`${at}.${field}`, '0.50.0']),
+      ),
+    ),
+    words: {
+      // #625 named keys unit 2: the code of a call outside the caller's limits.
+      'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      ...Object.fromEntries(
+        ['steps.*.attempts[]', 'steps.*.answers[]'].map((at) => [
+          `${at}.remembered_absent`,
+          Object.fromEntries(REMEMBERED_ABSENT_CAUSES.map((word) => [word, '0.50.0'])),
+        ]),
+      ),
+    },
+  },
   refusal: { fields: {}, words: { error_code: { CALL_OUTSIDE_LIMITS: '0.50.0' } } },
 };
 
@@ -436,6 +461,19 @@ const modelAttempt = z.looseObject({
   then: openWord(MODEL_ATTEMPT_THEN_WORDS).optional(),
 });
 
+/**
+ * Gap 3, unit 1b-ii: an entry's `remember:` stamp as the step view shows it — what it remembered or
+ * why it remembered nothing, one object with both kinds' keys (as `answered_by` is). The reason is
+ * stored word for word, so it is any string.
+ */
+const remembered = z.looseObject({
+  as: z.string(),
+  key: z.record(z.string(), z.string()).optional(),
+  expires_at: z.string().optional(),
+  not_remembered: z.string().optional(),
+  key_name: z.string().optional(),
+});
+
 const stepView = z.looseObject({
   attempts: z.array(
     z.looseObject({
@@ -445,6 +483,8 @@ const stepView = z.looseObject({
       cost_unrecorded: openWord(COST_UNRECORDED_CAUSES).optional(),
       cost_unreadable: withholdable(z.boolean()).optional(),
       driven_by: actor,
+      remembered: remembered.optional(),
+      remembered_absent: openWord(REMEMBERED_ABSENT_CAUSES).optional(),
     }),
   ),
   answers: z
@@ -468,6 +508,8 @@ const stepView = z.looseObject({
         account_absent: openWord(ACCOUNT_ABSENT_CAUSES).optional(),
         admitted_by: openWord(ADMITTED_BY_WORDS).optional(),
         admitted_by_absent: openWord(ADMITTED_BY_ABSENT_CAUSES).optional(),
+        remembered: remembered.optional(),
+        remembered_absent: openWord(REMEMBERED_ABSENT_CAUSES).optional(),
       }),
     )
     .optional(),

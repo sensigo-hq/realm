@@ -3582,6 +3582,51 @@
                         "by"
                       ],
                       "additionalProperties": {}
+                    },
+                    "remembered": {
+                      "type": "object",
+                      "properties": {
+                        "as": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "not_remembered": {
+                          "type": "string"
+                        },
+                        "key_name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "as"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "remembered_absent": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "settled_by_expiry",
+                            "not_recorded",
+                            "unreadable"
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -3762,6 +3807,51 @@
                             "settled_by_expiry",
                             "admission_not_recorded",
                             "admission_unreadable"
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "remembered": {
+                      "type": "object",
+                      "properties": {
+                        "as": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "not_remembered": {
+                          "type": "string"
+                        },
+                        "key_name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "as"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "remembered_absent": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "settled_by_expiry",
+                            "not_recorded",
+                            "unreadable"
                           ]
                         },
                         {

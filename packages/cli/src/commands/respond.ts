@@ -67,6 +67,7 @@ import {
 import { RUN_PHASE_WORDS, exitProcess, writerCtx } from '../output/writer.js';
 import { relayIfLogged } from '../output/relay.js';
 import { openCliHome } from '../lib/home.js';
+import { rememberedNothingLines } from '../lib/remembered-lines.js';
 
 /**
  * issue #625: the last line for an answer the gate's expiry beat — never `Responded:`. The choice
@@ -532,6 +533,8 @@ export async function respondToGate(
     lines,
     lastLine: [
       `Responded: ${runId} | choice '${options.choice}'${answeredBy} | new state '${writerCtx().word(phase, RUN_PHASE_WORDS)}'`,
+      // Gap 3, unit 1b-ii: each entry since the read before the answer that remembered nothing.
+      ...rememberedNothingLines(workflow, run)(updatedRun),
       ...nextLines(
         runId,
         workflow,

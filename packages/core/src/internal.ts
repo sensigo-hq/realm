@@ -721,7 +721,16 @@ export {
   // Q1 (#592) d1b correction 1: every reason a cache miss's provider can give (beside the cache
   // misses' other lists, CACHE_MISS_CAUSES and CACHE_MISS_RULES).
   PROVIDER_MISS_REASONS,
+  // Gap 3, unit 1b-ii: what a step remembered, or why not — the one reader of an entry's stamp, the
+  // memory name a definition declares, the drivers' line, and why a stamp that is due is absent.
+  REMEMBERED_ABSENT_CAUSES,
+  rememberedFactsOf,
+  declaredRememberAs,
+  rememberedNothingLineOf,
 } from './engine/step-view.js';
+// Gap 3, unit 1b-ii: why a step remembered nothing, in words — the one table, which never throws.
+export { rememberedNothingWords, rememberedNothingSentence } from './engine/remember-words.js';
+export type { RememberedNothing } from './engine/remember-words.js';
 export type {
   CostFigure,
   CostView,
@@ -733,6 +742,11 @@ export type {
   CostCacheFieldsRefused,
   CostMiss,
   CostUnrecordedCause,
+  RememberedAbsentCause,
+  RememberedItemView,
+  NotRememberedView,
+  RememberedView,
+  RememberedFacts,
   AttemptView,
   AnswerView,
   StepView,
