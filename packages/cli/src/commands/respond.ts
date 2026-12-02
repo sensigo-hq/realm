@@ -419,6 +419,8 @@ export async function respondToGate(
         ...(late !== undefined
           ? [
               notRecordedLine(runId, late),
+              // Gap 3, unit 1b-ii (correction 1): what this call's expiry kept nothing of.
+              ...rememberedNothingLines(workflow, run)(lateRun),
               // decision C135: after `Not recorded:`, what the run owes — the on-time answer's lines.
               ...nextLines(
                 runId,
@@ -480,6 +482,8 @@ export async function respondToGate(
       // decision C135: after `Not recorded:`, what the run owes — the on-time answer's lines.
       lastLine: [
         notRecordedLine(runId, late),
+        // Gap 3, unit 1b-ii (correction 1): what this call's expiry kept nothing of.
+        ...rememberedNothingLines(workflow, run)(updatedRun),
         ...nextLines(
           runId,
           workflow,

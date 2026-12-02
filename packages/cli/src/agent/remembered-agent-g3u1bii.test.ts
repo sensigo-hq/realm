@@ -46,6 +46,12 @@ async function drive(def: WorkflowDefinition): Promise<string[]> {
       execute: async () => ({ data: { ok: true } }),
     } as never);
   }
+  registry.register('handler', 'boom', {
+    id: 'boom',
+    execute: async () => {
+      throw new Error('the printer is on fire');
+    },
+  } as never);
   const lines: string[] = [];
   for (const kind of ['log', 'error', 'warn'] as const) {
     vi.spyOn(console, kind).mockImplementation((...a: unknown[]) => {
@@ -135,6 +141,38 @@ describe('gap 3 (1b-ii), check 8 — realm agent', () => {
     }).toEqual({
       lines: ["error: • Step 'ask' remembered nothing in 'customer': its key 'id' was not there."],
       afterTheWait: true,
+    });
+  }, 60_000);
+
+  it("correction 1: a writer whose key was not there, then a step that fails in the same advanceRun call: the line prints once, at the drive's stop", async () => {
+    const lines = await drive(
+      flow('g3u1bii-agent-c', {
+        writer: {
+          description: 'W.',
+          execution: 'auto',
+          handler: 'w',
+          depends_on: [],
+          remember: { as: 'customer', key: { id: 'context.resources.writer.id' }, keep_days: 30 },
+        },
+        breaks: { description: 'B.', execution: 'auto', handler: 'boom', depends_on: ['writer'] },
+      }),
+    );
+    const found = remembered(lines);
+    const failedAt = lines.findIndex((l) => l.includes('the printer is on fire'));
+    const resumeAt = lines.findIndex((l) => l.includes('Resume:'));
+    // (a) red when a stop that ends the drive without holding the judged record skips the rule (no
+    //     line), or the line prints twice; (b) prints the line and where it is beside the failure's
+    //     line and the way back in.
+    expect({
+      lines: found.map(([, l]) => l),
+      afterTheFailure: found.every(([i]) => failedAt !== -1 && i > failedAt),
+      beforeResume: found.every(([i]) => resumeAt !== -1 && i < resumeAt),
+    }).toEqual({
+      lines: [
+        "error: • Step 'writer' remembered nothing in 'customer': its key 'id' was not there.",
+      ],
+      afterTheFailure: true,
+      beforeResume: true,
     });
   }, 60_000);
 });

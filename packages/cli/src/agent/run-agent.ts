@@ -944,6 +944,12 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
   // ending only while it is unset.
   let endingSaid = false;
   const printResumeLine = (endedSnap: Snapshot | undefined): void => {
+    // Gap 3, unit 1b-ii (correction 1): a stop that ends the drive hands over the record the engine
+    // judged its last reply on without holding it, so its new entries are judged here; positions
+    // already seen print nothing.
+    if (endedSnap !== undefined) {
+      for (const line of rememberedNothing(endedSnap.record)) console.error(`• ${line}`);
+    }
     const ended = endedSnap?.record;
     // #729 PR-3 (L-2): the writer's context only inside the print call.
     if (ended !== undefined && resumeLine(ended, definition, PLAIN, endingSaid) !== undefined) {

@@ -167,3 +167,114 @@ describe('gap 3 (1b-ii), check 8 — realm run respond', () => {
     }
   });
 });
+
+describe('gap 3 (1b-ii) correction 1 — realm run respond after the question expired', () => {
+  const EXPIRED_LINE = "Step 'writer' remembered nothing in 'customer': its question expired.";
+  const def = {
+    id: 'g3u1bii-respond-late',
+    name: 'g3u1bii-respond-late',
+    version: 1,
+    schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION,
+    steps: {
+      writer: {
+        description: 'W.',
+        execution: 'auto',
+        handler: 'w',
+        trust: 'human_confirmed',
+        depends_on: [],
+        gate: {
+          choices: ['approve', 'reject'],
+          timeout_seconds: 3600,
+          on_expiry: 'settle_default',
+          default_choice: 'approve',
+        },
+        remember: { as: 'customer', key: { id: 'run.params.id' }, keep_days: 30 },
+      },
+    },
+  } as unknown as WorkflowDefinition;
+
+  /** A run whose question on `writer` expired in 2020; `settledFirst` lets `advance` carry it out. */
+  async function late(h: TempHome, settledFirst: boolean) {
+    await h.home.workflowStore.register(def);
+    const registry = new ExtensionRegistry();
+    registry.register('handler', 'w', { id: 'w', execute: async () => ({ data: { ok: true } }) });
+    const { record } = await h.home.runStore.create({
+      workflowId: def.id,
+      workflowVersion: 1,
+      params: { id: 'C-1' },
+    });
+    await advanceRun(h.home.runStore, def, { runId: record.id, registry });
+    const { record: open } = await h.home.runStore.get(record.id);
+    await h.home.runStore.update({
+      ...open,
+      pending_gate: {
+        ...open.pending_gate!,
+        opened_at: '2020-01-01T00:00:00.000Z',
+        expires_at: '2020-01-01T01:00:00.000Z',
+      },
+    });
+    if (settledFirst) await advanceRun(h.home.runStore, def, { runId: record.id, registry });
+    return { runId: record.id, gate: open.pending_gate!.gate_id, registry };
+  }
+  /** respond's lines: the ok reply's last lines, or a refusal's message. */
+  async function respondLines(h: TempHome, settledFirst: boolean, choice: string) {
+    const { runId, gate, registry } = await late(h, settledFirst);
+    try {
+      const out = await respondToGate(
+        runId,
+        { gate, choice },
+        h.home.runStore,
+        h.home.workflowStore,
+        registry,
+      );
+      return { refused: false, lines: [...out.lines, ...out.lastLine.split('\n')] };
+    } catch (err) {
+      return { refused: true, lines: (err as Error).message.split('\n') };
+    }
+  }
+  /** The remembered line, and the line just before it. */
+  const placed = (lines: string[]) => {
+    const at = lines.indexOf(EXPIRED_LINE);
+    return {
+      count: lines.filter((l) => l === EXPIRED_LINE).length,
+      after: at > 0 ? lines[at - 1]!.split(':')[0] : undefined,
+    };
+  };
+
+  for (const [label, choice, refused] of [
+    ['the default choice (the ok reply)', 'approve', false],
+    ['the other choice (the refusal)', 'reject', true],
+  ] as const) {
+    it(`its own call carried out the expiry, ${label}: the line after Not recorded:`, async () => {
+      const h = await makeTempHome();
+      try {
+        const out = await respondLines(h, false, choice);
+        // (a) red when respond builds the line only on its Responded: path; (b) prints the reply's
+        //     kind and where the line is.
+        expect({ refused: out.refused, ...placed(out.lines) }).toEqual({
+          refused,
+          count: 1,
+          after: 'Not recorded',
+        });
+      } finally {
+        await h.cleanup();
+      }
+    });
+  }
+
+  it('realm run advance carried out the expiry first: no line (the entry is not new to respond)', async () => {
+    const h = await makeTempHome();
+    try {
+      const out = await respondLines(h, true, 'reject');
+      // (a) red when respond counts an entry written before its first read as new; (b) prints the
+      //     reply's kind and the count.
+      expect({ refused: out.refused, ...placed(out.lines) }).toEqual({
+        refused: true,
+        count: 0,
+        after: undefined,
+      });
+    } finally {
+      await h.cleanup();
+    }
+  });
+});
