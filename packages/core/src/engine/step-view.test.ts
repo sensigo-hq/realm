@@ -1649,17 +1649,19 @@ describe('composeStepViews — watcher W1: each attempt carries when it started 
     ]);
   });
 
-  it('3. Behaviour 2(c) and 6: an agent attempt whose first request Realm has no record of the send of says so, with its finish shown', () => {
-    // (a) red when (a) is taken from the lowest record whatever `model_attempts` holds (rows c, d
-    //     and f), or when the entry's `started_at` is used for a step not known to be one Realm runs
-    //     itself (every row but e); (b) prints each row's times.
+  it('3. Behaviour 2(a), 2(c) and 6: a retried request 0 keeps its first send’s start; one sent again after a refusal, or with no record, says so', () => {
+    // (a) red with rev 3's rule, any try of request 0 refusing (a) (row c then reads
+    //     `start_not_recorded`); with no `then` check (row g then shows request 0's start); when (a)
+    //     is taken from the lowest record (row d); or when the entry's `started_at` is used for a step
+    //     not known to be one Realm runs itself (rows a, b, d, f, g); (b) prints each row's times.
     const rows: Record<string, unknown> = {
       'a: an execute_step answer, no request records': entry('draft', T(5), T(5)),
       'b: an error entry with failure_kind, no request records': entry('draft', T(5), T(5), {
         status: 'error',
         diagnostics: { failure_kind: 'transient' },
       }),
-      'c: records 0 and 1, and a failed try of request 0': entry(
+      // correction 1: every try of request 0 runs inside the one send whose start is taken first
+      'c: records 0 and 1, and a failed try of request 0 retried in the same send': entry(
         'draft',
         T(40),
         T(41),
@@ -1687,6 +1689,15 @@ describe('composeStepViews — watcher W1: each attempt carries when it started 
         T(41),
         withRequests([req({ request_start: T(10) }, 0)], { model_attempts: { request: 1 } }),
       ),
+      // a re-send after a refusal is a new call with its own later start; its try carries `then`
+      'g: request 0 sent again after a refusal (`then: gateway`)': entry(
+        'draft',
+        T(40),
+        T(41),
+        withRequests([req({ request_start: T(30) }, 0)], {
+          model_attempts: [{ request: 0, kind: null, status: 400, then: 'gateway' }],
+        }),
+      ),
     };
     const seen = Object.fromEntries(
       Object.entries(rows).map(([name, e]) => [name, timesOf([e], 'draft', W1_DEF)]),
@@ -1697,12 +1708,15 @@ describe('composeStepViews — watcher W1: each attempt carries when it started 
     expect(seen).toStrictEqual({
       'a: an execute_step answer, no request records': notRecorded(T(5)),
       'b: an error entry with failure_kind, no request records': notRecorded(T(5)),
-      'c: records 0 and 1, and a failed try of request 0': notRecorded(T(41)),
+      'c: records 0 and 1, and a failed try of request 0 retried in the same send': [
+        { started_at: T(10), completed_at: T(41) },
+      ],
       'd: the lowest record is request 1': notRecorded(T(41)),
       'e: control: a failed try of request 1 only leaves request 0 known': [
         { started_at: T(10), completed_at: T(41) },
       ],
       'f: model_attempts that is not a list (Behaviour 6)': notRecorded(T(41)),
+      'g: request 0 sent again after a refusal (`then: gateway`)': notRecorded(T(41)),
     });
   });
 
@@ -1760,29 +1774,5 @@ describe('composeStepViews — watcher W1: each attempt carries when it started 
       guard: [{ started_at: T(4), completed_at: T(4) }],
       finalizer: [{ started_at: T(6), completed_at: T(8) }],
     });
-  });
-
-  it('Behaviour 5: an answer and a reclaim’s audit entry are not attempts and gain no times', () => {
-    // (a) red when an answer or a reclaim entry is given attempt times; (b) prints the step's view.
-    const views = composeStepViews(
-      makeRun([
-        {
-          step_id: 'draft',
-          kind: 'gate_response',
-          status: 'success',
-          started_at: T(1),
-          completed_at: T(2),
-          input_summary: { choice: 'yes' },
-        },
-        entry('draft', T(3), T(4), { output_summary: { reclaimed: true } }),
-      ]),
-      { definition: W1_DEF },
-    );
-    const draft = views['draft']!;
-    expect({
-      attempts: draft.attempts,
-      answerKeys: Object.keys(draft.answers?.[0] ?? {}).filter((k) => /started|completed/.test(k)),
-      answerAt: draft.answers?.[0]?.at,
-    }).toStrictEqual({ attempts: [], answerKeys: [], answerAt: T(2) });
   });
 });

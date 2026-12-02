@@ -129,9 +129,11 @@ function timesOf(reply: Json | undefined, step: string): Json[] {
 
 describe('watcher W1 — attempt times on the wire', () => {
   it('6. a get_run_state reply carrying 2(a), 2(b) and 2(c) passes the published schema and the strict floor', async () => {
-    // (a) red when an attempt time is described as a number in the zod view (the floor then turns
-    //     the reply into an error result, and both validators refuse it), or when a case's fields
-    //     do not reach the wire; (b) prints the carriers, the verdicts and each step's times.
+    // (a) red when get_run_state no longer passes the run's resolved definition to the view (then
+    //     `fetch` and `answer` read `step_kind_unknown`), when a case's fields do not reach the wire,
+    //     or when the published schema refuses them; (b) prints the carriers, the verdicts and each
+    //     step's times. (A time described as a number in the zod view does not build: the zod type is
+    //     checked against the view's own.)
     const r = (await client.callTool({
       name: 'get_run_state',
       arguments: { run_id: RUN.id, include_steps: true },
@@ -177,7 +179,7 @@ describe('watcher W1 — the words', () => {
   const ROW_TIMES =
     "When the attempt started and finished. `started_at` is when its first model request left, for an agent attempt whose first request Realm recorded (as `realm agent` records them); for an `auto` step or a finalizer, when Realm called its handler or adapter; for a guard, when Realm checked it. An attempt Realm did or ended at one moment, such as a guard's check or a handler stopped by an abort, has the same time in both. `completed_at` is when the attempt's result reached Realm. Added after version 0.50.0.";
   const ROW_ABSENT =
-    "Why there is no `started_at`: `start_not_recorded` (Realm has no record of when the work began: an outside agent or a person gave the answer, Realm answered without a model call, the first model request failed before it returned or was tried again, or Realm 0.45.0 or earlier wrote the entry), `step_kind_unknown` (the workflow's definition could not be read, or does not name the step), `unreadable` (the time recorded is not readable). Added after version 0.50.0.";
+    "Why there is no `started_at`: `start_not_recorded` (Realm has no record of when the work began: an outside agent or a person gave the answer, Realm answered without a model call, the first model request failed before it returned, or was sent again after a refusal, or Realm 0.45.0 or earlier wrote the entry), `step_kind_unknown` (the workflow's definition could not be read, or does not name the step), `unreadable` (the time recorded is not readable). Added after version 0.50.0.";
   const CHANGELOG_LINE =
     "- `get_run_state`'s step view shows when each attempt started and finished: `started_at` (for an agent step, when its first model request left) and `completed_at`, or `started_at_absent` when Realm has no record of the start.";
 
@@ -203,11 +205,12 @@ describe('watcher W1 — the words', () => {
   });
 
   it('7. the two JSON examples that show an attempt carry the fields the tool now sends for it', () => {
-    // (a) red when an example's attempt lacks its fields, or the outside agent's shows a start;
-    //     (b) prints each example's attempt fields.
+    // (a) red when an example's attempt lacks its fields, the outside agent's shows a start, or an
+    //     example's keys leave the order a reply carries them in (`driven_by` after the times, the
+    //     walk's real replies, CR-WKW1-12); (b) prints each example's attempt keys.
     const blocks = [...page.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!);
     const stepsExample = blocks.find((b) => b.startsWith('"steps": {\n  "classify"'));
-    const outside = blocks.find((b) => b.includes('"by": "ana@build-01"'));
+    const outside = blocks.find((b) => b.includes('"channel": "mcp-stdio"'));
     const attemptOf = (text: string | undefined, wrap: (t: string) => string) =>
       text === undefined ? undefined : (JSON.parse(wrap(text)) as Json);
     const classify = attemptOf(stepsExample, (t) => `{${t}}`) as
@@ -219,22 +222,39 @@ describe('watcher W1 — the words', () => {
             ['started_at', 'completed_at', 'started_at_absent'].includes(k),
           );
     const ana = attemptOf(outside, (t) => t);
+    const first = classify?.steps.classify.attempts[0];
     expect({
-      classify: pick(classify?.steps.classify.attempts[0]),
+      classify: pick(first),
+      classifyKeys: first === undefined ? undefined : Object.keys(first),
       outside: pick(ana),
+      outsideKeys: ana === undefined ? undefined : Object.keys(ana),
       outsideAbsent: ana?.['started_at_absent'],
     }).toStrictEqual({
       classify: ['started_at', 'completed_at'],
+      classifyKeys: ['attempt', 'status', 'started_at', 'completed_at', 'driven_by', 'cost'],
       outside: ['completed_at', 'started_at_absent'],
+      outsideKeys: [
+        'attempt',
+        'status',
+        'completed_at',
+        'started_at_absent',
+        'driven_by',
+        'cost_unrecorded',
+      ],
       outsideAbsent: 'start_not_recorded',
     });
   });
 
   it('7. the CHANGELOG line, under [Unreleased] → Added', () => {
     // (a) red when the line changes or moves out of `### Added`; (b) prints the section's matches.
+    // #871's form: `[Unreleased]` until a release renames it, then the first release section above
+    // `[0.50.0]`, so the cell still finds the line after the release that ships it.
     const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
-    const unreleased = changelog.split(/\n## \[\d/)[0]!;
-    const added = unreleased.split('\n### Added\n')[1]?.split('\n### ')[0] ?? '';
+    const start = changelog.includes('## [Unreleased]')
+      ? changelog.indexOf('## [Unreleased]')
+      : changelog.indexOf('\n## [') + 1;
+    const section = changelog.slice(start, changelog.indexOf('\n## [0.50.0]'));
+    const added = section.split('\n### Added\n')[1]?.split('\n### ')[0] ?? '';
     expect(
       added.split('\n').filter((l) => l.includes('step view shows when each attempt')),
     ).toStrictEqual([CHANGELOG_LINE]);

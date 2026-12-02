@@ -341,8 +341,10 @@ export type CostUnrecordedCause = (typeof COST_UNRECORDED_CAUSES)[number];
 
 /**
  * Watcher W1: why an attempt has no `started_at`. `start_not_recorded`: an agent step whose first
- * model request Realm has no record of the send of; `step_kind_unknown`: no definition is passed, or
- * it does not name the step; `unreadable`: the time the rule names is not text.
+ * model request's first send Realm has no record of (an outside agent's answer, a default answer, a
+ * request that failed before it returned, or one sent again after a refusal); `step_kind_unknown`: no
+ * definition is passed, or it does not name the step; `unreadable`: the time the rule names is not
+ * text.
  */
 export const STARTED_AT_ABSENT_CAUSES = [
   'start_not_recorded',
@@ -361,7 +363,7 @@ export interface AttemptView {
   status: string;
   /**
    * When the attempt started: its first model request's `request_start`, when the entry records
-   * that request and no failed try of it; else, for a step Realm runs itself (`auto`, `guard`,
+   * that request and no re-send of it; else, for a step Realm runs itself (`auto`, `guard`,
    * `finalizer`), the entry's `started_at`. Absent when neither applies or the time is not text (see
    * `started_at_absent`).
    */
@@ -995,13 +997,18 @@ const REALM_RUNS: Readonly<Record<ExecutionMode, boolean>> = {
 /**
  * Watcher W1: the record of the attempt's first model request when Realm knows when it left —
  * request 0 is in `diagnostics.cache.requests` and `model_attempts` is absent, or a list holding no
- * failed try of request 0. A failed try carries no time, so a tried-again request 0 has no known
- * start; `model_attempts` that is not a list cannot show there was none.
+ * re-send of request 0. Each provider takes a request's `request_start` once, before the send whose
+ * retry loop runs every try of it, so a retried request 0 keeps its first send's time (correction 1).
+ * A re-send after a refusal (the gateway rule, the strict ladder, the cache-question probe) is a new
+ * call with its own later start, and the try it answers carries `then`; `model_attempts` that is not
+ * a list cannot show there was none.
  */
 function firstRequestRecord(entry: Record<string, unknown>): Record<string, unknown> | undefined {
   const tries = entry['model_attempts'];
   if (tries !== undefined && !Array.isArray(tries)) return undefined;
-  if (Array.isArray(tries) && tries.some((t) => fieldOf(t, 'request') === 0)) return undefined;
+  const resent = (t: unknown): boolean =>
+    fieldOf(t, 'request') === 0 && fieldOf(t, 'then') !== undefined;
+  if (Array.isArray(tries) && tries.some(resent)) return undefined;
   const requests = fieldOf(fieldOf(entry['diagnostics'], 'cache'), 'requests');
   if (!Array.isArray(requests)) return undefined;
   const first: unknown = requests.find((r) => fieldOf(r, 'request_index') === 0);
