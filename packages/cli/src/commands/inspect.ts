@@ -40,6 +40,7 @@ import {
   rememberedNothingWords,
   composeFailures,
   composeFailureOfEntry,
+  lastFailedEntries,
   isModelFailureDefault,
   composeDriveFailureCosts,
   evidenceModelTextView,
@@ -51,6 +52,8 @@ import {
   answerArrivalOf,
   isAnswerEntry,
   outputSourceOf,
+  codeSourceOf,
+  codeSourcePhrase,
   readSupplier,
   buildDisclosureSet,
   escapedBoundedValue,
@@ -254,16 +257,21 @@ function cliRespondWay(
  * `next:` (the action word), the attempt and the message. A clause whose word the entry lacks is left
  * out; a word outside its list prints as recorded, then ` (unknown word)`. The message goes through
  * the value channel, as `Cause:` does.
+ *
+ * #828 unit 3a-i: `code`, the phrase core's composer gives the failure's own entry, adds
+ * `; code: <phrase>` — after the attempt and before the message on a line with words, after
+ * `(words not recorded: …)` on one without; a line with no failed entry adds nothing.
  */
-function formatFailureLine(view: FailureView, underAttempt = false): string {
+function formatFailureLine(view: FailureView, underAttempt = false, code?: string): string {
   const ctx = writerCtx();
   // Gap 2, unit (iii): under an attempt row, which names the step and the attempt already.
   const head = underAttempt ? '' : `  ${view.step}: `;
   const attemptOf = (n: number | undefined): string =>
     n !== undefined && !underAttempt ? ` (attempt ${n})` : '';
+  const codeClause = code !== undefined ? `; code: ${code}` : '';
   if ('absent' in view) {
     if (view.absent === 'entry_not_found') return `${head}no failed entry on the record`;
-    return `${head}${ctx.value(view.message)}${attemptOf(view.attempt)} (words not recorded: written by Realm 0.50.0 or earlier)`;
+    return `${head}${ctx.value(view.message)}${attemptOf(view.attempt)} (words not recorded: written by Realm 0.50.0 or earlier)${codeClause}`;
   }
   const unknown: readonly string[] = view.unknown ?? [];
   const word = (key: string, value: string, list: readonly string[]): string =>
@@ -284,7 +292,7 @@ function formatFailureLine(view: FailureView, underAttempt = false): string {
   }
   if (clauses.length > 0) line += ` — ${clauses.join('; ')}`;
   line += attemptOf(view.attempt);
-  return `${line} — ${ctx.value(view.message)}`;
+  return `${line}${codeClause} — ${ctx.value(view.message)}`;
 }
 
 function formatSkipDetail(detail: SkipDetail): string {
@@ -503,6 +511,19 @@ export function outputSourceLine(
     case 'none':
       return 'Output source: none — nothing to copy, so {} was recorded';
   }
+}
+
+/**
+ * #828 unit 3a-i: which code ran an entry, as core's one composer words it from core's reader, read
+ * with the run's own version of its workflow (correction 1: `codeDefinition`), or none; `undefined`
+ * when the composer says nothing. A path in it prints as plain text, as the extension-identity `module:` line
+ * prints the same `declared` string, so the writer masks both alike.
+ */
+function codePhraseOf(
+  entry: EvidenceSnapshot | Readonly<Record<string, unknown>>,
+  definition: WorkflowDefinition | undefined,
+): string | undefined {
+  return codeSourcePhrase(codeSourceOf(entry as EvidenceSnapshot, definition));
 }
 
 /**
@@ -1580,6 +1601,17 @@ export async function inspectRun(
     }
   }
 
+  // #828 unit 3a-i correction 1: the code reader reads only the run's own version of its workflow
+  // (`codeSourceOf`'s rule). The copy registered now is that version when its number is the run's
+  // `workflow_version`, as `workflow_version_differs` compares them; otherwise the reader gets none, so
+  // an entry that recorded its code still prints it and one that did not prints nothing. One decision
+  // for the attempt list, the single-entry block and the `Failed:` clause. A copy registered again
+  // under the same number is beyond it (#493).
+  const codeDefinition =
+    definition !== undefined && definition.version === run.workflow_version
+      ? definition
+      : undefined;
+
   // issue #600 PR 1b: the one composed cost view, derived ONCE from `run` \u2014 every render below
   // reads it rather than re-summing `StepDiagnostics.cache` at each call site.
   // issue #600 caching PR P: money only with a price source — injected, or built from the run's
@@ -1924,7 +1956,13 @@ export async function inspectRun(
   }
   lines.push(`Failed: ${run.failed_steps.join(', ') || '(none)'}`);
   // Q1 (#592) unit b: one line per failed step, from the one composer `get_run_state` reads too.
-  for (const failure of composeFailures(run)) lines.push(formatFailureLine(failure));
+  // #828 unit 3a-i: with the code its own entry names — the entry the composer picked.
+  const failedEntries = lastFailedEntries(run);
+  for (const failure of composeFailures(run)) {
+    const entry = failedEntries.get(failure.step);
+    const code = entry !== undefined ? codePhraseOf(entry, codeDefinition) : undefined;
+    lines.push(formatFailureLine(failure, false, code));
+  }
   lines.push(`Skipped: ${run.skipped_steps.join(', ') || '(none)'}`);
   for (const stepName of run.skipped_steps) {
     const detail = run.skip_details?.[stepName];
@@ -2224,6 +2262,9 @@ export async function inspectRun(
         if (snap === failedBeforeDefault && typeof snap.error === 'string') {
           lines.push(`       ${formatFailureLine(composeFailureOfEntry(stepId, snap), true)}`);
         }
+        // #828 unit 3a-i: which code ran this attempt.
+        const code = codePhraseOf(snap, codeDefinition);
+        if (code !== undefined) lines.push(`       Code: ${code}`);
         // Only the last attempt opened the step's question; an earlier attempt that failed opened
         // nothing and reads "Taken by".
         const programLine = attemptProgramLine(
@@ -2364,6 +2405,9 @@ export async function inspectRun(
           lines.push(`     Resolved: ${formatSummary(snap.resolved_params)}`);
         }
         lines.push(`     Output: ${formatSummary(snap.output_summary)}`);
+        // #828 unit 3a-i: which code ran the attempt.
+        const code = codePhraseOf(snap, codeDefinition);
+        if (code !== undefined) lines.push(`     Code: ${code}`);
         const source = outputSourceLine(snap, definition);
         if (source !== undefined) lines.push(`     ${source}`);
         // issue #760: a handler's warning, whole — a sentence the operator reads in full, never cut.
