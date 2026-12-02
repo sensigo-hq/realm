@@ -417,6 +417,13 @@
       "steps.*.attempts[].driven_by.by_source": "0.50.0",
       "steps.*.attempts[].driven_by.channel": "0.50.0",
       "steps.*.attempts[].driven_by.absent_cause": "0.50.0",
+      "steps.*.attempts[].remembered": "0.50.0",
+      "steps.*.attempts[].remembered.as": "0.50.0",
+      "steps.*.attempts[].remembered.key": "0.50.0",
+      "steps.*.attempts[].remembered.expires_at": "0.50.0",
+      "steps.*.attempts[].remembered.not_remembered": "0.50.0",
+      "steps.*.attempts[].remembered.key_name": "0.50.0",
+      "steps.*.attempts[].remembered_absent": "0.50.0",
       "steps.*.answers": "0.50.0",
       "steps.*.answers[].choice": "0.50.0",
       "steps.*.answers[].answered_by": "0.50.0",
@@ -434,6 +441,13 @@
       "steps.*.answers[].account_absent": "0.50.0",
       "steps.*.answers[].admitted_by": "0.50.0",
       "steps.*.answers[].admitted_by_absent": "0.50.0",
+      "steps.*.answers[].remembered": "0.50.0",
+      "steps.*.answers[].remembered.as": "0.50.0",
+      "steps.*.answers[].remembered.key": "0.50.0",
+      "steps.*.answers[].remembered.expires_at": "0.50.0",
+      "steps.*.answers[].remembered.not_remembered": "0.50.0",
+      "steps.*.answers[].remembered.key_name": "0.50.0",
+      "steps.*.answers[].remembered_absent": "0.50.0",
       "steps.*.total": "0.50.0",
       "steps.*.total.total": "0.50.0",
       "steps.*.total.uncached_counterfactual": "0.50.0",
@@ -1277,6 +1291,11 @@
         "not_stated": "0.50.0",
         "settled_by_expiry": "0.50.0"
       },
+      "steps.*.attempts[].remembered_absent": {
+        "settled_by_expiry": "0.50.0",
+        "not_recorded": "0.50.0",
+        "unreadable": "0.50.0"
+      },
       "steps.*.answers[].answered_by.absent_cause": {
         "holder_not_recorded": "0.50.0",
         "pre_lease_claim": "0.50.0",
@@ -1325,6 +1344,11 @@
         "settled_by_expiry": "0.50.0",
         "admission_not_recorded": "0.50.0",
         "admission_unreadable": "0.50.0"
+      },
+      "steps.*.answers[].remembered_absent": {
+        "settled_by_expiry": "0.50.0",
+        "not_recorded": "0.50.0",
+        "unreadable": "0.50.0"
       },
       "steps.*.total.sources[].source_class": {
         "economics": "0.50.0",

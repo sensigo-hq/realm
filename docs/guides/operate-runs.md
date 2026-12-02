@@ -54,7 +54,7 @@ Sealed by: step_failure
 Cause: Step 'fetch' failed: Step 'fetch' failed after 3 attempts
 Completed: page_on_call, release_lock
 Failed: fetch
-  fetch: SERVICE_RATE_LIMITED (SERVICE) — stopped: attempts; next: report_to_user (attempt 3) — upstream returned 503
+  fetch: SERVICE_RATE_LIMITED (SERVICE) — stopped: attempts; next: report_to_user (attempt 3); code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20) — upstream returned 503
 Skipped: summarise
 ```
 

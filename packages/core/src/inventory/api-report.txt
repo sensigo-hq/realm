@@ -440,6 +440,15 @@ CLOCK_READ_CLASSES · value · public
   };
 
 CLOCK_SKEW_EPSILON_MS · value · internal
+CODE_SOURCE_ABSENT_CAUSES · value · beta
+  const CODE_SOURCE_ABSENT_CAUSES: readonly [
+      "unreadable",
+      "not_a_code_entry",
+      "definition_unavailable",
+      "not_a_code_step",
+      "predates_code_source"
+  ];
+
 CODE_TAGS · value · internal
 COND_TAGS · value · public
   const COND_TAGS: readonly [
@@ -892,6 +901,9 @@ CodeSource · type · beta
       readonly source: 'host_registered';
       readonly absent: 'code_text_unavailable';
   };
+
+CodeSourceAbsentCause · type · beta
+  type CodeSourceAbsentCause = (typeof CODE_SOURCE_ABSENT_CAUSES)[number];
 
 CodeTag · type · internal
 ComposedWays · type · internal
@@ -2534,6 +2546,7 @@ NotRemembered · type · public
 NotRememberedReason · type · public
   type NotRememberedReason = (typeof NOT_REMEMBERED_REASONS)[number];
 
+NotRememberedView · type · internal
 NotionAdapter · both · internal
 NotionAdapterConfig · type · internal
 OUTBOUND_LEASE_MAX · value · internal
@@ -2976,6 +2989,7 @@ RECORDED_BY_SOURCE_WORDS · value · internal
 REDACTED_EMAIL_MARKER · value · internal
 REDACTED_MARKER · value · internal
 RELEASE_LINE_KEY · value · internal
+REMEMBERED_ABSENT_CAUSES · value · internal
 REMINDER_BASIS_CLAUSE · value · internal
 REPLY_KINDS · value · public
   const REPLY_KINDS: readonly [
@@ -3165,6 +3179,8 @@ RememberConfig · type · public
       keep_days: number;
   }
 
+RememberedAbsentCause · type · internal
+RememberedFacts · type · internal
 RememberedItem · type · public
   interface RememberedItem {
       as: string;
@@ -3174,9 +3190,12 @@ RememberedItem · type · public
       expires_at: string;
   }
 
+RememberedItemView · type · internal
+RememberedNothing · type · internal
 RememberedStamp · type · public
   type RememberedStamp = RememberedItem | NotRemembered;
 
+RememberedView · type · internal
 ReminderItem · type · internal
 ReminderOccurrence · type · internal
 ReminderSchedule · type · internal
@@ -4563,7 +4582,7 @@ WITHHELD_WORDS · value · internal
 WRITE_ONCE_RUN_FIELDS · value · internal
 WalkOptions · type · internal
 WarningCode · type · public
-  type WarningCode = 'UNKNOWN_WORKFLOW_KEY' | 'UNKNOWN_STEP_KEY' | 'UNKNOWN_CREATE_WORKFLOW_KEY' | 'IDEMPOTENT_INERT_IN_FINALIZER' | 'DUAL_SCHEMA_DECLARED' | 'RETRY_NO_TIMEOUT' | 'EXTENSION_SENTINEL' | 'UNKNOWN_RETRY_KEY' | 'ON_TIMEOUT_SINGLE_ATTEMPT' | 'TOTAL_TIMEOUT_BELOW_ATTEMPT' | 'TOTAL_TIMEOUT_NON_AUTO' | 'RETRY_INERT_NON_AUTO' | 'UNKNOWN_VALIDATION_EXHAUSTION_KEY' | 'DEAD_VALIDATION_EXHAUSTION_CONFIG' | 'UNKNOWN_GATE_KEY' | 'DEAD_GATE_CONFIG' | 'SCHEMA_STRICT_ADVISORY' | 'REALM_RELEASE_LINE_MISMATCH' | 'AUTHOR_TEXT_NAMES_ANSWER_TOOL' | 'INPUT_MAP_PATH_UNRESOLVABLE' | 'INPUT_MAP_PATH_UNCERTAIN' | 'WHEN_PATH_UNRESOLVABLE' | 'WHEN_CHOICE_NOT_OFFERED' | 'WHEN_PATH_UNCERTAIN' | 'PARAMS_MAP_UNKNOWN_PARAM' | 'PARAMS_MAP_REQUIRED_UNMAPPED' | 'PARAMS_MAP_UNDECLARED_PARAM' | 'HANDLER_NOT_PROVIDED' | 'ADAPTER_NOT_PROVIDED' | 'TEMPLATE_FILTER_UNKNOWN' | 'TEMPLATE_FILTER_ARGUMENT' | 'TEMPLATED_FIELD_NOT_TEXT' | 'GATE_ANSWERER_NOT_SLACK_ID' | 'TEMPLATE_PATH_UNRESOLVABLE' | 'TEMPLATE_PATH_NO_DEFAULT' | 'TEMPLATE_PATH_UNCERTAIN' | 'REMEMBER_PATH_UNRESOLVABLE' | 'REMEMBER_PATH_UNCERTAIN';
+  type WarningCode = 'UNKNOWN_WORKFLOW_KEY' | 'UNKNOWN_STEP_KEY' | 'UNKNOWN_CREATE_WORKFLOW_KEY' | 'IDEMPOTENT_INERT_IN_FINALIZER' | 'DUAL_SCHEMA_DECLARED' | 'RETRY_NO_TIMEOUT' | 'EXTENSION_SENTINEL' | 'UNKNOWN_RETRY_KEY' | 'ON_TIMEOUT_SINGLE_ATTEMPT' | 'TOTAL_TIMEOUT_BELOW_ATTEMPT' | 'TOTAL_TIMEOUT_NON_AUTO' | 'RETRY_INERT_NON_AUTO' | 'UNKNOWN_VALIDATION_EXHAUSTION_KEY' | 'DEAD_VALIDATION_EXHAUSTION_CONFIG' | 'UNKNOWN_GATE_KEY' | 'DEAD_GATE_CONFIG' | 'SCHEMA_STRICT_ADVISORY' | 'REALM_RELEASE_LINE_MISMATCH' | 'AUTHOR_TEXT_NAMES_ANSWER_TOOL' | 'INPUT_MAP_PATH_UNRESOLVABLE' | 'INPUT_MAP_PATH_UNCERTAIN' | 'WHEN_PATH_UNRESOLVABLE' | 'WHEN_CHOICE_NOT_OFFERED' | 'WHEN_PATH_UNCERTAIN' | 'PARAMS_MAP_UNKNOWN_PARAM' | 'PARAMS_MAP_REQUIRED_UNMAPPED' | 'PARAMS_MAP_UNDECLARED_PARAM' | 'HANDLER_NOT_PROVIDED' | 'ADAPTER_NOT_PROVIDED' | 'TEMPLATE_FILTER_UNKNOWN' | 'TEMPLATE_FILTER_ARGUMENT' | 'TEMPLATED_FIELD_NOT_TEXT' | 'GATE_ANSWERER_NOT_SLACK_ID' | 'TEMPLATE_PATH_UNRESOLVABLE' | 'TEMPLATE_PATH_NO_DEFAULT' | 'TEMPLATE_PATH_UNCERTAIN' | 'REMEMBER_PATH_UNRESOLVABLE' | 'REMEMBER_PATH_UNCERTAIN' | 'FIELD_TYPE_MISMATCH';
 
 WayInput · type · internal
 WayOf · type · public
@@ -4835,6 +4854,14 @@ clockErrorSink · value · public
 
 closeModelAttempts · value · internal
 codeRequirementForStep · value · internal
+codeSourceOf · value · beta
+  function codeSourceOf(entry: Pick<EvidenceSnapshot, 'step_id' | 'kind' | 'output_summary' | 'diagnostics' | 'code_source'>, definition: Pick<WorkflowDefinition, 'steps' | 'services'> | undefined): {
+      source: StepCodeSource;
+  } | {
+      absent_cause: CodeSourceAbsentCause;
+  };
+
+codeSourcePhrase · value · internal
 codeTextOf · value · internal
 collectManifestSecretRefs · value · internal
 compareCanonical · value · internal
@@ -4899,6 +4926,7 @@ decideIdempotencyPolicy · value · public
 declareReleaseLine · value · public
   function declareReleaseLine(target: object | (abstract new (...args: never[]) => object)): void;
 
+declaredRememberAs · value · internal
 definitionAbsenceOf · value · internal
 deleteIfExists · value · internal
 deprecationLine · value · internal
@@ -5095,6 +5123,7 @@ judgedSnapshotOf · value · public
 keptCacheGaps · value · internal
 knownSchemaKeywords · value · internal
 lastExecutionIdentity · value · internal
+lastFailedEntries · value · internal
 lateAnswerOutcome · value · internal
 leaseCheckCondition · value · internal
 leaseCheckPhrase · value · internal
@@ -5253,6 +5282,10 @@ releaseLineError · value · internal
 releaseLineOf · value · public
   function releaseLineOf(value: unknown): RealmBrand | undefined;
 
+rememberedFactsOf · value · internal
+rememberedNothingLineOf · value · internal
+rememberedNothingSentence · value · internal
+rememberedNothingWords · value · internal
 reminderAnchorOf · value · internal
 reminderEligibility · value · internal
 reminderScheduleOf · value · internal

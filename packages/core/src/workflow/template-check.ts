@@ -111,8 +111,8 @@ export function hasFilterFinding(expr: string): boolean {
   return false;
 }
 
-/** Item 3: the type word for a value that is not text. */
-function typeWord(value: unknown): string {
+/** Item 3: the type word for a value that is not text (also the loader's type check's, 651-L). */
+export function typeWord(value: unknown): string {
   if (value === null || value === undefined) return 'empty';
   // YAML reads an unquoted date (`display: 2026-01-28`) as a date (correction 1, O2).
   if (value instanceof Date) return 'a date';
@@ -120,6 +120,19 @@ function typeWord(value: unknown): string {
   if (typeof value === 'number') return 'a number';
   if (typeof value === 'boolean') return 'true or false';
   return 'a map';
+}
+
+/**
+ * Whether this check judges a step's `instructions` (a gated auto or agent step's): a value that is
+ * not text then gets `TEMPLATED_FIELD_NOT_TEXT` here, and the loader's type check (`field-types.ts`,
+ * #651) gives it no second finding.
+ */
+export function judgesInstructionsAsText(raw: Obj): boolean {
+  return (
+    (raw['execution'] === 'auto' || raw['execution'] === 'agent') &&
+    isGateTrust(raw['trust']) &&
+    has(raw, 'instructions')
+  );
 }
 
 /** The fields of one step this check judges, each with where its key sits. */
@@ -130,7 +143,7 @@ function fieldsOf(raw: Obj): Array<{ field: Field; value: unknown; key: string[]
     out.push({ field: 'gate.message', value: gate['message'], key: ['gate', 'message'] });
   }
   if (has(raw, 'prompt')) out.push({ field: 'prompt', value: raw['prompt'], key: ['prompt'] });
-  if (isGateTrust(raw['trust']) && has(raw, 'instructions')) {
+  if (judgesInstructionsAsText(raw)) {
     out.push({ field: 'instructions', value: raw['instructions'], key: ['instructions'] });
   }
   if (has(raw, 'display')) out.push({ field: 'display', value: raw['display'], key: ['display'] });

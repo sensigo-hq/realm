@@ -241,6 +241,11 @@ export {
   outputSourceOf,
 } from './engine/output-source.js';
 export type { OutputSourceAbsentCause } from './engine/output-source.js';
+// #828 unit 2d: which code made an evidence entry — its code source, or why the record has none.
+export { CODE_SOURCE_ABSENT_CAUSES, codeSourceOf } from './engine/code-source.js';
+export type { CodeSourceAbsentCause } from './engine/code-source.js';
+// #828 unit 3a-i: the one composer of the phrase that says which code ran an attempt.
+export { codeSourcePhrase } from './engine/code-source-words.js';
 // issue #729 PR-0: the ways on — one vocabulary judged once in core (PR0-CONTRACT §1–§4): the verbs,
 // the parties, the codes and their facts, the one input contract per verb, the composer, the one
 // admission, the narrowing for a door, the one derivation of an agent's action word, and (T-1) the
@@ -723,7 +728,16 @@ export {
   // Q1 (#592) d1b correction 1: every reason a cache miss's provider can give (beside the cache
   // misses' other lists, CACHE_MISS_CAUSES and CACHE_MISS_RULES).
   PROVIDER_MISS_REASONS,
+  // Gap 3, unit 1b-ii: what a step remembered, or why not — the one reader of an entry's stamp, the
+  // memory name a definition declares, the drivers' line, and why a stamp that is due is absent.
+  REMEMBERED_ABSENT_CAUSES,
+  rememberedFactsOf,
+  declaredRememberAs,
+  rememberedNothingLineOf,
 } from './engine/step-view.js';
+// Gap 3, unit 1b-ii: why a step remembered nothing, in words — the one table, which never throws.
+export { rememberedNothingWords, rememberedNothingSentence } from './engine/remember-words.js';
+export type { RememberedNothing } from './engine/remember-words.js';
 export type {
   CostFigure,
   CostView,
@@ -736,6 +750,11 @@ export type {
   CostMiss,
   CostUnrecordedCause,
   StartedAtAbsentCause,
+  RememberedAbsentCause,
+  RememberedItemView,
+  NotRememberedView,
+  RememberedView,
+  RememberedFacts,
   AttemptView,
   AnswerView,
   StepView,
@@ -748,6 +767,8 @@ export type {
 // Q1 (#592) unit b: a run's failures, read from the record — one composer, shown by get_run_state's
 // `failures[]` and by `realm run inspect` under `Failed:`.
 export { composeFailures, composeFailureOfEntry } from './engine/failure-view.js';
+// #828 unit 3a-i: the entry each failure is read from, the pick `composeFailures` makes.
+export { lastFailedEntries } from './engine/failure-view.js';
 // Q1 (#592) d1b: the words a failure's `unknown` and `absent` can hold.
 export { FAILURE_UNKNOWN_WORDS, FAILURE_ABSENT_CAUSES } from './engine/failure-view.js';
 export type { FailureView } from './engine/failure-view.js';

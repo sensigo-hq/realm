@@ -4,6 +4,8 @@
 
 This page lists every field that can appear at the top level of `workflow.yaml`. There are 15, taken from the list the loader checks files against. For each one it gives the type, whether it is required, what it does, and an example that was run.
 
+The same lists are published as a JSON Schema of the whole file, `docs/reference/workflow/workflow.schema.json` in the repository, built from them by `npm run docs:schema`; a test regenerates it and fails when it differs, so the file and the loader cannot drift.
+
 For the fields of a step, see [Step fields](step-fields.md).
 
 ## Summary
