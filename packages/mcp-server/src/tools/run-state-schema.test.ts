@@ -1583,7 +1583,7 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
       //     each differing path with the type's side first.
       expect({ wordsDiffer, objectsDiffer }).toEqual({ wordsDiffer: [], objectsDiffer: [] });
       expect({ wordPaths: decl.words.size, objects: decl.objects.size }).toEqual({
-        wordPaths: 124,
+        wordPaths: 125,
         objects: 126,
       });
     },
@@ -1775,7 +1775,7 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
         // them, by kind — the numbers and true/false (every path where the file gives such a leaf a
         // string) and the strings.
         met: { value: 12, bounded: 12, choose: 7, question: 2 },
-        shapedLeaves: { numberOrBoolean: 135, string: 134 },
+        shapedLeaves: { numberOrBoolean: 135, string: 137 },
         questions: ['pending_gate.resolution_messages', 'pending_gate.resolved_message'],
       },
       refusal: {

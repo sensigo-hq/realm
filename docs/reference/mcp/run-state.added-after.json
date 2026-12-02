@@ -287,6 +287,9 @@
       "steps.*.attempts": "0.50.0",
       "steps.*.attempts[].attempt": "0.50.0",
       "steps.*.attempts[].status": "0.50.0",
+      "steps.*.attempts[].started_at": "0.50.0",
+      "steps.*.attempts[].completed_at": "0.50.0",
+      "steps.*.attempts[].started_at_absent": "0.50.0",
       "steps.*.attempts[].cost": "0.50.0",
       "steps.*.attempts[].cost.requests": "0.50.0",
       "steps.*.attempts[].cost.basis": "0.50.0",
@@ -1155,6 +1158,11 @@
         "owed_undriven": "0.50.0",
         "definition_unresolvable": "0.50.0",
         "record_stamped_ahead": "0.50.0"
+      },
+      "steps.*.attempts[].started_at_absent": {
+        "start_not_recorded": "0.50.0",
+        "step_kind_unknown": "0.50.0",
+        "unreadable": "0.50.0"
       },
       "steps.*.attempts[].cost.models.absent_cause": {
         "predates_request_facts": "0.50.0",

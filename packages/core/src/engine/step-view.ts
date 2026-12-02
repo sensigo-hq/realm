@@ -25,6 +25,7 @@ import {
 import { normalizeCacheAuto } from '../economics/cache-lifetime.js';
 import {
   isGateTrust,
+  type ExecutionMode,
   type RememberConfig,
   type WorkflowDefinition,
 } from '../types/workflow-definition.js';
@@ -346,6 +347,20 @@ export const COST_UNRECORDED_CAUSES = ['tool_calling_step', 'not_measured_by_rea
 export type CostUnrecordedCause = (typeof COST_UNRECORDED_CAUSES)[number];
 
 /**
+ * Watcher W1: why an attempt has no `started_at`. `start_not_recorded`: an agent step whose first
+ * model request's first send Realm has no record of (an outside agent's answer, a default answer, a
+ * request that failed before it returned, or one sent again after a refusal); `step_kind_unknown`: no
+ * definition is passed, or it does not name the step; `unreadable`: the time the rule names is not
+ * text.
+ */
+export const STARTED_AT_ABSENT_CAUSES = [
+  'start_not_recorded',
+  'step_kind_unknown',
+  'unreadable',
+] as const;
+export type StartedAtAbsentCause = (typeof STARTED_AT_ABSENT_CAUSES)[number];
+
+/**
  * Gap 3, unit 1b-ii: why an attempt or an answer that is due a `remember:` stamp shows none
  * (`remembered_absent`), worked out when the run is read. `settled_by_expiry`: its question expired
  * and took its default; `not_recorded`: its entry was written without one (an older Realm ran the
@@ -393,6 +408,20 @@ export interface AttemptView {
   attempt: number;
   /** The entry's `status`, verbatim when a string, else `'unknown'`. */
   status: string;
+  /**
+   * When the attempt started: its first model request's `request_start`, when the entry records
+   * that request and no re-send of it; else, for a step Realm runs itself (`auto`, `guard`,
+   * `finalizer`), the entry's `started_at`. Absent when neither applies or the time is not text (see
+   * `started_at_absent`).
+   */
+  started_at?: string;
+  /**
+   * When the attempt finished: its entry's `completed_at`, as stored. Absent when the entry holds
+   * none, or one that is not text.
+   */
+  completed_at?: string;
+  /** Why there is no `started_at`. */
+  started_at_absent?: StartedAtAbsentCause;
   cost?: CostView;
   cost_unrecorded?: CostUnrecordedCause;
   /** The entry carried a `cache` whose `requests` is not an array — present, not readable. */
@@ -1021,6 +1050,63 @@ function definitionSaysAgent(
 }
 
 /**
+ * Watcher W1: the step kinds whose work Realm does itself, so an entry's own `started_at` is the
+ * work's start (an `auto` step's or a finalizer's handler call, a guard's check). Compile-forced
+ * complete: a new kind needs a decision here.
+ */
+const REALM_RUNS: Readonly<Record<ExecutionMode, boolean>> = {
+  auto: true,
+  guard: true,
+  finalizer: true,
+  agent: false,
+};
+
+/**
+ * Watcher W1: the record of the attempt's first model request when Realm knows when it left —
+ * request 0 is in `diagnostics.cache.requests` and `model_attempts` is absent, or a list holding no
+ * re-send of request 0. Each provider takes a request's `request_start` once, before the send whose
+ * retry loop runs every try of it, so a retried request 0 keeps its first send's time (correction 1).
+ * A re-send after a refusal (the gateway rule, the strict ladder, the cache-question probe) is a new
+ * call with its own later start, and the try it answers carries `then`; `model_attempts` that is not
+ * a list cannot show there was none.
+ */
+function firstRequestRecord(entry: Record<string, unknown>): Record<string, unknown> | undefined {
+  const tries = entry['model_attempts'];
+  if (tries !== undefined && !Array.isArray(tries)) return undefined;
+  const resent = (t: unknown): boolean =>
+    fieldOf(t, 'request') === 0 && fieldOf(t, 'then') !== undefined;
+  if (Array.isArray(tries) && tries.some(resent)) return undefined;
+  const requests = fieldOf(fieldOf(entry['diagnostics'], 'cache'), 'requests');
+  if (!Array.isArray(requests)) return undefined;
+  const first: unknown = requests.find((r) => fieldOf(r, 'request_index') === 0);
+  return first as Record<string, unknown> | undefined;
+}
+
+/** Watcher W1: an attempt's start and finish, read from its entry as stored (Behaviour 1–3). */
+function attemptTimes(
+  entry: Record<string, unknown>,
+  stepId: string,
+  definition: WorkflowDefinition | undefined,
+): Pick<AttemptView, 'started_at' | 'completed_at' | 'started_at_absent'> {
+  const first = firstRequestRecord(entry);
+  const kind: unknown = definition?.steps[stepId]?.execution;
+  let start: unknown;
+  let absent: StartedAtAbsentCause | undefined;
+  if (first !== undefined) start = first['request_start'];
+  else if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(REALM_RUNS, kind))
+    absent = 'step_kind_unknown';
+  else if (REALM_RUNS[kind as ExecutionMode]) start = entry['started_at'];
+  else absent = 'start_not_recorded';
+  if (absent === undefined && typeof start !== 'string') absent = 'unreadable';
+  const completed = entry['completed_at'];
+  return {
+    ...(absent === undefined ? { started_at: start as string } : {}),
+    ...(typeof completed === 'string' ? { completed_at: completed } : {}),
+    ...(absent !== undefined ? { started_at_absent: absent } : {}),
+  };
+}
+
+/**
  * True when an evidence entry is one of its step's ATTEMPTS: an execution entry (no `kind`, or
  * `execution`) that is not a reclaim's audit entry (`output_summary.reclaimed`, #729 CW-5b).
  */
@@ -1216,6 +1302,7 @@ export function composeStepViews(
     const attempt: AttemptView = {
       attempt: view.attempts.length + 1,
       status,
+      ...attemptTimes(entry, stepId, deps?.definition),
       driven_by: readDrivenBy(entry),
     };
 
