@@ -12,6 +12,12 @@
 //     which the loader does not check everywhere (`id: 5` loads in Realm and fails the schema);
 // (f) every key's description is its row in the docs' field tables, word for word, and every
 //     description a key carries is such a row.
+// D adds the loader's 18 rules that tie one key to another:
+// (d) each rule broken is refused by both, the loader with its own message; with its companion,
+//     both load it ("a key that needs another");
+// (e) beside each rule, where the loader loads (a warning at most), both accept;
+// (g) the error shape: a wrong key or word, and each broken rule, is named at its own place, with
+//     nothing about a key or word that is fine ("names the wrong key or word at its own place").
 // A file the loader refuses in (c) is not asserted on: the schema may be looser.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -66,6 +72,38 @@ function loaderOn(load: () => { warnings: { severity: string; code: string }[] }
     if (err instanceof WorkflowError) return { verdict: 'refused', why: err.message.slice(0, 200) };
     throw err;
   }
+}
+
+/** The loader's words on a parsed file: its whole refusal, the codes of its error-class warnings,
+ *  or 'loads'. */
+function loaderText(doc: Doc): string {
+  try {
+    const errors = loadWorkflowFromStringWithDiagnostics(yaml.dump(doc)).warnings.filter(
+      (w) => w.severity === 'error',
+    );
+    return errors.length > 0 ? errors.map((w) => w.message).join('; ') : 'loads';
+  } catch (err) {
+    if (err instanceof WorkflowError) return err.message;
+    throw err;
+  }
+}
+
+/** Ajv's wrapper keywords: an `if`, `anyOf` or `oneOf` that failed, at the object, naming no key
+ *  (the loader's trigger block drops the same ones, `WRAPPER_KEYWORDS`). */
+const WRAPPERS = new Set(['if', 'anyOf', 'oneOf']);
+/** Ajv's entries for a parsed file, wrappers dropped: `<path> <keyword> <the key it names>`. */
+function errorsOn(doc: unknown): string[] {
+  compiled ??= new Ajv2020({ strict: true, allErrors: true }).compile(
+    JSON.parse(committed()) as Json,
+  );
+  compiled(doc);
+  return (compiled.errors ?? [])
+    .filter((e) => !WRAPPERS.has(e.keyword))
+    .map((e) => {
+      const params = e.params as { missingProperty?: string; additionalProperty?: string };
+      const named = params.missingProperty ?? params.additionalProperty;
+      return `${e.instancePath || '/'} ${e.keyword}${named === undefined ? '' : ` ${named}`}`;
+    });
 }
 
 /** Both verdicts on one parsed file, the loader reading it as YAML text. */
@@ -229,11 +267,349 @@ const ACCEPTED: Record<string, (doc: Doc) => void> = {
     (d.steps.review.remember = { ...REMEMBERED }),
 };
 
+// D: the loader's 18 rules that tie one key to another (each one check of yaml-loader.ts). Each
+// broken case: the loader's own message, and Ajv's entries for it once its wrapper entries are
+// dropped (`<path> <keyword> <the key it names>`). `loads`: the rule with its companion present.
+const MCP = [{ id: 's' }];
+const CLOSED = {
+  type: 'object',
+  properties: { answer: { type: 'string' } },
+  required: ['answer'],
+  additionalProperties: false,
+};
+type Case = [change: (doc: Doc) => void, errors: string[]];
+const RULES: Record<string, { message: string; broken: Case[]; loads: (doc: Doc) => void }> = {
+  'a finalizer takes trust: auto only': {
+    message: `'trust: "human_confirmed"' is not valid on execution: finalizer steps`,
+    broken: [[(d) => (d.steps.close.trust = 'human_confirmed'), ['/steps/close/trust const']]],
+    loads: (d) => (d.steps.close.trust = 'auto'),
+  },
+  'a finalizer needs handler': {
+    message: "execution: finalizer requires 'handler'",
+    broken: [[(d) => delete d.steps.close.handler, ['/steps/close required handler']]],
+    loads: () => {},
+  },
+  'a finalizer needs on_outcome': {
+    message: "execution: finalizer requires 'on_outcome'",
+    broken: [[(d) => delete d.steps.close.on_outcome, ['/steps/close required on_outcome']]],
+    loads: () => {},
+  },
+  'a guard needs abort_unless': {
+    message: "execution: guard requires 'abort_unless'",
+    broken: [[(d) => delete d.steps.check.abort_unless, ['/steps/check required abort_unless']]],
+    loads: () => {},
+  },
+  'a gate needs a trust that gates': {
+    message: "the 'gate:' block is refused at load",
+    broken: [
+      [(d) => delete d.steps.review.trust, ['/steps/review required trust']],
+      [
+        (d) => Object.assign(d.steps.fetch, { trust: 'auto', gate: { choices: ['go', 'stop'] } }),
+        ['/steps/fetch/trust enum'],
+      ],
+    ],
+    loads: (d) =>
+      Object.assign(d.steps.fetch, { trust: 'human_reviewed', gate: { choices: ['go', 'stop'] } }),
+  },
+  'gate.on_expiry: settle_default needs gate.default_choice': {
+    message: "'gate.on_expiry: settle_default' requires 'gate.default_choice'",
+    broken: [
+      [
+        (d) => (d.steps.review.gate.on_expiry = 'settle_default'),
+        ['/steps/review/gate required default_choice'],
+      ],
+    ],
+    loads: (d) =>
+      Object.assign(d.steps.review.gate, {
+        on_expiry: 'settle_default',
+        default_choice: 'approve',
+      }),
+  },
+  'retry.on_timeout: true needs idempotent: true': {
+    message: "'retry.on_timeout: true' requires 'idempotent: true'",
+    broken: [
+      [(d) => (d.steps.fetch.retry.on_timeout = true), ['/steps/fetch required idempotent']],
+      [
+        (d) => Object.assign(d.steps.fetch, { idempotent: false, retry: { on_timeout: true } }),
+        ['/steps/fetch/idempotent const'],
+      ],
+      [(d) => (d.steps.review.retry = { on_timeout: true }), ['/steps/review required idempotent']],
+      [(d) => (d.steps.check.retry = { on_timeout: true }), ['/steps/check required idempotent']],
+    ],
+    loads: (d) => Object.assign(d.steps.fetch, { idempotent: true, retry: { on_timeout: true } }),
+  },
+  'on_model_failure: default needs validation_exhaustion.default_output': {
+    message: "on_model_failure: 'default' requires 'validation_exhaustion.default_output'",
+    broken: [
+      [
+        (d) => (d.steps.review.on_model_failure = 'default'),
+        ['/steps/review/validation_exhaustion required default_output'],
+      ],
+      [
+        (d) => {
+          d.steps.review.on_model_failure = 'default';
+          delete d.steps.review.validation_exhaustion;
+        },
+        ['/steps/review required validation_exhaustion'],
+      ],
+    ],
+    loads: (d) =>
+      Object.assign(d.steps.review, {
+        on_model_failure: 'default',
+        validation_exhaustion: { threshold: 3, default_output: {} },
+        output_schema: { type: 'object' },
+      }),
+  },
+  'tools only without handler': {
+    message: "'tools' is only valid on execution: agent steps without 'handler' defined",
+    broken: [
+      [
+        (d) => {
+          Object.assign(d.steps.review, { tools: ['s:t'], handler: 'pick' });
+          d.mcp_servers = MCP;
+        },
+        ['/steps/review/handler false schema'],
+      ],
+    ],
+    loads: (d) => {
+      d.steps.review.tools = ['s:t'];
+      d.mcp_servers = MCP;
+    },
+  },
+  'tools needs input_schema': {
+    message: "'tools' requires 'input_schema' to be defined",
+    broken: [
+      [
+        (d) => {
+          d.steps.review.tools = ['s:t'];
+          delete d.steps.review.input_schema;
+          d.mcp_servers = MCP;
+        },
+        ['/steps/review dependentRequired input_schema'],
+      ],
+    ],
+    loads: (d) => {
+      d.steps.review.tools = ['s:t'];
+      d.mcp_servers = MCP;
+    },
+  },
+  'structured_output: strict needs output_schema or input_schema': {
+    message: "'structured_output: strict' is not eligible for this step's schema",
+    broken: [
+      [
+        (d) => {
+          d.steps.review.structured_output = 'strict';
+          delete d.steps.review.input_schema;
+        },
+        ['/steps/review required output_schema', '/steps/review required input_schema'],
+      ],
+    ],
+    loads: (d) =>
+      Object.assign(d.steps.review, { structured_output: 'strict', output_schema: CLOSED }),
+  },
+  'a default_output taken by default needs output_schema': {
+    message: "'validation_exhaustion.default_output' requires the step to declare 'output_schema'",
+    broken: [
+      [
+        (d) => (d.steps.review.validation_exhaustion = { mode: 'default', default_output: {} }),
+        ['/steps/review required output_schema'],
+      ],
+      [
+        (d) =>
+          Object.assign(d.steps.review, {
+            on_model_failure: 'default',
+            validation_exhaustion: { mode: 'fail', default_output: {} },
+          }),
+        ['/steps/review required output_schema'],
+      ],
+    ],
+    loads: (d) =>
+      Object.assign(d.steps.review, {
+        validation_exhaustion: { mode: 'default', default_output: {} },
+        output_schema: { type: 'object' },
+      }),
+  },
+  'validation_exhaustion.mode: default needs default_output': {
+    message: "'validation_exhaustion.mode: default' requires 'default_output'",
+    broken: [
+      [
+        (d) => (d.steps.review.validation_exhaustion = { mode: 'default' }),
+        ['/steps/review/validation_exhaustion required default_output'],
+      ],
+    ],
+    loads: (d) =>
+      Object.assign(d.steps.review, {
+        validation_exhaustion: { mode: 'default', default_output: {} },
+        output_schema: { type: 'object' },
+      }),
+  },
+  'remember on an auto step needs handler or uses_service': {
+    message: "'remember' needs a step that makes its own output",
+    broken: [
+      [
+        (d) =>
+          (d.steps.note = {
+            description: 'Note it.',
+            execution: 'auto',
+            depends_on: ['fetch'],
+            remember: { ...REMEMBERED },
+          }),
+        ['/steps/note required handler', '/steps/note required uses_service'],
+      ],
+    ],
+    loads: (d) =>
+      (d.steps.note = {
+        description: 'Note it.',
+        execution: 'auto',
+        depends_on: ['fetch'],
+        handler: 'keep',
+        remember: { ...REMEMBERED },
+      }),
+  },
+  'tool_timeout needs tools, a non-empty list': {
+    message: "'tool_timeout' requires 'tools' (a declared, non-empty list)",
+    broken: [
+      [(d) => (d.steps.review.tool_timeout = 5), ['/steps/review required tools']],
+      [(d) => (d.steps.fetch.tool_timeout = 5), ['/steps/fetch required tools']],
+      [
+        (d) => Object.assign(d.steps.review, { tools: [], tool_timeout: 5 }),
+        ['/steps/review/tools minItems'],
+      ],
+    ],
+    loads: (d) => {
+      Object.assign(d.steps.review, { tools: ['s:t'], tool_timeout: 5 });
+      d.mcp_servers = MCP;
+    },
+  },
+  'rate_limit.burst needs rate_limit.requests_per_second': {
+    message: "'rate_limit.burst' requires 'rate_limit.requests_per_second' to be set",
+    broken: [
+      [
+        (d) => delete d.services.svc.rate_limit.requests_per_second,
+        ['/services/svc/rate_limit dependentRequired requests_per_second'],
+      ],
+    ],
+    loads: () => {},
+  },
+  'trigger.result_map only with auth.mode: shared_secret': {
+    message: "trigger.result_map is allowed only with auth.mode 'shared_secret'",
+    broken: [
+      [
+        (d) => {
+          d.trigger.auth = { mode: 'none' };
+          d.trigger.result_map = { approved: 'context.resources.review.choice' };
+        },
+        ['/trigger/auth/mode const'],
+      ],
+    ],
+    loads: (d) => (d.trigger.result_map = { approved: 'context.resources.review.choice' }),
+  },
+  'a step with tools needs mcp_servers at the top': {
+    message: 'declares tools but the workflow defines no mcp_servers',
+    broken: [[(d) => (d.steps.review.tools = ['s:t']), ['/ required mcp_servers']]],
+    loads: (d) => {
+      d.steps.review.tools = ['s:t'];
+      d.mcp_servers = MCP;
+    },
+  },
+};
+
+// (e), D: beside each rule, the places where the loader loads (a warning at most) that a schema
+// stricter than the loader would refuse.
+const BESIDE: Record<string, (doc: Doc) => void> = {
+  'a gating trust without a gate, on an auto step': (d) =>
+    (d.steps.fetch.trust = 'human_confirmed'),
+  'a gating trust without a gate, on an agent step': (d) => {
+    delete d.steps.review.gate;
+    d.steps.review.trust = 'human_reviewed';
+  },
+  'trust: auto on a finalizer': (d) => (d.steps.close.trust = 'auto'),
+  'gate.on_expiry: abort without gate.timeout_seconds (the loader warns)': (d) =>
+    delete d.steps.review.gate.timeout_seconds,
+  'gate.default_choice without gate.on_expiry (the loader warns)': (d) =>
+    (d.steps.review.gate = { choices: ['approve', 'reject'], default_choice: 'approve' }),
+  'idempotent: true without retry.on_timeout': (d) => (d.steps.fetch.idempotent = true),
+  'idempotent: false without retry.on_timeout': (d) => (d.steps.fetch.idempotent = false),
+  'rate_limit.requests_per_second without burst': (d) => delete d.services.svc.rate_limit.burst,
+  'tools: [] with input_schema, no tool_timeout and no mcp_servers': (d) =>
+    (d.steps.review.tools = []),
+  'tools with input_schema, no handler, and mcp_servers': (d) => {
+    d.steps.review.tools = ['s:t'];
+    d.mcp_servers = MCP;
+  },
+  'max_tool_calls on an auto step without tools': (d) => (d.steps.fetch.max_tool_calls = 3),
+  'validation_exhaustion.default_output with mode: fail, no on_model_failure: default (the loader warns)':
+    (d) => (d.steps.review.validation_exhaustion = { mode: 'fail', default_output: {} }),
+  'remember on an auto step with handler': (d) =>
+    (d.steps.note = {
+      description: 'Note it.',
+      execution: 'auto',
+      depends_on: ['fetch'],
+      handler: 'keep',
+      remember: { ...REMEMBERED },
+    }),
+  'remember on an auto step with uses_service': (d) =>
+    (d.steps.note = {
+      description: 'Note it.',
+      execution: 'auto',
+      depends_on: ['fetch'],
+      uses_service: 'svc',
+      service_method: 'fetch',
+      remember: { ...REMEMBERED },
+    }),
+  // output_schema alone: the step's input_schema removed, so it is the one schema `strict` reads.
+  'structured_output: strict with an output_schema': (d) => {
+    delete d.steps.review.input_schema;
+    Object.assign(d.steps.review, { structured_output: 'strict', output_schema: CLOSED });
+  },
+  'a template reference carrying execution: agent and a junk key': (d) =>
+    Object.assign(d.steps.spelling, { execution: 'agent', junk: 1 }),
+  'a template reference carrying tools, and no mcp_servers at the top': (d) =>
+    (d.steps.spelling.tools = ['s:t']),
+  'trigger.result_map with auth.mode: shared_secret': (d) =>
+    (d.trigger.result_map = { approved: 'context.resources.review.choice' }),
+};
+
+// (g): the error shape for each wrong key or word, besides each rule broken (`RULES`).
+const SHAPES: Record<string, Case> = {
+  'an unknown key on a step': [
+    (d) => (d.steps.review.colour = 'red'),
+    ['/steps/review additionalProperties colour'],
+  ],
+  "a made-up word in a step's list": [
+    (d) => (d.steps.review.trace_validation_mode = 'loud'),
+    ['/steps/review/trace_validation_mode enum'],
+  ],
+  'a key the kind may not carry': [
+    (d) => (d.steps.fetch.agent_profile = 'x'),
+    ['/steps/fetch additionalProperties agent_profile'],
+  ],
+  "a kind's required key missing": [
+    (d) => delete d.steps.review.description,
+    ['/steps/review required description'],
+  ],
+  'an execution outside the list': [
+    (d) => (d.steps.review.execution = 'manual'),
+    ['/steps/review/execution enum'],
+  ],
+  'a step with neither execution nor use_template': [
+    (d) => delete d.steps.review.execution,
+    ['/steps/review required execution'],
+  ],
+  // Amendment 1: the expander drops every key beside use_template, and the loader loads it.
+  'a template reference carrying execution: manual': [
+    (d) => (d.steps.spelling.execution = 'manual'),
+    [],
+  ],
+};
+
 // (f): the docs' field tables the descriptions come from — the page, the heading the table sits
 // under (else any), the bold line right above it (else any) and its prose column — and where in the
 // file the table's keys sit (paths to `properties` maps; `*` is every entry of a list). A row key
 // `a.b` is key `b` inside key `a`.
-const STEPS = 'properties/steps/additionalProperties/oneOf/*/properties';
+// A step kind's keys sit under the `execution` chain, the template reference's under `then` (D).
+const VARIANTS = 'properties/steps/additionalProperties/else/allOf/*/then/properties';
+const STEPS = [VARIANTS, 'properties/steps/additionalProperties/then/properties'];
 const SERVICE = 'properties/services/additionalProperties/properties';
 const TEMPLATES = '## `templates`';
 const TABLES: {
@@ -287,13 +663,13 @@ const TABLES: {
     at: 'properties/workflow_context/additionalProperties/properties',
   },
   { page: 'step-fields.md', column: 'What it does', at: STEPS },
-  { page: 'retry-and-timeouts.md', column: 'What it does', at: `${STEPS}/retry/properties` },
-  { page: 'gates.md', column: 'What it does', at: `${STEPS}/gate/properties` },
+  { page: 'retry-and-timeouts.md', column: 'What it does', at: `${VARIANTS}/retry/properties` },
+  { page: 'gates.md', column: 'What it does', at: `${VARIANTS}/gate/properties` },
   {
     page: 'agent-step-controls.md',
     heading: '## `validation_exhaustion`',
     column: 'What it does',
-    at: `${STEPS}/validation_exhaustion/properties`,
+    at: `${VARIANTS}/validation_exhaustion/properties`,
   },
   {
     page: 'webhook-trigger.md',
@@ -522,6 +898,60 @@ describe('CP-3a-i B — the published schema of workflow.yaml', () => {
       loader: loader.verdict,
       schema: (compiled.errors ?? []).map((e) => `${e.instancePath} ${e.message}`),
     }).toEqual({ loader: 'loads', schema: ['/id must be string'] });
+  });
+
+  it("(d) each of the loader's 18 rules that tie one key to another: broken, both refuse; with its companion, both load", () => {
+    const wrong: string[] = [];
+    for (const [rule, { message, broken, loads }] of Object.entries(RULES)) {
+      broken.forEach(([change], i) => {
+        const doc = planted(change);
+        const loader = loaderText(doc);
+        const schema = schemaOn(doc);
+        if (!loader.includes(message) || schema.verdict !== 'invalid') {
+          wrong.push(`${rule} [${i}]: loader ${loader.slice(0, 160)} | schema ${schema.verdict}`);
+        }
+      });
+      const both = bothOn(planted(loads));
+      if (both.loader !== 'loads' || both.schema !== 'valid') {
+        wrong.push(
+          `${rule}, its companion present: loader ${both.loader}, schema ${both.schema} (${both.why})`,
+        );
+      }
+    }
+    // Red when the builder drops one of the rules (the schema then accepts what the loader refuses)
+    // or makes one stricter than the loader's (the schema then refuses the companion case); prints
+    // each, with the loader's words.
+    expect({ rules: Object.keys(RULES).length, wrong }).toEqual({ rules: 18, wrong: [] });
+  });
+
+  it('(e) beside each rule, where the loader loads (a warning at most), both accept', () => {
+    const notBoth = Object.entries(BESIDE)
+      .map(([name, change]) => [name, bothOn(planted(change))] as const)
+      .filter(([, r]) => r.loader !== 'loads' || r.schema !== 'valid')
+      .map(([name, r]) => `${name}: loader ${r.loader}, schema ${r.schema} (${r.why})`);
+    // Red when the builder makes a rule stricter than the loader's check: a gate required with a
+    // gating trust, a timeout with on_expiry, on_expiry with default_choice, a non-empty tools list
+    // always, tools with max_tool_calls, output_schema with any default_output, mcp_servers with an
+    // empty or dropped tools list; prints each place one of them refused.
+    expect(notBoth).toEqual([]);
+  });
+
+  it('(g) the error shape: each wrong key or word, and each broken rule, is named at its own place', () => {
+    const cases: [string, Case][] = [
+      ...Object.entries(SHAPES),
+      ...Object.entries(RULES).flatMap(([rule, { broken }]) =>
+        broken.map((c, i): [string, Case] => [`${rule} [${i}]`, c]),
+      ),
+    ];
+    const got = Object.fromEntries(
+      cases.map(([name, [change]]) => [name, errorsOn(planted(change))]),
+    );
+    const want = Object.fromEntries(cases.map(([name, [, errors]]) => [name, errors]));
+    // Red when the step kinds go back to a plain `oneOf` (an `execution` entry about a word that is
+    // fine), when the chain drops a kind (that kind's rules name nothing), or when the `execution`
+    // word list moves onto the step object (a template reference carrying `execution: manual`,
+    // which the loader loads, is refused); prints Ajv's entries for each case, wrappers dropped.
+    expect(got).toEqual(want);
   });
 
   it('(f) every property description is its docs row, word for word, and every row is carried', () => {
