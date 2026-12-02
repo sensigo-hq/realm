@@ -905,6 +905,23 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
             channel: 'agent',
           }),
       },
+      // Watcher W1: each attempt's start and finish. No definition is passed here, so the start is
+      // known only where the entry records request 0 (its own `request_start`, not the entry's).
+      started_at: {
+        surface: 'rendered',
+        probe: () => expect(money.attempts[0]!.started_at).toBe('t0'),
+      },
+      completed_at: {
+        surface: 'rendered',
+        probe: () => expect(money.attempts[0]!.completed_at).toBe('2026-01-01T00:00:01.000Z'),
+      },
+      started_at_absent: {
+        surface: 'rendered',
+        probe: () =>
+          expect(summary.steps!['tools_step']!.attempts[0]!.started_at_absent).toBe(
+            'step_kind_unknown',
+          ),
+      },
     } satisfies Record<keyof AttemptView, DisclosureRoute>;
 
     const STEP_VIEW = {

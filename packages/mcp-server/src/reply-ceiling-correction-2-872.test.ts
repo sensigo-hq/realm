@@ -318,7 +318,8 @@ describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every ear
     // (a) red when `payload` also marks next_actions (completed_steps is then floored first), the
     //     steps are cut, or next_actions keeps fewer than fit; (b) prints the size and the counts.
     // Verify-first: 62 + 88 on this in-memory server (the walk saw 61 + 89 through `realm mcp`,
-    // whose replies carry a few more characters — 872-WA-03); pinned as measured here.
+    // whose replies carry a few more characters — 872-WA-03); pinned as measured here. Watcher W1:
+    // 57 + 93 since each attempt carries its `completed_at` and `started_at_absent`, re-measured.
     expect({
       fits: size <= C,
       completed: [(json['completed_steps'] as unknown[]).length, json['completed_steps_more']],
@@ -327,7 +328,7 @@ describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every ear
     }).toEqual({
       fits: true,
       completed: [150, undefined],
-      actions: [62, 88],
+      actions: [57, 93],
       steps: [22, undefined, undefined],
     });
   }, 180_000);
