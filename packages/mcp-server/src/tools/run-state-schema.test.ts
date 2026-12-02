@@ -1159,9 +1159,22 @@ const ajvOf = (draft2020: boolean, options: object = {}): { compile(schema: obje
   const mod = sdkRequire(draft2020 ? 'ajv/dist/2020' : 'ajv') as { default: AjvClass };
   return new mod.default(options);
 };
-/** Validates `value` against `schema` with the SDK's validator; the errors when it fails. */
+/** Validates `value` against `schema` with the SDK's validator; the errors when it fails. One
+ *  compiled validator per schema text: the SDK compiles on every `getValidator`, and the two (e)(ii)
+ *  cells validate about twenty replies against four renderings each — some eighty compiles of this
+ *  schema, 10–15 s here and twice past the 30 s default under load (a local run and CI run
+ *  46897373010, 2026-12-02). `file()` and `wire()` return a fresh object each call, so the key is
+ *  the schema's text, not its identity. */
+type Validate = ReturnType<ReturnType<typeof sdkValidator>['getValidator']>;
+const validators = new Map<string, Validate>();
 function errorsOf(schema: Json, value: unknown): string | undefined {
-  const result = sdkValidator().getValidator(schema)(value);
+  const key = JSON.stringify(schema);
+  let validate = validators.get(key);
+  if (validate === undefined) {
+    validate = sdkValidator().getValidator(schema);
+    validators.set(key, validate);
+  }
+  const result = validate(value);
   return result.valid ? undefined : result.errorMessage;
 }
 /** The wire's rendering of the ok arm, exactly as `registerTool` renders an output schema. */
@@ -1622,89 +1635,97 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
     });
   });
 
-  it('(e)(ii) #2464: every planted reply validates as the wire carries it, also with an unknown word in every list and an unknown key in every object', () => {
-    const [ok] = arms();
-    const nodes = nodesByPath(ok!);
-    const words = new Set<string>();
-    const fields = new Set<string>();
-    const results = [...replies.ok].map(([label, reply]) => {
-      const odd = withUnknowns(reply, nodes);
-      odd.words.forEach((w) => words.add(w));
-      odd.fields.forEach((f) => fields.add(f));
-      return {
-        label,
-        okArm: errorsOf(ok!, reply) ?? 'valid',
-        file: errorsOf(file(), reply) ?? 'valid',
-        wire: errorsOf(wire(), reply) ?? 'valid',
-        withUnknowns: errorsOf(wire(), odd.reply) ?? errorsOf(file(), odd.reply) ?? 'valid',
-        keysPlanted: odd.keys > 0,
-      };
-    });
-    // (a) red when the tree refuses a real reply: a key required that a reply leaves out, a closed
-    //     list or object, a union of variants; (b) prints each reply's errors.
-    expect(results).toEqual(
-      [...replies.ok.keys()].map((label) => ({
-        label,
-        okArm: 'valid',
-        file: 'valid',
-        wire: 'valid',
-        withUnknowns: 'valid',
-        keysPlanted: true,
-      })),
-    );
-    // Reality pinned: every top-level key is carried by a planted reply, and every word path gets
-    // an unknown word but those no reply can carry (a reason each, above).
-    const carried = new Set([...replies.ok.values()].flatMap((r) => Object.keys(r)));
-    const top = Object.keys((ok!['properties'] as Json) ?? {});
-    const listed = [...nodes].filter(([, n]) => wordsOf(n).length > 0).map(([p]) => p);
-    const costView = inventory(ok!).fields.filter((f) =>
-      COST_VIEW.some((root) => f.startsWith(`${root}.`) || f.startsWith(`${root}[]`)),
-    );
-    expect({
-      notCarried: top.filter((k) => !carried.has(k)),
-      noUnknownWord: listed.filter((p) => !words.has(p)),
-      costViewNotReached: costView.filter((f) => !fields.has(f)),
-    }).toEqual({
-      notCarried: [],
-      noUnknownWord: NO_UNKNOWN_WORD,
-      costViewNotReached: NO_COST_FIELD,
-    });
-  });
+  it(
+    '(e)(ii) #2464: every planted reply validates as the wire carries it, also with an unknown word in every list and an unknown key in every object',
+    () => {
+      const [ok] = arms();
+      const nodes = nodesByPath(ok!);
+      const words = new Set<string>();
+      const fields = new Set<string>();
+      const results = [...replies.ok].map(([label, reply]) => {
+        const odd = withUnknowns(reply, nodes);
+        odd.words.forEach((w) => words.add(w));
+        odd.fields.forEach((f) => fields.add(f));
+        return {
+          label,
+          okArm: errorsOf(ok!, reply) ?? 'valid',
+          file: errorsOf(file(), reply) ?? 'valid',
+          wire: errorsOf(wire(), reply) ?? 'valid',
+          withUnknowns: errorsOf(wire(), odd.reply) ?? errorsOf(file(), odd.reply) ?? 'valid',
+          keysPlanted: odd.keys > 0,
+        };
+      });
+      // (a) red when the tree refuses a real reply: a key required that a reply leaves out, a closed
+      //     list or object, a union of variants; (b) prints each reply's errors.
+      expect(results).toEqual(
+        [...replies.ok.keys()].map((label) => ({
+          label,
+          okArm: 'valid',
+          file: 'valid',
+          wire: 'valid',
+          withUnknowns: 'valid',
+          keysPlanted: true,
+        })),
+      );
+      // Reality pinned: every top-level key is carried by a planted reply, and every word path gets
+      // an unknown word but those no reply can carry (a reason each, above).
+      const carried = new Set([...replies.ok.values()].flatMap((r) => Object.keys(r)));
+      const top = Object.keys((ok!['properties'] as Json) ?? {});
+      const listed = [...nodes].filter(([, n]) => wordsOf(n).length > 0).map(([p]) => p);
+      const costView = inventory(ok!).fields.filter((f) =>
+        COST_VIEW.some((root) => f.startsWith(`${root}.`) || f.startsWith(`${root}[]`)),
+      );
+      expect({
+        notCarried: top.filter((k) => !carried.has(k)),
+        noUnknownWord: listed.filter((p) => !words.has(p)),
+        costViewNotReached: costView.filter((f) => !fields.has(f)),
+      }).toEqual({
+        notCarried: [],
+        noUnknownWord: NO_UNKNOWN_WORD,
+        costViewNotReached: NO_COST_FIELD,
+      });
+    },
+    BUDGET,
+  );
 
-  it('(e)(ii) #2464: every planted reply validates when the door withholds values (a leaf of steps arrives as its shape)', () => {
-    const [ok] = arms();
-    const rendered = runStateSchemaFile();
-    // (a) red when a number or true/false inside `steps` is described with no string beside it, or
-    //     (d2c) a gate's per-choice messages admit no sentence in place of the map — in the committed
-    //     file or in the module's own rendering; (b) prints each reply's errors.
-    expect(
-      [...replies.withheld].map(([label, reply]) => ({
-        label,
-        file: errorsOf(file(), reply) ?? 'valid',
-        okArm: errorsOf(ok!, reply) ?? 'valid',
-        module: errorsOf(rendered, reply) ?? 'valid',
-      })),
-    ).toEqual(
-      [...replies.withheld.keys()].map((label) => ({
-        label,
-        file: 'valid',
-        okArm: 'valid',
-        module: 'valid',
-      })),
-    );
-    // The set did withhold: the rich run's steps were shown as their shape, and the gate's messages
-    // as the door's two sentences.
-    expect((replies.withheld.get('rich')!['disclosure'] as Json)['values']).toBe('withheld');
-    const messages = (label: string) =>
-      (replies.withheld.get(label)!['pending_gate'] as Json)['resolution_messages'];
-    expect([
-      messages('waiting, with messages'),
-      messages('waiting, with messages, declared values changed'),
-    ]).toEqual([
-      'withheld (declared values could not be read)',
-      'withheld (declared values changed)',
-    ]);
-  });
+  it(
+    '(e)(ii) #2464: every planted reply validates when the door withholds values (a leaf of steps arrives as its shape)',
+    () => {
+      const [ok] = arms();
+      const rendered = runStateSchemaFile();
+      // (a) red when a number or true/false inside `steps` is described with no string beside it, or
+      //     (d2c) a gate's per-choice messages admit no sentence in place of the map — in the committed
+      //     file or in the module's own rendering; (b) prints each reply's errors.
+      expect(
+        [...replies.withheld].map(([label, reply]) => ({
+          label,
+          file: errorsOf(file(), reply) ?? 'valid',
+          okArm: errorsOf(ok!, reply) ?? 'valid',
+          module: errorsOf(rendered, reply) ?? 'valid',
+        })),
+      ).toEqual(
+        [...replies.withheld.keys()].map((label) => ({
+          label,
+          file: 'valid',
+          okArm: 'valid',
+          module: 'valid',
+        })),
+      );
+      // The set did withhold: the rich run's steps were shown as their shape, and the gate's messages
+      // as the door's two sentences.
+      expect((replies.withheld.get('rich')!['disclosure'] as Json)['values']).toBe('withheld');
+      const messages = (label: string) =>
+        (replies.withheld.get(label)!['pending_gate'] as Json)['resolution_messages'];
+      expect([
+        messages('waiting, with messages'),
+        messages('waiting, with messages, declared values changed'),
+      ]).toEqual([
+        'withheld (declared values could not be read)',
+        'withheld (declared values changed)',
+      ]);
+    },
+    BUDGET,
+  );
 
   it('(e)(iv) d2c: wherever the door writes a string when it withholds values, the schema admits one — every row of both tables that is not a fact', () => {
     const [ok, refusal] = runStateSchemaFile()['anyOf'] as Json[];

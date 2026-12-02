@@ -25,3 +25,8 @@ docs/reference/library/*.md
 # with the generator's output byte for byte, so formatting them would make that cell red.
 docs/reference/mcp/run-state.schema.json
 docs/reference/mcp/run-state.added-after.json
+
+# CP-3a-i: workflow.yaml's published schema, written by scripts/generate-workflow-schema.mjs
+# (`npm run docs:schema`). A cell compares the committed file with the generator's output byte for
+# byte, so formatting it would make that cell red.
+docs/reference/workflow/workflow.schema.json
