@@ -958,20 +958,20 @@ function textAt(value: unknown, key: string): string | null {
   }
 }
 
-/**
- * Gap 2, unit (i-b): the kind of a failed send, by core's `classifyModelFailure`, from the values
- * the error carries: its class and status, the provider's error type (both SDKs set `type`;
- * Anthropic's body also carries it) and code (OpenAI's `code`), the `x-should-retry` header as
- * given, and a workspace refusal. Every send is phase `model_request`. TOTAL: a value Realm did not
- * create cannot out-throw the failure being classified.
- */
 /** Watcher W1b: a try's send time, from the computer's clock, as a request's `request_start` is. */
 function trySendTime(): string {
   return new Date().toISOString();
 }
 
-/** One failed try's entry. Watcher W1b: `sentAt`, when the retry loop gives it, is when it was sent
- *  (the callers that read only its `kind` give none, and nothing they build is recorded). */
+/**
+ * Gap 2, unit (i-b): the kind of a failed send, by core's `classifyModelFailure`, from the values
+ * the error carries: its class and status, the provider's error type (both SDKs set `type`;
+ * Anthropic's body also carries it) and code (OpenAI's `code`), the `x-should-retry` header as
+ * given, and a workspace refusal. Every send is phase `model_request`. TOTAL: a value Realm did not
+ * create cannot out-throw the failure being classified. Watcher W1b: `sentAt`, when the retry loop
+ * gives it, is when the try was sent (the callers that read only its `kind` give none, and nothing
+ * they build is recorded).
+ */
 function attemptOf(
   err: unknown,
   request: number,
