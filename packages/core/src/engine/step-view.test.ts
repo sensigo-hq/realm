@@ -1689,7 +1689,8 @@ describe('composeStepViews — watcher W1: each attempt carries when it started 
         T(41),
         withRequests([req({ request_start: T(10) }, 0)], { model_attempts: { request: 1 } }),
       ),
-      // a re-send after a refusal is a new call with its own later start; its try carries `then`
+      // an entry written before watcher W1b: request 0 re-sent after a refusal, its try carrying
+      // `then` and no `sent_at`, so its record may carry the re-send's later start
       'g: request 0 sent again after a refusal (`then: gateway`)': entry(
         'draft',
         T(40),
@@ -1845,9 +1846,10 @@ describe('composeStepViews — watcher W1: each attempt carries when it started 
 
   it("W1b Behaviour 6: a send time not in request_start's shape is read as absent; one with an offset is compared as an instant", () => {
     // (a) red when the earliest is chosen by text (row a then shows 09:00Z, which sorts first as
-    //     text but is an hour later); when a try's `sent_at` is not checked (rows b, c then show a
-    //     bad text); or when the record's start is not checked (row d then shows `x`); (b) prints
-    //     each row.
+    //     text but is an hour later); when a try's `sent_at` is not shape-checked (row c then
+    //     shows '2026-11-27 09:00:05Z', which Date.parse reads as earlier than T(30)); or when the
+    //     record's `request_start` is not shape-checked (row d then shows '2026-11-27 09:00:05Z'
+    //     instead of `unreadable`); (b) prints each row.
     const at = (sent_at: unknown, record?: unknown) =>
       timesOf(
         [
@@ -1866,8 +1868,8 @@ describe('composeStepViews — watcher W1: each attempt carries when it started 
     expect({
       a: at('2026-12-02T10:00:00+02:00', '2026-12-02T09:00:00.000Z'),
       b: at('x'),
-      c: at('2026-13-02T10:00:00Z', T(30)),
-      d: at(undefined, 'x'),
+      c: at('2026-11-27 09:00:05Z', T(30)),
+      d: at(undefined, '2026-11-27 09:00:05Z'),
     }).toStrictEqual({
       a: [{ started_at: '2026-12-02T10:00:00+02:00', completed_at: T(41) }],
       b: [{ completed_at: T(41), started_at_absent: 'start_not_recorded' }],

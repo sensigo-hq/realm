@@ -846,6 +846,8 @@ export interface UsageRecord {
   request_index: number;
   /**
    * ISO, when this request was first sent: a re-send after a refusal keeps the first send's time.
+   * A record written by Realm 0.50.0 or earlier, on a step with tools or OpenAI's strict output,
+   * may carry the re-send's start.
    */
   request_start: string;
   /** The WHOLE prompt this request billed (engine semantics — see the interface doc above). */

@@ -343,10 +343,11 @@ export type CostUnrecordedCause = (typeof COST_UNRECORDED_CAUSES)[number];
 
 /**
  * Watcher W1: why an attempt has no `started_at`. `start_not_recorded`: an agent step whose first
- * model request's first send Realm has no record of (an outside agent's answer, a default answer, a
- * request that failed before it returned, or one whose tries Realm did not time);
- * `step_kind_unknown`: no definition is passed, or it does not name the step; `unreadable`: the
- * time the rule names is not text.
+ * model request's first send Realm has no time for (an outside agent's answer, a default answer, a
+ * first request that got no answer with none of its tries timed, failed tries that are not a list,
+ * or a re-send of the first request with no send time); `step_kind_unknown`: no definition is
+ * passed, or it does not name the step; `unreadable`: the time the rule names is not text, or a
+ * model request's time is not in Realm's shape.
  */
 export const STARTED_AT_ABSENT_CAUSES = [
   'start_not_recorded',
@@ -364,10 +365,11 @@ export interface AttemptView {
   /** The entry's `status`, verbatim when a string, else `'unknown'`. */
   status: string;
   /**
-   * When the attempt started: its first model request's `request_start`, when the entry records
-   * that request or the earliest timed try of it; else, for a step Realm runs itself (`auto`,
-   * `guard`, `finalizer`), the entry's `started_at`. Absent when neither applies or the time is not
-   * text (see `started_at_absent`).
+   * When the attempt started: the earliest of its first model request's `request_start` and the
+   * `sent_at` of that request's timed tries, when the entry records either, its failed tries (if
+   * any) are a list, and no re-send of that request lacks a send time; else, for a step Realm runs
+   * itself (`auto`, `guard`, `finalizer`), the entry's `started_at`. Absent when neither applies or
+   * the time is not readable (see `started_at_absent`).
    */
   started_at?: string;
   /**

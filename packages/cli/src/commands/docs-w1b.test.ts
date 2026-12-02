@@ -34,7 +34,7 @@ describe('watcher W1b — the words (acceptance 8)', () => {
       check(
         'packages/core/src/types/run-record.ts',
         [
-          "ISO, when this request was first sent: a re-send after a refusal keeps the first send's time.",
+          "ISO, when this request was first sent: a re-send after a refusal keeps the first send's time. A record written by Realm 0.50.0 or earlier, on a step with tools or OpenAI's strict output, may carry the re-send's start.",
           "Numbers, closed words, `null` and the try's send time only: never a text, never usage",
           "When this try was sent: an ISO time in the shape `request_start` is kept in, from the computer's clock.",
         ],
@@ -71,12 +71,14 @@ describe('watcher W1b — the words (acceptance 8)', () => {
       check(
         'packages/core/src/engine/step-view.ts',
         [
-          'a request that failed before it returned, or one whose tries Realm did not time);',
-          "its first model request's `request_start`, when the entry records that request or the earliest timed try of it;",
+          "an agent step whose first model request's first send Realm has no time for (an outside agent's answer, a default answer, a first request that got no answer with none of its tries timed, failed tries that are not a list, or a re-send of the first request with no send time); `step_kind_unknown`: no definition is passed, or it does not name the step; `unreadable`: the time the rule names is not text, or a model request's time is not in Realm's shape.",
+          "When the attempt started: the earliest of its first model request's `request_start` and the `sent_at` of that request's timed tries, when the entry records either, its failed tries (if any) are a list, and no re-send of that request lacks a send time; else, for a step Realm runs itself (`auto`, `guard`, `finalizer`), the entry's `started_at`. Absent when neither applies or the time is not readable (see `started_at_absent`).",
         ],
         [
           'or one sent again after a refusal);',
           'when the entry records that request and no re-send of it',
+          'or one whose tries Realm did not time);',
+          'when the entry records that request or the earliest timed try of it;',
         ],
       ),
     ).toEqual(CLEAN);
