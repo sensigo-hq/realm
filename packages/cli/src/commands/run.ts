@@ -61,6 +61,7 @@ import {
 } from '../lib/holder-render.js';
 import { IN_FLIGHT_WATCH_MS } from '../agent/run-agent.js';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
+import { rememberedNothingLines } from '../lib/remembered-lines.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import type {
   WorkflowDefinition,
@@ -909,6 +910,13 @@ export const runCommand = new Command('run')
         runSnap = next;
         ({ record: run, at: runAt } = next);
       };
+      // Gap 3, unit 1b-ii: the line for each entry new since this read that remembered nothing,
+      // printed on the stream of the `✓` lines once the call that wrote it has said its lines — at
+      // the head of the next pass, and before the last lines.
+      const rememberedNothing = rememberedNothingLines(definition, run);
+      const sayRememberedNothing = (): void => {
+        for (const line of rememberedNothing(run)) console.log(`  ${line}\n`);
+      };
       // #625 A1b-2 (the owner's one-note rule): "have I already printed how this run ended?" — set by
       // every line this command prints that says it (the `✗` line of the step that ended the run, an
       // answer's guard-ending lines, the ⏰ line of the timer whose write ended it, an answer's refusal
@@ -931,6 +939,7 @@ export const runCommand = new Command('run')
 
       try {
         while (!run.terminal_state) {
+          sayRememberedNothing();
           // Handle open gate
           if (run.pending_gate !== undefined) {
             const g = run.pending_gate;
@@ -1577,6 +1586,7 @@ export const runCommand = new Command('run')
       // above — so `run.terminal_state` is always true at this point.
       // decision C211 (walk c14 W3-4's class): cleanup steps the ending left pending — the command
       // that runs them, under the last line.
+      sayRememberedNothing();
       const cleanup = pendingCleanupLine(run, runAt);
       if (deriveRunPhase(run) === 'completed') {
         console.log(`Run complete. Phase: ${writerCtx().word(run.run_phase, RUN_PHASE_WORDS)}`);

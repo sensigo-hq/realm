@@ -23,7 +23,14 @@ import {
   type RunRecord,
 } from '../types/run-record.js';
 import { normalizeCacheAuto } from '../economics/cache-lifetime.js';
-import type { ExecutionMode, WorkflowDefinition } from '../types/workflow-definition.js';
+import {
+  isGateTrust,
+  type ExecutionMode,
+  type RememberConfig,
+  type WorkflowDefinition,
+} from '../types/workflow-definition.js';
+import { isRememberBlock } from '../workflow/remember-block.js';
+import { rememberedNothingSentence } from './remember-words.js';
 import {
   counter,
   priceRequest,
@@ -353,6 +360,46 @@ export const STARTED_AT_ABSENT_CAUSES = [
 ] as const;
 export type StartedAtAbsentCause = (typeof STARTED_AT_ABSENT_CAUSES)[number];
 
+/**
+ * Gap 3, unit 1b-ii: why an attempt or an answer that is due a `remember:` stamp shows none
+ * (`remembered_absent`), worked out when the run is read. `settled_by_expiry`: its question expired
+ * and took its default; `not_recorded`: its entry was written without one (an older Realm ran the
+ * file, or the stamp was not written); `unreadable`: what it carries is not a stamp this Realm can
+ * read.
+ */
+export const REMEMBERED_ABSENT_CAUSES = [
+  'settled_by_expiry',
+  'not_recorded',
+  'unreadable',
+] as const;
+/** One of the words in `REMEMBERED_ABSENT_CAUSES`. */
+export type RememberedAbsentCause = (typeof REMEMBERED_ABSENT_CAUSES)[number];
+
+/**
+ * Gap 3, unit 1b-ii: what a step remembered, as a view shows its entry's stamp: the memory's name,
+ * each key part as text, and when it expires. The value it kept is in the run's export, not here;
+ * an answer's choice is on the answer view.
+ */
+export interface RememberedItemView {
+  as: string;
+  key: Record<string, string>;
+  expires_at: string;
+}
+
+/** Gap 3, unit 1b-ii: why a step remembered nothing, as its entry's stamp records it. */
+export interface NotRememberedView {
+  as: string;
+  /**
+   * One of `NOT_REMEMBERED_REASONS`, or a word a later Realm writes: stored word for word, never
+   * checked against the list.
+   */
+  not_remembered: string;
+  key_name?: string;
+}
+
+/** Gap 3, unit 1b-ii: an entry's `remember:` stamp as a view shows it. */
+export type RememberedView = RememberedItemView | NotRememberedView;
+
 export interface AttemptView {
   /**
    * 1-based position among the step's EXECUTION entries (gate_response entries, and since #729 CW-5b
@@ -386,6 +433,16 @@ export interface AttemptView {
    * `name_unreadable` when what it carries is not a readable name with its source.
    */
   driven_by: Attributed | ActorAbsent;
+  /**
+   * Gap 3, unit 1b-ii: on a successful attempt of an ungated step with `remember:`, what it
+   * remembered, or why it remembered nothing, from its entry's stamp.
+   */
+  remembered?: RememberedView;
+  /**
+   * Gap 3, unit 1b-ii: why such an attempt shows no `remembered`: `not_recorded` or `unreadable`
+   * (`REMEMBERED_ABSENT_CAUSES`).
+   */
+  remembered_absent?: RememberedAbsentCause;
 }
 
 /**
@@ -413,6 +470,16 @@ export interface AnswerView {
   /** #603 A3a/A3b: how the answer's sender was let through, as recorded; else why there is none. */
   admitted_by?: AdmittedBy;
   admitted_by_absent?: AdmittedByAbsentCause;
+  /**
+   * Gap 3, unit 1b-ii: on the answer of a gated step with `remember:`, what it remembered, or why it
+   * remembered nothing, from its entry's stamp.
+   */
+  remembered?: RememberedView;
+  /**
+   * Gap 3, unit 1b-ii: why such an answer shows no `remembered`: `settled_by_expiry`,
+   * `not_recorded` or `unreadable` (`REMEMBERED_ABSENT_CAUSES`).
+   */
+  remembered_absent?: RememberedAbsentCause;
 }
 
 /** #603 A3b: the five `admitted_by` values a record can hold (compile-forced complete). */
@@ -1040,6 +1107,152 @@ function attemptTimes(
 }
 
 /**
+ * True when an evidence entry is one of its step's ATTEMPTS: an execution entry (no `kind`, or
+ * `execution`) that is not a reclaim's audit entry (`output_summary.reclaimed`, #729 CW-5b).
+ */
+function isAttemptEntry(entry: Record<string, unknown>): boolean {
+  const kind = entry['kind'];
+  if (kind !== undefined && kind !== 'execution') return false;
+  const output = entry['output_summary'];
+  return !(
+    typeof output === 'object' &&
+    output !== null &&
+    (output as Record<string, unknown>)['reclaimed'] === true
+  );
+}
+
+/** A plain object (not `null`, not an array), or `undefined`. */
+function plainObject(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** The fields only a remembered item carries, and those only a not-remembered stamp carries. */
+const ITEM_FIELDS = ['key', 'value', 'choice', 'expires_at'] as const;
+const NOT_REMEMBERED_FIELDS = ['not_remembered', 'key_name'] as const;
+
+/**
+ * Gap 3, unit 1b-ii: an entry's stored `remembered` as a view shows it, or `undefined` when it is not
+ * a stamp this Realm can read: not an object; neither kind or both kinds' fields; a field of the
+ * wrong type; a key with no part (the block always has one). A field this Realm does not know is
+ * left out. The value and the choice are checked, never copied.
+ */
+function readRememberedStamp(raw: unknown): RememberedView | undefined {
+  const stamp = plainObject(raw);
+  if (stamp === undefined || typeof stamp['as'] !== 'string') return undefined;
+  const has = (field: string): boolean => stamp[field] !== undefined;
+  const item = ITEM_FIELDS.some(has);
+  if (item === NOT_REMEMBERED_FIELDS.some(has)) return undefined;
+  const as = stamp['as'];
+  if (!item) {
+    const reason = stamp['not_remembered'];
+    const keyName = stamp['key_name'];
+    if (typeof reason !== 'string') return undefined;
+    if (keyName !== undefined && typeof keyName !== 'string') return undefined;
+    return { as, not_remembered: reason, ...(keyName !== undefined ? { key_name: keyName } : {}) };
+  }
+  const key = plainObject(stamp['key']);
+  const expiresAt = stamp['expires_at'];
+  if (key === undefined || typeof expiresAt !== 'string') return undefined;
+  const parts = Object.entries(key);
+  if (parts.length === 0 || parts.some(([, text]) => typeof text !== 'string')) return undefined;
+  if (stamp['value'] !== undefined && plainObject(stamp['value']) === undefined) return undefined;
+  if (stamp['choice'] !== undefined && typeof stamp['choice'] !== 'string') return undefined;
+  return { as, key: Object.fromEntries(parts) as Record<string, string>, expires_at: expiresAt };
+}
+
+/**
+ * Gap 3, unit 1b-ii: the `remember:` block of `stepId` when its definition declares one the stamp
+ * reads (`isRememberBlock`): a stamp is due only then.
+ */
+function declaredRememberBlock(
+  definition: Pick<WorkflowDefinition, 'steps'> | undefined,
+  stepId: string,
+): RememberConfig | undefined {
+  const steps: unknown = definition?.steps;
+  if (typeof steps !== 'object' || steps === null || !Object.hasOwn(steps, stepId))
+    return undefined;
+  const block = (steps as WorkflowDefinition['steps'])[stepId]?.remember;
+  return isRememberBlock(block) ? block : undefined;
+}
+
+/**
+ * Gap 3, unit 1b-ii: the memory name `stepId`'s definition declares (`remember.as`), when it declares
+ * a block the stamp reads: what a surface names for an entry with no stamp.
+ */
+export function declaredRememberAs(
+  definition: Pick<WorkflowDefinition, 'steps'> | undefined,
+  stepId: string,
+): string | undefined {
+  return declaredRememberBlock(definition, stepId)?.as;
+}
+
+/** Gap 3, unit 1b-ii: what a view says about an entry's `remember:`. */
+export type RememberedFacts =
+  { remembered: RememberedView } | { remembered_absent: RememberedAbsentCause };
+
+/**
+ * Gap 3, unit 1b-ii: the ONE reader of an entry's `remembered`, for every view and line. An attempt
+ * or an answer that carries one: what it says, or `unreadable` — whatever the definition says. With
+ * the definition, a step that declares `remember:` and an entry that carries none: a successful
+ * attempt of an ungated step is `not_recorded`; an answer the gate's expiry wrote (it carries
+ * `resolution`) is `settled_by_expiry`, any other answer `not_recorded`. `undefined` for everything
+ * else: a gated step's attempt (its answer carries the stamp), a failed attempt, a step without
+ * `remember:`, an entry that is not an attempt or an answer, and an entry with no stamp when no
+ * definition is passed. Total.
+ */
+export function rememberedFactsOf(
+  entry: unknown,
+  definition?: Pick<WorkflowDefinition, 'steps'>,
+): RememberedFacts | undefined {
+  const e = plainObject(entry);
+  if (e === undefined) return undefined;
+  const answer = isAnswerEntry(e);
+  if (!answer && !isAttemptEntry(e)) return undefined;
+  if (e['remembered'] !== undefined) {
+    const view = readRememberedStamp(e['remembered']);
+    return view !== undefined ? { remembered: view } : { remembered_absent: 'unreadable' };
+  }
+  const stepId = e['step_id'];
+  if (typeof stepId !== 'string' || declaredRememberBlock(definition, stepId) === undefined) {
+    return undefined;
+  }
+  if (answer) {
+    return {
+      remembered_absent: e['resolution'] !== undefined ? 'settled_by_expiry' : 'not_recorded',
+    };
+  }
+  if (e['status'] !== 'success' || isGateTrust(definition!.steps[stepId]!.trust)) return undefined;
+  return { remembered_absent: 'not_recorded' };
+}
+
+/**
+ * Gap 3, unit 1b-ii: the line a driver prints for one entry of a step whose definition declares
+ * `remember:` when the entry remembered nothing — a `not_remembered` stamp, or no stamp where one is
+ * due (Words 3); `undefined` for anything else. `quote` renders the stored words. Total.
+ */
+export function rememberedNothingLineOf(
+  entry: unknown,
+  definition: Pick<WorkflowDefinition, 'steps'>,
+  quote?: (word: string) => string,
+): string | undefined {
+  const facts = rememberedFactsOf(entry, definition);
+  const stepId = plainObject(entry)?.['step_id'];
+  if (facts === undefined || typeof stepId !== 'string') return undefined;
+  const as = declaredRememberAs(definition, stepId);
+  if (as === undefined) return undefined;
+  if ('remembered' in facts) {
+    const stamp = facts.remembered;
+    return 'not_remembered' in stamp
+      ? rememberedNothingSentence(stepId, stamp.as, stamp, quote)
+      : undefined;
+  }
+  const cause = facts.remembered_absent;
+  return cause === 'unreadable' ? undefined : rememberedNothingSentence(stepId, as, cause, quote);
+}
+
+/**
  * One `StepView` per `step_id` that has at least one EXECUTION entry (rule 3) — or at least one
  * ANSWER (issue #625): a `gate_response` entry is never an attempt, but it is a fact the step's view
  * must carry, so it creates the step's view with `attempts: []` when no execution entry exists. A
@@ -1072,20 +1285,16 @@ export function composeStepViews(
       // execution entry; the abort expiry's entry is not an answer and adds nothing.
       if (!isAnswerEntry(entry)) continue;
       const answerStep = (result[stepId] ??= { attempts: [] });
-      (answerStep.answers ??= []).push(composeAnswerView(entry));
+      (answerStep.answers ??= []).push({
+        ...composeAnswerView(entry),
+        ...rememberedFactsOf(entry, deps?.definition),
+      });
       continue;
     }
-    const isExecution = kind === undefined || kind === 'execution';
-    if (!isExecution) continue; // any other kind — never an attempt.
-    // #729 CW-5b: a reclaim's audit entry (a person's reclaim, or an automatic take-back) records
-    // that a claim was removed, not an attempt: out of the step's attempts and its cost count.
-    const output = entry['output_summary'];
-    if (
-      typeof output === 'object' &&
-      output !== null &&
-      (output as Record<string, unknown>)['reclaimed'] === true
-    )
-      continue;
+    // Any other kind is never an attempt. #729 CW-5b: nor is a reclaim's audit entry (a person's
+    // reclaim, or an automatic take-back): it records that a claim was removed, not an attempt, so
+    // it is out of the step's attempts and its cost count.
+    if (!isAttemptEntry(entry)) continue;
 
     const view = (result[stepId] ??= { attempts: [] });
     const statusRaw = entry['status'];
@@ -1127,6 +1336,8 @@ export function composeStepViews(
         // Otherwise: a handler step. Nothing was ever going to be recorded — no annotation at all.
       }
     }
+    // Gap 3, unit 1b-ii: what the attempt remembered, or why not, through the one reader.
+    Object.assign(attempt, rememberedFactsOf(entry, deps?.definition));
     view.attempts.push(attempt);
   }
   // issue #600 caching PR P: the money across each step's attempts, when a price source was given.

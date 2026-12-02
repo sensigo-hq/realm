@@ -36,6 +36,8 @@ import {
   formatInstantWords,
   getWorkflowForRun,
   composeStepViews,
+  declaredRememberAs,
+  rememberedNothingWords,
   composeFailures,
   composeFailureOfEntry,
   lastFailedEntries,
@@ -109,6 +111,8 @@ import type {
   CacheMissCause,
   CostUnrecordedCause,
   AttemptView,
+  RememberedAbsentCause,
+  RememberedView,
   CacheRequestedEntry,
   Money,
   MoneySource,
@@ -551,6 +555,35 @@ function noTimeLimitWords(cause: string): string {
     default:
       return `no time limit: the cause '${warnLine(cause)}' is not one Realm knows`;
   }
+}
+
+/**
+ * Gap 3, unit 1b-ii (Words 2): what an attempt or an answer remembered, or why it remembered nothing,
+ * from its view (core's one reader of the stamp). A key's text goes through `formatSummary`
+ * (escaped, masked, cut); every stored word through `warnLine`, since an imported record is not
+ * checked strictly. `undefined` when the view says nothing about it.
+ */
+function rememberedLine(
+  view: { remembered?: RememberedView; remembered_absent?: RememberedAbsentCause },
+  stepId: string,
+  definition: WorkflowDefinition | undefined,
+): string | undefined {
+  const stamp = view.remembered;
+  if (stamp !== undefined && 'not_remembered' in stamp) {
+    return `Remembered nothing in '${warnLine(stamp.as)}': ${rememberedNothingWords(stamp, warnLine)}.`;
+  }
+  if (stamp !== undefined) {
+    const parts = Object.entries(stamp.key).map(
+      ([name, text]) => `${warnLine(name)} ${formatSummary(text)}`,
+    );
+    return `Remembered: '${warnLine(stamp.as)}' for ${parts.join(', ')}, kept until ${warnLine(stamp.expires_at)}`;
+  }
+  const cause = view.remembered_absent;
+  if (cause === undefined) return undefined;
+  if (cause === 'unreadable') return 'Remembered: its record could not be read.';
+  // An absence that is not `unreadable` is derived only for a step that declares `remember:`.
+  const as = declaredRememberAs(definition, stepId) ?? '';
+  return `Remembered nothing in '${warnLine(as)}': ${rememberedNothingWords(cause, warnLine)}.`;
 }
 
 /** #729 PR-3 (D3/08 S2): escape → pass → cut, with a dimmed `…` (`escapePassCut`). Correction 3
@@ -2260,6 +2293,9 @@ export async function inspectRun(
       if (lastSource !== undefined) lines.push(`     ${lastSource}`);
       // issue #760: a handler's warning, whole — a sentence the operator reads in full, never cut.
       if (lastSnap.warn !== undefined) lines.push(`     Warn: ${warnLine(lastSnap.warn)}`);
+      // Gap 3, unit 1b-ii: what the last attempt remembered, or why not.
+      const lastRemembered = rememberedLine(attempts[totalAttempts - 1] ?? {}, stepId, definition);
+      if (lastRemembered !== undefined) lines.push(`     ${lastRemembered}`);
       if (traceSnap.trace !== undefined) {
         lines.push(`     Trace:  ${traceSnap.trace.length} entries (not hashed).`);
         if (traceSnap.trace_summary?.truncated) {
@@ -2376,6 +2412,9 @@ export async function inspectRun(
         if (source !== undefined) lines.push(`     ${source}`);
         // issue #760: a handler's warning, whole — a sentence the operator reads in full, never cut.
         if (snap.warn !== undefined) lines.push(`     Warn: ${warnLine(snap.warn)}`);
+        // Gap 3, unit 1b-ii: what the attempt remembered, or why not.
+        const remembered = rememberedLine(attempts[0] ?? {}, stepId, definition);
+        if (remembered !== undefined) lines.push(`     ${remembered}`);
         if (snap.trace !== undefined) {
           lines.push(`     Trace:  ${snap.trace.length} entries (not hashed).`);
           if (snap.trace_summary?.truncated) {
@@ -2452,6 +2491,9 @@ export async function inspectRun(
       lines.push(
         `     ${renderAnswerLine(answer, answerArrivalOf(answerEntries[i]), writerCtx())}`,
       );
+      // Gap 3, unit 1b-ii: what the answer remembered, or why not (a gated step's stamp is here).
+      const remembered = rememberedLine(answer, stepId, definition);
+      if (remembered !== undefined) lines.push(`     ${remembered}`);
     });
   });
 
