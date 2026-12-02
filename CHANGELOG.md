@@ -22,6 +22,8 @@ All notable changes to this project are documented here.
 
 **7. `retry` on an agent step now takes effect under `realm agent` and `realm listen`.** A step that declares it is tried up to `max_attempts` times per model request (once when `max_attempts` is absent) on a failure another try can fix (a 408, 409, 429 or 5xx, a timeout or a lost connection), in place of the model client's own up to 3 tries. Between tries it waits as its block says, or as long as the provider asks within the step's time limit; when the provider asks for longer, the drive stops at once and the run stays open, as after any failed model call. A strict request answered "503 grammar compilation unavailable" is sent without strict after one try, where the model client tried it up to 3 times with strict first. A step without `retry` is unchanged. To keep today's count, write `max_attempts: 3`; to keep today's behaviour exactly, remove the block. For one release, `realm workflow validate` names each agent step whose `retry` asks for fewer than 3 tries.
 
+**8. A value whose type is not the one its reference page gives it (`id: 5`, `idempotent: "yes"`), a tool server without `command` or with a `transport` other than `stdio`, now gets a warning that names the line and the release that will refuse it, 0.52.0.** Write the documented type — quote a number meant as text (`id: "5"`).
+
 ### Added
 
 - **An agent step can fail when its model request fails, so the workflow's failure route runs.** `on_model_failure: fail` on an agent step that `realm agent` or `realm listen` drives fails the step when its model request fails for good (`STEP_RETRY_EXHAUSTED` or `MODEL_REQUEST_FAILED`, with `$settlement.<step>.failure_kind`). The step's error entry keeps the failure's message, the requests' texts, the tries and their cost. A failure that needs a fix first, or one Realm cannot place, leaves the run open as before. Without the key nothing changes. `StepDefinition` gains `on_model_failure`.
@@ -105,6 +107,7 @@ All notable changes to this project are documented here.
 - **The kept-surface list gains the `realm serve key` commands.** New: `realm serve key`, `realm serve key --help`, `realm serve key help`, `realm serve key help <command>`, `realm serve key add`, its argument `realm serve key add <name>`, its options `realm serve key add --expires` and `realm serve key add --help`, `realm serve key list`, `realm serve key list --help`, `realm serve key remove`, its argument `realm serve key remove <name>`, and `realm serve key remove --help`. See [Named keys](docs/reference/cli/realm-mcp-and-serve.md#named-keys).
 - **The kept-surface list gains `realm serve key add`'s limit options.** New: `realm serve key add --read-only`, `realm serve key add --allow` and `realm serve key add --workflows`. See [A key's limits](docs/reference/cli/realm-mcp-and-serve.md#a-keys-limits).
 - The test runner's `runFixtureTests`, given a registry from another Realm release, now refuses it; before, it copied the registry's entries silently (#828).
+- In the library, `WarningCode` gains `FIELD_TYPE_MISMATCH`.
 
 ### Fixed
 
