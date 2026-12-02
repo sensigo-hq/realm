@@ -321,7 +321,7 @@ describe('#586 schema admission — the four authored keys', () => {
     ).message;
     expect(aliased).toContain("'params_schema' is not a valid JSON Schema");
     expect(aliased).toContain(
-      '(line 5; the keyword is not written on this line — it sits in a list entry, or in a value declared elsewhere, e.g. at an anchor)',
+      '(line 5; the keyword is not written on this line — it sits in a value declared elsewhere, e.g. at an anchor)',
     );
     // And never that clause where the keyword IS on the cited line.
     expect(refusalOf(wf({ extra: 'params_schema:\n  type: banana\n' })).message).not.toContain(
@@ -371,12 +371,10 @@ describe('#586 schema admission — the four authored keys', () => {
     );
     expect(message).toContain(', at "input_schema/properties/a/anyOf/0"');
     expect(message).toContain("; add that definition, or remove that entry from 'anyOf'.");
-    // The #392 collector records no positions under sequences (`source-positions.ts`): a keyword
-    // inside a list entry has no line of its own, so the cite is the block's key line WITH the
-    // clause that says so — and the clause must be TRUE for this population, not only for an alias.
-    expect(message).toContain(
-      '(line 8; the keyword is not written on this line — it sits in a list entry, or in a value declared elsewhere, e.g. at an anchor)',
-    );
+    // #651 (651-L): the collector records list entries (`source-positions.ts`), so the `$ref`
+    // inside the anyOf entry has its own line (rung 1), and the not-written-here clause is gone.
+    expect(message).toContain('(line 13)');
+    expect(message).not.toContain('not written on this line');
   });
 
   it("a $ref alone under a property that HAS a sibling property → remove 'a' (its parent keeps 'b')", () => {
