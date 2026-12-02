@@ -139,6 +139,8 @@ The record keeps the handler's input and output:
      Code: the project's ./registry.mjs (entry file sha256 5f17a9c3e28d)
 ```
 
+The `Code:` line says which code ran the step. It was added after version 0.50.0.
+
 ## The three ways a handler ends
 
 **Return `{ data: … }` when the work is done.** The object becomes the step's output. Later steps read it as `context.resources.<step>`. Return data for every outcome the workflow should deal with, including "nothing found".

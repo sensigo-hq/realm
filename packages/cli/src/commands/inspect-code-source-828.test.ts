@@ -26,7 +26,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CURRENT_WORKFLOW_SCHEMA_VERSION, type RunRecord } from '@sensigo/realm';
+import {
+  CURRENT_WORKFLOW_SCHEMA_VERSION,
+  executeChain,
+  executeStep,
+  type RunRecord,
+  type WorkflowDefinition,
+} from '@sensigo/realm';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -469,6 +475,156 @@ describe('#828 unit 3a-i — realm run inspect names the code that ran', { timeo
       home: false,
       identity: expect.stringMatching(/^ {5}module: \[REDACTED\]\/shop\/ext\/x\.mjs -> /),
       code: `     Code: the module [REDACTED]/shop/ext/x.mjs passed by --extensions-module (entry file sha256 ${sha12(module)})`,
+    });
+  });
+
+  // ── Correction 1: the code line reads only the run's own version of its workflow ──────────────
+  // `realm run inspect` loads the workflow registered now; the code reader gets it only when its
+  // version is the run's `workflow_version`. Each cell registers v2 of the run's workflow after the
+  // run, through the home's registry.
+
+  /** Every `Code:` line and `; code:` clause of an inspect output. */
+  const codeLines = (out: readonly string[]): string[] =>
+    out.filter((l) => /Code:|; code:/.test(l));
+
+  // Correction 1, check 1: the walk's case.
+  it("correction 1: an agent step's answer read after v2 made that step run a handler prints no Code line", async () => {
+    const v1: WorkflowDefinition = {
+      id: 'u3ai-c1-agent',
+      name: 'Agent then handler',
+      version: 1,
+      schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION,
+      steps: { ask: { description: 'Ask.', execution: 'agent', depends_on: [] } },
+    };
+    await h.home.workflowStore.register(v1);
+    const id = await started(v1.id);
+    await executeStep(h.home.runStore, v1, {
+      runId: id,
+      command: 'ask',
+      input: { answer: 'yes' },
+      dispatcher: async () => ({}),
+    });
+    const before = realm(['run', 'inspect', id], h.root).out;
+    await h.home.workflowStore.register({
+      ...v1,
+      version: 2,
+      steps: { ask: { description: 'Ask.', execution: 'auto', depends_on: [], handler: 'h' } },
+    });
+    const after = realm(['run', 'inspect', id], h.root).out;
+    // (1) red when the reader reads the v2 copy (the version check removed): the answer, which no
+    //     code made, then says "not recorded"; (2) prints the label, the answer's row and every Code
+    //     line before and after v2.
+    expect({
+      before: codeLines(before),
+      workflow: after.find((l) => l.startsWith('Workflow:')),
+      answer: blockOf(after, 'ask')[0],
+      after: codeLines(after),
+    }).toEqual({
+      before: [],
+      workflow: 'Workflow: u3ai-c1-agent v2',
+      answer: expect.stringMatching(/^ {2}1\. ask +success /),
+      after: [],
+    });
+  });
+
+  // Correction 1, check 2: the Failed: clause, on a real entry: an agent step's failed model request
+  // (on_model_failure: fail) leaves an `error` entry with no code_source; v2 makes the step a code step.
+  it('correction 1: a failed agent entry read after v2 made its step run a handler gets no ; code: clause', async () => {
+    const v1: WorkflowDefinition = {
+      id: 'u3ai-c1-failed',
+      name: 'Failed agent then handler',
+      version: 1,
+      schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION,
+      steps: {
+        classify: {
+          description: 'Classify.',
+          execution: 'agent',
+          depends_on: [],
+          retry: { max_attempts: 3 },
+          on_model_failure: 'fail',
+        },
+      },
+    };
+    await h.home.workflowStore.register(v1);
+    const id = await started(v1.id);
+    await executeChain(h.home.runStore, v1, {
+      runId: id,
+      command: 'classify',
+      input: {},
+      dispatcher: async () => ({}),
+      modelFailure: {
+        kind: 'transient',
+        stop_reason: 'attempts',
+        message: 'the fictional provider is overloaded',
+        attempt: 3,
+        error_class: 'api_status',
+        status: 529,
+      },
+    });
+    const failedBefore = failedLines(realm(['run', 'inspect', id], h.root).out);
+    await h.home.workflowStore.register({
+      ...v1,
+      version: 2,
+      steps: {
+        classify: { description: 'Classify.', execution: 'auto', depends_on: [], handler: 'h' },
+      },
+    });
+    const after = realm(['run', 'inspect', id], h.root).out;
+    const entry = (await h.home.runStore.get(id)).record.evidence.find(
+      (e) => e.step_id === 'classify',
+    );
+    // (1) red when the clause reads the v2 copy (the version check removed): the line then names
+    //     "not recorded"; (2) prints the entry's fields, the Failed: lines before and after v2.
+    expect({
+      entry: { error: typeof entry?.error, code_source: entry?.code_source },
+      before: failedBefore,
+      after: failedLines(after),
+      code: codeLines(after),
+    }).toEqual({
+      entry: { error: 'string', code_source: undefined },
+      before: [expect.stringMatching(/^ {2}classify: .* — the fictional provider is overloaded/)],
+      after: failedBefore,
+      code: [],
+    });
+  });
+
+  // Correction 1, check 3: an entry that recorded its code prints it at any registered version.
+  it("correction 1: a project handler's recorded Code line still prints after v2 is registered", async () => {
+    const dir = project(
+      [
+        'id: u3ai-c1-recorded',
+        'name: Recorded',
+        'version: 1',
+        'extensions: ./ext/mod.mjs',
+        'steps:',
+        '  x:',
+        '    description: X.',
+        '    execution: auto',
+        '    handler: x',
+        '',
+      ].join('\n'),
+      {
+        'mod.mjs':
+          "export default { handlers: { x: { id: 'x', execute: async () => ({ data: { ok: true } }) } } };\n",
+      },
+    );
+    const id = await started('u3ai-c1-recorded');
+    const advanced = realm(['run', 'advance', id], dir);
+    const v1 = await h.home.workflowStore.get('u3ai-c1-recorded');
+    await h.home.workflowStore.register({ ...v1, version: 2 });
+    const { out } = realm(['run', 'inspect', id], dir);
+    // (1) red when the line is dropped whenever the versions differ, recorded entries too; (2) prints
+    //     the label and the step's Code lines.
+    expect({
+      advanced: advanced.code,
+      workflow: out.find((l) => l.startsWith('Workflow:')),
+      code: codeLines(out),
+    }).toEqual({
+      advanced: 0,
+      workflow: 'Workflow: u3ai-c1-recorded v2',
+      code: [
+        `     Code: the project's ./ext/mod.mjs (entry file sha256 ${sha12(join(dir, 'ext', 'mod.mjs'))})`,
+      ],
     });
   });
 });

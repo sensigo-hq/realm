@@ -116,6 +116,8 @@ With that change, a fetch that failed twice and then worked was retried, and the
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
 ```
 
+The `Code:` line under each attempt says which code ran it. It was added after version 0.50.0.
+
 When every attempt fails, the step fails with its own code, and the run ends:
 
 ```text
