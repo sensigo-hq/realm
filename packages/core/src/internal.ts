@@ -720,6 +720,8 @@ export {
   composeDriveFailureCosts,
   composeRunCost,
   COST_UNRECORDED_CAUSES,
+  // Watcher W1: why an attempt has no `started_at`.
+  STARTED_AT_ABSENT_CAUSES,
   isAnswerEntry,
   // Q1 (#592) d1b correction 1: every reason a cache miss's provider can give (beside the cache
   // misses' other lists, CACHE_MISS_CAUSES and CACHE_MISS_RULES).
@@ -736,6 +738,7 @@ export type {
   CostCacheFieldsRefused,
   CostMiss,
   CostUnrecordedCause,
+  StartedAtAbsentCause,
   AttemptView,
   AnswerView,
   StepView,
