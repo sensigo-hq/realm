@@ -4853,6 +4853,7 @@ codeSourceOf · value · beta
       absent_cause: CodeSourceAbsentCause;
   };
 
+codeSourcePhrase · value · internal
 codeTextOf · value · internal
 collectManifestSecretRefs · value · internal
 compareCanonical · value · internal
@@ -5113,6 +5114,7 @@ judgedSnapshotOf · value · public
 keptCacheGaps · value · internal
 knownSchemaKeywords · value · internal
 lastExecutionIdentity · value · internal
+lastFailedEntries · value · internal
 lateAnswerOutcome · value · internal
 leaseCheckCondition · value · internal
 leaseCheckPhrase · value · internal

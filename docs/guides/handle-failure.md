@@ -106,10 +106,13 @@ With that change, a fetch that failed twice and then worked was retried, and the
 ```text
   1. fetch
      (attempt 1/3)  error   1ms   hash: 44136fa3
+       Code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20)
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
      (attempt 2/3)  error   0ms   hash: 44136fa3
+       Code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20)
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
      (attempt 3/3)  success   0ms   hash: d038311e
+       Code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20)
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
 ```
 
@@ -178,7 +181,7 @@ Sealed by: step_failure
 Cause: Step 'fetch' failed: Step 'fetch' failed after 3 attempts
 Completed: page_on_call, release_lock
 Failed: fetch
-  fetch: SERVICE_RATE_LIMITED (SERVICE) — stopped: attempts; next: report_to_user (attempt 3) — upstream returned 503
+  fetch: SERVICE_RATE_LIMITED (SERVICE) — stopped: attempts; next: report_to_user (attempt 3); code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20) — upstream returned 503
 Skipped: summarise
   summarise: trigger_rule_unsatisfiable: all_success, dep fetch failed
 ```
