@@ -495,7 +495,7 @@ describe('CP-2 — get_run_state on the MCP wire', () => {
       },
       lined: {
         size: true,
-        first: 'This reply was 4',
+        first: 'This reply was 7',
         isError: undefined,
         texts: 1,
         twinIsText: true,

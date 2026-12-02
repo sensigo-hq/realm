@@ -36,7 +36,9 @@
 // always sums: it reports spend, so one request's figure is shown as a floor of the sum, never as
 // that request's size). #603 A3b: the answer view (context 1b) waives `admitted_by` and
 // `admitted_by_absent` on this surface: they are shown in the view and the export only, never on a
-// human line.
+// human line. Watcher W1 waives `started_at`, `completed_at` and `started_at_absent` on the step line:
+// it shows each attempt's `duration_ms`; the attempt's start and finish are `get_run_state`'s (the D4
+// rule: every field reaches an operator or carries a written reason).
 import { beforeAll, describe, it, expect } from 'vitest';
 import { UNSHOWABLE_NAME } from '@sensigo/realm';
 import { inspectRun } from './inspect.js';
@@ -637,6 +639,21 @@ const STEP_LINE_ATTEMPT_VIEW = {
     // The PROGRAM, how its name is known (words, not the class token), the door.
     probe: (out) => expect(out).toContain('Taken by: prog@host (from the OS user, via agent)'),
   },
+  started_at: {
+    surface: 'waived',
+    reason:
+      "the step view's attempt times are get_run_state's only; realm run inspect does not show them (watcher W1: inspect's output is unchanged)",
+  },
+  completed_at: {
+    surface: 'waived',
+    reason:
+      "the step view's attempt times are get_run_state's only; realm run inspect does not show them (watcher W1: inspect's output is unchanged)",
+  },
+  started_at_absent: {
+    surface: 'waived',
+    reason:
+      "the step view's attempt times are get_run_state's only; realm run inspect does not show them (watcher W1: inspect's output is unchanged)",
+  },
 } satisfies Record<keyof AttemptView, DisclosureRoute>;
 
 const STEP_LINE_STEP_VIEW = {
@@ -964,8 +981,13 @@ const STEP_LINE_UNRECORDED_CAUSE = {
   },
 } satisfies Record<CostUnrecordedCause, DisclosureRoute>;
 
+/** Watcher W1: the step line's only waivers, the attempt's start and finish (`get_run_state`'s). */
+const W1_WAIVED: ReadonlySet<string> = new Set(['started_at', 'completed_at', 'started_at_absent']);
+const w1Waiver = (registry: Record<string, DisclosureRoute>, field: string): boolean =>
+  registry === STEP_LINE_ATTEMPT_VIEW && W1_WAIVED.has(field);
+
 describe('#600 PR 1b (D4) — context 1, the step line', () => {
-  it('every registry waives nothing', () => {
+  it('every registry waives nothing but watcher W1’s three attempt times', () => {
     const registries: Record<string, DisclosureRoute>[] = [
       STEP_LINE_COST_VIEW,
       STEP_LINE_CACHE_REQUESTED_ENTRY,
@@ -977,8 +999,19 @@ describe('#600 PR 1b (D4) — context 1, the step line', () => {
       RUN_LINE_RUN_COST,
     ];
     for (const registry of registries) {
-      expect(Object.values(registry).filter((r) => r.surface === 'waived')).toEqual([]);
+      expect(
+        Object.entries(registry)
+          .filter(([field, r]) => r.surface === 'waived' && !w1Waiver(registry, field))
+          .map(([, r]) => r),
+      ).toEqual([]);
     }
+    // (a) red when a fourth attempt field is waived here, or one of the three is routed;
+    //     (b) prints the attempt view's waived fields.
+    expect(
+      Object.entries(STEP_LINE_ATTEMPT_VIEW)
+        .filter(([, r]) => r.surface === 'waived')
+        .map(([field]) => field),
+    ).toEqual(['started_at', 'completed_at', 'started_at_absent']);
   });
 
   it('runs every registry against the real rendered output', async () => {
@@ -1001,7 +1034,7 @@ describe('#600 PR 1b (D4) — context 1, the step line', () => {
     ]) {
       for (const [field, route] of Object.entries(registry)) {
         if (route.surface === 'rendered') route.probe(out);
-        else throw new Error(`unexpected waiver for '${field}'`);
+        else if (!w1Waiver(registry, field)) throw new Error(`unexpected waiver for '${field}'`);
       }
     }
   });

@@ -3434,6 +3434,7 @@ SIDE_FILE_KINDS · value · public
   ];
 
 SKIP_KINDS · value · internal
+STARTED_AT_ABSENT_CAUSES · value · internal
 STEP_DIAGNOSTICS_TABLE · value · internal
 STEP_KEY_REGISTRY · value · internal
 STOP_KINDS · value · public
@@ -3788,6 +3789,7 @@ StampSealResult · type · public
       run: RunRecord;
   };
 
+StartedAtAbsentCause · type · internal
 StepBrief · type · public
   interface StepBrief {
       execution: 'agent' | 'auto';
