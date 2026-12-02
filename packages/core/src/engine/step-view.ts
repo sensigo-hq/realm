@@ -57,6 +57,8 @@ import {
 } from './holder.js';
 import { answerAccountOf } from './answer-facts.js';
 import { isModelFailureDefault } from './defaulted-steps.js';
+import { parseStamp } from './instants.js';
+import { normalizeRequestStart } from './request-facts.js';
 
 /**
  * One figure and the scope it was summed over. Never a guess, never a default — `value` is the sum
@@ -342,9 +344,9 @@ export type CostUnrecordedCause = (typeof COST_UNRECORDED_CAUSES)[number];
 /**
  * Watcher W1: why an attempt has no `started_at`. `start_not_recorded`: an agent step whose first
  * model request's first send Realm has no record of (an outside agent's answer, a default answer, a
- * request that failed before it returned, or one sent again after a refusal); `step_kind_unknown`: no
- * definition is passed, or it does not name the step; `unreadable`: the time the rule names is not
- * text.
+ * request that failed before it returned, or one whose tries Realm did not time);
+ * `step_kind_unknown`: no definition is passed, or it does not name the step; `unreadable`: the
+ * time the rule names is not text.
  */
 export const STARTED_AT_ABSENT_CAUSES = [
   'start_not_recorded',
@@ -363,9 +365,9 @@ export interface AttemptView {
   status: string;
   /**
    * When the attempt started: its first model request's `request_start`, when the entry records
-   * that request and no re-send of it; else, for a step Realm runs itself (`auto`, `guard`,
-   * `finalizer`), the entry's `started_at`. Absent when neither applies or the time is not text (see
-   * `started_at_absent`).
+   * that request or the earliest timed try of it; else, for a step Realm runs itself (`auto`,
+   * `guard`, `finalizer`), the entry's `started_at`. Absent when neither applies or the time is not
+   * text (see `started_at_absent`).
    */
   started_at?: string;
   /**
@@ -995,24 +997,48 @@ const REALM_RUNS: Readonly<Record<ExecutionMode, boolean>> = {
 };
 
 /**
- * Watcher W1: the record of the attempt's first model request when Realm knows when it left —
- * request 0 is in `diagnostics.cache.requests` and `model_attempts` is absent, or a list holding no
- * re-send of request 0. Each provider takes a request's `request_start` once, before the send whose
- * retry loop runs every try of it, so a retried request 0 keeps its first send's time (correction 1).
- * A re-send after a refusal (the gateway rule, the strict ladder, the cache-question probe) is a new
- * call with its own later start, and the try it answers carries `then`; `model_attempts` that is not
- * a list cannot show there was none.
+ * Watcher W1 and W1b: what the entry records of its first model request's first send — whether
+ * request 0 has a record in `diagnostics.cache.requests`, and every time Realm noted for it: the
+ * record's `request_start` and the `sent_at` of each try of request 0 in `model_attempts`, each
+ * kept only in `request_start`'s shape. Since W1b every Realm stamp site takes a request's start at
+ * its first send (a re-send after a refusal keeps it) and each failed try notes when it was sent,
+ * so the earliest of these is the first send, a provider module's whole-call retry included. Two
+ * refusals come first, before any record is read (`undefined`): `model_attempts` that is not a
+ * list, which cannot show what was tried; and a try of request 0 answered by a re-send (`then`)
+ * with no valid `sent_at`, an entry written before W1b, whose record may carry the re-send's later
+ * start.
  */
-function firstRequestRecord(entry: Record<string, unknown>): Record<string, unknown> | undefined {
+function firstSendTimes(
+  entry: Record<string, unknown>,
+): { recorded: boolean; times: string[] } | undefined {
   const tries = entry['model_attempts'];
   if (tries !== undefined && !Array.isArray(tries)) return undefined;
-  const resent = (t: unknown): boolean =>
-    fieldOf(t, 'request') === 0 && fieldOf(t, 'then') !== undefined;
-  if (Array.isArray(tries) && tries.some(resent)) return undefined;
+  const ofFirst = (Array.isArray(tries) ? (tries as unknown[]) : []).filter(
+    (t) => fieldOf(t, 'request') === 0,
+  );
+  const untimedResend = (t: unknown): boolean =>
+    fieldOf(t, 'then') !== undefined && normalizeRequestStart(fieldOf(t, 'sent_at')) === undefined;
+  if (ofFirst.some(untimedResend)) return undefined;
   const requests = fieldOf(fieldOf(entry['diagnostics'], 'cache'), 'requests');
-  if (!Array.isArray(requests)) return undefined;
-  const first: unknown = requests.find((r) => fieldOf(r, 'request_index') === 0);
-  return first as Record<string, unknown> | undefined;
+  const record: unknown = Array.isArray(requests)
+    ? requests.find((r) => fieldOf(r, 'request_index') === 0)
+    : undefined;
+  const times = [fieldOf(record, 'request_start'), ...ofFirst.map((t) => fieldOf(t, 'sent_at'))]
+    .map(normalizeRequestStart)
+    .filter((t): t is string => t !== undefined);
+  return { recorded: record !== undefined, times };
+}
+
+/** Watcher W1b: the earliest of times in `request_start`'s shape, compared as instants (an offset
+ *  is admitted, so never as text); the first listed wins a tie. */
+function earliest(times: readonly string[]): string | undefined {
+  let first: string | undefined;
+  let at = Infinity;
+  for (const t of times) {
+    const ms = parseStamp(t) ?? Infinity;
+    if (ms < at) [first, at] = [t, ms];
+  }
+  return first;
 }
 
 /** Watcher W1: an attempt's start and finish, read from its entry as stored (Behaviour 1–3). */
@@ -1021,11 +1047,12 @@ function attemptTimes(
   stepId: string,
   definition: WorkflowDefinition | undefined,
 ): Pick<AttemptView, 'started_at' | 'completed_at' | 'started_at_absent'> {
-  const first = firstRequestRecord(entry);
+  const sends = firstSendTimes(entry);
   const kind: unknown = definition?.steps[stepId]?.execution;
   let start: unknown;
   let absent: StartedAtAbsentCause | undefined;
-  if (first !== undefined) start = first['request_start'];
+  if (sends !== undefined && sends.times.length > 0) start = earliest(sends.times);
+  else if (sends?.recorded === true) absent = 'unreadable';
   else if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(REALM_RUNS, kind))
     absent = 'step_kind_unknown';
   else if (REALM_RUNS[kind as ExecutionMode]) start = entry['started_at'];

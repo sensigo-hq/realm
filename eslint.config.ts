@@ -216,6 +216,7 @@ const CLOCK_OUTSIDE_SITES = [
   'cli/src/agent/auto-prices.ts#settleAutoFromPriceFile',
   'cli/src/agent/gate/slack-gate-server.ts#startSlackGateServer',
   'cli/src/agent/providers/agent-utils.ts#parseRetryAfterMs',
+  'cli/src/agent/providers/agent-utils.ts#trySendTime',
   'cli/src/agent/providers/anthropic-provider.ts#bounded',
   'cli/src/agent/providers/anthropic-provider.ts#makeRequest',
   'cli/src/agent/providers/openai-provider.ts#bounded',

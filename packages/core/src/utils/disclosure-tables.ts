@@ -285,10 +285,12 @@ const ATTRIBUTED_TABLE = {
   channel: 'fact',
 } as const satisfies Row<Attributed>;
 
-/** Gap 2, unit (i-a): one failed model try. Numbers, closed words and `null` only, closed at the
- *  write (`closeModelAttempts`), so every member is a fact on every surface. */
+/** Gap 2, unit (i-a): one failed model try. Numbers, closed words, `null` and the try's send time
+ *  only (watcher W1b: kept only in `request_start`'s shape), closed at the write
+ *  (`closeModelAttempts`), so every member is a fact on every surface. */
 const MODEL_ATTEMPT_TABLE = {
   request: 'fact',
+  sent_at: 'fact',
   kind: 'fact',
   error_class: 'fact',
   status: 'fact',
@@ -975,8 +977,10 @@ export const DRIVE_FAILURE_FACTS = {
   gate_id: 'id',
 } as const satisfies FactProducers<typeof DRIVE_FAILURE_TABLE, DriveFailureRecord>;
 
-/** Gap 2, unit (i-a): a try's words, each closed at the write by `closeModelAttempts`. */
+/** Gap 2, unit (i-a): a try's words, each closed at the write by `closeModelAttempts`; watcher W1b:
+ *  its send time, Realm's clock reading in `request_start`'s shape. */
 export const MODEL_ATTEMPT_FACTS = {
+  sent_at: 'time',
   kind: 'enum',
   error_class: 'enum',
   exhausted_by: 'enum',

@@ -469,12 +469,13 @@ interface EvidenceSnapshot {
 interface · public
 
 One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry
-and on a drive-failure entry. Numbers, closed words and `null` only: never a text, never usage
-(gap 2, unit i-a).
+and on a drive-failure entry. Numbers, closed words, `null` and the try's send time only: never a
+text, never usage (gap 2, unit i-a).
 
 ```ts
 interface ModelAttempt {
     request: number;
+    sent_at?: string;
     kind: ModelFailureKind | null;
     error_class: DriveFailureRecord['error_class'] | null;
     status: number | null;

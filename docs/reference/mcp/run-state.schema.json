@@ -874,6 +874,9 @@
                         "request": {
                           "type": "number"
                         },
+                        "sent_at": {
+                          "type": "string"
+                        },
                         "kind": {
                           "anyOf": [
                             {

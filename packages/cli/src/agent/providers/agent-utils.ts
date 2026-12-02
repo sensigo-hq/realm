@@ -965,7 +965,19 @@ function textAt(value: unknown, key: string): string | null {
  * given, and a workspace refusal. Every send is phase `model_request`. TOTAL: a value Realm did not
  * create cannot out-throw the failure being classified.
  */
-function attemptOf(err: unknown, request: number, options: DriveCreateOptions): ModelAttempt {
+/** Watcher W1b: a try's send time, from the computer's clock, as a request's `request_start` is. */
+function trySendTime(): string {
+  return new Date().toISOString();
+}
+
+/** One failed try's entry. Watcher W1b: `sentAt`, when the retry loop gives it, is when it was sent
+ *  (the callers that read only its `kind` give none, and nothing they build is recorded). */
+function attemptOf(
+  err: unknown,
+  request: number,
+  options: DriveCreateOptions,
+  sentAt?: string,
+): ModelAttempt {
   let payload: DriveCallPayload | undefined;
   try {
     payload = (err as { driveCall?: DriveCallPayload } | null)?.driveCall;
@@ -1007,6 +1019,7 @@ function attemptOf(err: unknown, request: number, options: DriveCreateOptions): 
   });
   return {
     request,
+    ...(sentAt !== undefined ? { sent_at: sentAt } : {}),
     kind,
     error_class: cls,
     status,
@@ -1121,11 +1134,13 @@ export async function tryModelRequest<T>(
     const left = log.deadline - performance.now();
     if (left <= 0) throw capFired(log.attempts[log.attempts.length - 1]);
     if (counted) log.triesUsed += 1;
+    // Watcher W1b: when this try is sent, kept on its entry if it fails.
+    const sentAt = trySendTime();
     try {
       return await send(left);
     } catch (err) {
       log.lastError = err;
-      const entry = attemptOf(err, log.request, options);
+      const entry = attemptOf(err, log.request, options, sentAt);
       log.attempts.push(entry);
       if (entry.error_class === 'aborted_by_budget') {
         entry.exhausted_by = 'total_timeout';

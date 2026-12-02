@@ -1775,4 +1775,104 @@ describe('composeStepViews — watcher W1: each attempt carries when it started 
       finalizer: [{ started_at: T(6), completed_at: T(8) }],
     });
   });
+
+  // ─── Watcher W1b: the earliest timed first send ──────────────────────────────────────────────
+  it('W1b Behaviour 2: request 0 never answered, its tries timed — the attempt starts at the earliest try', () => {
+    // (a) red when the view reads only request 0's record (every row then reads
+    //     `start_not_recorded`), or counts a try of another request (row b); (b) prints each row.
+    const tries = (...t: Array<[number, string]>) =>
+      t.map(([request, sent_at]) => ({ request, sent_at, kind: 'transient', status: 529 }));
+    expect({
+      a: timesOf(
+        [
+          entry('draft', T(40), T(41), {
+            status: 'error',
+            model_attempts: tries([0, T(12)], [0, T(15)]),
+          }),
+        ],
+        'draft',
+        W1_DEF,
+      ),
+      b: timesOf(
+        [entry('draft', T(40), T(41), { status: 'error', model_attempts: tries([1, T(12)]) })],
+        'draft',
+        W1_DEF,
+      ),
+    }).toStrictEqual({
+      a: [{ started_at: T(12), completed_at: T(41) }],
+      b: [{ completed_at: T(41), started_at_absent: 'start_not_recorded' }],
+    });
+  });
+
+  it("W1b Behaviour 4 and 7: a timed try earlier than request 0's record gives the start; a timed re-send is not refused", () => {
+    // (a) red when request 0's record is taken before its tries (row a then shows T(30)); when every
+    //     `then` try refuses, its `sent_at` unread (row b then reads `start_not_recorded`); or when a
+    //     try with no `then` and no `sent_at` refuses (W1's row c, cell 3); (b) prints each row.
+    expect({
+      a: timesOf(
+        [
+          entry(
+            'draft',
+            T(40),
+            T(41),
+            withRequests([req({ request_start: T(30) }, 0)], {
+              model_attempts: [{ request: 0, sent_at: T(12), kind: 'transient', status: 503 }],
+            }),
+          ),
+        ],
+        'draft',
+        W1_DEF,
+      ),
+      b: timesOf(
+        [
+          entry(
+            'draft',
+            T(40),
+            T(41),
+            withRequests([req({ request_start: T(10) }, 0)], {
+              model_attempts: [{ request: 0, sent_at: T(10), status: 400, then: 'gateway' }],
+            }),
+          ),
+        ],
+        'draft',
+        W1_DEF,
+      ),
+    }).toStrictEqual({
+      a: [{ started_at: T(12), completed_at: T(41) }],
+      b: [{ started_at: T(10), completed_at: T(41) }],
+    });
+  });
+
+  it("W1b Behaviour 6: a send time not in request_start's shape is read as absent; one with an offset is compared as an instant", () => {
+    // (a) red when the earliest is chosen by text (row a then shows 09:00Z, which sorts first as
+    //     text but is an hour later); when a try's `sent_at` is not checked (rows b, c then show a
+    //     bad text); or when the record's start is not checked (row d then shows `x`); (b) prints
+    //     each row.
+    const at = (sent_at: unknown, record?: unknown) =>
+      timesOf(
+        [
+          entry(
+            'draft',
+            T(40),
+            T(41),
+            withRequests(record === undefined ? [] : [req({ request_start: record }, 0)], {
+              model_attempts: [{ request: 0, sent_at, kind: 'transient', status: 529 }],
+            }),
+          ),
+        ],
+        'draft',
+        W1_DEF,
+      );
+    expect({
+      a: at('2026-12-02T10:00:00+02:00', '2026-12-02T09:00:00.000Z'),
+      b: at('x'),
+      c: at('2026-13-02T10:00:00Z', T(30)),
+      d: at(undefined, 'x'),
+    }).toStrictEqual({
+      a: [{ started_at: '2026-12-02T10:00:00+02:00', completed_at: T(41) }],
+      b: [{ completed_at: T(41), started_at_absent: 'start_not_recorded' }],
+      c: [{ started_at: T(30), completed_at: T(41) }],
+      d: [{ completed_at: T(41), started_at_absent: 'unreadable' }],
+    });
+  });
 });

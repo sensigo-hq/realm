@@ -11,6 +11,8 @@ const SYSTEM_CLOCK =
 const REQUEST_START =
   "request_start: minted in the provider, before any store is in scope (the provider bills on its own day); beyond that day, compared only with another request's start (the gap before a missed request, on its stated basis; never a safety fact: nothing destructive or order-bearing gates on it)";
 const MONOTONIC = 'a duration on the monotonic clock (elapsed, a budget, a timeout)';
+const TRY_SENT_AT =
+  "watcher W1b: a failed model try's sent_at, minted in the provider's retry loop before any store is in scope; compared only with its request's request_start and its other tries' sent_at (the step view's earliest start), never a safety fact: nothing destructive or order-bearing gates on it";
 
 /**
  * THE LIST: every clock read in the production source. A row is
@@ -63,6 +65,8 @@ export const CENSUS: Record<string, Entry> = {
     'duration',
     MONOTONIC,
   ],
+  // Watcher W1b: a failed try's `sent_at`, taken right before its send.
+  'cli/src/agent/providers/agent-utils.ts#trySendTime#new Date()': [1, 'outside', TRY_SENT_AT],
   'cli/src/agent/providers/agent-utils.ts#tryModelRequest#performance.now()': [
     3,
     'duration',

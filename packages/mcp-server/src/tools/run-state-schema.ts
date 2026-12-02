@@ -109,11 +109,12 @@ export const RUN_STATE_ADDED_AFTER: Record<
   { fields: Record<string, string>; words: Record<string, Record<string, string>> }
 > = {
   ok: {
-    // Watcher W1: each attempt's start and finish in the step view.
+    // Watcher W1: each attempt's start and finish in the step view. W1b: a failed try's send time.
     fields: {
       'steps.*.attempts[].started_at': '0.50.0',
       'steps.*.attempts[].completed_at': '0.50.0',
       'steps.*.attempts[].started_at_absent': '0.50.0',
+      'drive_failures.entries[].model_attempts[].sent_at': '0.50.0',
     },
     words: {
       // #625 named keys unit 2: the code of a call outside the caller's limits.
@@ -443,6 +444,7 @@ const usageRecord = z.looseObject({
 /** `ModelAttempt`: one failed model request of a drive, and what followed it. */
 const modelAttempt = z.looseObject({
   request: z.number(),
+  sent_at: z.string().optional(),
   kind: openWord(MODEL_FAILURE_KINDS).nullable(),
   error_class: openWord(ERROR_CLASSES).nullable(),
   status: z.number().nullable(),

@@ -26,6 +26,9 @@ import type { McpClient, McpTool, StepWithToolsResult } from './mcp/mcp-extensio
 import { inspectRun } from '../commands/inspect.js';
 import { handleGetRunState } from '@sensigo/realm-mcp/dist/tools/get-run-state.js';
 
+/** Watcher W1b: a Realm-written try carries its send time, an ISO time from the computer's clock. */
+const SENT_AT = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+
 type Wire = (init: RequestInit | undefined) => Response | Promise<Response>;
 let script: Wire[] = [];
 let bodies: Array<Record<string, unknown>> = [];
@@ -168,6 +171,7 @@ describe('gap 2, unit (i-b) — check 2 at the drive, and Words 8: a step that s
       tries: [
         {
           request: 0,
+          sent_at: SENT_AT,
           kind: 'transient',
           error_class: 'api_status',
           status: 503,
@@ -224,6 +228,7 @@ describe('gap 2, unit (i-b) — check 9 at the drive: every try fails', () => {
       tries: [
         {
           request: 0,
+          sent_at: SENT_AT,
           kind: 'transient',
           error_class: 'api_status',
           status: 503,
@@ -232,6 +237,7 @@ describe('gap 2, unit (i-b) — check 9 at the drive: every try fails', () => {
         },
         {
           request: 0,
+          sent_at: SENT_AT,
           kind: 'transient',
           error_class: 'api_status',
           status: 503,
@@ -476,6 +482,7 @@ describe('gap 2, unit (i-b), correction 1 — Behaviour 1: the attempt number be
       tries: [
         {
           request: 0,
+          sent_at: SENT_AT,
           kind: 'transient',
           error_class: 'api_status',
           status: 529,
@@ -556,6 +563,7 @@ describe("gap 2, unit (i-b), correction 1 — Behaviour 2: the validation wedge 
       tries: [
         {
           request: 0,
+          sent_at: SENT_AT,
           kind: 'transient',
           error_class: 'api_status',
           status: 503,

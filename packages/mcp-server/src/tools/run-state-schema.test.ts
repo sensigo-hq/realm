@@ -817,6 +817,8 @@ const pricedAttempt = (step_id: string, requests: readonly Json[]) =>
 const ATTEMPTS = [
   {
     request: 0,
+    // Watcher W1b: the try's send time.
+    sent_at: '2026-12-02T10:00:00.000Z',
     kind: 'transient',
     error_class: 'api_status',
     status: 429,
