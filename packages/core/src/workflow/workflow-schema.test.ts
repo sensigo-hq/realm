@@ -9,7 +9,9 @@
 //     exactly where the loader refuses one");
 // (e) where the schema must stay looser, both accept ("accepts every key and every word the loader
 //     accepts"); and the one named exception: a value's type follows the field's documented type,
-//     which the loader does not check everywhere (`id: 5` loads in Realm and fails the schema).
+//     which the loader does not check everywhere (`id: 5` loads in Realm and fails the schema);
+// (f) every key's description is its row in the docs' field tables, word for word, and every
+//     description a key carries is such a row.
 // A file the loader refuses in (c) is not asserted on: the schema may be looser.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -227,6 +229,167 @@ const ACCEPTED: Record<string, (doc: Doc) => void> = {
     (d.steps.review.remember = { ...REMEMBERED }),
 };
 
+// (f): the docs' field tables the descriptions come from — the page, the heading the table sits
+// under (else any), the bold line right above it (else any) and its prose column — and where in the
+// file the table's keys sit (paths to `properties` maps; `*` is every entry of a list). A row key
+// `a.b` is key `b` inside key `a`.
+const STEPS = 'properties/steps/additionalProperties/oneOf/*/properties';
+const SERVICE = 'properties/services/additionalProperties/properties';
+const TEMPLATES = '## `templates`';
+const TABLES: {
+  page: string;
+  heading?: string;
+  label?: string;
+  column: string;
+  at: string | string[];
+  skip?: string[];
+}[] = [
+  { page: 'top-level-fields.md', column: 'What it holds', at: 'properties' },
+  { page: 'top-level-fields.md', column: 'Effect', at: 'properties/protocol/properties' },
+  {
+    page: 'services-profiles-and-context.md',
+    heading: '## `services`',
+    column: 'What it holds',
+    at: SERVICE,
+  },
+  {
+    page: 'services-profiles-and-context.md',
+    heading: '### `rate_limit`',
+    column: 'What it does',
+    at: `${SERVICE}/rate_limit/properties`,
+  },
+  {
+    page: 'services-profiles-and-context.md',
+    heading: '## `mcp_servers`',
+    column: 'What it holds',
+    at: 'properties/mcp_servers/items/properties',
+  },
+  {
+    page: 'services-profiles-and-context.md',
+    heading: TEMPLATES,
+    label: '**In the template:**',
+    column: 'What it holds',
+    at: 'properties/templates/additionalProperties/properties',
+  },
+  // `use_template` carries its step-fields row (MA 1, 2026-11-26).
+  {
+    page: 'services-profiles-and-context.md',
+    heading: TEMPLATES,
+    label: '**In the entry that uses it:**',
+    column: 'What it holds',
+    at: STEPS,
+    skip: ['use_template'],
+  },
+  {
+    page: 'services-profiles-and-context.md',
+    heading: '## `workflow_context`',
+    column: 'What it holds',
+    at: 'properties/workflow_context/additionalProperties/properties',
+  },
+  { page: 'step-fields.md', column: 'What it does', at: STEPS },
+  { page: 'retry-and-timeouts.md', column: 'What it does', at: `${STEPS}/retry/properties` },
+  { page: 'gates.md', column: 'What it does', at: `${STEPS}/gate/properties` },
+  {
+    page: 'agent-step-controls.md',
+    heading: '## `validation_exhaustion`',
+    column: 'What it does',
+    at: `${STEPS}/validation_exhaustion/properties`,
+  },
+  {
+    page: 'webhook-trigger.md',
+    heading: '## The block',
+    column: 'What it holds',
+    at: 'properties/trigger/properties',
+  },
+  // A condition, written inside `all` or alone (the one-condition form).
+  {
+    page: 'webhook-trigger.md',
+    heading: '## `filter`',
+    column: 'Compares',
+    at: [
+      'properties/trigger/properties/filter/anyOf/0/properties/all/items/properties',
+      'properties/trigger/properties/filter/anyOf/1/properties',
+    ],
+  },
+  {
+    page: 'webhook-trigger.md',
+    heading: '## `dedup`',
+    column: 'What it does',
+    at: 'properties/trigger/properties/dedup/oneOf/*/properties',
+  },
+];
+
+/** A table's rows, `{ key: prose cell }`, and its body lines that name no key. */
+function tableRows(table: (typeof TABLES)[number]): {
+  rows: Record<string, string>;
+  bad: string[];
+} {
+  const lines = readFileSync(join(ROOT, 'docs/reference/workflow', table.page), 'utf8').split('\n');
+  const cells = (line: string) =>
+    line
+      .replace(/^\|/, '')
+      .replace(/\|\s*$/, '')
+      .split(/(?<!\\)\|/)
+      .map((c) => c.trim());
+  const rows: Record<string, string> = {};
+  const bad: string[] = [];
+  let heading: string | undefined;
+  let label: string | undefined;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^#{1,6} /.test(line)) [heading, label] = [line, undefined];
+    else if (/^\*\*.*\*\*$/.test(line.trim())) label = line.trim();
+    if (!line.startsWith('|') || !/^\|\s*-/.test(lines[i + 1] ?? '')) continue;
+    const column = cells(line).indexOf(table.column);
+    const chosen =
+      column >= 0 &&
+      (table.heading === undefined || heading === table.heading) &&
+      (table.label === undefined || label === table.label);
+    let j = i + 2;
+    for (; j < lines.length && lines[j]!.startsWith('|'); j++) {
+      if (!chosen) continue;
+      const row = cells(lines[j]!);
+      const key = /`([^`]+)`/.exec(row[0]!)?.[1];
+      if (key === undefined || row[column] === undefined) bad.push(`${table.page}:${j + 1}`);
+      else rows[key] = row[column]!;
+    }
+    i = j - 1;
+    label = undefined;
+  }
+  return { rows, bad };
+}
+
+/** The maps a path names, each with its own path in the file. */
+function mapsAt(node: unknown, parts: string[], path = ''): [string, Json][] {
+  if (typeof node !== 'object' || node === null) return [];
+  if (parts.length === 0) return [[path, node as Json]];
+  const [head, ...rest] = parts;
+  if (head === '*') {
+    return Array.isArray(node) ? node.flatMap((n, i) => mapsAt(n, rest, `${path}/${i}`)) : [];
+  }
+  return mapsAt((node as Json)[head!], rest, `${path}/${head}`);
+}
+
+/** The path of every key in the file that carries a description. */
+function describedKeys(node: unknown, path: string, out: string[]): string[] {
+  if (Array.isArray(node)) node.forEach((n, i) => describedKeys(n, `${path}/${i}`, out));
+  else if (typeof node === 'object' && node !== null) {
+    for (const [k, v] of Object.entries(node)) {
+      if (k !== 'properties' || typeof v !== 'object' || v === null) {
+        describedKeys(v, `${path}/${k}`, out);
+        continue;
+      }
+      for (const [key, shape] of Object.entries(v as Json)) {
+        if (typeof (shape as Json)['description'] === 'string') {
+          out.push(`${path}/properties/${key}`);
+        }
+        describedKeys(shape, `${path}/properties/${key}`, out);
+      }
+    }
+  }
+  return out;
+}
+
 /** Every workflow file the repository tracks (`git ls-files`, so nothing built or local-only). */
 function corpus(): string[] {
   const listed = spawnSync('git', ['ls-files', '-z', '--', '*workflow.yaml'], {
@@ -359,5 +522,54 @@ describe('CP-3a-i B — the published schema of workflow.yaml', () => {
       loader: loader.verdict,
       schema: (compiled.errors ?? []).map((e) => `${e.instancePath} ${e.message}`),
     }).toEqual({ loader: 'loads', schema: ['/id must be string'] });
+  });
+
+  it('(f) every property description is its docs row, word for word, and every row is carried', () => {
+    const file = JSON.parse(committed()) as Json;
+    const compared = new Set<string>();
+    const found = { empty: [] as string[], bad: [] as string[], nowhere: [] as string[] };
+    const unequal: string[] = [];
+    for (const table of TABLES) {
+      const { rows, bad } = tableRows(table);
+      found.bad.push(...bad);
+      const keys = Object.keys(rows).filter((k) => !table.skip?.includes(k));
+      if (keys.length === 0) {
+        found.empty.push(
+          `${table.page} ${table.heading ?? ''} ${table.label ?? ''} ${table.column}`,
+        );
+      }
+      const maps = [table.at].flat().flatMap((at) => mapsAt(file, at.split('/')));
+      for (const key of keys) {
+        const parts = key.split('.');
+        let landed = 0;
+        for (const [path, map] of maps) {
+          const shape = parts
+            .slice(1)
+            .reduce<Json | undefined>(
+              (s, p) => (s?.['properties'] as Json | undefined)?.[p] as Json | undefined,
+              map[parts[0]!] as Json | undefined,
+            );
+          if (shape === undefined) continue;
+          const at = `${path}/${parts.join('/properties/')}`;
+          landed++;
+          compared.add(at);
+          if (shape['description'] !== rows[key]) {
+            unequal.push(`${at}: ${JSON.stringify(shape['description'])}, the row: ${rows[key]}`);
+          }
+        }
+        if (landed === 0) found.nowhere.push(`${table.page}: ${key}`);
+      }
+    }
+    const unsourced = describedKeys(file, '', []).filter((p) => !compared.has(p));
+    // Red when a description differs from its row or is missing (unequal), when a key carries a
+    // description no row holds (unsourced), when a row's key is not in the file (nowhere), or when a
+    // table moved or a row names no key (empty, bad); prints each, with the row to copy.
+    expect({ ...found, unequal, unsourced }).toEqual({
+      empty: [],
+      bad: [],
+      nowhere: [],
+      unequal: [],
+      unsourced: [],
+    });
   });
 });
