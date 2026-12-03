@@ -73,6 +73,11 @@
           "rate_limit": {
             "description": "Limits how often the service is called.",
             "type": "object",
+            "dependentRequired": {
+              "burst": [
+                "requests_per_second"
+              ]
+            },
             "properties": {
               "requests_per_second": {
                 "description": "How many calls a second are let through. Later calls wait.",
@@ -175,791 +180,1236 @@
       "description": "The steps.",
       "type": "object",
       "additionalProperties": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "description",
-              "execution"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "description": {
-                "description": "What the step is for. Shown to assistants and in the record.",
-                "type": "string"
-              },
-              "execution": {
-                "description": "The kind of step. See [Step kinds](../../concepts/step-kinds.md).",
-                "$ref": "#/$defs/execution",
-                "const": "auto"
-              },
-              "depends_on": {
-                "description": "Steps that must be settled before this one can run.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "trigger_rule": {
-                "description": "Which results of the `depends_on` steps let this step run.",
-                "$ref": "#/$defs/trigger_rule"
-              },
-              "when": {
-                "description": "The step runs only if every condition is true; otherwise it is skipped.",
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                ]
-              },
-              "idempotent": {
-                "description": "States that the step is safe to run again. Needed for `retry.on_timeout` and for `realm run reclaim --all`.",
-                "type": "boolean"
-              },
-              "uses_service": {
-                "description": "The name of a service from the top-level `services` block to call.",
-                "type": "string"
-              },
-              "service_method": {
-                "description": "Which method of the adapter is called.",
-                "$ref": "#/$defs/service_method"
-              },
-              "operation": {
-                "description": "The operation name passed to the adapter.",
-                "type": "string"
-              },
-              "input_map": {
-                "description": "Builds the step input from run parameters and earlier outputs.",
-                "type": "object"
-              },
-              "handler": {
-                "description": "The name of a handler to run.",
-                "type": "string"
-              },
-              "config": {
-                "description": "Fixed settings passed to the handler, or merged into the adapter settings.",
-                "type": "object"
-              },
-              "input_schema": {
-                "description": "On an agent step, the shape the answer must have. On an auto step, the shape the step's input must have.",
-                "$ref": "#/$defs/json_schema"
-              },
-              "preconditions": {
-                "description": "Checked when the step is called. If one is false, the step is blocked and can be called again later.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "trust": {
-                "description": "`human_confirmed` and `human_reviewed` make the step stop for a person.",
-                "$ref": "#/$defs/trust"
-              },
-              "timeout_seconds": {
-                "description": "The longest one attempt may take, in seconds.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "retry": {
-                "description": "Tries the step again after an error marked as retryable; on an agent step under realm agent or realm listen, a model request that failed for a reason another try can fix.",
-                "type": "object",
-                "properties": {
-                  "max_attempts": {
-                    "description": "How many times the step is tried, counting the first.",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "backoff": {
-                    "description": "How the wait between attempts grows.",
-                    "$ref": "#/$defs/backoff"
-                  },
-                  "base_delay_ms": {
-                    "description": "The wait the growth starts from, in milliseconds.",
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "max_delay_ms": {
-                    "description": "The longest any one wait may be.",
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "on_timeout": {
-                    "description": "Whether a timed-out attempt is tried again. On an agent step, a timed-out try is sent again unless this is `false`; `true` does not load there.",
-                    "type": "boolean"
-                  },
-                  "total_timeout_seconds": {
-                    "description": "The longest all attempts together may take.",
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
-              },
-              "instructions": {
-                "description": "Standing instructions for the step, returned by `get_workflow_protocol`.",
-                "type": "string"
-              },
-              "prompt": {
-                "description": "The task, sent with the step when it becomes the next action.",
-                "type": "string"
-              },
-              "display": {
-                "description": "How the step's output is shown: `realm agent`'s result line, and the gate's preview on every surface that shows one.",
-                "type": "string"
-              },
-              "gate": {
-                "description": "The choices, message, time limit and reminders of the gate.",
-                "type": "object",
-                "properties": {
-                  "choices": {
-                    "description": "The answers a person can give.",
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "minItems": 1
-                  },
-                  "owner": {
-                    "description": "Who is expected to answer.",
-                    "type": "string"
-                  },
-                  "answerers": {
-                    "description": "Who else may answer in Slack.",
-                    "type": "array",
-                    "minItems": 1,
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "message": {
-                    "description": "What the person is asked.",
-                    "type": "string"
-                  },
-                  "resolution_messages": {
-                    "description": "What the Slack thread is told after each choice.",
-                    "type": "object",
-                    "additionalProperties": {
-                      "type": "string"
-                    }
-                  },
-                  "timeout_seconds": {
-                    "description": "How long the gate waits.",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "on_expiry": {
-                    "description": "What happens when the time is up.",
-                    "$ref": "#/$defs/on_expiry"
-                  },
-                  "default_choice": {
-                    "description": "The answer given by `on_expiry: settle_default`.",
-                    "type": "string"
-                  },
-                  "reminder_seconds": {
-                    "description": "How often a reminder is sent.",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "reminder_max": {
-                    "description": "How many reminders are sent.",
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
-              },
-              "max_tool_calls": {
-                "description": "The most tool calls in one run of the step.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "max_fan_out": {
-                "description": "The most `start_run` and `start_run_batch` tool calls.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "tool_timeout": {
-                "description": "The longest one tool call may take, in seconds. Requires `tools`.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "remember": {
-                "description": "What the step keeps for later runs of its workflow.",
-                "type": "object",
-                "required": [
-                  "as",
-                  "key",
-                  "keep_days"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "as": {
-                    "description": "The memory's name.",
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-                  },
-                  "key": {
-                    "description": "One or more named parts, each a path in this run. A part is kept as text, a number as its digits.",
-                    "type": "object",
-                    "minProperties": 1,
-                    "propertyNames": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "pattern": "\\S"
-                    }
-                  },
-                  "value": {
-                    "description": "What to keep, in `input_map`'s form. Without it, the step's output is kept.",
-                    "type": "object"
-                  },
-                  "keep_days": {
-                    "description": "How many days to keep each entry, from 1 to 3650.",
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3650
-                  }
-                }
-              }
-            }
+        "type": "object",
+        "if": {
+          "properties": {
+            "use_template": true
           },
-          {
-            "type": "object",
-            "required": [
-              "description",
-              "execution"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "description": {
-                "description": "What the step is for. Shown to assistants and in the record.",
-                "type": "string"
-              },
-              "execution": {
-                "description": "The kind of step. See [Step kinds](../../concepts/step-kinds.md).",
-                "$ref": "#/$defs/execution",
-                "const": "agent"
-              },
-              "depends_on": {
-                "description": "Steps that must be settled before this one can run.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "trigger_rule": {
-                "description": "Which results of the `depends_on` steps let this step run.",
-                "$ref": "#/$defs/trigger_rule"
-              },
-              "when": {
-                "description": "The step runs only if every condition is true; otherwise it is skipped.",
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                ]
-              },
-              "uses_service": {
-                "description": "The name of a service from the top-level `services` block to call.",
-                "type": "string"
-              },
-              "service_method": {
-                "description": "Which method of the adapter is called.",
-                "$ref": "#/$defs/service_method"
-              },
-              "operation": {
-                "description": "The operation name passed to the adapter.",
-                "type": "string"
-              },
-              "handler": {
-                "description": "The name of a handler to run.",
-                "type": "string"
-              },
-              "config": {
-                "description": "Fixed settings passed to the handler, or merged into the adapter settings.",
-                "type": "object"
-              },
-              "input_schema": {
-                "description": "On an agent step, the shape the answer must have. On an auto step, the shape the step's input must have.",
-                "$ref": "#/$defs/json_schema"
-              },
-              "output_schema": {
-                "description": "Also checks the answer. If both schemas are declared, the answer must fit both, and the loader advises keeping one.",
-                "$ref": "#/$defs/json_schema"
-              },
-              "trace_schema": {
-                "description": "The shape of the trace entries an assistant records for the step.",
-                "$ref": "#/$defs/json_schema"
-              },
-              "trace_validation_mode": {
-                "description": "Whether a trace that does not fit is reported or refused.",
-                "$ref": "#/$defs/trace_validation_mode"
-              },
-              "preconditions": {
-                "description": "Checked when the step is called. If one is false, the step is blocked and can be called again later.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "trust": {
-                "description": "`human_confirmed` and `human_reviewed` make the step stop for a person.",
-                "$ref": "#/$defs/trust"
-              },
-              "retry": {
-                "description": "Tries the step again after an error marked as retryable; on an agent step under realm agent or realm listen, a model request that failed for a reason another try can fix.",
-                "type": "object",
-                "properties": {
-                  "max_attempts": {
-                    "description": "How many times the step is tried, counting the first.",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "backoff": {
-                    "description": "How the wait between attempts grows.",
-                    "$ref": "#/$defs/backoff"
-                  },
-                  "base_delay_ms": {
-                    "description": "The wait the growth starts from, in milliseconds.",
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "max_delay_ms": {
-                    "description": "The longest any one wait may be.",
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "on_timeout": {
-                    "description": "Whether a timed-out attempt is tried again. On an agent step, a timed-out try is sent again unless this is `false`; `true` does not load there.",
-                    "type": "boolean"
-                  },
-                  "total_timeout_seconds": {
-                    "description": "The longest all attempts together may take.",
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
-              },
-              "validation_exhaustion": {
-                "description": "How many refused answers end the step, and what happens then.",
-                "type": "object",
-                "properties": {
-                  "threshold": {
-                    "description": "The number of refused answers that ends the step.",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "mode": {
-                    "description": "`fail` fails the step. `default` completes it with `default_output`.",
-                    "$ref": "#/$defs/validation_exhaustion_mode"
-                  },
-                  "default_output": {
-                    "description": "The answer recorded for the step in `default` mode, and with `on_model_failure: default` when its model request fails."
-                  }
-                }
-              },
-              "instructions": {
-                "description": "Standing instructions for the step, returned by `get_workflow_protocol`.",
-                "type": "string"
-              },
-              "prompt": {
-                "description": "The task, sent with the step when it becomes the next action.",
-                "type": "string"
-              },
-              "display": {
-                "description": "How the step's output is shown: `realm agent`'s result line, and the gate's preview on every surface that shows one.",
-                "type": "string"
-              },
-              "gate": {
-                "description": "The choices, message, time limit and reminders of the gate.",
-                "type": "object",
-                "properties": {
-                  "choices": {
-                    "description": "The answers a person can give.",
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "minItems": 1
-                  },
-                  "owner": {
-                    "description": "Who is expected to answer.",
-                    "type": "string"
-                  },
-                  "answerers": {
-                    "description": "Who else may answer in Slack.",
-                    "type": "array",
-                    "minItems": 1,
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "message": {
-                    "description": "What the person is asked.",
-                    "type": "string"
-                  },
-                  "resolution_messages": {
-                    "description": "What the Slack thread is told after each choice.",
-                    "type": "object",
-                    "additionalProperties": {
-                      "type": "string"
-                    }
-                  },
-                  "timeout_seconds": {
-                    "description": "How long the gate waits.",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "on_expiry": {
-                    "description": "What happens when the time is up.",
-                    "$ref": "#/$defs/on_expiry"
-                  },
-                  "default_choice": {
-                    "description": "The answer given by `on_expiry: settle_default`.",
-                    "type": "string"
-                  },
-                  "reminder_seconds": {
-                    "description": "How often a reminder is sent.",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "reminder_max": {
-                    "description": "How many reminders are sent.",
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
-              },
-              "agent_profile": {
-                "description": "The name of a profile file whose text is given to the agent.",
-                "type": "string"
-              },
-              "tools": {
-                "description": "The tools the model may call, under `realm agent`.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "max_tool_calls": {
-                "description": "The most tool calls in one run of the step.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "max_fan_out": {
-                "description": "The most `start_run` and `start_run_batch` tool calls.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "tool_timeout": {
-                "description": "The longest one tool call may take, in seconds. Requires `tools`.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "structured_output": {
-                "description": "Asks the model provider to hold answers to the schema, under `realm agent`.",
-                "$ref": "#/$defs/structured_output"
-              },
-              "llm_timeout_seconds": {
-                "description": "The longest one model request may take, under `realm agent`.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "on_model_failure": {
-                "description": "What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure).",
-                "$ref": "#/$defs/on_model_failure"
-              },
-              "remember": {
-                "description": "What the step keeps for later runs of its workflow.",
-                "type": "object",
-                "required": [
-                  "as",
-                  "key",
-                  "keep_days"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "as": {
-                    "description": "The memory's name.",
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-                  },
-                  "key": {
-                    "description": "One or more named parts, each a path in this run. A part is kept as text, a number as its digits.",
-                    "type": "object",
-                    "minProperties": 1,
-                    "propertyNames": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "pattern": "\\S"
-                    }
-                  },
-                  "value": {
-                    "description": "What to keep, in `input_map`'s form. Without it, the step's output is kept.",
-                    "type": "object"
-                  },
-                  "keep_days": {
-                    "description": "How many days to keep each entry, from 1 to 3650.",
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3650
-                  }
-                }
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "description",
-              "execution"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "description": {
-                "description": "What the step is for. Shown to assistants and in the record.",
-                "type": "string"
-              },
-              "execution": {
-                "description": "The kind of step. See [Step kinds](../../concepts/step-kinds.md).",
-                "$ref": "#/$defs/execution",
-                "const": "guard"
-              },
-              "depends_on": {
-                "description": "Steps that must be settled before this one can run.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "when": {
-                "description": "The step runs only if every condition is true; otherwise it is skipped.",
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                ]
-              },
-              "abort_unless": {
-                "description": "The run is aborted if any condition is false.",
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                ]
-              },
-              "abort_message": {
-                "description": "The message recorded when the guard aborts the run.",
-                "type": "string"
-              },
-              "config": {
-                "description": "Fixed settings passed to the handler, or merged into the adapter settings.",
-                "type": "object"
-              },
-              "retry": {
-                "description": "Tries the step again after an error marked as retryable; on an agent step under realm agent or realm listen, a model request that failed for a reason another try can fix.",
-                "type": "object",
-                "properties": {
-                  "max_attempts": {
-                    "description": "How many times the step is tried, counting the first.",
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "backoff": {
-                    "description": "How the wait between attempts grows.",
-                    "$ref": "#/$defs/backoff"
-                  },
-                  "base_delay_ms": {
-                    "description": "The wait the growth starts from, in milliseconds.",
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "max_delay_ms": {
-                    "description": "The longest any one wait may be.",
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "on_timeout": {
-                    "description": "Whether a timed-out attempt is tried again. On an agent step, a timed-out try is sent again unless this is `false`; `true` does not load there.",
-                    "type": "boolean"
-                  },
-                  "total_timeout_seconds": {
-                    "description": "The longest all attempts together may take.",
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
-              },
-              "instructions": {
-                "description": "Standing instructions for the step, returned by `get_workflow_protocol`.",
-                "type": "string"
-              },
-              "prompt": {
-                "description": "The task, sent with the step when it becomes the next action.",
-                "type": "string"
-              },
-              "display": {
-                "description": "How the step's output is shown: `realm agent`'s result line, and the gate's preview on every surface that shows one.",
-                "type": "string"
-              },
-              "max_tool_calls": {
-                "description": "The most tool calls in one run of the step.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "max_fan_out": {
-                "description": "The most `start_run` and `start_run_batch` tool calls.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "tool_timeout": {
-                "description": "The longest one tool call may take, in seconds. Requires `tools`.",
-                "type": "integer",
-                "minimum": 1
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "description",
-              "execution"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "description": {
-                "description": "What the step is for. Shown to assistants and in the record.",
-                "type": "string"
-              },
-              "execution": {
-                "description": "The kind of step. See [Step kinds](../../concepts/step-kinds.md).",
-                "$ref": "#/$defs/execution",
-                "const": "finalizer"
-              },
-              "on_outcome": {
-                "description": "The endings after which the step runs.",
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/on_outcome"
-                  },
-                  {
-                    "type": "array",
-                    "minItems": 1,
-                    "items": {
-                      "$ref": "#/$defs/on_outcome"
-                    }
-                  }
-                ]
-              },
-              "handler": {
-                "description": "The name of a handler to run.",
-                "type": "string"
-              },
-              "config": {
-                "description": "Fixed settings passed to the handler, or merged into the adapter settings.",
-                "type": "object"
-              },
-              "input_schema": {
-                "description": "On an agent step, the shape the answer must have. On an auto step, the shape the step's input must have.",
-                "$ref": "#/$defs/json_schema"
-              },
-              "preconditions": {
-                "description": "Checked when the step is called. If one is false, the step is blocked and can be called again later.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "trust": {
-                "description": "`human_confirmed` and `human_reviewed` make the step stop for a person.",
-                "$ref": "#/$defs/trust"
-              },
-              "timeout_seconds": {
-                "description": "The longest one attempt may take, in seconds.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "instructions": {
-                "description": "Standing instructions for the step, returned by `get_workflow_protocol`.",
-                "type": "string"
-              },
-              "prompt": {
-                "description": "The task, sent with the step when it becomes the next action.",
-                "type": "string"
-              },
-              "display": {
-                "description": "How the step's output is shown: `realm agent`'s result line, and the gate's preview on every surface that shows one.",
-                "type": "string"
-              },
-              "max_tool_calls": {
-                "description": "The most tool calls in one run of the step.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "max_fan_out": {
-                "description": "The most `start_run` and `start_run_batch` tool calls.",
-                "type": "integer",
-                "minimum": 1
-              },
-              "tool_timeout": {
-                "description": "The longest one tool call may take, in seconds. Requires `tools`.",
-                "type": "integer",
-                "minimum": 1
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "use_template",
-              "prefix"
-            ],
-            "properties": {
-              "use_template": {
-                "description": "Replaces this entry with the steps of a template. The entry then takes `prefix` and `params` and no other field. See [Services, profiles and context](services-profiles-and-context.md).",
-                "type": "string"
-              },
-              "prefix": {
-                "description": "Put before each step's name, with an underscore.",
-                "type": "string",
-                "minLength": 1
-              },
-              "params": {
-                "description": "Values for the blanks.",
-                "type": "object"
-              }
+          "required": [
+            "use_template"
+          ]
+        },
+        "then": {
+          "type": "object",
+          "required": [
+            "use_template",
+            "prefix"
+          ],
+          "properties": {
+            "use_template": {
+              "description": "Replaces this entry with the steps of a template. The entry then takes `prefix` and `params` and no other field. See [Services, profiles and context](services-profiles-and-context.md).",
+              "type": "string"
+            },
+            "prefix": {
+              "description": "Put before each step's name, with an underscore.",
+              "type": "string",
+              "minLength": 1
+            },
+            "params": {
+              "description": "Values for the blanks.",
+              "type": "object"
             }
           }
-        ]
+        },
+        "else": {
+          "properties": {
+            "execution": {
+              "$ref": "#/$defs/execution"
+            }
+          },
+          "required": [
+            "execution"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "execution": {
+                    "const": "auto"
+                  }
+                },
+                "required": [
+                  "execution"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "description": "What the step is for. Shown to assistants and in the record.",
+                    "type": "string"
+                  },
+                  "execution": {
+                    "description": "The kind of step. See [Step kinds](../../concepts/step-kinds.md).",
+                    "$ref": "#/$defs/execution",
+                    "const": "auto"
+                  },
+                  "depends_on": {
+                    "description": "Steps that must be settled before this one can run.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "trigger_rule": {
+                    "description": "Which results of the `depends_on` steps let this step run.",
+                    "$ref": "#/$defs/trigger_rule"
+                  },
+                  "when": {
+                    "description": "The step runs only if every condition is true; otherwise it is skipped.",
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "idempotent": {
+                    "description": "States that the step is safe to run again. Needed for `retry.on_timeout` and for `realm run reclaim --all`.",
+                    "type": "boolean"
+                  },
+                  "uses_service": {
+                    "description": "The name of a service from the top-level `services` block to call.",
+                    "type": "string"
+                  },
+                  "service_method": {
+                    "description": "Which method of the adapter is called.",
+                    "$ref": "#/$defs/service_method"
+                  },
+                  "operation": {
+                    "description": "The operation name passed to the adapter.",
+                    "type": "string"
+                  },
+                  "input_map": {
+                    "description": "Builds the step input from run parameters and earlier outputs.",
+                    "type": "object"
+                  },
+                  "handler": {
+                    "description": "The name of a handler to run.",
+                    "type": "string"
+                  },
+                  "config": {
+                    "description": "Fixed settings passed to the handler, or merged into the adapter settings.",
+                    "type": "object"
+                  },
+                  "input_schema": {
+                    "description": "On an agent step, the shape the answer must have. On an auto step, the shape the step's input must have.",
+                    "$ref": "#/$defs/json_schema"
+                  },
+                  "preconditions": {
+                    "description": "Checked when the step is called. If one is false, the step is blocked and can be called again later.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "trust": {
+                    "description": "`human_confirmed` and `human_reviewed` make the step stop for a person.",
+                    "$ref": "#/$defs/trust"
+                  },
+                  "timeout_seconds": {
+                    "description": "The longest one attempt may take, in seconds.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "retry": {
+                    "description": "Tries the step again after an error marked as retryable; on an agent step under realm agent or realm listen, a model request that failed for a reason another try can fix.",
+                    "type": "object",
+                    "properties": {
+                      "max_attempts": {
+                        "description": "How many times the step is tried, counting the first.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "backoff": {
+                        "description": "How the wait between attempts grows.",
+                        "$ref": "#/$defs/backoff"
+                      },
+                      "base_delay_ms": {
+                        "description": "The wait the growth starts from, in milliseconds.",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "max_delay_ms": {
+                        "description": "The longest any one wait may be.",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "on_timeout": {
+                        "description": "Whether a timed-out attempt is tried again. On an agent step, a timed-out try is sent again unless this is `false`; `true` does not load there.",
+                        "type": "boolean"
+                      },
+                      "total_timeout_seconds": {
+                        "description": "The longest all attempts together may take.",
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  },
+                  "instructions": {
+                    "description": "Standing instructions for the step, returned by `get_workflow_protocol`.",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "The task, sent with the step when it becomes the next action.",
+                    "type": "string"
+                  },
+                  "display": {
+                    "description": "How the step's output is shown: `realm agent`'s result line, and the gate's preview on every surface that shows one.",
+                    "type": "string"
+                  },
+                  "gate": {
+                    "description": "The choices, message, time limit and reminders of the gate.",
+                    "type": "object",
+                    "if": {
+                      "properties": {
+                        "on_expiry": {
+                          "const": "settle_default"
+                        }
+                      },
+                      "required": [
+                        "on_expiry"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "default_choice": true
+                      },
+                      "required": [
+                        "default_choice"
+                      ]
+                    },
+                    "properties": {
+                      "choices": {
+                        "description": "The answers a person can give.",
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1
+                      },
+                      "owner": {
+                        "description": "Who is expected to answer.",
+                        "type": "string"
+                      },
+                      "answerers": {
+                        "description": "Who else may answer in Slack.",
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "message": {
+                        "description": "What the person is asked.",
+                        "type": "string"
+                      },
+                      "resolution_messages": {
+                        "description": "What the Slack thread is told after each choice.",
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "timeout_seconds": {
+                        "description": "How long the gate waits.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "on_expiry": {
+                        "description": "What happens when the time is up.",
+                        "$ref": "#/$defs/on_expiry"
+                      },
+                      "default_choice": {
+                        "description": "The answer given by `on_expiry: settle_default`.",
+                        "type": "string"
+                      },
+                      "reminder_seconds": {
+                        "description": "How often a reminder is sent.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "reminder_max": {
+                        "description": "How many reminders are sent.",
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  },
+                  "max_tool_calls": {
+                    "description": "The most tool calls in one run of the step.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_fan_out": {
+                    "description": "The most `start_run` and `start_run_batch` tool calls.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "tool_timeout": {
+                    "description": "The longest one tool call may take, in seconds. Requires `tools`.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "remember": {
+                    "description": "What the step keeps for later runs of its workflow.",
+                    "type": "object",
+                    "required": [
+                      "as",
+                      "key",
+                      "keep_days"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "as": {
+                        "description": "The memory's name.",
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                      },
+                      "key": {
+                        "description": "One or more named parts, each a path in this run. A part is kept as text, a number as its digits.",
+                        "type": "object",
+                        "minProperties": 1,
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "\\S"
+                        }
+                      },
+                      "value": {
+                        "description": "What to keep, in `input_map`'s form. Without it, the step's output is kept.",
+                        "type": "object"
+                      },
+                      "keep_days": {
+                        "description": "How many days to keep each entry, from 1 to 3650.",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3650
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "description",
+                  "execution"
+                ],
+                "additionalProperties": false,
+                "dependentSchemas": {
+                  "gate": {
+                    "properties": {
+                      "trust": {
+                        "enum": [
+                          "human_confirmed",
+                          "human_reviewed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "trust"
+                    ]
+                  },
+                  "tool_timeout": {
+                    "properties": {
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "tools"
+                    ]
+                  },
+                  "remember": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "handler": true
+                        },
+                        "required": [
+                          "handler"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "uses_service": true
+                        },
+                        "required": [
+                          "uses_service"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "retry": {
+                          "type": "object",
+                          "properties": {
+                            "on_timeout": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "on_timeout"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "retry"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "idempotent": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "idempotent"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "execution": {
+                    "const": "agent"
+                  }
+                },
+                "required": [
+                  "execution"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "description": "What the step is for. Shown to assistants and in the record.",
+                    "type": "string"
+                  },
+                  "execution": {
+                    "description": "The kind of step. See [Step kinds](../../concepts/step-kinds.md).",
+                    "$ref": "#/$defs/execution",
+                    "const": "agent"
+                  },
+                  "depends_on": {
+                    "description": "Steps that must be settled before this one can run.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "trigger_rule": {
+                    "description": "Which results of the `depends_on` steps let this step run.",
+                    "$ref": "#/$defs/trigger_rule"
+                  },
+                  "when": {
+                    "description": "The step runs only if every condition is true; otherwise it is skipped.",
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "uses_service": {
+                    "description": "The name of a service from the top-level `services` block to call.",
+                    "type": "string"
+                  },
+                  "service_method": {
+                    "description": "Which method of the adapter is called.",
+                    "$ref": "#/$defs/service_method"
+                  },
+                  "operation": {
+                    "description": "The operation name passed to the adapter.",
+                    "type": "string"
+                  },
+                  "handler": {
+                    "description": "The name of a handler to run.",
+                    "type": "string"
+                  },
+                  "config": {
+                    "description": "Fixed settings passed to the handler, or merged into the adapter settings.",
+                    "type": "object"
+                  },
+                  "input_schema": {
+                    "description": "On an agent step, the shape the answer must have. On an auto step, the shape the step's input must have.",
+                    "$ref": "#/$defs/json_schema"
+                  },
+                  "output_schema": {
+                    "description": "Also checks the answer. If both schemas are declared, the answer must fit both, and the loader advises keeping one.",
+                    "$ref": "#/$defs/json_schema"
+                  },
+                  "trace_schema": {
+                    "description": "The shape of the trace entries an assistant records for the step.",
+                    "$ref": "#/$defs/json_schema"
+                  },
+                  "trace_validation_mode": {
+                    "description": "Whether a trace that does not fit is reported or refused.",
+                    "$ref": "#/$defs/trace_validation_mode"
+                  },
+                  "preconditions": {
+                    "description": "Checked when the step is called. If one is false, the step is blocked and can be called again later.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "trust": {
+                    "description": "`human_confirmed` and `human_reviewed` make the step stop for a person.",
+                    "$ref": "#/$defs/trust"
+                  },
+                  "retry": {
+                    "description": "Tries the step again after an error marked as retryable; on an agent step under realm agent or realm listen, a model request that failed for a reason another try can fix.",
+                    "type": "object",
+                    "properties": {
+                      "max_attempts": {
+                        "description": "How many times the step is tried, counting the first.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "backoff": {
+                        "description": "How the wait between attempts grows.",
+                        "$ref": "#/$defs/backoff"
+                      },
+                      "base_delay_ms": {
+                        "description": "The wait the growth starts from, in milliseconds.",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "max_delay_ms": {
+                        "description": "The longest any one wait may be.",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "on_timeout": {
+                        "description": "Whether a timed-out attempt is tried again. On an agent step, a timed-out try is sent again unless this is `false`; `true` does not load there.",
+                        "type": "boolean"
+                      },
+                      "total_timeout_seconds": {
+                        "description": "The longest all attempts together may take.",
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  },
+                  "validation_exhaustion": {
+                    "description": "How many refused answers end the step, and what happens then.",
+                    "type": "object",
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "default"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "default_output": true
+                      },
+                      "required": [
+                        "default_output"
+                      ]
+                    },
+                    "properties": {
+                      "threshold": {
+                        "description": "The number of refused answers that ends the step.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "mode": {
+                        "description": "`fail` fails the step. `default` completes it with `default_output`.",
+                        "$ref": "#/$defs/validation_exhaustion_mode"
+                      },
+                      "default_output": {
+                        "description": "The answer recorded for the step in `default` mode, and with `on_model_failure: default` when its model request fails."
+                      }
+                    }
+                  },
+                  "instructions": {
+                    "description": "Standing instructions for the step, returned by `get_workflow_protocol`.",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "The task, sent with the step when it becomes the next action.",
+                    "type": "string"
+                  },
+                  "display": {
+                    "description": "How the step's output is shown: `realm agent`'s result line, and the gate's preview on every surface that shows one.",
+                    "type": "string"
+                  },
+                  "gate": {
+                    "description": "The choices, message, time limit and reminders of the gate.",
+                    "type": "object",
+                    "if": {
+                      "properties": {
+                        "on_expiry": {
+                          "const": "settle_default"
+                        }
+                      },
+                      "required": [
+                        "on_expiry"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "default_choice": true
+                      },
+                      "required": [
+                        "default_choice"
+                      ]
+                    },
+                    "properties": {
+                      "choices": {
+                        "description": "The answers a person can give.",
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1
+                      },
+                      "owner": {
+                        "description": "Who is expected to answer.",
+                        "type": "string"
+                      },
+                      "answerers": {
+                        "description": "Who else may answer in Slack.",
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "message": {
+                        "description": "What the person is asked.",
+                        "type": "string"
+                      },
+                      "resolution_messages": {
+                        "description": "What the Slack thread is told after each choice.",
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "timeout_seconds": {
+                        "description": "How long the gate waits.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "on_expiry": {
+                        "description": "What happens when the time is up.",
+                        "$ref": "#/$defs/on_expiry"
+                      },
+                      "default_choice": {
+                        "description": "The answer given by `on_expiry: settle_default`.",
+                        "type": "string"
+                      },
+                      "reminder_seconds": {
+                        "description": "How often a reminder is sent.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "reminder_max": {
+                        "description": "How many reminders are sent.",
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  },
+                  "agent_profile": {
+                    "description": "The name of a profile file whose text is given to the agent.",
+                    "type": "string"
+                  },
+                  "tools": {
+                    "description": "The tools the model may call, under `realm agent`.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "max_tool_calls": {
+                    "description": "The most tool calls in one run of the step.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_fan_out": {
+                    "description": "The most `start_run` and `start_run_batch` tool calls.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "tool_timeout": {
+                    "description": "The longest one tool call may take, in seconds. Requires `tools`.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "structured_output": {
+                    "description": "Asks the model provider to hold answers to the schema, under `realm agent`.",
+                    "$ref": "#/$defs/structured_output"
+                  },
+                  "llm_timeout_seconds": {
+                    "description": "The longest one model request may take, under `realm agent`.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "on_model_failure": {
+                    "description": "What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure).",
+                    "$ref": "#/$defs/on_model_failure"
+                  },
+                  "remember": {
+                    "description": "What the step keeps for later runs of its workflow.",
+                    "type": "object",
+                    "required": [
+                      "as",
+                      "key",
+                      "keep_days"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "as": {
+                        "description": "The memory's name.",
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                      },
+                      "key": {
+                        "description": "One or more named parts, each a path in this run. A part is kept as text, a number as its digits.",
+                        "type": "object",
+                        "minProperties": 1,
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "\\S"
+                        }
+                      },
+                      "value": {
+                        "description": "What to keep, in `input_map`'s form. Without it, the step's output is kept.",
+                        "type": "object"
+                      },
+                      "keep_days": {
+                        "description": "How many days to keep each entry, from 1 to 3650.",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3650
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "description",
+                  "execution"
+                ],
+                "additionalProperties": false,
+                "dependentRequired": {
+                  "tools": [
+                    "input_schema"
+                  ]
+                },
+                "dependentSchemas": {
+                  "gate": {
+                    "properties": {
+                      "trust": {
+                        "enum": [
+                          "human_confirmed",
+                          "human_reviewed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "trust"
+                    ]
+                  },
+                  "tool_timeout": {
+                    "properties": {
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "tools"
+                    ]
+                  },
+                  "tools": {
+                    "properties": {
+                      "handler": false
+                    }
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "retry": {
+                          "type": "object",
+                          "properties": {
+                            "on_timeout": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "on_timeout"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "retry"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "idempotent": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "idempotent"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "on_model_failure": {
+                          "const": "default"
+                        }
+                      },
+                      "required": [
+                        "on_model_failure"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "validation_exhaustion": {
+                          "type": "object",
+                          "properties": {
+                            "default_output": true
+                          },
+                          "required": [
+                            "default_output"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "validation_exhaustion"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "structured_output": {
+                          "const": "strict"
+                        }
+                      },
+                      "required": [
+                        "structured_output"
+                      ]
+                    },
+                    "then": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "output_schema": true
+                          },
+                          "required": [
+                            "output_schema"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "input_schema": true
+                          },
+                          "required": [
+                            "input_schema"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "on_model_failure": {
+                              "const": "default"
+                            }
+                          },
+                          "required": [
+                            "on_model_failure"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "validation_exhaustion": {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "const": "default"
+                                }
+                              },
+                              "required": [
+                                "mode"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "validation_exhaustion"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "validation_exhaustion": {
+                          "type": "object",
+                          "properties": {
+                            "default_output": true
+                          },
+                          "required": [
+                            "default_output"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "validation_exhaustion"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "output_schema": true
+                      },
+                      "required": [
+                        "output_schema"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "execution": {
+                    "const": "guard"
+                  }
+                },
+                "required": [
+                  "execution"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "description": "What the step is for. Shown to assistants and in the record.",
+                    "type": "string"
+                  },
+                  "execution": {
+                    "description": "The kind of step. See [Step kinds](../../concepts/step-kinds.md).",
+                    "$ref": "#/$defs/execution",
+                    "const": "guard"
+                  },
+                  "depends_on": {
+                    "description": "Steps that must be settled before this one can run.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "when": {
+                    "description": "The step runs only if every condition is true; otherwise it is skipped.",
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "abort_unless": {
+                    "description": "The run is aborted if any condition is false.",
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "abort_message": {
+                    "description": "The message recorded when the guard aborts the run.",
+                    "type": "string"
+                  },
+                  "config": {
+                    "description": "Fixed settings passed to the handler, or merged into the adapter settings.",
+                    "type": "object"
+                  },
+                  "retry": {
+                    "description": "Tries the step again after an error marked as retryable; on an agent step under realm agent or realm listen, a model request that failed for a reason another try can fix.",
+                    "type": "object",
+                    "properties": {
+                      "max_attempts": {
+                        "description": "How many times the step is tried, counting the first.",
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "backoff": {
+                        "description": "How the wait between attempts grows.",
+                        "$ref": "#/$defs/backoff"
+                      },
+                      "base_delay_ms": {
+                        "description": "The wait the growth starts from, in milliseconds.",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "max_delay_ms": {
+                        "description": "The longest any one wait may be.",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "on_timeout": {
+                        "description": "Whether a timed-out attempt is tried again. On an agent step, a timed-out try is sent again unless this is `false`; `true` does not load there.",
+                        "type": "boolean"
+                      },
+                      "total_timeout_seconds": {
+                        "description": "The longest all attempts together may take.",
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  },
+                  "instructions": {
+                    "description": "Standing instructions for the step, returned by `get_workflow_protocol`.",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "The task, sent with the step when it becomes the next action.",
+                    "type": "string"
+                  },
+                  "display": {
+                    "description": "How the step's output is shown: `realm agent`'s result line, and the gate's preview on every surface that shows one.",
+                    "type": "string"
+                  },
+                  "max_tool_calls": {
+                    "description": "The most tool calls in one run of the step.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_fan_out": {
+                    "description": "The most `start_run` and `start_run_batch` tool calls.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "tool_timeout": {
+                    "description": "The longest one tool call may take, in seconds. Requires `tools`.",
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "description",
+                  "execution",
+                  "abort_unless"
+                ],
+                "additionalProperties": false,
+                "dependentSchemas": {
+                  "tool_timeout": {
+                    "properties": {
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "tools"
+                    ]
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "retry": {
+                          "type": "object",
+                          "properties": {
+                            "on_timeout": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "on_timeout"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "retry"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "idempotent": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "idempotent"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "execution": {
+                    "const": "finalizer"
+                  }
+                },
+                "required": [
+                  "execution"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "description": "What the step is for. Shown to assistants and in the record.",
+                    "type": "string"
+                  },
+                  "execution": {
+                    "description": "The kind of step. See [Step kinds](../../concepts/step-kinds.md).",
+                    "$ref": "#/$defs/execution",
+                    "const": "finalizer"
+                  },
+                  "on_outcome": {
+                    "description": "The endings after which the step runs.",
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/on_outcome"
+                      },
+                      {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "$ref": "#/$defs/on_outcome"
+                        }
+                      }
+                    ]
+                  },
+                  "handler": {
+                    "description": "The name of a handler to run.",
+                    "type": "string"
+                  },
+                  "config": {
+                    "description": "Fixed settings passed to the handler, or merged into the adapter settings.",
+                    "type": "object"
+                  },
+                  "input_schema": {
+                    "description": "On an agent step, the shape the answer must have. On an auto step, the shape the step's input must have.",
+                    "$ref": "#/$defs/json_schema"
+                  },
+                  "preconditions": {
+                    "description": "Checked when the step is called. If one is false, the step is blocked and can be called again later.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "trust": {
+                    "description": "`human_confirmed` and `human_reviewed` make the step stop for a person.",
+                    "$ref": "#/$defs/trust",
+                    "const": "auto"
+                  },
+                  "timeout_seconds": {
+                    "description": "The longest one attempt may take, in seconds.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "instructions": {
+                    "description": "Standing instructions for the step, returned by `get_workflow_protocol`.",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "The task, sent with the step when it becomes the next action.",
+                    "type": "string"
+                  },
+                  "display": {
+                    "description": "How the step's output is shown: `realm agent`'s result line, and the gate's preview on every surface that shows one.",
+                    "type": "string"
+                  },
+                  "max_tool_calls": {
+                    "description": "The most tool calls in one run of the step.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "max_fan_out": {
+                    "description": "The most `start_run` and `start_run_batch` tool calls.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "tool_timeout": {
+                    "description": "The longest one tool call may take, in seconds. Requires `tools`.",
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "description",
+                  "execution",
+                  "handler",
+                  "on_outcome"
+                ],
+                "additionalProperties": false,
+                "dependentSchemas": {
+                  "tool_timeout": {
+                    "properties": {
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "tools"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     },
     "profiles_dir": {
@@ -1393,6 +1843,88 @@
     "^x-(?![Rr][Ee][Aa][Ll][Mm]-)": {}
   },
   "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "steps": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "anyOf": [
+                {
+                  "properties": {
+                    "use_template": true
+                  },
+                  "required": [
+                    "use_template"
+                  ]
+                },
+                {
+                  "not": {
+                    "properties": {
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "tools"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "mcp_servers": true
+        },
+        "required": [
+          "mcp_servers"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "trigger": {
+            "type": "object",
+            "properties": {
+              "result_map": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "result_map"
+            ]
+          }
+        },
+        "required": [
+          "trigger"
+        ]
+      },
+      "then": {
+        "properties": {
+          "trigger": {
+            "type": "object",
+            "properties": {
+              "auth": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "const": "shared_secret"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "execution": {
       "description": "The words this release accepts. A later release may add words; that release's schema carries them.",

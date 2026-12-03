@@ -6,9 +6,12 @@
 // loader's: a refusal the loader makes (a positive integer, a non-empty list) is mirrored, never
 // exceeded. Its type is the field's documented type, which the loader does not check for every key
 // (#651; `id: 5` loads in Realm and fails here). Each key's `description` is its row in the docs'
-// field tables, word for word (`ROWS`; a test holds them equal).
+// field tables, word for word (`ROWS`; a test holds them equal). The loader's rules that tie one
+// key to another sit beside the shapes (`RULES`), each mirroring one check of the loader and never
+// stricter; a step's `execution` picks its variant, so a wrong key or word is named at its place.
 // `scripts/generate-workflow-schema.mjs` writes the file from the BUILT module; no entry re-exports it.
 import {
+  GATE_TRUST_LEVELS,
   KNOWN_GATE_KEYS,
   KNOWN_RETRY_KEYS,
   KNOWN_STEP_KEYS,
@@ -84,6 +87,16 @@ const object = (properties: Record<string, unknown>, rest: Schema = {}): Schema 
   type: 'object',
   ...rest,
   properties,
+});
+/** These keys present; Ajv's strict mode wants a `properties` stub beside `required` here. */
+const needs = (...keys: string[]): Schema => ({
+  properties: Object.fromEntries(keys.map((key) => [key, true])),
+  required: keys,
+});
+/** `key` holding `value` (present, and that value) asks for `then`. */
+const whenIs = (key: string, value: unknown, then: Schema): Schema => ({
+  if: { properties: { [key]: { const: value } }, required: [key] },
+  then,
 });
 
 /** The docs' field-table rows, word for word: each key's prose cell, grouped by where the key sits
@@ -320,7 +333,11 @@ const STEP_SHAPES: Record<string, Schema> = {
   input_schema: jsonSchema,
   output_schema: jsonSchema,
   structured_output: words('structured_output'),
-  validation_exhaustion: object(described(EXHAUSTION_SHAPES, ROWS.validation_exhaustion)),
+  // The loader's rule: `mode: default` needs `default_output`.
+  validation_exhaustion: object(
+    described(EXHAUSTION_SHAPES, ROWS.validation_exhaustion),
+    whenIs('mode', 'default', needs('default_output')),
+  ),
   llm_timeout_seconds: wholeAbove0,
   on_model_failure: words('on_model_failure'),
   // The loader's own block schema, its keywords as they are; only descriptions added.
@@ -335,7 +352,11 @@ const STEP_SHAPES: Record<string, Schema> = {
   trace_schema: jsonSchema,
   trace_validation_mode: words('trace_validation_mode'),
   trust: words('trust'),
-  gate: object(described(GATE_SHAPES, ROWS.gate)),
+  // The loader's rule: `on_expiry: settle_default` needs `default_choice`.
+  gate: object(
+    described(GATE_SHAPES, ROWS.gate),
+    whenIs('on_expiry', 'settle_default', needs('default_choice')),
+  ),
   display: text,
   abort_unless: conditions,
   abort_message: text,
@@ -384,6 +405,7 @@ const WORKFLOW_SHAPES = {
       properties: described(
         {
           ...SERVICE_ENTRY_JSON_SCHEMA.properties,
+          // The loader's rule: `burst` needs `requests_per_second`.
           rate_limit: object(
             described(
               {
@@ -395,6 +417,7 @@ const WORKFLOW_SHAPES = {
               },
               ROWS.rate_limit,
             ),
+            { dependentRequired: { burst: ['requests_per_second'] } },
           ),
         },
         ROWS.service,
@@ -456,19 +479,125 @@ const WORKFLOW_SHAPES = {
   trigger: triggerSchema(),
 } satisfies Record<(typeof KNOWN_WORKFLOW_KEYS)[number], Schema>;
 
+// The loader's rules that tie one key to another, by step kind (each mirrors one check of yaml-loader.ts).
+// Each is as strict as the loader's check and never stricter. A rule whose companion a kind does not
+// admit cannot be met there, as the loader refuses it there (`tool_timeout` off agent steps,
+// `retry.on_timeout: true` off auto steps); the rule stays, the variant's keys stay.
+/** `retry.on_timeout: true` needs `idempotent: true` (both strictly `true`). */
+const ON_TIMEOUT = {
+  if: {
+    properties: {
+      retry: {
+        type: 'object',
+        properties: { on_timeout: { const: true } },
+        required: ['on_timeout'],
+      },
+    },
+    required: ['retry'],
+  },
+  then: { properties: { idempotent: { const: true } }, required: ['idempotent'] },
+};
+/** `tool_timeout` needs `tools`, a non-empty list. */
+const TOOL_TIMEOUT = { properties: { tools: { type: 'array', minItems: 1 } }, required: ['tools'] };
+/** A `gate` needs a `trust` that gates (the loader's `gateWithoutTrust`). */
+const GATE = { properties: { trust: { enum: [...GATE_TRUST_LEVELS] } }, required: ['trust'] };
+const RULES: Record<ExecutionMode, { required?: string[]; trust?: Schema; rules: Schema }> = {
+  auto: {
+    rules: {
+      dependentSchemas: {
+        gate: GATE,
+        tool_timeout: TOOL_TIMEOUT,
+        // `remember` needs `handler` or `uses_service`.
+        remember: { anyOf: [needs('handler'), needs('uses_service')] },
+      },
+      allOf: [ON_TIMEOUT],
+    },
+  },
+  agent: {
+    rules: {
+      // `tools` needs `input_schema`.
+      dependentRequired: { tools: ['input_schema'] },
+      dependentSchemas: {
+        gate: GATE,
+        tool_timeout: TOOL_TIMEOUT,
+        // `tools` only without `handler`.
+        tools: { properties: { handler: false } },
+      },
+      allOf: [
+        ON_TIMEOUT,
+        // `on_model_failure: default` needs `validation_exhaustion.default_output`.
+        whenIs('on_model_failure', 'default', {
+          properties: { validation_exhaustion: { type: 'object', ...needs('default_output') } },
+          required: ['validation_exhaustion'],
+        }),
+        // `structured_output: strict` needs `output_schema` or `input_schema` (the eligibility
+        // check's `no_schema`).
+        whenIs('structured_output', 'strict', {
+          anyOf: [needs('output_schema'), needs('input_schema')],
+        }),
+        // A `default_output` taken by `on_model_failure: default` or
+        // `validation_exhaustion.mode: default` needs `output_schema`.
+        {
+          if: {
+            anyOf: [
+              {
+                properties: { on_model_failure: { const: 'default' } },
+                required: ['on_model_failure'],
+              },
+              {
+                properties: {
+                  validation_exhaustion: {
+                    type: 'object',
+                    properties: { mode: { const: 'default' } },
+                    required: ['mode'],
+                  },
+                },
+                required: ['validation_exhaustion'],
+              },
+            ],
+            properties: { validation_exhaustion: { type: 'object', ...needs('default_output') } },
+            required: ['validation_exhaustion'],
+          },
+          then: needs('output_schema'),
+        },
+      ],
+    },
+  },
+  // A guard needs `abort_unless`.
+  guard: {
+    required: ['abort_unless'],
+    rules: { dependentSchemas: { tool_timeout: TOOL_TIMEOUT }, allOf: [ON_TIMEOUT] },
+  },
+  // A finalizer needs `handler` and `on_outcome`, and its `trust` is `auto`.
+  finalizer: {
+    required: ['handler', 'on_outcome'],
+    trust: { const: 'auto' },
+    rules: { dependentSchemas: { tool_timeout: TOOL_TIMEOUT } },
+  },
+};
+
 /** One closed variant per execution kind: the step keys minus those the registry prohibits on the
- *  kind; `use_template` lives on the template reference only. */
+ *  kind, and the kind's rules; `use_template` lives on the template reference only. */
 function stepVariant(kind: ExecutionMode): Schema {
   const prohibited = new Set<string>(prohibitedKeysFor(kind));
+  const { required = [], trust, rules } = RULES[kind];
   const properties: Record<string, Schema> = {};
   for (const key of KNOWN_STEP_KEYS) {
     if (prohibited.has(key) || key === 'use_template') continue;
-    properties[key] = key === 'execution' ? { ...STEP.execution, const: kind } : STEP[key]!;
+    properties[key] =
+      key === 'execution'
+        ? { ...STEP.execution, const: kind }
+        : key === 'trust' && trust !== undefined
+          ? { ...STEP.trust, ...trust }
+          : STEP[key]!;
   }
-  return object(properties, {
-    required: ['description', 'execution'],
+  return {
+    type: 'object',
+    properties,
+    required: ['description', 'execution', ...required],
     additionalProperties: false,
-  });
+    ...rules,
+  };
 }
 
 /** The entry that uses a template: replaced by the template's steps before any step is checked, so
@@ -506,7 +635,69 @@ export function workflowSchemaFile(): Schema {
       'A JSON Schema, written as an object or as true or false. docs/reference/workflow/json-schema-blocks.md says which keywords Realm accepts in it.',
     anyOf: [map, flag],
   };
-  const steps = { oneOf: [...EXECUTION_KINDS.map(stepVariant), TEMPLATE_REFERENCE] };
+  // A step carrying `use_template` is the template reference whatever else it carries (the
+  // expander drops the rest); otherwise its `execution` picks its variant, so an error names the
+  // wrong key or word at its own place instead of every variant it did not match.
+  const steps = {
+    type: 'object',
+    if: needs('use_template'),
+    then: TEMPLATE_REFERENCE,
+    else: {
+      properties: { execution: words('execution') },
+      required: ['execution'],
+      allOf: EXECUTION_KINDS.map((kind) => whenIs('execution', kind, stepVariant(kind))),
+    },
+  };
+  const rules = [
+    // The loader's rule: a step (not a template reference) with a non-empty `tools` list needs
+    // `mcp_servers` at the top of the file.
+    {
+      if: {
+        properties: {
+          steps: {
+            type: 'object',
+            additionalProperties: {
+              type: 'object',
+              anyOf: [
+                needs('use_template'),
+                {
+                  not: {
+                    properties: { tools: { type: 'array', minItems: 1 } },
+                    required: ['tools'],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+      else: needs('mcp_servers'),
+    },
+    // The loader's rule: `trigger.result_map` only with `auth.mode: shared_secret`; beside the
+    // loader's trigger schema, which it leaves as it is.
+    {
+      if: {
+        properties: {
+          trigger: {
+            type: 'object',
+            properties: { result_map: { type: 'object' } },
+            required: ['result_map'],
+          },
+        },
+        required: ['trigger'],
+      },
+      then: {
+        properties: {
+          trigger: {
+            type: 'object',
+            properties: {
+              auth: { type: 'object', properties: { mode: { const: 'shared_secret' } } },
+            },
+          },
+        },
+      },
+    },
+  ];
   const top = described(WORKFLOW_SHAPES, ROWS.top);
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -518,6 +709,7 @@ export function workflowSchemaFile(): Schema {
     properties: { ...top, steps: { ...top.steps, additionalProperties: steps } },
     patternProperties: { [extensionKeyPattern()]: {} },
     additionalProperties: false,
+    allOf: rules,
     $defs,
   };
 }

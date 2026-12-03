@@ -34,7 +34,8 @@ try {
   process.exit(1);
 }
 writeFileSync(join(outDir, SCHEMA), `${JSON.stringify(schema, null, 2)}\n`);
-const variants = schema.properties.steps.additionalProperties.oneOf.length;
+// The step kinds of the `execution` chain, and the template reference.
+const variants = schema.properties.steps.additionalProperties.else.allOf.length + 1;
 console.log(
   `${SCHEMA}: ${Object.keys(schema.properties).length} top-level fields, ${variants} step variants, ${Object.keys(schema.$defs).length} definitions`,
 );
