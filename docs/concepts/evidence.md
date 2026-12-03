@@ -13,6 +13,7 @@ Every run leaves a record: what each step received, what it produced, why a step
      Taken by: ops@server-1 (from the OS user, via mcp-stdio)
      Input:  {}
      Output: {"paid":20}
+     Code: the project's ./registry.mjs (entry file sha256 8b2d6e04c1f9)
 ```
 
 An entry holds:
@@ -20,6 +21,7 @@ An entry holds:
 - the step's name and whether it succeeded or failed;
 - when it started and finished, and how long it took;
 - the program that took the step, on the `Taken by` line (a guard's entry, which the engine makes by itself, has none);
+- for a step that runs a handler or an adapter, which code Realm chose for it, on the `Code` line, unless it was Realm's own code that replaced nothing (added after version 0.50.0);
 - what went in and what came out;
 - a **hash** of the output: a short fingerprint that changes if the output changes.
 
@@ -30,6 +32,7 @@ A step that failed has an entry too, marked `error`:
      Taken by: ops@server-1 (from the OS user, via mcp-stdio)
      Input:  {}
      Output: {}
+     Code: the project's ./registry.mjs (entry file sha256 8b2d6e04c1f9)
 ```
 
 A human gate leaves its own entry when it is answered, with the choice that was made.
@@ -82,7 +85,7 @@ A run can be `completed` and still list a failed step. That happens when a step 
 ```text
 Phase: completed  ✓
 Failed: pay
-  pay: ENGINE_HANDLER_FAILED (ENGINE) — stopped: no_retry_policy; next: stop (attempt 1) — Handler 'pay' threw: payment provider declined 500
+  pay: ENGINE_HANDLER_FAILED (ENGINE) — stopped: no_retry_policy; next: stop (attempt 1); code: the project's ./registry.mjs (entry file sha256 8b2d6e04c1f9) — Handler 'pay' threw: payment provider declined 500
 Run Health (1 finding(s)):
   completed_with_failed_steps: completed with 1 failed step(s): pay …
 ```

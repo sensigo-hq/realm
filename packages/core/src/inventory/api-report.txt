@@ -2387,6 +2387,7 @@ MockAdapter · both · internal
 ModelAttempt · type · public
   interface ModelAttempt {
       request: number;
+      sent_at?: string;
       kind: ModelFailureKind | null;
       error_class: DriveFailureRecord['error_class'] | null;
       status: number | null;
@@ -4860,6 +4861,7 @@ codeSourceOf · value · beta
       absent_cause: CodeSourceAbsentCause;
   };
 
+codeSourcePhrase · value · internal
 codeTextOf · value · internal
 collectManifestSecretRefs · value · internal
 compareCanonical · value · internal
@@ -5121,6 +5123,7 @@ judgedSnapshotOf · value · public
 keptCacheGaps · value · internal
 knownSchemaKeywords · value · internal
 lastExecutionIdentity · value · internal
+lastFailedEntries · value · internal
 lateAnswerOutcome · value · internal
 leaseCheckCondition · value · internal
 leaseCheckPhrase · value · internal

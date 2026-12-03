@@ -2,6 +2,8 @@
 // `realm run inspect` shows what each step remembered, or why not (Words 2), after the successful
 // attempt's Output lines (single-entry and multi-attempt branches) and after a gated step's Answer
 // line; key texts through formatSummary (escaped, masked, cut), stored words escaped.
+// #1345 (#828 unit 3a-i), correction 2: the Remembered line is found within the step's block after
+// `Output:` (or `Answer:`), past 3a-i's `Code:` line; one cell pins that order.
 //
 // Every assertion carries (a) the change that turns it red and (b) what it prints. Fake values only.
 import { describe, expect, it } from 'vitest';
@@ -137,6 +139,17 @@ function blockOf(out: string, stepId: string): string[] {
 /** The line just after the first line of `block` that starts with `prefix`. */
 const after = (block: string[], prefix: string): string | undefined =>
   block[block.findIndex((l) => l.startsWith(prefix)) + 1];
+/**
+ * The first Remembered line after the first line of `block` that starts with `prefix`. The step's
+ * other lines between them (#828 unit 3a-i's `Code:` line, the Output source and Warn lines) are
+ * passed over: 1b-ii puts the line after them, not right after `Output:` (#1345, correction 2).
+ */
+const rememberedAfter = (block: string[], prefix: string): string | undefined => {
+  const from = block.findIndex((l) => l.startsWith(prefix));
+  return from === -1
+    ? undefined
+    : block.slice(from + 1).find((l) => l.startsWith('     Remembered'));
+};
 const inspect = (evidence: unknown[]) =>
   inspectRun('run_g3', storeOf(runOf(evidence)), workflowStore);
 
@@ -153,14 +166,14 @@ describe('gap 3 (1b-ii), check 7 — realm run inspect shows what a step remembe
       ...gatedEntries('g_expired', { responded_by: 'timeout', resolution: 'expired_default' }),
     ]);
     const lines = {
-      w_item: after(blockOf(out, 'w_item'), '     Output:'),
-      w_nothing: after(blockOf(out, 'w_nothing'), '     Output:'),
-      w_unreadable: after(blockOf(out, 'w_unreadable'), '     Output:'),
-      w_unrecorded: after(blockOf(out, 'w_unrecorded'), '     Output:'),
-      g_item: after(blockOf(out, 'g_item'), '     Answer:'),
-      g_nothing: after(blockOf(out, 'g_nothing'), '     Answer:'),
-      g_unreadable: after(blockOf(out, 'g_unreadable'), '     Answer:'),
-      g_expired: after(blockOf(out, 'g_expired'), '     Answer:'),
+      w_item: rememberedAfter(blockOf(out, 'w_item'), '     Output:'),
+      w_nothing: rememberedAfter(blockOf(out, 'w_nothing'), '     Output:'),
+      w_unreadable: rememberedAfter(blockOf(out, 'w_unreadable'), '     Output:'),
+      w_unrecorded: rememberedAfter(blockOf(out, 'w_unrecorded'), '     Output:'),
+      g_item: rememberedAfter(blockOf(out, 'g_item'), '     Answer:'),
+      g_nothing: rememberedAfter(blockOf(out, 'g_nothing'), '     Answer:'),
+      g_unreadable: rememberedAfter(blockOf(out, 'g_unreadable'), '     Answer:'),
+      g_expired: rememberedAfter(blockOf(out, 'g_expired'), '     Answer:'),
       gated_attempts: ['g_item', 'g_nothing', 'g_unreadable', 'g_expired'].map(
         (s) => blockOf(out, s).filter((l) => l.includes('Remembered')).length,
       ),
@@ -204,7 +217,7 @@ describe('gap 3 (1b-ii), check 7 — realm run inspect shows what a step remembe
         remembered: { as: 'cus\u0007tomer', not_remembered: 'key_null', key_name: 'i\u001bd' },
       }),
     ]);
-    const cut = after(blockOf(out, 'w_item'), '     Output:')!;
+    const cut = rememberedAfter(blockOf(out, 'w_item'), '     Output:')!;
     // (a) red when the key text is printed whole or unescaped, or a stored word reaches the
     //     terminal raw; (b) prints both lines.
     expect({
@@ -212,7 +225,7 @@ describe('gap 3 (1b-ii), check 7 — realm run inspect shows what a step remembe
       whole: cut.includes(long),
       tail: cut.endsWith(', kept until 2026-01-31T00:00:01.000Z'),
       length: cut.length,
-      escaped: after(blockOf(out, 'w_nothing'), '     Output:'),
+      escaped: rememberedAfter(blockOf(out, 'w_nothing'), '     Output:'),
     }).toEqual({
       cut: true,
       whole: false,
@@ -227,8 +240,29 @@ describe('gap 3 (1b-ii), check 7 — realm run inspect shows what a step remembe
       entry('w_nothing', { remembered: { as: 'customer', not_remembered: 'a_later_reason' } }),
     ]);
     // (a) red when inspect's words throw on an unknown reason (the old table); (b) prints the line.
-    expect(after(blockOf(out, 'w_nothing'), '     Output:')).toBe(
+    expect(rememberedAfter(blockOf(out, 'w_nothing'), '     Output:')).toBe(
       "     Remembered nothing in 'customer': for a reason this version does not know ('a_later_reason').",
     );
+  });
+
+  it("#828 unit 3a-i's Code line, then the Remembered line, both after Output (#1345, correction 2)", async () => {
+    // The entry is a hand-made handler step's with no record of its code, read at the run's
+    // workflow version, so 3a-i's true line for it is `Code: not recorded — …`.
+    const block = blockOf(await inspect([entry('w_item', { remembered: ITEM })]), 'w_item');
+    const output = block.findIndex((l) => l.startsWith('     Output:'));
+    // (a) red when the Remembered line comes before the Code line, either line is missing, or
+    //     either comes before `Output:`; (b) prints both lines in the order printed.
+    expect({
+      output_found: output > 0,
+      after_output: block
+        .slice(output + 1)
+        .filter((l) => l.startsWith('     Code:') || l.startsWith('     Remembered')),
+    }).toEqual({
+      output_found: true,
+      after_output: [
+        '     Code: not recorded — this entry was written before Realm recorded it, or by a store that did not keep it',
+        `     Remembered: 'customer' for id "C-1", kept until 2026-01-31T00:00:01.000Z`,
+      ],
+    });
   });
 });

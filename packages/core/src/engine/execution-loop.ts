@@ -245,9 +245,9 @@ export interface StepMeta {
   modelText?: ModelText;
   /**
    * Gap 2, unit (i-a): the failed tries of the attempt's model requests, in send order. Written on
-   * the same entries as `modelText`, as `model_attempts`, each entry closed to its eight members:
-   * numbers, closed words and `null` only. `realm agent` and `realm listen` pass it for an agent
-   * step that declares `retry` (gap 2, unit (i-b)).
+   * the same entries as `modelText`, as `model_attempts`, each entry closed to its nine members:
+   * numbers, closed words, `null` and the try's send time only. `realm agent` and `realm listen`
+   * pass it for an agent step that declares `retry` (gap 2, unit (i-b)).
    */
   modelAttempts?: ModelAttempt[];
 }

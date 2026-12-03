@@ -115,6 +115,8 @@ export const RUN_STATE_ADDED_AFTER: Record<
       'steps.*.attempts[].started_at': '0.50.0',
       'steps.*.attempts[].completed_at': '0.50.0',
       'steps.*.attempts[].started_at_absent': '0.50.0',
+      // Watcher W1b: a failed try's send time.
+      'drive_failures.entries[].model_attempts[].sent_at': '0.50.0',
       // Gap 3, unit 1b-ii: what a step remembered, or why not, on an attempt and on an answer.
       ...Object.fromEntries(
         ['steps.*.attempts[]', 'steps.*.answers[]'].flatMap((at) =>
@@ -464,6 +466,7 @@ const usageRecord = z.looseObject({
 /** `ModelAttempt`: one failed model request of a drive, and what followed it. */
 const modelAttempt = z.looseObject({
   request: z.number(),
+  sent_at: z.string().optional(),
   kind: openWord(MODEL_FAILURE_KINDS).nullable(),
   error_class: openWord(ERROR_CLASSES).nullable(),
   status: z.number().nullable(),
