@@ -189,7 +189,7 @@ const ROWS = {
   },
   remember: {
     as: "The memory's name.",
-    key: 'One or more named parts, each a path in this run. A part is kept as text, a number as its digits.',
+    key: 'One or more named parts, each a path in this run. A part is kept as text, a number as its digits; with a part over 1 KB (1,024 bytes in UTF-8) the step remembers nothing.',
     value: "What to keep, in `input_map`'s form. Without it, the step's output is kept.",
     keep_days: 'How many days to keep each entry, from 1 to 3650.',
   },

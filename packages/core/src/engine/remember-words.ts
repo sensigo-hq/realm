@@ -6,8 +6,8 @@
 import type { NotRememberedReason } from '../types/run-record.js';
 
 /**
- * The words per known reason (1a's, unchanged). A key reason is a tail after "its key", so that a
- * stamp with no `key_name` drops the name.
+ * The words per known reason (1a's, unchanged, and unit 2a's `key_too_large`). A key reason is a
+ * tail after "its key", so that a stamp with no `key_name` drops the name.
  */
 const NOT_REMEMBERED_WORDS: Readonly<Record<NotRememberedReason, string | { key: string }>> = {
   settled_by_default: 'it took its default answer',
@@ -17,6 +17,7 @@ const NOT_REMEMBERED_WORDS: Readonly<Record<NotRememberedReason, string | { key:
   key_empty: { key: 'was empty' },
   key_not_text: { key: 'was not text or a number' },
   key_masked: { key: 'was a masked value' },
+  key_too_large: { key: 'was over 1 KB' },
   value_too_large: 'what it would remember was over 32 KB',
 };
 
