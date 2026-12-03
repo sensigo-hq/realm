@@ -275,9 +275,10 @@ const ISO_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d
  * A request's `request_start`: a string in Realm's ISO shape (`ISO_STAMP`) that is a real time
  * (`parseStamp`, the one parser of a stored stamp, reads it: a month 99 fails); anything else is
  * `undefined`. The shape comes first: `Date.parse` alone also reads a date with words or a comment
- * around it, and this field is shown as Realm's own stamp.
+ * around it, and this field is shown as Realm's own stamp. Watcher W1b: a failed try's `sent_at`
+ * is kept, and read by the step view, through this same check.
  */
-function normalizeRequestStart(value: unknown): string | undefined {
+export function normalizeRequestStart(value: unknown): string | undefined {
   return typeof value === 'string' && ISO_STAMP.test(value) && parseStamp(value) !== undefined
     ? value
     : undefined;

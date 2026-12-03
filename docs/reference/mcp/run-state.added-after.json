@@ -130,6 +130,7 @@
       "drive_failures.entries[].usage[].reference.agent_profile_changed": "0.50.0",
       "drive_failures.entries[].model_attempts": "0.50.0",
       "drive_failures.entries[].model_attempts[].request": "0.50.0",
+      "drive_failures.entries[].model_attempts[].sent_at": "0.50.0",
       "drive_failures.entries[].model_attempts[].kind": "0.50.0",
       "drive_failures.entries[].model_attempts[].error_class": "0.50.0",
       "drive_failures.entries[].model_attempts[].status": "0.50.0",

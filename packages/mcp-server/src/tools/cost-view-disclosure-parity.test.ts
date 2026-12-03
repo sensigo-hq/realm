@@ -401,7 +401,14 @@ const moneyStepEarly = {
     cache: {
       state: 'engaged' as const,
       basis: 'provider_reported' as const,
-      requests: [{ request_index: 0, request_start: 't0', cache_read_input_tokens: 111 }],
+      // Watcher W1b: a real time, read through the request_start normaliser (MA 4, 2026-12-02).
+      requests: [
+        {
+          request_index: 0,
+          request_start: '2026-01-01T00:00:00.500Z',
+          cache_read_input_tokens: 111,
+        },
+      ],
     },
   },
 };
@@ -942,7 +949,7 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
       // known only where the entry records request 0 (its own `request_start`, not the entry's).
       started_at: {
         surface: 'rendered',
-        probe: () => expect(money.attempts[0]!.started_at).toBe('t0'),
+        probe: () => expect(money.attempts[0]!.started_at).toBe('2026-01-01T00:00:00.500Z'),
       },
       completed_at: {
         surface: 'rendered',

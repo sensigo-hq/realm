@@ -682,12 +682,14 @@ function failureListingCase(
 }
 
 /**
- * `RECORD_KEEPS_MODEL_ATTEMPTS`'s tries: every member, a `null` in each nullable one, both optional
- * members, and two requests (the TCK's own fake values; no store reads into them).
+ * `RECORD_KEEPS_MODEL_ATTEMPTS`'s tries: every member, a `null` in each nullable one, each of the
+ * three optional members (`sent_at` with `Z` and with an offset), and two requests (the TCK's own
+ * fake values; no store reads into them).
  */
 const TCK_MODEL_ATTEMPTS: ModelAttempt[] = [
   {
     request: 0,
+    sent_at: '2026-12-02T10:00:00.000Z',
     kind: 'transient',
     error_class: 'api_status',
     status: 503,
@@ -696,6 +698,7 @@ const TCK_MODEL_ATTEMPTS: ModelAttempt[] = [
   },
   {
     request: 0,
+    sent_at: '2026-12-02T12:00:00.500+02:00',
     kind: 'transient',
     error_class: 'api_status',
     status: 429,

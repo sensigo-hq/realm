@@ -199,7 +199,7 @@ describe('gap 2, unit (i-b) — check 13: the words', () => {
     // (a) red when a sentence is missing or an old one stays; (b) prints which.
     expect({
       evidence: record.includes(
-        'Each entry is closed at the write to its eight members. `realm agent` and `realm listen` write it for an agent step that declares `retry` (gap 2, unit (i-b)); a program that embeds the engine can still pass its own in `StepMeta.modelAttempts`. Absent means no tries were recorded for the entry, as on every entry written by Realm 0.50.0 or earlier. No surface fills it in.',
+        'Each entry is closed at the write to its nine members. `realm agent` and `realm listen` write it for an agent step that declares `retry` (gap 2, unit (i-b)); a program that embeds the engine can still pass its own in `StepMeta.modelAttempts`. Absent means no tries were recorded for the entry, as on every entry written by Realm 0.50.0 or earlier. No surface fills it in.',
       ),
       failure: record.includes(
         'with no text and no usage. `realm agent` and `realm listen` write it for an agent step that declares `retry` (gap 2, unit (i-b)). Absent means Realm recorded no tries',
