@@ -874,6 +874,9 @@
                         "request": {
                           "type": "number"
                         },
+                        "sent_at": {
+                          "type": "string"
+                        },
                         "kind": {
                           "anyOf": [
                             {
@@ -2224,6 +2227,27 @@
                     },
                     "status": {
                       "type": "string"
+                    },
+                    "started_at": {
+                      "type": "string"
+                    },
+                    "completed_at": {
+                      "type": "string"
+                    },
+                    "started_at_absent": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "start_not_recorded",
+                            "step_kind_unknown",
+                            "unreadable"
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
                     },
                     "cost": {
                       "type": "object",
@@ -3582,6 +3606,51 @@
                         "by"
                       ],
                       "additionalProperties": {}
+                    },
+                    "remembered": {
+                      "type": "object",
+                      "properties": {
+                        "as": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "not_remembered": {
+                          "type": "string"
+                        },
+                        "key_name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "as"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "remembered_absent": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "settled_by_expiry",
+                            "not_recorded",
+                            "unreadable"
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -3762,6 +3831,51 @@
                             "settled_by_expiry",
                             "admission_not_recorded",
                             "admission_unreadable"
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "remembered": {
+                      "type": "object",
+                      "properties": {
+                        "as": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "not_remembered": {
+                          "type": "string"
+                        },
+                        "key_name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "as"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "remembered_absent": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "settled_by_expiry",
+                            "not_recorded",
+                            "unreadable"
                           ]
                         },
                         {

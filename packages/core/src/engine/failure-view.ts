@@ -137,20 +137,34 @@ export function composeFailures(
     : [];
   if (names.length === 0) return [];
 
+  const lastFailed = lastFailedEntries(run);
+  return names.map((step): FailureView => {
+    const entry = lastFailed.get(step);
+    if (entry === undefined) return { step, absent: 'entry_not_found' };
+    return composeFailureOfEntry(step, entry, { message: messageOf });
+  });
+}
+
+/**
+ * #828 unit 3a-i: the entry each failure is read from — for each step, its LAST evidence entry whose
+ * `error` is a string, the pick {@link composeFailures} makes. Exported so a reader that shows more of
+ * that entry (inspect's `; code:` clause) reads the very entry the view was composed from, never one
+ * found by step and attempt (an older entry has no `attempt`, and attempts count from 1 again after a
+ * resume). Total, as the composer: an `evidence` that is not a list, or an entry that is not an
+ * object, gives no entry.
+ */
+export function lastFailedEntries(
+  run: RunRecord,
+): ReadonlyMap<string, Readonly<Record<string, unknown>>> {
   const evidence: unknown = run.evidence;
-  const lastFailed = new Map<string, Record<string, unknown>>();
+  const lastFailed = new Map<string, Readonly<Record<string, unknown>>>();
   for (const raw of Array.isArray(evidence) ? evidence : []) {
     if (typeof raw !== 'object' || raw === null) continue;
     const entry = raw as Record<string, unknown>;
     const step = entry['step_id'];
     if (typeof step === 'string' && typeof entry['error'] === 'string') lastFailed.set(step, entry);
   }
-
-  return names.map((step): FailureView => {
-    const entry = lastFailed.get(step);
-    if (entry === undefined) return { step, absent: 'entry_not_found' };
-    return composeFailureOfEntry(step, entry, { message: messageOf });
-  });
+  return lastFailed;
 }
 
 /**

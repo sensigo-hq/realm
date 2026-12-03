@@ -9,10 +9,12 @@
 // use and for a provider module's failure.
 //
 // `closeModelAttempts` is the write's own closure: an entry passed in `StepMeta.modelAttempts` is
-// stored with its eight members only, each a number, a closed word or `null`. A program can pass any
-// value there, so the type is not the guarantee; this is.
+// stored with its nine members only, each a number, a closed word, `null`, or (watcher W1b) a send
+// time in `request_start`'s shape. A program can pass any value there, so the type is not the
+// guarantee; this is.
 import type { DriveFailureRecord, ModelAttempt, ModelFailureKind } from '../types/run-record.js';
 import { CLAIMABLE_ERROR_CLASSES, EXHAUSTED_BY, MODEL_FAILURE_KINDS } from '../types/run-record.js';
+import { normalizeRequestStart } from './request-facts.js';
 
 /**
  * The values `classifyModelFailure` reads from one failed model request. A value that is absent,
@@ -174,10 +176,11 @@ function wordOf<W extends string>(words: readonly W[], value: unknown): W | unde
 /**
  * Gap 2, unit (i-a): the closed `model_attempts` of a value a program passed in
  * `StepMeta.modelAttempts`, or `undefined` when it is not a list (then nothing is written). Each
- * entry keeps its eight members only: a word outside its set becomes `null` (`kind`, `error_class`)
+ * entry keeps its nine members only: a word outside its set becomes `null` (`kind`, `error_class`)
  * or is left out (`exhausted_by`, `then`); a `status`, `wait_ms` or `retry_after_ms` that is not a
- * whole number of 0 or more becomes `null`; an entry whose `request` is not one is dropped, and so is
- * every other key.
+ * whole number of 0 or more becomes `null`; a `sent_at` not in `request_start`'s shape (watcher
+ * W1b: an ISO time with `Z` or an offset, checked by `normalizeRequestStart`) is left out, so no
+ * text rides in it; an entry whose `request` is not one is dropped, and so is every other key.
  */
 export function closeModelAttempts(value: unknown): ModelAttempt[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -188,8 +191,10 @@ export function closeModelAttempts(value: unknown): ModelAttempt[] | undefined {
     if (!isCount(entry['request'])) continue;
     const exhaustedBy = wordOf(EXHAUSTED_BY, entry['exhausted_by']);
     const then = wordOf(MODEL_ATTEMPT_THEN, entry['then']);
+    const sentAt = normalizeRequestStart(entry['sent_at']);
     closed.push({
       request: entry['request'],
+      ...(sentAt !== undefined ? { sent_at: sentAt } : {}),
       kind: wordOf(MODEL_FAILURE_KINDS, entry['kind']) ?? null,
       // Q1 (#592) unit c: a program cannot claim `startup_failure` — only Realm's startup writers mint it.
       error_class: wordOf(CLAIMABLE_ERROR_CLASSES, entry['error_class']) ?? null,

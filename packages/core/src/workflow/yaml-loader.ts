@@ -42,6 +42,7 @@ import { checkInputMapPaths, type LoaderNote, type NotCheckedPath } from './inpu
 import type { WhenLeaf } from './when-paths.js';
 import { checkProvidedNames, type DeclaredNames } from './name-check.js';
 import { checkTemplates } from './template-check.js';
+import { checkStepFieldTypes, checkWorkflowFieldTypes } from './field-types.js';
 import { templateLeaves } from './template-paths.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import { normalizeTriggerFilter, validateTriggerStructure } from './trigger-schema.js';
@@ -56,7 +57,14 @@ import { isCredentialName } from '../utils/redaction.js';
 import { splitComparison, isPathShaped } from '../engine/comparison-expr.js';
 import { DEFAULT_EXECUTION_TIMEOUT_SECONDS } from '../engine/claim-liveness.js';
 import { holdsFailureMessages } from '../engine/render-template.js';
-import { rememberBlockProblems, rememberReadPaths } from './remember-block.js';
+import {
+  isRememberBlock,
+  keyNamesProblems,
+  rememberBlockProblems,
+  rememberReadPaths,
+  type RememberWriter,
+} from './remember-block.js';
+import type { RememberBlockAt } from './remember-paths.js';
 import {
   compileCapturing,
   validateOutputSchema,
@@ -799,8 +807,10 @@ export function attachLoaderWarnings(err: WorkflowError, warnings: readonly Load
  * @throws WorkflowError (`VALIDATION_WORKFLOW_SCHEMA`) naming every missing profile.
  */
 export function resolveAgentProfiles(definition: WorkflowDefinition, workflowDir: string): void {
+  // #651 (651-L): a `profiles_dir` that is not text counts as not set, so the file loads with its
+  // FIELD_TYPE_MISMATCH warning instead of stopping on a Node error from `resolve`.
   const profilesDir =
-    definition.profiles_dir !== undefined
+    typeof definition.profiles_dir === 'string'
       ? resolve(workflowDir, definition.profiles_dir)
       : join(workflowDir, 'profiles');
 
@@ -1005,7 +1015,8 @@ export function loadWorkflowFromString(
 
 /**
  * Same as `loadWorkflowFromString`, but prints nothing and returns every collected `LoaderWarning`
- * alongside the definition, and the `input_map` paths not checked.
+ * alongside the definition, and the paths not checked (`input_map`, `when`, template and
+ * `remember`).
  * @public
  */
 export function loadWorkflowFromStringWithDiagnostics(
@@ -1436,6 +1447,10 @@ function parseWorkflowString(
       );
     }
 
+    // #651 (651-L): the top-level values and tool-server entries whose type is not the documented
+    // one, minted here, before any structural refusal below, so they ride its `err.warnings`.
+    warnings.push(...checkWorkflowFieldTypes(doc, sourceMap));
+
     // Project extensions: hard error for string-based loading (fires before any other
     // processing); shape validation (string | string[], relative-only) for file-based loading.
     if ('extensions' in doc && doc['extensions'] !== undefined) {
@@ -1543,7 +1558,7 @@ function parseWorkflowString(
           if (blockLine !== undefined) {
             return (
               `${message} (line ${blockLine}; the keyword is not written on this line — it ` +
-              `sits in a list entry, or in a value declared elsewhere, e.g. at an anchor)`
+              `sits in a value declared elsewhere, e.g. at an anchor)`
             );
           }
         }
@@ -1880,6 +1895,10 @@ function parseWorkflowString(
     // Fix 1, piece 2a: the `when` leaves every check below accepted, judged against what the
     // workflow declares at the end (`when-paths.ts`), so a leaf gets at most one finding.
     const admittedWhen: WhenLeaf[] = [];
+    // Gap 3, unit 1b-i: the `remember:` blocks of the steps it goes on, their paths judged at the
+    // end; and each block the checks below accept, for the one-set-of-key-names rule.
+    const rememberBlocks: RememberBlockAt[] = [];
+    const rememberWriters: RememberWriter[] = [];
     for (const [stepName, stepRaw] of Object.entries(stepsRaw)) {
       if (typeof stepRaw !== 'object' || stepRaw === null || Array.isArray(stepRaw)) {
         errors.push(withStepLine(stepName, `Step '${stepName}' must be an object`));
@@ -2234,6 +2253,7 @@ function parseWorkflowString(
       // On an agent step, or an auto step with a handler or a service: the block's schema (Words
       // 3–7), `value` in input_map's form, and no path that reads a step's failure message (Words 8).
       const checkRemember = (block: unknown): void => {
+        const before = errors.length;
         const at = (message: string): string => withKeyLine(stepName, 'remember', message);
         errors.push(...rememberBlockProblems(stepName, block).map(at));
         const value =
@@ -2252,6 +2272,12 @@ function parseWorkflowString(
               `Step '${stepName}': 'remember' can't read a step's failure message ('${path}'): a memory outlives the run, and a failure's words can carry anything the failed request echoed back.`,
             ),
           );
+        }
+        // Gap 3, unit 1b-i: its paths are judged even when it is refused (every problem in one
+        // pass); only a block nothing above refused counts toward the key-names rule.
+        rememberBlocks.push({ step: stepName, block });
+        if (errors.length === before && isRememberBlock(block)) {
+          rememberWriters.push({ step: stepName, as: block.as, names: Object.keys(block.key) });
         }
       };
       if (step['remember'] !== undefined && step['execution'] === 'auto') {
@@ -2574,6 +2600,18 @@ function parseWorkflowString(
       const gateOnNonGatingKind =
         step['gate'] !== undefined && (stepKind === 'guard' || stepKind === 'finalizer');
       const gateBlockRefused = gateWithoutTrust || gateOnNonGatingKind;
+
+      // #651 (651-L): this step's values whose type is not the documented one, after template
+      // expansion; a key the kind prohibits and a refused gate block's `owner` are left to the
+      // refusals above and below.
+      warnings.push(
+        ...checkStepFieldTypes(stepName, step, {
+          kind: stepKind,
+          gateBlockRefused,
+          workflowId: typeof doc['id'] === 'string' ? doc['id'] : undefined,
+          sourceMap,
+        }),
+      );
 
       // Renders the OFFENDING KEY's own line via its full nested path, falling back to the
       // step's line and then to no position — the same two-rung univocal vocabulary
@@ -3796,6 +3834,9 @@ function parseWorkflowString(
       errors.push(`Workflow has a dependency cycle: ${cycle.join(' → ')}`);
     }
 
+    // Gap 3, unit 1b-i: steps that remember one memory use one set of key names (Words 4).
+    errors.push(...keyNamesProblems(rememberWriters));
+
     // Validate mcp_servers: ids must be unique (workflow-level check).
     if (Array.isArray(doc['mcp_servers'])) {
       const seen = new Set<string>();
@@ -4015,6 +4056,7 @@ function parseWorkflowString(
           gateChoicesOf(stepsRaw[name] as Pick<StepDefinition, 'gate' | 'input_schema'>),
       },
       templateLeaves(stepsRaw),
+      rememberBlocks,
     );
     warnings.push(...inputMapPaths.warnings);
 

@@ -36,7 +36,9 @@
 // always sums: it reports spend, so one request's figure is shown as a floor of the sum, never as
 // that request's size). #603 A3b: the answer view (context 1b) waives `admitted_by` and
 // `admitted_by_absent` on this surface: they are shown in the view and the export only, never on a
-// human line.
+// human line. Watcher W1 waives `started_at`, `completed_at` and `started_at_absent` on the step line:
+// it shows each attempt's `duration_ms`; the attempt's start and finish are `get_run_state`'s (the D4
+// rule: every field reaches an operator or carries a written reason).
 import { beforeAll, describe, it, expect } from 'vitest';
 import { UNSHOWABLE_NAME } from '@sensigo/realm';
 import { inspectRun } from './inspect.js';
@@ -456,6 +458,42 @@ const contextOneRun = {
   terminal_state: true,
 } as unknown as RunRecord;
 
+/**
+ * Gap 3, unit 1b-ii: context 1 with what its entries remembered — a remembered item on
+ * `external_step`'s attempt and on `gate_step`'s answer, and a stamp no Realm can read on
+ * `corrupt_step`'s attempt and `old_gate_step`'s answer — and its `realm run inspect`, rendered once.
+ */
+const REMEMBERED = { out: '' };
+beforeAll(async () => {
+  const stamps: Record<string, unknown> = {
+    external_step: { as: 'review', key: { ticket: 'T-1' }, expires_at: '2026-01-31T00:00:01.000Z' },
+    corrupt_step: 'not a stamp',
+    gate_step: {
+      as: 'approval',
+      key: { ticket: 'T-2' },
+      choice: 'approve',
+      expires_at: '2026-02-01T00:00:02.000Z',
+    },
+    old_gate_step: {},
+  };
+  const run = {
+    ...contextOneRun,
+    evidence: contextOneRun.evidence.map((e) => {
+      const answer = e.kind === 'gate_response';
+      const stamped = e.step_id.endsWith('gate_step') ? answer : !answer;
+      return stamped && e.step_id in stamps ? { ...e, remembered: stamps[e.step_id] } : e;
+    }),
+  } as unknown as RunRecord;
+  REMEMBERED.out = await inspectRun('run_ctx1', makeStore(run), workflowStore);
+});
+/** Gap 3, unit 1b-ii: the lines of `stepId`'s block in `out`, its heading to the next step's. */
+function stepBlock(out: string, stepId: string): string[] {
+  const lines = out.split('\n');
+  const start = lines.findIndex((l) => new RegExp(`^  \\d+\\. ${stepId}\\b`).test(l));
+  const end = lines.findIndex((l, i) => i > start && /^ {2}\d+\. /.test(l));
+  return start === -1 ? [] : lines.slice(start, end === -1 ? undefined : end);
+}
+
 const STEP_LINE_COST_VIEW = {
   requests: {
     surface: 'rendered',
@@ -636,6 +674,36 @@ const STEP_LINE_ATTEMPT_VIEW = {
     surface: 'rendered',
     // The PROGRAM, how its name is known (words, not the class token), the door.
     probe: (out) => expect(out).toContain('Taken by: prog@host (from the OS user, via agent)'),
+  },
+  started_at: {
+    surface: 'waived',
+    reason:
+      "the step view's attempt times are get_run_state's only; realm run inspect does not show them (watcher W1: inspect's output is unchanged)",
+  },
+  completed_at: {
+    surface: 'waived',
+    reason:
+      "the step view's attempt times are get_run_state's only; realm run inspect does not show them (watcher W1: inspect's output is unchanged)",
+  },
+  started_at_absent: {
+    surface: 'waived',
+    reason:
+      "the step view's attempt times are get_run_state's only; realm run inspect does not show them (watcher W1: inspect's output is unchanged)",
+  },
+  // Gap 3, unit 1b-ii: what the attempt remembered, and a stamp no Realm reads, each in its block.
+  remembered: {
+    surface: 'rendered',
+    probe: () =>
+      expect(stepBlock(REMEMBERED.out, 'external_step')).toContain(
+        `     Remembered: 'review' for ticket "T-1", kept until 2026-01-31T00:00:01.000Z`,
+      ),
+  },
+  remembered_absent: {
+    surface: 'rendered',
+    probe: () =>
+      expect(stepBlock(REMEMBERED.out, 'corrupt_step')).toContain(
+        '     Remembered: its record could not be read.',
+      ),
   },
 } satisfies Record<keyof AttemptView, DisclosureRoute>;
 
@@ -964,8 +1032,13 @@ const STEP_LINE_UNRECORDED_CAUSE = {
   },
 } satisfies Record<CostUnrecordedCause, DisclosureRoute>;
 
+/** Watcher W1: the step line's only waivers, the attempt's start and finish (`get_run_state`'s). */
+const W1_WAIVED: ReadonlySet<string> = new Set(['started_at', 'completed_at', 'started_at_absent']);
+const w1Waiver = (registry: Record<string, DisclosureRoute>, field: string): boolean =>
+  registry === STEP_LINE_ATTEMPT_VIEW && W1_WAIVED.has(field);
+
 describe('#600 PR 1b (D4) — context 1, the step line', () => {
-  it('every registry waives nothing', () => {
+  it('every registry waives nothing but watcher W1’s three attempt times', () => {
     const registries: Record<string, DisclosureRoute>[] = [
       STEP_LINE_COST_VIEW,
       STEP_LINE_CACHE_REQUESTED_ENTRY,
@@ -977,8 +1050,19 @@ describe('#600 PR 1b (D4) — context 1, the step line', () => {
       RUN_LINE_RUN_COST,
     ];
     for (const registry of registries) {
-      expect(Object.values(registry).filter((r) => r.surface === 'waived')).toEqual([]);
+      expect(
+        Object.entries(registry)
+          .filter(([field, r]) => r.surface === 'waived' && !w1Waiver(registry, field))
+          .map(([, r]) => r),
+      ).toEqual([]);
     }
+    // (a) red when a fourth attempt field is waived here, or one of the three is routed;
+    //     (b) prints the attempt view's waived fields.
+    expect(
+      Object.entries(STEP_LINE_ATTEMPT_VIEW)
+        .filter(([, r]) => r.surface === 'waived')
+        .map(([field]) => field),
+    ).toEqual(['started_at', 'completed_at', 'started_at_absent']);
   });
 
   it('runs every registry against the real rendered output', async () => {
@@ -1001,7 +1085,7 @@ describe('#600 PR 1b (D4) — context 1, the step line', () => {
     ]) {
       for (const [field, route] of Object.entries(registry)) {
         if (route.surface === 'rendered') route.probe(out);
-        else throw new Error(`unexpected waiver for '${field}'`);
+        else if (!w1Waiver(registry, field)) throw new Error(`unexpected waiver for '${field}'`);
       }
     }
   });
@@ -1123,6 +1207,21 @@ const HOLDER_ANSWER_VIEW = {
   admitted_by_absent: {
     surface: 'waived',
     reason: 'in the view and the export only; no human line (A3b constraint)',
+  },
+  // Gap 3, unit 1b-ii: what the answer remembered, and a stamp no Realm reads, each in its block.
+  remembered: {
+    surface: 'rendered',
+    probe: () =>
+      expect(stepBlock(REMEMBERED.out, 'gate_step')).toContain(
+        `     Remembered: 'approval' for ticket "T-2", kept until 2026-02-01T00:00:02.000Z`,
+      ),
+  },
+  remembered_absent: {
+    surface: 'rendered',
+    probe: () =>
+      expect(stepBlock(REMEMBERED.out, 'old_gate_step')).toContain(
+        '     Remembered: its record could not be read.',
+      ),
   },
 } satisfies Record<keyof AnswerView, DisclosureRoute>;
 

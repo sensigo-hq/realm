@@ -67,6 +67,7 @@ import {
 import { RUN_PHASE_WORDS, exitProcess, writerCtx } from '../output/writer.js';
 import { relayIfLogged } from '../output/relay.js';
 import { openCliHome } from '../lib/home.js';
+import { rememberedNothingLines } from '../lib/remembered-lines.js';
 
 /**
  * issue #625: the last line for an answer the gate's expiry beat — never `Responded:`. The choice
@@ -418,6 +419,8 @@ export async function respondToGate(
         ...(late !== undefined
           ? [
               notRecordedLine(runId, late),
+              // Gap 3, unit 1b-ii (correction 1): what this call's expiry kept nothing of.
+              ...rememberedNothingLines(workflow, run)(lateRun),
               // decision C135: after `Not recorded:`, what the run owes — the on-time answer's lines.
               ...nextLines(
                 runId,
@@ -479,6 +482,8 @@ export async function respondToGate(
       // decision C135: after `Not recorded:`, what the run owes — the on-time answer's lines.
       lastLine: [
         notRecordedLine(runId, late),
+        // Gap 3, unit 1b-ii (correction 1): what this call's expiry kept nothing of.
+        ...rememberedNothingLines(workflow, run)(updatedRun),
         ...nextLines(
           runId,
           workflow,
@@ -532,6 +537,8 @@ export async function respondToGate(
     lines,
     lastLine: [
       `Responded: ${runId} | choice '${options.choice}'${answeredBy} | new state '${writerCtx().word(phase, RUN_PHASE_WORDS)}'`,
+      // Gap 3, unit 1b-ii: each entry since the read before the answer that remembered nothing.
+      ...rememberedNothingLines(workflow, run)(updatedRun),
       ...nextLines(
         runId,
         workflow,

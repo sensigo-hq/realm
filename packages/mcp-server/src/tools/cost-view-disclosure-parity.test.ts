@@ -401,7 +401,14 @@ const moneyStepEarly = {
     cache: {
       state: 'engaged' as const,
       basis: 'provider_reported' as const,
-      requests: [{ request_index: 0, request_start: 't0', cache_read_input_tokens: 111 }],
+      // Watcher W1b: a real time, read through the request_start normaliser (MA 4, 2026-12-02).
+      requests: [
+        {
+          request_index: 0,
+          request_start: '2026-01-01T00:00:00.500Z',
+          cache_read_input_tokens: 111,
+        },
+      ],
     },
   },
 };
@@ -601,6 +608,34 @@ const contextThreeRun = {
   terminal_state: true,
 } as unknown as RunRecord;
 
+/**
+ * Gap 3, unit 1b-ii: `run` with what its entries remembered, by step: a remembered item on
+ * `external_step`'s attempt and `gate_step`'s answer (each with a value the view leaves out), and a
+ * stamp no Realm can read on `corrupt_step`'s attempt and `old_gate_step`'s answer.
+ */
+function withRemembered(run: RunRecord): RunRecord {
+  const item = {
+    as: 'review',
+    key: { ticket: 'T-1' },
+    value: { note: 'kept in the export only' },
+    expires_at: '2026-01-31T00:00:01.000Z',
+  };
+  const stamps: Record<string, unknown> = {
+    external_step: item,
+    corrupt_step: 'not a stamp',
+    gate_step: { ...item, choice: 'approve' },
+    old_gate_step: {},
+  };
+  return {
+    ...run,
+    evidence: run.evidence.map((e) => {
+      const answer = e.kind === 'gate_response';
+      const stamped = e.step_id.endsWith('gate_step') ? answer : !answer;
+      return stamped && e.step_id in stamps ? { ...e, remembered: stamps[e.step_id] } : e;
+    }),
+  } as unknown as RunRecord;
+}
+
 describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
   it('runs every registry against the real JSON-round-tripped response, no waivers', async () => {
     const summary = await handleGetRunState(
@@ -619,6 +654,11 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
     const split = (await splitSummary()).steps!['split_step']!.attempts[0]!.cost!;
     // caching 3-M A-2b1: the miss response.
     const miss = (await missSummary()).steps!['miss_step']!.attempts[0]!.cost!;
+    // Gap 3, unit 1b-ii: the same run with what its entries remembered.
+    const remembered = await handleGetRunState(
+      { run_id: 'r3', include_steps: true },
+      { runStore: makeStore(withRemembered(contextThreeRun)) },
+    );
 
     const COST_VIEW = {
       requests: { surface: 'rendered', probe: () => expect(last.requests).toBe(2) },
@@ -905,6 +945,40 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
             channel: 'agent',
           }),
       },
+      // Watcher W1: each attempt's start and finish. No definition is passed here, so the start is
+      // known only where the entry records request 0 (its own `request_start`, not the entry's).
+      started_at: {
+        surface: 'rendered',
+        probe: () => expect(money.attempts[0]!.started_at).toBe('2026-01-01T00:00:00.500Z'),
+      },
+      completed_at: {
+        surface: 'rendered',
+        probe: () => expect(money.attempts[0]!.completed_at).toBe('2026-01-01T00:00:01.000Z'),
+      },
+      started_at_absent: {
+        surface: 'rendered',
+        probe: () =>
+          expect(summary.steps!['tools_step']!.attempts[0]!.started_at_absent).toBe(
+            'step_kind_unknown',
+          ),
+      },
+      // Gap 3, unit 1b-ii: what the attempt remembered, without its value; a stamp no Realm reads.
+      remembered: {
+        surface: 'rendered',
+        probe: () =>
+          expect(remembered.steps!['external_step']!.attempts[0]!.remembered).toEqual({
+            as: 'review',
+            key: { ticket: 'T-1' },
+            expires_at: '2026-01-31T00:00:01.000Z',
+          }),
+      },
+      remembered_absent: {
+        surface: 'rendered',
+        probe: () =>
+          expect(remembered.steps!['corrupt_step']!.attempts[0]!.remembered_absent).toBe(
+            'unreadable',
+          ),
+      },
     } satisfies Record<keyof AttemptView, DisclosureRoute>;
 
     const STEP_VIEW = {
@@ -1041,6 +1115,13 @@ describe('#625 PR-H — context 3b, get_run_state.step_claims and the answer', (
     const claim = summary.step_claims![0]!;
     const answer = summary.steps!['gate_step']!.answers![0]!;
     const oldAnswer = summary.steps!['old_gate_step']!.answers![0]!;
+    // Gap 3, unit 1b-ii: the same run with what its answers remembered.
+    const remembered = (
+      await handleGetRunState(
+        { run_id: 'r3b', include_steps: true },
+        { runStore: makeStore(withRemembered(contextHolderRun)) },
+      )
+    ).steps!;
 
     const CLAIM_RECORD = {
       deadline: {
@@ -1130,6 +1211,22 @@ describe('#625 PR-H — context 3b, get_run_state.step_claims and the answer', (
       admitted_by_absent: {
         surface: 'rendered',
         probe: () => expect(oldAnswer.admitted_by_absent).toBe('admission_not_recorded'),
+      },
+      // Gap 3, unit 1b-ii: what the answer remembered, without its value or its choice (the answer's
+      // own `choice` says it); a stamp no Realm reads.
+      remembered: {
+        surface: 'rendered',
+        probe: () =>
+          expect(remembered['gate_step']!.answers![0]!.remembered).toEqual({
+            as: 'review',
+            key: { ticket: 'T-1' },
+            expires_at: '2026-01-31T00:00:01.000Z',
+          }),
+      },
+      remembered_absent: {
+        surface: 'rendered',
+        probe: () =>
+          expect(remembered['old_gate_step']!.answers![0]!.remembered_absent).toBe('unreadable'),
       },
     } satisfies Record<keyof AnswerView, DisclosureRoute>;
 

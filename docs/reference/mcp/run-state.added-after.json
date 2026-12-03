@@ -130,6 +130,7 @@
       "drive_failures.entries[].usage[].reference.agent_profile_changed": "0.50.0",
       "drive_failures.entries[].model_attempts": "0.50.0",
       "drive_failures.entries[].model_attempts[].request": "0.50.0",
+      "drive_failures.entries[].model_attempts[].sent_at": "0.50.0",
       "drive_failures.entries[].model_attempts[].kind": "0.50.0",
       "drive_failures.entries[].model_attempts[].error_class": "0.50.0",
       "drive_failures.entries[].model_attempts[].status": "0.50.0",
@@ -287,6 +288,9 @@
       "steps.*.attempts": "0.50.0",
       "steps.*.attempts[].attempt": "0.50.0",
       "steps.*.attempts[].status": "0.50.0",
+      "steps.*.attempts[].started_at": "0.50.0",
+      "steps.*.attempts[].completed_at": "0.50.0",
+      "steps.*.attempts[].started_at_absent": "0.50.0",
       "steps.*.attempts[].cost": "0.50.0",
       "steps.*.attempts[].cost.requests": "0.50.0",
       "steps.*.attempts[].cost.basis": "0.50.0",
@@ -413,6 +417,13 @@
       "steps.*.attempts[].driven_by.by_source": "0.50.0",
       "steps.*.attempts[].driven_by.channel": "0.50.0",
       "steps.*.attempts[].driven_by.absent_cause": "0.50.0",
+      "steps.*.attempts[].remembered": "0.50.0",
+      "steps.*.attempts[].remembered.as": "0.50.0",
+      "steps.*.attempts[].remembered.key": "0.50.0",
+      "steps.*.attempts[].remembered.expires_at": "0.50.0",
+      "steps.*.attempts[].remembered.not_remembered": "0.50.0",
+      "steps.*.attempts[].remembered.key_name": "0.50.0",
+      "steps.*.attempts[].remembered_absent": "0.50.0",
       "steps.*.answers": "0.50.0",
       "steps.*.answers[].choice": "0.50.0",
       "steps.*.answers[].answered_by": "0.50.0",
@@ -430,6 +441,13 @@
       "steps.*.answers[].account_absent": "0.50.0",
       "steps.*.answers[].admitted_by": "0.50.0",
       "steps.*.answers[].admitted_by_absent": "0.50.0",
+      "steps.*.answers[].remembered": "0.50.0",
+      "steps.*.answers[].remembered.as": "0.50.0",
+      "steps.*.answers[].remembered.key": "0.50.0",
+      "steps.*.answers[].remembered.expires_at": "0.50.0",
+      "steps.*.answers[].remembered.not_remembered": "0.50.0",
+      "steps.*.answers[].remembered.key_name": "0.50.0",
+      "steps.*.answers[].remembered_absent": "0.50.0",
       "steps.*.total": "0.50.0",
       "steps.*.total.total": "0.50.0",
       "steps.*.total.uncached_counterfactual": "0.50.0",
@@ -1142,6 +1160,11 @@
         "definition_unresolvable": "0.50.0",
         "record_stamped_ahead": "0.50.0"
       },
+      "steps.*.attempts[].started_at_absent": {
+        "start_not_recorded": "0.50.0",
+        "step_kind_unknown": "0.50.0",
+        "unreadable": "0.50.0"
+      },
       "steps.*.attempts[].cost.models.absent_cause": {
         "predates_request_facts": "0.50.0",
         "none_readable": "0.50.0"
@@ -1268,6 +1291,11 @@
         "not_stated": "0.50.0",
         "settled_by_expiry": "0.50.0"
       },
+      "steps.*.attempts[].remembered_absent": {
+        "settled_by_expiry": "0.50.0",
+        "not_recorded": "0.50.0",
+        "unreadable": "0.50.0"
+      },
       "steps.*.answers[].answered_by.absent_cause": {
         "holder_not_recorded": "0.50.0",
         "pre_lease_claim": "0.50.0",
@@ -1316,6 +1344,11 @@
         "settled_by_expiry": "0.50.0",
         "admission_not_recorded": "0.50.0",
         "admission_unreadable": "0.50.0"
+      },
+      "steps.*.answers[].remembered_absent": {
+        "settled_by_expiry": "0.50.0",
+        "not_recorded": "0.50.0",
+        "unreadable": "0.50.0"
       },
       "steps.*.total.sources[].source_class": {
         "economics": "0.50.0",

@@ -1287,7 +1287,7 @@ describe(`${READING_PAGE} — inspect's new lines (correction 1)`, () => {
   it("a guard's conditions on its Diagnostics line, and the run's `Aborted at:` line (F28)", async () => {
     claim(
       READING_PAGE,
-      "On a guard's entry, each of its conditions, whether it passed, and the value it read: ` | guard: a.ok == true → passed (true)` (added after version 0.47.1).",
+      "On a guard's entry, each of its conditions, whether it passed, and the value it read: `\\| guard: a.ok == true → passed (true)` (added after version 0.47.1).",
     );
     claim(
       READING_PAGE,

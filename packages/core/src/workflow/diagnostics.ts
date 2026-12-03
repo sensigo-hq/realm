@@ -88,7 +88,15 @@ export type WarningCode =
   // `display` that may be missing (`template-paths.ts`).
   | 'TEMPLATE_PATH_UNRESOLVABLE'
   | 'TEMPLATE_PATH_NO_DEFAULT'
-  | 'TEMPLATE_PATH_UNCERTAIN';
+  | 'TEMPLATE_PATH_UNCERTAIN'
+  // gap 3, unit 1b-i: a `remember:` key or value path that can never be found, and one that may be
+  // absent when the step remembers (`remember-paths.ts`).
+  | 'REMEMBER_PATH_UNRESOLVABLE'
+  | 'REMEMBER_PATH_UNCERTAIN'
+  // #651, unit 651-L: a value whose type is not the one its reference page gives it, or a tool
+  // server without `command` or with a `transport` other than `stdio` (`field-types.ts`). A warning
+  // in this release; refused by validate, register and watch from 0.52.0.
+  | 'FIELD_TYPE_MISMATCH';
 
 /**
  * A single structured diagnostic. `message` is the full human-readable text, minted once at the
@@ -203,6 +211,13 @@ export const DEFAULT_POLICY: Record<WarningCode, 'warn' | 'error'> = {
   TEMPLATE_PATH_UNRESOLVABLE: 'error',
   TEMPLATE_PATH_NO_DEFAULT: 'error',
   TEMPLATE_PATH_UNCERTAIN: 'warn',
+  // gap 3, unit 1b-i — the error refused by validate, register and watch, as
+  // INPUT_MAP_PATH_UNRESOLVABLE; printed elsewhere.
+  REMEMBER_PATH_UNRESOLVABLE: 'error',
+  REMEMBER_PATH_UNCERTAIN: 'warn',
+  // #651, unit 651-L — a warning in this release; `--strict` fails on it as on any warning. The
+  // 0.52.0 release makes it 'error'.
+  FIELD_TYPE_MISMATCH: 'warn',
 };
 
 /**
