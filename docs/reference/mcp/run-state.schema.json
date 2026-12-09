@@ -1091,6 +1091,156 @@
                     "type": "string"
                   }
                 ]
+              },
+              "code_source": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "handler",
+                              "adapter"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "service": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "built_in",
+                                  "catalog",
+                                  "project",
+                                  "host_registered"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "use": {
+                            "type": "string"
+                          },
+                          "declared": {
+                            "type": "string"
+                          },
+                          "via": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "manifest",
+                                  "extensions_file",
+                                  "override_flag",
+                                  "host_stated"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "entry_hash": {
+                            "type": "string"
+                          },
+                          "folder_tree_hash": {
+                            "type": "string"
+                          },
+                          "absent": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "hashes_unavailable",
+                                  "code_text_unavailable"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "code_text_sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "source"
+                        ],
+                        "additionalProperties": {}
+                      },
+                      "realm_version": {
+                        "type": "string"
+                      },
+                      "replaces_built_in": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "string",
+                            "description": "Its shape, such as ‹number› or ‹boolean›, when Realm withholds values."
+                          }
+                        ]
+                      },
+                      "absent": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "not_registered",
+                              "not_looked_up"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": {}
+                  },
+                  "absent_cause": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "unreadable",
+                          "not_a_code_entry",
+                          "definition_unavailable",
+                          "not_a_code_step",
+                          "predates_code_source"
+                        ]
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": {}
               }
             },
             "required": [
@@ -3651,12 +3801,163 @@
                           "type": "string"
                         }
                       ]
+                    },
+                    "code_source": {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "handler",
+                                    "adapter"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "service": {
+                              "type": "string"
+                            },
+                            "from": {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "built_in",
+                                        "catalog",
+                                        "project",
+                                        "host_registered"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "use": {
+                                  "type": "string"
+                                },
+                                "declared": {
+                                  "type": "string"
+                                },
+                                "via": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "manifest",
+                                        "extensions_file",
+                                        "override_flag",
+                                        "host_stated"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "entry_hash": {
+                                  "type": "string"
+                                },
+                                "folder_tree_hash": {
+                                  "type": "string"
+                                },
+                                "absent": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "hashes_unavailable",
+                                        "code_text_unavailable"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "code_text_sha256": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "source"
+                              ],
+                              "additionalProperties": {}
+                            },
+                            "realm_version": {
+                              "type": "string"
+                            },
+                            "replaces_built_in": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "string",
+                                  "description": "Its shape, such as ‹number› or ‹boolean›, when Realm withholds values."
+                                }
+                              ]
+                            },
+                            "absent": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_registered",
+                                    "not_looked_up"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        "absent_cause": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "unreadable",
+                                "not_a_code_entry",
+                                "definition_unavailable",
+                                "not_a_code_step",
+                                "predates_code_source"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": {}
                     }
                   },
                   "required": [
                     "attempt",
                     "status",
-                    "driven_by"
+                    "driven_by",
+                    "code_source"
                   ],
                   "additionalProperties": {}
                 }

@@ -376,6 +376,35 @@ const record = (id: string, workflow_id: string, extra: Json): RunRecord =>
     terminal_state: false,
     ...extra,
   }) as never;
+// #828 unit 3a-ii: recorded code sources, so every word a reply's `code_source` can carry is carried
+// in both places. Each is copied from an entry the 2c writer recorded, not made by hand:
+// - PROJECT_CODE: check 1's run (run-state-code-source-828.test.ts), `quote_check`'s attempt — a
+//   project module passed by `--extensions-module` replacing Realm's `check_quotes` (`kind`,
+//   `from.source`, `from.via`);
+// - HOST_UNREADABLE_CODE: a host handler whose `execute` is bound, run by `executeStep` on the built
+//   core — its code text cannot be read (`from.absent`);
+// - UNREGISTERED_CODE: a handler step whose handler is not registered, run the same way (`absent`).
+// The probe and its two equal runs: plans/issue-828/u3/ia-3a-ii/plant-probe/. The ended run's
+// attempts carry all three and its failure the second; the rich run's `broke` failure the third; the
+// failed run's failure the first.
+const PROJECT_CODE = {
+  kind: 'handler',
+  name: 'check_quotes',
+  from: {
+    source: 'project',
+    declared: '/tmp/realm-828-u3aii-proj-D9Ol2x/ext/cq.mjs',
+    via: 'override_flag',
+    entry_hash: '1521caef6a8c038b89326e1d9322935ad59ee5bcfb6e6ed1ca92c33fbcd63a40',
+    folder_tree_hash: 'd4d22815209b7957080e7868e17a8be2e328d55ed38b0e4d2a9eaa4061e90aea',
+  },
+  replaces_built_in: true,
+};
+const HOST_UNREADABLE_CODE = {
+  kind: 'handler',
+  name: 'bound_handler',
+  from: { source: 'host_registered', absent: 'code_text_unavailable' },
+};
+const UNREGISTERED_CODE = { absent: 'not_registered', kind: 'handler', name: 'missing_handler' };
 /** Every planted run: what it carries, and the get_run_state call that reads it. */
 const PLANTED: Array<[string, RunRecord, Json]> = [
   [
@@ -451,7 +480,7 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
           evidence_hash: 'g4',
           driven_by: undefined,
         },
-        failed(),
+        { ...failed(), code_source: UNREGISTERED_CODE },
         exec('old_broke', 'failed', { error: 'old' }),
         exec('ask', 'success'),
       ],
@@ -495,7 +524,11 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
       failed_steps: ['broke'],
       run_phase: 'failed',
       version: 5,
-      evidence: [exec('a', 'success'), failed()],
+      evidence: [
+        exec('a', 'success', { code_source: PROJECT_CODE }),
+        { ...failed(), attempt: 1, code_source: UNREGISTERED_CODE },
+        { ...failed(), attempt: 2, code_source: HOST_UNREADABLE_CODE },
+      ],
       aborted_at: {
         step_id: 'broke',
         conditions: [{ condition: 'x == 1', resolved_value: 2, passed: false }],
@@ -593,7 +626,7 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
       run_phase: 'failed',
       terminal_state: true,
       failed_steps: ['broke'],
-      evidence: [failed()],
+      evidence: [{ ...failed(), code_source: PROJECT_CODE }],
       sealed_by: { arm: 'step_failure', step: 'broke' },
       finalizer_ledger: { cleanup: { status: 'pending', rank: 0 } },
       terminal_reason: 'step broke failed',
@@ -1424,7 +1457,7 @@ function doorAgainstSchema(table: ClassTable, arm: Json) {
 
 const PAGE_SECTION = [
   "`get_run_state`'s reply is described by `docs/reference/mcp/run-state.schema.json` in the repository, a JSON Schema (draft 2020-12) built from the same word lists the engine uses, so the file and the code cannot drift: a test regenerates it and fails when they differ. Every list in it is open and every object accepts a key it does not know. Added after version 0.50.0.",
-  "The file describes both replies: the run's state, and a refusal (for example, the run is not found). Every field in it is kept under the rule of [Compatibility](../compatibility.md), so a new word or field is never a breaking change. When Realm withholds values (the receipt's `values` is `withheld`), a number or true/false inside `steps` or a failed drive's cost (`drive_failure_costs[].cost`) can arrive as its shape, a string such as `‹number›`; the schema allows it. A gate's per-choice messages (`pending_gate.resolution_messages`) arrive then as one sentence, `withheld (declared values could not be read)` or `withheld (declared values changed)`, in place of the map; the schema allows that too.",
+  "The file describes both replies: the run's state, and a refusal (for example, the run is not found). Every field in it is kept under the rule of [Compatibility](../compatibility.md), so a new word or field is never a breaking change. When Realm withholds values (the receipt's `values` is `withheld`), a number or true/false inside `steps`, a failure's `code_source` or a failed drive's cost (`drive_failure_costs[].cost`) can arrive as its shape, a string such as `‹number›`; the schema allows it. A gate's per-choice messages (`pending_gate.resolution_messages`) arrive then as one sentence, `withheld (declared values could not be read)` or `withheld (declared values changed)`, in place of the map; the schema allows that too.",
   'A program that reads the reply must accept a word it does not know in any list, and a key it does not know in any object. For a word it does not know, it acts as for the most cautious word of that list:',
   'Where the reply types a field as a plain string, the file says so; the rule still applies to the word it carries.',
   "`docs/reference/mcp/run-state.added-after.json` says the release each field and each word arrived after: `\"0.50.0\"` marks what was there when the file was first published. A path in it is dotted keys, with `[]` for a list's entries and `.*` for a map's values (`steps.*.attempts[].status`), and `described_loosely` names the fields the schema does not yet describe in full (none today). It is a file of its own because a validator in strict mode, Ajv's default, refuses a keyword it does not know, so a release marker inside the schema would stop such a client from using it.",
@@ -1482,6 +1515,8 @@ const CONSUMER_TABLE = [
     "The receipt's words (`declared`, `declared_cause`, `environment`, `question`)",
     'Treat the value as withheld or unverified.',
   ],
+  // #828 unit 3a-ii: the words of a code source.
+  ["A code source's `kind`, `from.source` or `via`", "Treat the code as not Realm's own."],
   [
     'An absence cause, an admission word or a class word (`absent_cause`, `admitted_by`, `by_source`, …)',
     'The fact is unknown.',
@@ -1597,9 +1632,11 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
       //     out, or a key is required that a variant leaves out or that admits undefined; (b) prints
       //     each differing path with the type's side first.
       expect({ wordsDiffer, objectsDiffer }).toEqual({ wordsDiffer: [], objectsDiffer: [] });
+      // #828 unit 3a-ii: +12 word paths (six words of `code_source` in its two places) and +6
+      // objects (`code_source`, its `source` and `source.from`, in each place).
       expect({ wordPaths: decl.words.size, objects: decl.objects.size }).toEqual({
-        wordPaths: 125,
-        objects: 126,
+        wordPaths: 137,
+        objects: 132,
       });
     },
     BUDGET,
@@ -1797,8 +1834,10 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
         // What the cell met, so a zero is not a blind one: the rows by class, and the leaves below
         // them, by kind — the numbers and true/false (every path where the file gives such a leaf a
         // string) and the strings.
-        met: { value: 12, bounded: 12, choose: 7, question: 2 },
-        shapedLeaves: { numberOrBoolean: 135, string: 137 },
+        // #828 unit 3a-ii: `failures[].code_source` is one more bounded row; its two places add
+        // `replaces_built_in` twice and fourteen strings twice.
+        met: { value: 12, bounded: 13, choose: 7, question: 2 },
+        shapedLeaves: { numberOrBoolean: 137, string: 165 },
         questions: ['pending_gate.resolution_messages', 'pending_gate.resolved_message'],
       },
       refusal: {

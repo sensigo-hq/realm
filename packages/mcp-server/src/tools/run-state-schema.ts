@@ -28,12 +28,16 @@ import {
   CACHE_REFERENCE_SOURCES,
   CACHE_REQUEST_SOURCES,
   CACHE_REQUESTS,
+  CODE_FROM_ABSENCES,
+  CODE_FROM_SOURCES,
+  CODE_SOURCE_ABSENT_CAUSES,
   EXHAUSTED_BY,
   MODEL_ATTEMPT_THEN_WORDS,
   MODEL_FAILURE_KINDS,
   NOT_PRICED_CAUSES,
   PREDECESSOR_FROM_WORDS,
   PRICE_SOURCE_CLASSES,
+  PROJECT_SOURCE_VIAS,
   PROVIDER_MISS_REASONS,
   REMEMBERED_ABSENT_CAUSES,
   REQUEST_ENDPOINTS,
@@ -69,6 +73,8 @@ import {
   RUN_STATUSES,
   SKIP_KINDS,
   STARTED_AT_ABSENT_CAUSES,
+  STEP_CODE_ABSENCES,
+  STEP_CODE_KINDS,
   TRIGGER_RULES,
   WAY_VERBS,
   type DisclosureReceipt,
@@ -83,7 +89,7 @@ function openWord<const T extends readonly [string, ...string[]]>(words: T) {
 
 /**
  * A number or true/false under a field the reply's disclosure table marks `bounded` (`steps`,
- * `drive_failure_costs[].cost`): when
+ * `failures[].code_source`, `drive_failure_costs[].cost`): when
  * the door withholds values (the receipt's `values` is `withheld`) it arrives as its shape, a string
  * such as `‹number›` or `‹boolean›`, so the schema admits a string beside it. The string carries a
  * description so zod renders `anyOf` (a bare `.or(z.string())` folds into `type: [number, string]`,
@@ -97,6 +103,30 @@ function withholdable<T extends z.ZodNumber | z.ZodBoolean>(leaf: T) {
 
 /** The paths the file describes loosely, as the sidecar's `described_loosely` names them: none. */
 export const RUN_STATE_DESCRIBED_LOOSELY = [] as const;
+
+/** #828 unit 3a-ii: where a code source is carried: each attempt, and each failure that has its entry. */
+const CODE_SOURCE_PLACES = ['steps.*.attempts[]', 'failures[]'] as const;
+/** #828 unit 3a-ii: every field of a code source, below each place. */
+const CODE_SOURCE_FIELDS = [
+  'code_source',
+  'code_source.source',
+  'code_source.source.kind',
+  'code_source.source.name',
+  'code_source.source.service',
+  'code_source.source.from',
+  'code_source.source.from.source',
+  'code_source.source.from.use',
+  'code_source.source.from.declared',
+  'code_source.source.from.via',
+  'code_source.source.from.entry_hash',
+  'code_source.source.from.folder_tree_hash',
+  'code_source.source.from.absent',
+  'code_source.source.from.code_text_sha256',
+  'code_source.source.realm_version',
+  'code_source.source.replaces_built_in',
+  'code_source.source.absent',
+  'code_source.absent_cause',
+] as const;
 
 /** The release the first publication stamps on every field and word ("added after 0.50.0"). */
 export const RUN_STATE_FIRST_PUBLISHED = '0.50.0';
@@ -131,6 +161,13 @@ export const RUN_STATE_ADDED_AFTER: Record<
           ].map((field) => [`${at}.${field}`, '0.50.0']),
         ),
       ),
+      // #828 unit 3a-ii: which code an attempt chose, or why its entry does not say, on an attempt
+      // and on a failure that has its entry.
+      ...Object.fromEntries(
+        CODE_SOURCE_PLACES.flatMap((at) =>
+          CODE_SOURCE_FIELDS.map((field) => [`${at}.${field}`, '0.50.0']),
+        ),
+      ),
     },
     words: {
       // #625 named keys unit 2: the code of a call outside the caller's limits.
@@ -145,6 +182,24 @@ export const RUN_STATE_ADDED_AFTER: Record<
           `${at}.remembered_absent`,
           Object.fromEntries(REMEMBERED_ABSENT_CAUSES.map((word) => [word, '0.50.0'])),
         ]),
+      ),
+      // #828 unit 3a-ii: the words of a code source, in both places.
+      ...Object.fromEntries(
+        CODE_SOURCE_PLACES.flatMap((at) =>
+          (
+            [
+              ['code_source.source.kind', STEP_CODE_KINDS],
+              ['code_source.source.absent', STEP_CODE_ABSENCES],
+              ['code_source.source.from.source', CODE_FROM_SOURCES],
+              ['code_source.source.from.via', PROJECT_SOURCE_VIAS],
+              ['code_source.source.from.absent', CODE_FROM_ABSENCES],
+              ['code_source.absent_cause', CODE_SOURCE_ABSENT_CAUSES],
+            ] as const
+          ).map(([field, words]) => [
+            `${at}.${field}`,
+            Object.fromEntries(words.map((word) => [word, '0.50.0'])),
+          ]),
+        ),
       ),
     },
   },
@@ -489,6 +544,38 @@ const remembered = z.looseObject({
   key_name: z.string().optional(),
 });
 
+/**
+ * #828 unit 3a-ii: `codeSourceOf`'s result, as an attempt and a failure carry it — one object with
+ * both variants' keys: `source`, a `StepCodeSource` (its forms merged, its `from` a `CodeSource` with
+ * its forms merged), or `absent_cause`. Both places are `bounded`, so when values are withheld every
+ * value arrives as its shape, `replaces_built_in` included.
+ */
+const codeSource = z.looseObject({
+  source: z
+    .looseObject({
+      kind: openWord(STEP_CODE_KINDS),
+      name: z.string().optional(),
+      service: z.string().optional(),
+      from: z
+        .looseObject({
+          source: openWord(CODE_FROM_SOURCES),
+          use: z.string().optional(),
+          declared: z.string().optional(),
+          via: openWord(PROJECT_SOURCE_VIAS).optional(),
+          entry_hash: z.string().optional(),
+          folder_tree_hash: z.string().optional(),
+          absent: openWord(CODE_FROM_ABSENCES).optional(),
+          code_text_sha256: z.string().optional(),
+        })
+        .optional(),
+      realm_version: z.string().optional(),
+      replaces_built_in: withholdable(z.boolean()).optional(),
+      absent: openWord(STEP_CODE_ABSENCES).optional(),
+    })
+    .optional(),
+  absent_cause: openWord(CODE_SOURCE_ABSENT_CAUSES).optional(),
+});
+
 const stepView = z.looseObject({
   attempts: z.array(
     z.looseObject({
@@ -503,6 +590,7 @@ const stepView = z.looseObject({
       driven_by: actor,
       remembered: remembered.optional(),
       remembered_absent: openWord(REMEMBERED_ABSENT_CAUSES).optional(),
+      code_source: codeSource,
     }),
   ),
   answers: z
@@ -608,6 +696,7 @@ const OK_SHAPE = {
       message: z.string().optional(),
       unknown: z.array(openWord(FAILURE_UNKNOWN_WORDS)).optional(),
       absent: openWord(FAILURE_ABSENT_CAUSES).optional(),
+      code_source: codeSource.optional(),
     }),
   ),
   skipped_steps: z.array(z.string()),

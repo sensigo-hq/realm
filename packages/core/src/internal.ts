@@ -251,6 +251,16 @@ export { CODE_SOURCE_ABSENT_CAUSES, codeSourceOf } from './engine/code-source.js
 export type { CodeSourceAbsentCause } from './engine/code-source.js';
 // #828 unit 3a-i: the one composer of the phrase that says which code ran an attempt.
 export { codeSourcePhrase } from './engine/code-source-words.js';
+// #828 unit 3a-ii: the one version rule for the code reader's definition, and the words of a code
+// source, for get_run_state's published shape (internal, as FAILURE_ABSENT_CAUSES is).
+export {
+  codeDefinitionFor,
+  STEP_CODE_KINDS,
+  STEP_CODE_ABSENCES,
+  CODE_FROM_SOURCES,
+  PROJECT_SOURCE_VIAS,
+  CODE_FROM_ABSENCES,
+} from './engine/code-source.js';
 // issue #729 PR-0: the ways on — one vocabulary judged once in core (PR0-CONTRACT §1–§4): the verbs,
 // the parties, the codes and their facts, the one input contract per verb, the composer, the one
 // admission, the narrowing for a door, the one derivation of an agent's action word, and (T-1) the

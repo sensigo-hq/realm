@@ -575,6 +575,9 @@ export const RUN_STATE_SUMMARY_TABLE = {
       message: 'bounded',
       unknown: 'fact',
       absent: 'fact',
+      // #828 unit 3a-ii: which code the failed attempt chose, classed as the attempt's own member
+      // is under `steps` (bounded), so a path in it reads the same in both places.
+      code_source: 'bounded',
     } satisfies Record<keyof Merged<FailureView>, DisclosureClass>,
   },
   skipped_steps: 'fact',
@@ -1368,11 +1371,15 @@ export async function handleGetRunState(
   };
   let resumable: { steps: string[]; command: string } | undefined;
   let waitingOnAnswer: string[] = [];
+  // #828 unit 3a-ii (D1): the copy an ended run's or a waiting run's read already holds, for the
+  // views (`viewDefinition` below) — never a second read.
+  let readForViews: WorkflowDefinition | undefined;
   // F12: judged at this call's clock (a lease that has not passed holds the cleanup step).
   const cleanupPending = pendingCleanupWay(run, now);
   if (run.terminal_state) {
     nextActionsStatus = 'skipped_terminal';
     const ended = await readWorkflow();
+    readForViews = ended;
     // F2: offered only for an engine failure — a run an operator ended carries its ending as data
     // (`terminal_reason`, `sealed_by_arm`), never the undo.
     resumable = ended === undefined ? undefined : offeredResumeWay(run, ended);
@@ -1382,6 +1389,7 @@ export async function handleGetRunState(
     // token (only the reply that opened the question carries it). #729 PR-0 (T-21): answering reads
     // the definition, so the way is offered when the definition can be found.
     const held = await readWorkflow();
+    readForViews = held;
     waitingOnAnswer = held === undefined ? [] : waitingOnAnswerOf(held, run);
   } else {
     definition =
@@ -1519,7 +1527,10 @@ export async function handleGetRunState(
   // would be equivalent). Never called unless asked (`include_steps`) — a poll that does not ask
   // pays no extra registrar call, and a status-path failure already tried (`definitionError` set)
   // is not retried a second time — the view simply goes on without a definition.
-  let viewDefinition: WorkflowDefinition | undefined = definition;
+  // #828 unit 3a-ii (D1): the reply's one definition for its views is the copy it already read — the
+  // live branch's `definition`, else the ended or the waiting branch's read — so the failures read
+  // the same with `include_steps` and without it, and no call makes a read it did not make before.
+  let viewDefinition: WorkflowDefinition | undefined = definition ?? readForViews;
   if (
     asked &&
     viewDefinition === undefined &&
@@ -1598,7 +1609,12 @@ export async function handleGetRunState(
 
   // Gap 2, unit (iv-b1): the failure fields as shown — under `hidden`, each failure's words as their
   // shape, N the record's length (never the 500-character cut's); under `shown`, today's fields.
-  const failures = composeFailures(run, hideFailureText ? { message: failureTextShape } : {});
+  // #828 unit 3a-ii: each failure's `code_source`, read with the views' definition (core gates it to
+  // the run's own version).
+  const failures = composeFailures(run, {
+    ...(hideFailureText ? { message: failureTextShape } : {}),
+    ...(viewDefinition !== undefined ? { definition: viewDefinition } : {}),
+  });
   const shapedReason = hideFailureText ? terminalReasonHidingFailureText(run) : undefined;
   const shapedAbortMessage = hideFailureText ? abortMessageHidingFailureText(run) : undefined;
   const driveFailuresShown =
