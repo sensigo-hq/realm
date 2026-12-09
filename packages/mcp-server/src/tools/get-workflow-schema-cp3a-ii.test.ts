@@ -28,11 +28,7 @@ import {
 import { createRealmMcpServer, type RealmMcpServerOptions } from '../server.js';
 import { REPLY_CEILING_CHARS, overflowLine } from '../render-reply.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
-import {
-  WORKFLOW_SCHEMA_DESCRIPTION,
-  WORKFLOW_SCHEMA_PARTS,
-  WORKFLOW_SCHEMA_WAY_OUT,
-} from './get-workflow-schema.js';
+import { WORKFLOW_SCHEMA_PARTS, WORKFLOW_SCHEMA_WAY_OUT } from './get-workflow-schema.js';
 
 type Json = Record<string, unknown>;
 interface Result {
@@ -60,6 +56,10 @@ const WITHHOLDING = compileDisclosure([{ value: IN_THE_DOCUMENT, source: 'declar
   audience: 'agent',
   environment: 'swept',
 }).set;
+
+/** The tool's description on `tools/list`, in the prompt's Words. */
+const DESCRIPTION =
+  'Read the JSON Schema of workflow.yaml for this version of Realm: every field, every word list, which keys a step of each kind may carry and which keys need another. Ask for one part — part: top, steps:auto, steps:agent, steps:guard, steps:finalizer, steps:template, trigger or defs — to stay under the reply limit; without part, the whole document, which is past the limit, so its reply opens with a warning line. Read it before writing a workflow file for realm workflow register; create_workflow takes its own, smaller shape, described by its parameters.';
 
 /** The generator's serialization: two-space indent, a final newline. */
 const generated = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -293,17 +293,17 @@ describe('CP-3a-ii check 4(f) — tools/list under each way', () => {
           count: tools.length,
           title: mine?.title,
           readOnly: mine?.annotations?.readOnlyHint,
-          description: mine?.description === WORKFLOW_SCHEMA_DESCRIPTION,
+          description: mine?.description,
         };
       }
       const row = (count: number) => ({
         count,
         title: "Read workflow.yaml's schema",
         readOnly: true,
-        description: true,
+        description: DESCRIPTION,
       });
       // (a) red when the tool is not listed under a way (or for a limited key), loses its title or
-      //     hint, or the per-way counts move; (b) prints each way's row.
+      //     hint, its description's words change, or the per-way counts move; (b) prints each way's row.
       expect(rows).toStrictEqual({
         withheld: row(11),
         'asked, no forms': row(11),

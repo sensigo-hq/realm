@@ -2,7 +2,8 @@
 // JSON Schema of workflow.yaml, and `realm workflow init` names it on the scaffold's first line.
 // - check 1: the BUILT CLI (`dist/index.js`), run in an empty folder with a fresh HOME and no other
 //   environment, prints exactly the committed `docs/reference/workflow/workflow.schema.json`, exits 0,
-//   says nothing on stderr and leaves HOME and the folder as they were.
+//   says nothing on stderr and leaves HOME and the folder as they were; its `--help` prints the help
+//   line in the Words' words.
 // - check 2: the bytes come from the package (core's `workflowSchemaText`, on its internal entry), not
 //   from a file in the repository: with core's function standing in a marker, the command prints it.
 // - check 3: the scaffold's first line is the modeline naming core's VERSION at its release tag; the
@@ -79,6 +80,31 @@ describe('CP-3a-ii check 1 — realm workflow schema prints the committed file',
         rmSync(folder, { recursive: true, force: true });
         rmSync(home, { recursive: true, force: true });
       }
+    },
+    BUDGET,
+  );
+
+  it(
+    "its help line (Words): the built CLI's `realm workflow schema --help` names what it prints",
+    () => {
+      const r = spawnSync(process.execPath, [CLI, 'workflow', 'schema', '--help'], {
+        encoding: 'utf8',
+        timeout: BUDGET,
+      });
+      // (a) red when the help line's words change or the command is not under `realm workflow`;
+      //     (b) prints the exit status and the help text.
+      expect({ status: r.status, help: r.stdout }).toStrictEqual({
+        status: 0,
+        help: [
+          'Usage: realm workflow schema [options]',
+          '',
+          'Print the JSON Schema of workflow.yaml for this version of Realm',
+          '',
+          'Options:',
+          '  -h, --help  display help for command',
+          '',
+        ].join('\n'),
+      });
     },
     BUDGET,
   );
