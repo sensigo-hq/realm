@@ -26,6 +26,7 @@ import { loadPriceSource, withSourceNote } from './price-source.js';
 import { VERSION } from './version.js';
 import { registerListWorkflows } from './tools/list-workflows.js';
 import { registerGetWorkflowProtocol } from './tools/get-workflow-protocol.js';
+import { registerGetWorkflowSchema } from './tools/get-workflow-schema.js';
 import { registerStartRun } from './tools/start-run.js';
 import type { FailedAttemptStoreLike } from './tools/start-run.js';
 import { STORE_ORDER, joinStoreNames, type StoreName } from './tools/assert-tool-stores.js';
@@ -563,6 +564,8 @@ export function createRealmMcpServer(options: RealmMcpServerOptions): McpServer 
     (async (): Promise<PriceSource> =>
       withSourceNote(await loadPriceSource({}), 'no economics file is configured on this server'));
   registerGetRunState(server, { ...effectiveOptions, priceSourceProvider });
+  // CP-3a-ii: the schema of workflow.yaml, under every way; it reads no store.
+  registerGetWorkflowSchema(server, effectiveOptions);
   const abandonTool = registerAbandonRun(server, effectiveOptions);
   // W-c8: where no answer tool is listed — every value but `permitted` — abandon's description names none.
   if (value !== 'permitted')

@@ -104,7 +104,7 @@ describe('#616 PR-2c c10b-3a — createRealmMcpServerOnHome', () => {
 
   it('the rest of the options reach the server: gateAnswers permitted lists one tool more', async () => {
     // The gate-answers default (2026-11-14): the default lists no answer tool in a session without
-    // forms (10 tools), so the option that changes the count is permitted (11).
+    // forms (11 tools), so the option that changes the count is permitted (12).
     const permitted = await createRealmMcpServerOnHome({
       home: freshHome(),
       gateAnswers: 'permitted',
@@ -116,7 +116,7 @@ describe('#616 PR-2c c10b-3a — createRealmMcpServerOnHome', () => {
     expect({
       permitted: await toolCount(permitted.server),
       plain: await toolCount(plain.server),
-    }).toEqual({ permitted: 11, plain: 10 });
+    }).toEqual({ permitted: 12, plain: 11 });
   });
 });
 
