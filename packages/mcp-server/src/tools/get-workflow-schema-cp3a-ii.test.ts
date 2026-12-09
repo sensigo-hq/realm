@@ -3,7 +3,7 @@
 // workflow.yaml for the installed `@sensigo/realm` — whole, or one of eight parts by name — as the
 // server's shaped reply, and it is a reading tool every way lists.
 // - 4(a): without `part`, the reply's `schema` serialized the generator's way is the committed file,
-//   byte for byte, under every way;
+//   byte for byte, under every way and under a manifest that withholds a string the document carries;
 // - 4(b): each of the seven single-node parts is the file's node at its place; `top` is the file with
 //   those seven nodes removed; the eight parts hold every leaf of the file once, and put back at their
 //   places they are the file;
@@ -20,7 +20,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { CURRENT_WORKFLOW_SCHEMA_VERSION, type WorkflowDefinition } from '@sensigo/realm';
+import {
+  CURRENT_WORKFLOW_SCHEMA_VERSION,
+  compileDisclosure,
+  type WorkflowDefinition,
+} from '@sensigo/realm';
 import { createRealmMcpServer, type RealmMcpServerOptions } from '../server.js';
 import { REPLY_CEILING_CHARS, overflowLine } from '../render-reply.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
@@ -47,6 +51,15 @@ const MINE: WorkflowDefinition = {
   schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION,
   steps: { a: { description: 'A step.', execution: 'agent', depends_on: [] } },
 };
+
+/** A declared value the document's own text carries (every word list's description): a manifest that
+ *  withholds it, so a disclosure walk that reached the document's nested strings would change them. */
+const IN_THE_DOCUMENT = 'A later release may add words';
+const WITHHOLDING = compileDisclosure([{ value: IN_THE_DOCUMENT, source: 'declared:CP3A_II' }], {
+  declared: 'resolved',
+  audience: 'agent',
+  environment: 'swept',
+}).set;
 
 /** The generator's serialization: two-space indent, a final newline. */
 const generated = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -119,13 +132,20 @@ const bodyOf = (r: Result): Json => JSON.parse(textOf(r)) as Json;
 
 describe('CP-3a-ii check 4(a) — the whole document is the committed file', () => {
   it(
-    'without part, JSON.stringify(reply.schema, null, 2) + "\\n" is the file, and the same bytes under every way',
+    'without part, JSON.stringify(reply.schema, null, 2) + "\\n" is the file, and the same bytes under every way and under a manifest that withholds a string the document carries',
     async () => {
       const ways: Record<string, string> = {};
-      for (const gateAnswers of ['withheld', 'asked', 'permitted'] as const) {
-        const { call } = await connect({ gateAnswers });
-        ways[gateAnswers] = generated(bodyOf(await call('get_workflow_schema', {}))['schema']);
+      for (const [way, extra] of [
+        ['withheld', { gateAnswers: 'withheld' }],
+        ['asked', { gateAnswers: 'asked' }],
+        ['permitted', { gateAnswers: 'permitted' }],
+        ['withholding', { gateAnswers: 'permitted', disclosureProvider: async () => WITHHOLDING }],
+      ] as const) {
+        const { call } = await connect(extra as Partial<RealmMcpServerOptions>);
+        ways[way] = generated(bodyOf(await call('get_workflow_schema', {}))['schema']);
       }
+      // The withholding way can fail: the document carries the declared value.
+      expect(FILE_TEXT.includes(IN_THE_DOCUMENT), IN_THE_DOCUMENT).toBe(true);
       // (a) red when the tool serves another document, re-serializes it with another key order, or the
       //     disclosure walk touches a nested key; (b) prints, per way, whether it equals the file, and
       //     the sizes.
@@ -137,6 +157,7 @@ describe('CP-3a-ii check 4(a) — the whole document is the committed file', () 
         withheld: [true, FILE_TEXT.length],
         asked: [true, FILE_TEXT.length],
         permitted: [true, FILE_TEXT.length],
+        withholding: [true, FILE_TEXT.length],
       });
     },
     BUDGET,
