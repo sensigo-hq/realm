@@ -101,6 +101,7 @@ import {
   SqliteCallbackStore,
   storeCallbackRow,
 } from './callback-store.js';
+import { SqliteMemoryStore } from './memory-store.js';
 import { SqliteOutboundLedger } from './outbound-ledger.js';
 import {
   assertRunRecordWithinLimits,
@@ -584,6 +585,13 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
   readonly callbacks: SqliteCallbackStore;
 
   /**
+   * Gap 3 unit 2b: the home's memory (core's `MemoryStore`): the `memory` table beside the runs, over
+   * the same primitive. Every write that adds evidence entries writes their rows in its own
+   * transaction; a run's purge leaves them. Nothing reads them yet but `rowsOfRun`.
+   */
+  readonly memory: SqliteMemoryStore;
+
+  /**
    * Callback B1a: the home's signing keys (`callback_keys`, store format 3), over the same primitive.
    * Package-internal and not on `RunStore` yet: callback B1b puts them on the home's callback store.
    */
@@ -602,6 +610,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
     this.outbound = new SqliteOutboundLedger(db);
     this.keys = new SqliteCallbackKeys(db);
     this.callbacks = new SqliteCallbackStore(db, this.keys);
+    this.memory = new SqliteMemoryStore(db);
   }
 
   /**
@@ -966,8 +975,16 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
    * be the record given, its phase the derived one, by strict `JSON.stringify` equality: any other
    * difference fails the import with a plain error, and nothing is written. After an error at
    * COMMIT the run is looked for by that content; a run found here wrote nothing, so it is there.
+   *
+   * Gap 3 unit 2b: an imported run's remembered entries are written as memory rows in the same
+   * transaction. `now` is a reading the caller took (the import takes one from the store's clock per
+   * file) so an entry already past its keep time is not kept as memory; without `now` no entry is
+   * skipped for its time. `save` itself still takes no reading.
    */
-  async save(record: RunRecord): Promise<{ readonly outcome: 'imported' | 'unchanged' }> {
+  async save(
+    record: RunRecord,
+    now?: Date,
+  ): Promise<{ readonly outcome: 'imported' | 'unchanged' }> {
     if (!isRunRecordShape(record)) throw notCurrentRecordError(idOf(record));
     for (const field of RECORD_STAMPS) {
       if (!isStoredInstant(record[field])) throw timestampInvalidError(record.id, field);
@@ -994,7 +1011,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
           const holder = findKeyHolder(db, record.workflow_id, key);
           if (holder !== undefined && !holder.terminal_state) throw keyHeldError(record, holder.id);
         }
-        insertRunRecord(db, record);
+        insertRunRecord(db, record, now);
         const back = readRunInTransaction(db, record.id);
         if (back === null || JSON.stringify(back) !== JSON.stringify(written)) {
           throw new Error(

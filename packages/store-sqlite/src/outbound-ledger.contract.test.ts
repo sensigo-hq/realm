@@ -88,7 +88,7 @@ async function plantRun(home: string, record: RunRecord): Promise<void> {
         const split = splitRunRecord(record);
         c.exec('DROP TRIGGER runs_version_fence');
         writeRunUpdate(c, record.id, split.core, {
-          prepared: { entries: split.entries, fields: split.fields },
+          prepared: { entries: split.entries, fields: split.fields, evidence: split.evidence },
         });
         c.exec(FENCE);
       }

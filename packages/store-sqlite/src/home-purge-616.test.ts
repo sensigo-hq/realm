@@ -382,6 +382,10 @@ describe('#616 PR-2c c9 — the home’s purge: what one batch deletes, and how 
         // Callback B1a: schema version 3's callback rows. No store writes them until B1b; the purge
         // of a run's callback row, with its bytes, is `store-format-v3-b1a.test.ts`'s.
         callbacks: 0,
+        // Gap 3 unit 2b: schema version 3's memory rows, which a run's purge keeps (memory outlives
+        // runs). No entry of these runs remembers, so this cell holds none; a purged run's rows kept
+        // is `memory-rows-g3u2b.test.ts`'s check 7.
+        memory: 0,
         run_blobs: 1,
         trace_buffer: 1,
         trace_sealed: 1,

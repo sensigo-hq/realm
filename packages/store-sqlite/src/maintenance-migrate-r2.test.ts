@@ -299,7 +299,7 @@ describe('#616 R2 — migrate --to, the step back', () => {
       stepsBack: [
         { from: 4, to: 3, statements: 5 },
         { from: 3, to: 2, statements: 2 },
-        { from: 2, to: 1, statements: 1, lost: 1 },
+        { from: 2, to: 1, statements: 1, lost: 1, lostEach: [1] },
       ],
       runs: [...ids].sort(),
       difference: { missing: [], extra: [], changed: [] },

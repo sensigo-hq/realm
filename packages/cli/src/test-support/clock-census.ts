@@ -159,6 +159,12 @@ export const CENSUS: Record<string, Entry> = {
     "agent_started_at, on the store's clock (03 §A.4)",
   ],
   'cli/src/commands/listen.ts#handle#performance.now()': [1, 'duration', MONOTONIC],
+  // Gap 3 unit 2b: the import's one reading per file, given to save() for the remembered entries.
+  'cli/src/commands/run-import-core.ts#importFile#clock.now()': [
+    1,
+    'read',
+    "the instant an imported run's remembered entries' expires_at is judged at: an entry already past it is not kept as memory",
+  ],
   'cli/src/commands/run.ts#recordChange#performance.now()': [2, 'duration', MONOTONIC],
   'cli/src/commands/watch.ts#registerFile#new Date()': [1, 'outside', "a watch log line's stamp"],
   'cli/src/commands/watch.ts#renderProfilesGone#new Date()': [
