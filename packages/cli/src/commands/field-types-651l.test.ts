@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateCommand } from './validate.js';
 import { registerCommand } from './register.js';
+import { VERSION } from '@sensigo/realm';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -148,10 +149,16 @@ describe('651-L at the doors: validate, --strict, register, --registered', () =>
       validateCommand.parseAsync(['--registered', 'ft'], { from: 'user' }),
     );
     // Check 6(d), verify-first as the prompt asked: the stored copy is read as JSON text, and no
-    // line from it is cited (validate.ts says so); the copy stays Valid.
+    // line from it is cited (validate.ts says so); the copy stays Valid. CP-3b piece 1: the record
+    // line follows the verdict (a copy with warnings passes).
     expect({
       registered,
-      audit: { code: audit, warnings: lines(warnSpy), verdict: lines(logSpy).at(-1) },
+      audit: {
+        code: audit,
+        warnings: lines(warnSpy),
+        verdict: lines(logSpy).at(-2),
+        record: lines(logSpy).at(-1),
+      },
     }).toEqual({
       registered: {
         code: 0,
@@ -165,6 +172,7 @@ describe('651-L at the doors: validate, --strict, register, --registered', () =>
           "⚠ Step 'a': 'idempotent' must be true or false, not a string; from 0.52.0 Realm refuses this.",
         ],
         verdict: 'Valid: ft v1 (1 step)',
+        record: `Recorded for this copy: passes realm ${VERSION}'s rules.`,
       },
     });
   });
