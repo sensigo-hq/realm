@@ -588,8 +588,8 @@ process.stdout.write('the out line\\n');
 process.stderr.write('the err line\\n');
 process.exit(3);`,
     );
-    // (a) red when the close's error escapes the exit listener (the status turns into 7 and Node
-    //     prints the error); (b) prints the child's output.
+    // (a) red when the close's error escapes the exit listener (Node prints it on stderr; on this
+    //     `process.exit(3)` path the status stays 3); (b) prints the child's output.
     expect({ code: r.code, out: r.out, err: r.err, left: sideFiles(s.store) }).toEqual({
       code: 3,
       out: 'the out line\n',
