@@ -23,14 +23,15 @@ describe('gap 3 (2a), check 7 — the words', () => {
   it("core-library.md: the run store's memory member", () => {
     claim(
       'docs/reference/core-library.md',
-      "| `memory` | No | Without it, or `null`, the store keeps no memory. Otherwise its memory store, an object with `rowsOfRun(runId)`: the memory rows Realm derived from that run's `remembered` stamps, in entry order. No store keeps one yet. Added after version 0.50.0. |",
+      "| `memory` | No | Without it, or `null`, the store keeps no memory. Otherwise its memory store, an object with `rowsOfRun(runId)`: the memory rows Realm derived from that run's `remembered` stamps, in entry order. Realm's SQLite store keeps one. Added after version 0.50.0. |",
     );
   });
 
   it('CHANGELOG.md: the entry, sentence by sentence', () => {
     for (const sentence of [
       "- Core declares the memory store's port: `RunStore`'s `memory` (beta), `MemoryStore` and `MemoryRow`.",
-      'No store implements it yet.',
+      // Gap 3 unit 2b: 2a's "No store implements it yet." is gone; the next sentence follows directly.
+      '`MemoryRow`. A step whose key part is over 1 KB remembers nothing',
       'A step whose key part is over 1 KB remembers nothing: `NOT_REMEMBERED_REASONS` and `NotRememberedReason` gain `key_too_large`.',
     ])
       claim('CHANGELOG.md', sentence);

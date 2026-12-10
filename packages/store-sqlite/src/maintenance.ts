@@ -220,7 +220,10 @@ export type MigrateProgress =
   | { readonly kind: 'recorded'; readonly path: string }
   /** R1: the line could not be appended to `path`, for `reason` (the system's): a warning only. */
   | { readonly kind: 'unrecorded'; readonly path: string; readonly reason: string }
-  /** R2: one step back, committed, with what it dropped (`loses`, the version's own sentence). */
+  /**
+   * R2: one step back, committed, with what it dropped (`loses`, the version's own sentence; gap 3
+   * unit 2b: one sentence per feature the step drops, each with its own count, joined by a space).
+   */
   | {
       readonly kind: 'stepBack';
       readonly report: SchemaStepBackReport;
@@ -1140,16 +1143,23 @@ function stepBackFailed(
   );
 }
 
-/** R2: what a step back from `from` dropped, in the version's own words, with the count it read. */
+/**
+ * R2: what a step back from `from` dropped, in the version's own words, each item with the count it
+ * read (gap 3 unit 2b: one sentence per item, in order, joined by a space).
+ */
 function lossOf(
   versions: StoreSchemaVersions,
   from: number,
-  lost: number | undefined,
+  lostEach: readonly number[] | undefined,
 ): string | undefined {
   const loses = versions.get(from)?.loses;
-  if (loses === undefined) return undefined;
-  if (lost === 0 && loses.none !== undefined) return loses.none;
-  return loses.words.replace('{count}', String(lost));
+  if (loses === undefined || loses.length === 0) return undefined;
+  return loses
+    .map(({ words, none }, item) => {
+      const lost = lostEach?.[item];
+      return lost === 0 && none !== undefined ? none : words.replace('{count}', String(lost));
+    })
+    .join(' ');
 }
 
 /** The hold on a store file (R1): kept until `release()`; closing the connection releases it too. */
@@ -1363,7 +1373,7 @@ export async function openStore(
           throw stepBackFailed(source, step, err, now, copy?.path);
         }
         stepsBack.push(report);
-        progress({ kind: 'stepBack', report, loses: lossOf(versions, step, report.lost) });
+        progress({ kind: 'stepBack', report, loses: lossOf(versions, step, report.lostEach) });
         at = report.to;
       }
       progress(recordMigrate(home, from, at, copyPath));

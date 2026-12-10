@@ -195,9 +195,13 @@ const STEPPED = (from: number, to: number, loses: string, statements = 1): strin
 const SENT = (k: number): string =>
   `The outbound table was dropped: the record of ${k} reminder(s) and escalation(s) sent is no longer in the file.`;
 const NONE = 'The outbound table was dropped; it held no record of a reminder or escalation sent.';
-/** Callback B1a: version 3's step back (two statements) on a file with no callback row or key. */
+/**
+ * Callback B1a and gap 3 unit 2b: version 3's step back (five statements) on a file with no callback
+ * row or key, no memory row and no record of what was forgotten.
+ */
 const NONE_3 =
-  'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.';
+  'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. ' +
+  'The memory tables were dropped; they held no remembered value. They held no record of what was forgotten.';
 const INSTALL = (n: number, r: number, range: string): string =>
   'Every command of this Realm that uses the store, except `realm db check`, `realm db backup`, ' +
   '`realm db migrate` and `realm db restore`, now refuses the file, because it is at schema ' +
@@ -251,7 +255,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
       lines: [
         `Backed up ${shown(file)} (schema version ${REALM_STORE_SCHEMA_VERSION}, ${existsSync(copy) ? statSync(copy).size : 0} bytes) to ${shown(copy)}; the copy passes SQLite's quick check.`,
         // Callback B1a: version 3's step back first, then version 2's.
-        STEPPED(3, 2, NONE_3, 2),
+        STEPPED(3, 2, NONE_3, 5),
         STEPPED(2, 1, SENT(1)),
         `Recorded this migrate in ${shown(join(folder, 'migrations.jsonl'))}.`,
         INSTALL(1, REALM_STORE_SCHEMA_VERSION, '0.49'),
@@ -283,7 +287,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
       code: run.code,
       printed: lines(run.stdout).join('\n').replace(STAMP, '<stamp>'),
     }).toEqual({ code: 0, printed: guideExample().replace(STAMP, '<stamp>') });
-    expect(lines(run.stdout).slice(1, 3)).toEqual([STEPPED(3, 2, NONE_3, 2), STEPPED(2, 1, NONE)]);
+    expect(lines(run.stdout).slice(1, 3)).toEqual([STEPPED(3, 2, NONE_3, 5), STEPPED(2, 1, NONE)]);
   });
 
   it('--to equal to the file’s version: the nothing-to-undo line, exit 0; no copy (a --backup path ignored), no record, no folder', async () => {
