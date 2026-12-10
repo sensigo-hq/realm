@@ -47,6 +47,14 @@ async function run(
 }
 const lastError = (r: RunRecord, step: string) =>
   r.evidence.filter((e) => e.step_id === step && typeof e.error === 'string').at(-1)?.error;
+// #828 unit 3a-ii: every view with an entry carries `code_source`. These records reach the composer
+// with no definition, so an entry that recorded no code reads `definition_unavailable`; one that
+// recorded its code carries that record.
+const NO_DEFINITION = { absent_cause: 'definition_unavailable' } as const;
+const recordedCode = (r: RunRecord, step: string) => ({
+  source: r.evidence.filter((e) => e.step_id === step && typeof e.error === 'string').at(-1)
+    ?.code_source,
+});
 
 const err = (code: string, category: string, agentAction: string, retryable: boolean) =>
   new WorkflowError(`${code} from the test`, {
@@ -113,6 +121,7 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (engine
         agent_action: 'provide_input',
         attempt: 1,
         message: lastError(stored, 'work'),
+        code_source: NO_DEFINITION,
       },
     ]);
     expect(lastError(stored, 'work')).toBe('VALIDATION_INPUT_SCHEMA from the test');
@@ -143,6 +152,7 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (engine
         agent_action: 'report_to_user',
         attempt: 3,
         message: 'upstream returned 503 (call 3)',
+        code_source: NO_DEFINITION,
       },
     ]);
   });
@@ -177,8 +187,12 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (engine
         stop_reason: 'no_retry_policy',
         agent_action: 'stop',
         message: lastError(stored, 'fin'),
+        code_source: recordedCode(stored, 'fin'),
       },
     ]);
+    expect(recordedCode(stored, 'fin').source).toEqual(
+      expect.objectContaining({ kind: 'handler', name: 'h' }),
+    );
   });
 
   it("a guard in failed_steps: its resolution error's words", async () => {
@@ -211,6 +225,7 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (engine
         stop_reason: 'no_retry_policy',
         agent_action: 'report_to_user',
         message: lastError(stored, 'g'),
+        code_source: NO_DEFINITION,
       },
     ]);
   });
@@ -223,8 +238,8 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (hand-b
     );
     // (a) red when a missing word is guessed or printed as undefined; (b) prints the view and keys.
     expect([view, Object.keys(view!)]).toEqual([
-      { step: 'work', code: 'ENGINE_INTERNAL', message: 'boom' },
-      ['step', 'code', 'message'],
+      { step: 'work', code: 'ENGINE_INTERNAL', message: 'boom', code_source: NO_DEFINITION },
+      ['step', 'code', 'message', 'code_source'],
     ]);
   });
 
@@ -241,8 +256,19 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (hand-b
     // (a) red when the absence is not named, the message is dropped, or attempt is lost or
     //     invented; (b) prints both views.
     expect(views).toEqual([
-      { step: 'a', absent: 'written_before_failure_words', message: 'old a', attempt: 2 },
-      { step: 'b', absent: 'written_before_failure_words', message: 'old b' },
+      {
+        step: 'a',
+        absent: 'written_before_failure_words',
+        message: 'old a',
+        attempt: 2,
+        code_source: NO_DEFINITION,
+      },
+      {
+        step: 'b',
+        absent: 'written_before_failure_words',
+        message: 'old b',
+        code_source: NO_DEFINITION,
+      },
     ]);
   });
 
@@ -288,6 +314,7 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (hand-b
       agent_action: 'stop',
       message: 'boom',
       unknown: ['stop_reason'],
+      code_source: NO_DEFINITION,
     });
   });
 
@@ -311,6 +338,7 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (hand-b
       category: 'NEWCAT',
       message: 'boom',
       unknown: ['code', 'category'],
+      code_source: NO_DEFINITION,
     });
   });
 
@@ -345,7 +373,13 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (hand-b
       ),
     );
     // (a) red when the composer takes the first failed entry; (b) prints the view.
-    expect(view).toEqual({ step: 'work', code: 'STEP_TIMEOUT', attempt: 2, message: 'second' });
+    expect(view).toEqual({
+      step: 'work',
+      code: 'STEP_TIMEOUT',
+      attempt: 2,
+      message: 'second',
+      code_source: NO_DEFINITION,
+    });
   });
 
   it('a malformed record: evidence not an array, entries not objects, a word not a string — no throw, the absences', () => {
@@ -359,7 +393,14 @@ describe('Q1 (#592) unit b — check 1: the composer, one cell per state (hand-b
       [{ step: 'work', absent: 'entry_not_found' }],
       [{ step: 'work', absent: 'entry_not_found' }],
       [],
-      [{ step: 'work', absent: 'written_before_failure_words', message: 'boom' }],
+      [
+        {
+          step: 'work',
+          absent: 'written_before_failure_words',
+          message: 'boom',
+          code_source: NO_DEFINITION,
+        },
+      ],
     ]);
   });
 
@@ -448,6 +489,7 @@ describe('Q1 (#592) unit b — check 6: resume', () => {
           agent_action: 'stop',
           attempt: 1,
           message: 'Dispatcher failed: fail_b v1',
+          code_source: NO_DEFINITION,
         },
         {
           step: 'fail_a',
@@ -457,6 +499,7 @@ describe('Q1 (#592) unit b — check 6: resume', () => {
           agent_action: 'provide_input',
           attempt: 1,
           message: 'VALIDATION_OUTPUT_SCHEMA from the test',
+          code_source: NO_DEFINITION,
         },
       ],
     });
@@ -484,6 +527,7 @@ describe('gap 2 (ii-b1) — the composer reads the failure’s kind (check 5)', 
     agent_action: 'report_to_user',
     attempt: 1,
     message: 'boom',
+    code_source: NO_DEFINITION,
   };
 
   it("an entry a model failure's path wrote (executeChain's modelFailure): failure_kind, after agent_action", async () => {
@@ -531,6 +575,7 @@ describe('gap 2 (ii-b1) — the composer reads the failure’s kind (check 5)', 
         failure_kind: 'transient',
         attempt: 3,
         message: 'Anthropic 529: overloaded (fake)',
+        code_source: NO_DEFINITION,
       },
       [
         'step',
@@ -541,6 +586,7 @@ describe('gap 2 (ii-b1) — the composer reads the failure’s kind (check 5)', 
         'failure_kind',
         'attempt',
         'message',
+        'code_source',
       ],
     ]);
   });

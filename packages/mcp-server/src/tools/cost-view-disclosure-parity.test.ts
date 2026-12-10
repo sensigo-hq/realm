@@ -659,6 +659,41 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
       { run_id: 'r3', include_steps: true },
       { runStore: makeStore(withRemembered(contextThreeRun)) },
     );
+    // #828 unit 3a-ii: the same run with one code step's attempt, as its entry records its code.
+    const recordedCode = {
+      kind: 'handler',
+      name: 'make_doc',
+      from: {
+        source: 'project',
+        declared: './ext/mod.mjs',
+        via: 'manifest',
+        entry_hash: 'a'.repeat(64),
+        folder_tree_hash: 'b'.repeat(64),
+      },
+    };
+    const coded = await handleGetRunState(
+      { run_id: 'r3', include_steps: true },
+      {
+        runStore: makeStore({
+          ...contextThreeRun,
+          evidence: [
+            ...contextThreeRun.evidence,
+            {
+              step_id: 'code_step',
+              status: 'success',
+              started_at: '2026-01-01T00:00:00.000Z',
+              completed_at: '2026-01-01T00:00:01.000Z',
+              duration_ms: 10,
+              input_summary: {},
+              output_summary: {},
+              evidence_hash: 'h-code',
+              diagnostics: { input_token_estimate: 1, precondition_trace: [] },
+              code_source: recordedCode,
+            },
+          ],
+        } as unknown as RunRecord),
+      },
+    );
 
     const COST_VIEW = {
       requests: { surface: 'rendered', probe: () => expect(last.requests).toBe(2) },
@@ -978,6 +1013,14 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
           expect(remembered.steps!['corrupt_step']!.attempts[0]!.remembered_absent).toBe(
             'unreadable',
           ),
+      },
+      // #828 unit 3a-ii: which code the attempt chose, as its entry records it.
+      code_source: {
+        surface: 'rendered',
+        probe: () =>
+          expect(coded.steps!['code_step']!.attempts[0]!.code_source).toEqual({
+            source: recordedCode,
+          }),
       },
     } satisfies Record<keyof AttemptView, DisclosureRoute>;
 
