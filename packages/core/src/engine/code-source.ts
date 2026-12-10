@@ -6,8 +6,8 @@
 // before any input mapping, wait or call, so every way the attempt ends mints it: a return, a throw,
 // a `STEP_TIMEOUT` from `withTimeout`'s timer, and the branches that chose code and failed before it
 // ran. Pure: nothing here runs the host's code or reads a file.
-import type { CodeSource, StepCodeSource } from '../types/code-source.js';
-import type { EvidenceSnapshot } from '../types/run-record.js';
+import type { CodeSource, ProjectSource, StepCodeSource } from '../types/code-source.js';
+import type { EvidenceSnapshot, RunRecord } from '../types/run-record.js';
 import type { StepDefinition, WorkflowDefinition } from '../types/workflow-definition.js';
 import { codeTextOf } from '../extensions/code-text.js';
 import { replacesBuiltIn } from '../extensions/built-in-requirements.js';
@@ -148,6 +148,90 @@ export const CODE_SOURCE_ABSENT_CAUSES = [
  * @beta
  */
 export type CodeSourceAbsentCause = (typeof CODE_SOURCE_ABSENT_CAUSES)[number];
+
+/**
+ * #828 unit 3a-ii: the definition `codeSourceOf` may read for a run — `definition` when its `version`
+ * is the run's `workflow_version`, else none. The copy registered now is the run's own version only
+ * when the two numbers match (as `workflow_version_differs` compares them), so an entry that recorded
+ * its code reads it at any version, and one that did not reads `definition_unavailable`, never a
+ * cause taken from another version's steps. A workflow registered again under the same number counts
+ * as the run's own (#493 pins a run to its copy). The one rule for every view and line that reads a
+ * run's code: it gates the reader's argument only.
+ */
+export function codeDefinitionFor<D extends Pick<WorkflowDefinition, 'version'>>(
+  run: Pick<RunRecord, 'workflow_version'>,
+  definition: D | undefined,
+): D | undefined {
+  return definition !== undefined && definition.version === run.workflow_version
+    ? definition
+    : undefined;
+}
+
+// #828 unit 3a-ii: the words of `StepCodeSource` and its `from`, for the published shape of the
+// views that carry `codeSourceOf`'s result. Each list is compile-checked both ways against its type:
+// a word added to the type and not to the list fails the build, and so does a word in the list the
+// type does not have.
+
+/** `StepCodeSource`'s `kind`: which registry the attempt's code is looked up in. */
+export const STEP_CODE_KINDS = [
+  'handler',
+  'adapter',
+] as const satisfies readonly StepCodeSource['kind'][];
+type MissingStepCodeKinds = Exclude<StepCodeSource['kind'], (typeof STEP_CODE_KINDS)[number]>;
+const _everyStepCodeKindListed: [MissingStepCodeKinds] extends [never]
+  ? true
+  : MissingStepCodeKinds = true;
+void _everyStepCodeKindListed;
+
+/** `StepCodeSource`'s `absent`: why no code was chosen. */
+type StepCodeAbsence = Extract<StepCodeSource, { absent: string }>['absent'];
+export const STEP_CODE_ABSENCES = [
+  'not_registered',
+  'not_looked_up',
+] as const satisfies readonly StepCodeAbsence[];
+type MissingStepCodeAbsences = Exclude<StepCodeAbsence, (typeof STEP_CODE_ABSENCES)[number]>;
+const _everyStepCodeAbsenceListed: [MissingStepCodeAbsences] extends [never]
+  ? true
+  : MissingStepCodeAbsences = true;
+void _everyStepCodeAbsenceListed;
+
+/** `CodeSource`'s `source`: where the chosen code came from. */
+export const CODE_FROM_SOURCES = [
+  'built_in',
+  'catalog',
+  'project',
+  'host_registered',
+] as const satisfies readonly CodeSource['source'][];
+type MissingCodeFromSources = Exclude<CodeSource['source'], (typeof CODE_FROM_SOURCES)[number]>;
+const _everyCodeFromSourceListed: [MissingCodeFromSources] extends [never]
+  ? true
+  : MissingCodeFromSources = true;
+void _everyCodeFromSourceListed;
+
+/** `ProjectSource`'s `via`: how the project's module was declared. */
+export const PROJECT_SOURCE_VIAS = [
+  'manifest',
+  'extensions_file',
+  'override_flag',
+  'host_stated',
+] as const satisfies readonly ProjectSource['via'][];
+type MissingProjectSourceVias = Exclude<ProjectSource['via'], (typeof PROJECT_SOURCE_VIAS)[number]>;
+const _everyProjectSourceViaListed: [MissingProjectSourceVias] extends [never]
+  ? true
+  : MissingProjectSourceVias = true;
+void _everyProjectSourceViaListed;
+
+/** `CodeSource`'s `absent`: why its fingerprints could not be read. */
+type CodeFromAbsence = Extract<CodeSource, { absent: string }>['absent'];
+export const CODE_FROM_ABSENCES = [
+  'hashes_unavailable',
+  'code_text_unavailable',
+] as const satisfies readonly CodeFromAbsence[];
+type MissingCodeFromAbsences = Exclude<CodeFromAbsence, (typeof CODE_FROM_ABSENCES)[number]>;
+const _everyCodeFromAbsenceListed: [MissingCodeFromAbsences] extends [never]
+  ? true
+  : MissingCodeFromAbsences = true;
+void _everyCodeFromAbsenceListed;
 
 /** One closed form: each member it declares, whether it is required, and the test its value meets. */
 type Form = ReadonlyMap<string, readonly [required: boolean, test: (value: unknown) => boolean]>;

@@ -95,6 +95,7 @@ import type {
   AnswerView,
   AttemptView,
   CacheRequestedEntry,
+  CodeSource,
   CostCacheRequested,
   CostModels,
   CostView,
@@ -107,12 +108,14 @@ import type {
   PreconditionFacts,
   RememberedView,
   RunHealthFinding,
+  StepCodeSource,
 } from '@sensigo/realm';
 import type { WorkflowProtocol } from './protocol/generator.js';
 import type { ABANDON_RUN_TABLE, AbandonRunSummary } from './tools/abandon-run.js';
 import type { APPEND_TRACE_TABLE, AppendTraceOkResult } from './tools/append-trace.js';
 import type {
   CACHE_REQUESTED_ENTRY_TABLE,
+  CODE_SOURCE_FROM_TABLE,
   COST_CACHE_REQUESTED_TABLE,
   COST_MODELS_TABLE,
   COST_VIEW_TABLE,
@@ -123,6 +126,7 @@ import type {
   STEP_ANSWER_TABLE,
   STEP_ANSWERER_TABLE,
   STEP_ATTEMPT_TABLE,
+  STEP_CODE_SOURCE_TABLE,
   STEP_DRIVER_TABLE,
   STEP_REMEMBERED_TABLE,
   PRECONDITION_FACTS_TABLE,
@@ -3154,6 +3158,18 @@ export const DOOR_FACTS = {
     cost_unrecorded: 'enum',
     remembered_absent: 'enum',
   } satisfies FactProducers<typeof STEP_ATTEMPT_TABLE, AttemptView>,
+  // #828 unit 3a-ii, correction 1: a code source's facts that can hold text — the workflow's own
+  // handler, adapter and service names, and the three hashes. Its words are `ownWordsRow` rows,
+  // which name no producer.
+  step_code_source: { name: 'author_literal', service: 'author_literal' } satisfies FactProducers<
+    typeof STEP_CODE_SOURCE_TABLE,
+    Merged<StepCodeSource>
+  >,
+  code_source_from: {
+    entry_hash: 'hash',
+    folder_tree_hash: 'hash',
+    code_text_sha256: 'hash',
+  } satisfies FactProducers<typeof CODE_SOURCE_FROM_TABLE, Merged<CodeSource>>,
   step_answer: {
     choice: 'author_literal',
     at: 'time',
