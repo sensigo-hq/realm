@@ -376,14 +376,17 @@ function notPricedOf(node: unknown): Array<Record<string, unknown>> {
 describe('gap 2 (iv-b2b), checks 3 and 6 — not_priced[].detail when the code fails to load', () => {
   // The receipt's paths in the walk's order; the failed drive's own message and the reason quoting it
   // are (iv-b1)'s; a live run also carries the load warning (a run that ended reads no registry).
+  // Watcher W2 (MA 4's answers B and F): `steps` and a failed drive's `cost` are classed field by
+  // field, so each detail is named by its own path, never by the row that holds it.
   const PHASES: Array<['running' | 'completed', string[]]> = [
     [
       'running',
       [
         'drive_failures.entries[0].message',
         'run_health[0].reason',
-        'steps',
-        'drive_failure_costs[0].cost',
+        'steps.a.attempts[0].cost.money.not_priced[0].detail',
+        'steps.a.total.not_priced[0].detail',
+        'drive_failure_costs[0].cost.money.not_priced[0].detail',
         'run_cost.total.not_priced[0].detail',
         'warnings',
       ],
@@ -392,8 +395,9 @@ describe('gap 2 (iv-b2b), checks 3 and 6 — not_priced[].detail when the code f
       'completed',
       [
         'drive_failures.entries[0].message',
-        'steps',
-        'drive_failure_costs[0].cost',
+        'steps.a.attempts[0].cost.money.not_priced[0].detail',
+        'steps.a.total.not_priced[0].detail',
+        'drive_failure_costs[0].cost.money.not_priced[0].detail',
         'run_cost.total.not_priced[0].detail',
       ],
     ],
