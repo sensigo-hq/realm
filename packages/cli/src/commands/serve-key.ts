@@ -4,8 +4,8 @@
 //
 // The keys live in `<home>/serve-keys.json` (`lib/serve-keys.ts`), which holds each key's SHA-256 and
 // never its text. Unit 2: `add` also takes a key's limits (`--read-only`, `--allow <tools>`,
-// `--workflows <ids>`), and `list` shows them. `add` prints the new key once: stdout is exactly the
-// key's text and one newline; everything else goes to stderr. Exit 0 on success, 1 on every refusal,
+// `--workflows <ids>`; watcher W3: `--watch`), and `list` shows them. `add` prints the new key
+// once: stdout is exactly the key's text and one newline; everything else goes to stderr. Exit 0 on success, 1 on every refusal,
 // as `realm callback key`. `add` and `remove` hold the home's `serve-keys.lock`
 // (`takeServeKeysLock`) for their whole read–change–write, so no change of two commands at once is
 // lost. `add` and `list` read the home's clock, so they open the store as other commands do (which
@@ -15,6 +15,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { realmHomePath } from '@sensigo/realm';
+import { READING_TOOLS } from '@sensigo/realm-mcp';
 import {
   SERVE_KEYS_LOCK_FILE,
   takeServeKeysLock,
@@ -80,6 +81,7 @@ function parseExpires(value: string | undefined): Expires | undefined {
 
 /** What `add`'s limit options gave (unit 2); each list as typed, comma-separated. */
 export interface ServeKeyLimitFlags {
+  readonly watch?: boolean;
   readonly readOnly?: boolean;
   readonly allow?: string;
   readonly workflows?: string;
@@ -96,8 +98,14 @@ function limitsOfFlags(
   flags: ServeKeyLimitFlags,
 ): { limits?: ServeKeyLimits } | { refusal: string } {
   const readOnly = flags.readOnly === true;
+  const watch = flags.watch === true;
   if (readOnly && flags.allow !== undefined) {
     return { refusal: `Error: --read-only and --allow cannot be used together. ${NOTHING}` };
+  }
+  if (watch && readOnly) {
+    return {
+      refusal: `Error: --watch and --read-only cannot be used together: --watch already allows only the reading tools. ${NOTHING}`,
+    };
   }
   const tools = flags.allow === undefined ? undefined : itemsOf(flags.allow);
   if (tools === null) return { refusal: `Error: --allow has an empty item. ${NOTHING}` };
@@ -109,15 +117,24 @@ function limitsOfFlags(
       refusal: `Error: --allow names '${escapedKeyName(unknown)}', which is not a tool realm serve offers. ${NOTHING} Its tools: ${SERVE_KEY_TOOLS.join(', ')}.`,
     };
   }
+  // Watcher W3: beside --watch, a tool that is not a reading tool (the library refuses that key at
+  // build, so every request with it would answer 500).
+  const notReading = watch ? tools?.find((tool) => !READING_TOOLS.includes(tool)) : undefined;
+  if (notReading !== undefined) {
+    return {
+      refusal: `Error: --allow names ${notReading}, which a key with --watch cannot use: it may call only the reading tools (${READING_TOOLS.join(', ')}). ${NOTHING}`,
+    };
+  }
   // A key that could never call what its list names (the call is refused under --workflows).
   if (tools?.includes('create_workflow') === true && workflows !== undefined) {
     return {
       refusal: `Error: --allow names create_workflow, which a key with --workflows cannot use. ${NOTHING}`,
     };
   }
-  if (!readOnly && tools === undefined && workflows === undefined) return {};
+  if (!watch && !readOnly && tools === undefined && workflows === undefined) return {};
   return {
     limits: {
+      ...(watch ? { watch: true as const } : {}),
       ...(readOnly ? { read_only: true as const } : {}),
       ...(tools !== undefined ? { tools } : {}),
       ...(workflows !== undefined ? { workflows } : {}),
@@ -138,6 +155,7 @@ function shownWorkflowId(id: string): string {
 
 function limitsWords(limits: ServeKeyLimits): string {
   const parts = [
+    ...(limits.watch === true ? ['watch-only (run values hidden)'] : []),
     ...(limits.read_only === true ? ['read-only'] : []),
     ...(limits.tools !== undefined ? [`tools ${limits.tools.join(', ')}`] : []),
     ...(limits.workflows !== undefined
@@ -411,6 +429,10 @@ export function addServeKeyCommands(serve: Command): void {
       '--expires <when>',
       "when the key ends: a number of days (1 to 3650), a last day (YYYY-MM-DD) or 'never' (the default)",
     )
+    .option(
+      '--watch',
+      "the key only watches runs: it may call only the reading tools, and sees each run's shape, never its data",
+    )
     .option('--read-only', 'the key may call only the reading tools')
     .option('--allow <tools>', 'the key may call only these tools (comma-separated)')
     .option(
@@ -420,9 +442,16 @@ export function addServeKeyCommands(serve: Command): void {
     .action(
       async (
         name: string,
-        opts: { expires?: string; readOnly?: boolean; allow?: string; workflows?: string },
+        opts: {
+          expires?: string;
+          watch?: boolean;
+          readOnly?: boolean;
+          allow?: string;
+          workflows?: string;
+        },
       ) => {
         const flags: ServeKeyLimitFlags = {
+          ...(opts.watch === true ? { watch: true } : {}),
           ...(opts.readOnly === true ? { readOnly: true } : {}),
           ...(opts.allow !== undefined ? { allow: opts.allow } : {}),
           ...(opts.workflows !== undefined ? { workflows: opts.workflows } : {}),
