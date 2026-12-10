@@ -234,6 +234,22 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         "lease_deadline, attempts, created_at) VALUES (?, 'gate:g:reminder:1', 'reminder', 1, 3, " +
         "'pending', 't', '2030-01-01T00:00:00.000Z', 1, '2030-01-01T00:00:00.000Z')",
     ).run(run.id);
+    // Gap 3 unit 2b: schema version 3's memory row of the run (the store writes one with a remembered
+    // entry; a raw insert here). Memory outlives runs: the deletion keeps it.
+    c.prepare(
+      'INSERT INTO memory (run_id, seq, workflow_id, workflow_version, step, memory, key, key_hash, ' +
+        'at, expires_at, choice, supplied_by, value) VALUES (?, 1, ?, 1, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)',
+    ).run(
+      run.id,
+      'wf',
+      'a',
+      'customer',
+      '{"email":"jane@example.com"}',
+      'h',
+      '2030-01-01T00:00:00.000Z',
+      '2030-01-31T00:00:00.000Z',
+      '{}',
+    );
     // From the file's own schema, not typed by hand: every table with a `run_id` column.
     const runIdTables = c
       .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
@@ -260,6 +276,8 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         'callbacks',
         'evidence',
         'failed_attempts',
+        // Gap 3 unit 2b: schema version 3's memory rows, kept by a run's deletion.
+        'memory',
         'outbound',
         'run_blobs',
         'trace_buffer',
@@ -270,6 +288,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         evidence: 2,
         run_blobs: 1,
         failed_attempts: 1,
+        memory: 1,
         outbound: 1,
         callbacks: 0,
         trace_buffer: 1,
@@ -280,6 +299,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         evidence: 0,
         run_blobs: 0,
         failed_attempts: 1,
+        memory: 1,
         outbound: 1,
         callbacks: 0,
         trace_buffer: 1,

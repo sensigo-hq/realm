@@ -56,7 +56,7 @@ Do this, in this order:
 
 ## A store version change
 
-The store file `realm.db` carries a format version. From the version after 0.49.0 it is at least version 2, which adds `outbound`, a per-run table where `realm agent` records the Slack reminders and escalation it sends. Version 3, from the version after 0.50.0, adds `callbacks`, a per-run table for the callback a run asks for, and `callback_keys`, for the keys that sign callbacks, never stored as plain text. A home that 0.49.0 used is at version 1, and one that 0.50.0 used is at version 2. Every command that opens the store, except `realm db check`, `realm db backup`, `realm db migrate` and `realm db restore`, refuses an older file with one line, creates nothing and exits with code 1. On a home that 0.50.0 used:
+The store file `realm.db` carries a format version. From the version after 0.49.0 it is at least version 2, which adds `outbound`, a per-run table where `realm agent` records the Slack reminders and escalation it sends. Version 3, from the version after 0.50.0, adds `callbacks`, a per-run table for the callback a run asks for, and `callback_keys`, for the keys that sign callbacks, never stored as plain text. It also adds the memory tables: `memory`, what steps remember for later runs, and `memory_forgotten` and `memory_horizons`, the record of what was forgotten. A home that 0.49.0 used is at version 1, and one that 0.50.0 used is at version 2. Every command that opens the store, except `realm db check`, `realm db backup`, `realm db migrate` and `realm db restore`, refuses an older file with one line, creates nothing and exits with code 1. On a home that 0.50.0 used:
 
 ```text
 Error: This store's file is at schema version 2; this Realm writes version 3. Run `realm db migrate` with Realm stopped to upgrade it.
@@ -73,7 +73,7 @@ Do this, in this order:
    ```text
    Backed up [REDACTED]/.realm/realm.db (schema version 1, 638976 bytes) to [REDACTED]/.realm-backups/realm-v1-to-v3-20261118T165649Z.db; the copy passes SQLite's quick check.
    Migrated [REDACTED]/.realm/realm.db from schema version 1 to 2: 1 statement(s) ran, the schema matches version 2's, 6 evidence entries match their stored hashes.
-   Migrated [REDACTED]/.realm/realm.db from schema version 2 to 3: 3 statement(s) ran, the schema matches version 3's, 6 evidence entries match their stored hashes.
+   Migrated [REDACTED]/.realm/realm.db from schema version 2 to 3: 9 statement(s) ran, the schema matches version 3's, 6 evidence entries match their stored hashes.
    Recorded this migrate in [REDACTED]/.realm-backups/migrations.jsonl.
    Re-stamped the phase index of 0 run(s) with the current derivation.
    ```
@@ -83,7 +83,7 @@ Do this, in this order:
    On a sample home that 0.50.0 wrote, with the same runs, the copy is named `realm-v2-to-v3-<UTC time>.db` and there is one `Migrated` line, version 3's:
 
    ```text
-   Migrated [REDACTED]/.realm/realm.db from schema version 2 to 3: 3 statement(s) ran, the schema matches version 3's, 6 evidence entries match their stored hashes.
+   Migrated [REDACTED]/.realm/realm.db from schema version 2 to 3: 9 statement(s) ran, the schema matches version 3's, 6 evidence entries match their stored hashes.
    ```
 
 4. **Check** with `realm db check`: its second line reads `No problems found by the checks that ran.`
@@ -101,8 +101,8 @@ To use an older Realm again and keep every run this one stored, step the store f
 2. **Step back**, with this Realm still installed: `realm db migrate --to 2` takes a file at version 3 back to version 2, the version 0.50.0 writes. `realm db migrate --to 1` takes a file at version 2 back to version 1, the version 0.49.0 writes. From version 3, `--to 1` takes both steps. It makes a backup first, as a forward migrate does, keeps every run, records the step back in `~/.realm-backups/migrations.jsonl`, and prints the command that installs a Realm that writes the version it reached. On the sample home that 0.49.0 wrote, after its migrate, `realm db migrate --to 1` prints one `Stepped` line per step:
 
    ```text
-   Backed up [REDACTED]/.realm/realm.db (schema version 3, 720896 bytes) to [REDACTED]/.realm-backups/realm-v3-to-v1-20261118T174956Z.db; the copy passes SQLite's quick check.
-   Stepped [REDACTED]/.realm/realm.db back from schema version 3 to 2: 2 statement(s) ran, the schema matches version 2's. The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.
+   Backed up [REDACTED]/.realm/realm.db (schema version 3, 786432 bytes) to [REDACTED]/.realm-backups/realm-v3-to-v1-20261118T174956Z.db; the copy passes SQLite's quick check.
+   Stepped [REDACTED]/.realm/realm.db back from schema version 3 to 2: 5 statement(s) ran, the schema matches version 2's. The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. The memory tables were dropped; they held no remembered value. They held no record of what was forgotten.
    Stepped [REDACTED]/.realm/realm.db back from schema version 2 to 1: 1 statement(s) ran, the schema matches version 1's. The outbound table was dropped; it held no record of a reminder or escalation sent.
    Recorded this migrate in [REDACTED]/.realm-backups/migrations.jsonl.
    Every command of this Realm that uses the store, except `realm db check`, `realm db backup`, `realm db migrate` and `realm db restore`, now refuses the file, because it is at schema version 1 and this Realm writes version 3. To use it, install a Realm that writes schema version 1: npm install -g "@sensigo/realm-cli@0.49" (in a project that lists Realm packages, give every one of them the same exact version within 0.49; see "Upgrade every package together" in the upgrade guide).
@@ -115,7 +115,7 @@ To use an older Realm again and keep every run this one stored, step the store f
 
 `realm rollback` finds the version for you: in step 2, run it instead of `realm db migrate --to <n>`. It reads the last migrate recorded for this home in `~/.realm-backups/migrations.jsonl` and steps the store file back to the version before it, the same way: a 0.49.0 home that one migrate took to version 3 goes back to version 1, in two steps. A home that no migrate of Realm 0.50.0 or later has touched (one created at version 2 or 3, or one whose record was deleted) has no record: there, `realm db migrate --to <n>` is the way. See [`realm rollback`](../reference/cli/realm-db.md#realm-rollback).
 
-Version 3's step back drops the `callbacks` and `callback_keys` tables; its line says how many undelivered callbacks (a failed one too) and signing keys they held, counted together, and the copy made first keeps them. Version 2's step back drops the `outbound` table, the record of the Slack reminders and escalations `realm agent` or `realm listen --send-reminders` sent; its line says how many were recorded as sent. Without that record, an agent that restarts may send a reminder or an escalation again, as 0.49.0's agents could. When a step cannot be undone, `realm db migrate --to` refuses and changes nothing; restore a backup made before the upgrade instead, with `realm db restore <backup>`. See [`realm db migrate`](../reference/cli/realm-db.md#migrate).
+Version 3's step back drops the `callbacks` and `callback_keys` tables; its line says how many undelivered callbacks (a failed one too) and signing keys they held, counted together, and the copy made first keeps them. It also drops the memory tables; the same line says how many remembered values and records of what was forgotten they held, and that migrating forward again starts memory empty. Version 2's step back drops the `outbound` table, the record of the Slack reminders and escalations `realm agent` or `realm listen --send-reminders` sent; its line says how many were recorded as sent. Without that record, an agent that restarts may send a reminder or an escalation again, as 0.49.0's agents could. When a step cannot be undone, `realm db migrate --to` refuses and changes nothing; restore a backup made before the upgrade instead, with `realm db restore <backup>`. See [`realm db migrate`](../reference/cli/realm-db.md#migrate).
 
 ## The agent no longer answers gates by default
 

@@ -804,6 +804,7 @@ describe('#616 unit 13a — evidence and the write-once value', () => {
               sha256: evidenceEntrySha256(JSON.stringify(updated.evidence[2])),
             },
           ],
+          evidence: updated.evidence,
         },
       });
     }));
