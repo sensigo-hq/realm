@@ -440,6 +440,8 @@ CLOCK_READ_CLASSES · value · public
   };
 
 CLOCK_SKEW_EPSILON_MS · value · internal
+CODE_FROM_ABSENCES · value · internal
+CODE_FROM_SOURCES · value · internal
 CODE_SOURCE_ABSENT_CAUSES · value · beta
   const CODE_SOURCE_ABSENT_CAUSES: readonly [
       "unreadable",
@@ -2757,6 +2759,7 @@ PRINCIPAL_ABSENCES · value · public
 PROBE_FAILURE_CLASSES · value · internal
 PROGRAM_FITS · value · internal
 PROGRESS_VERBS · value · internal
+PROJECT_SOURCE_VIAS · value · internal
 PROMPT_CACHE_SETTINGS · value · internal
 PROVIDER_MISS_REASONS · value · internal
 ParcelPanelAdapter · both · internal
@@ -3485,6 +3488,8 @@ SIDE_FILE_KINDS · value · public
 
 SKIP_KINDS · value · internal
 STARTED_AT_ABSENT_CAUSES · value · internal
+STEP_CODE_ABSENCES · value · internal
+STEP_CODE_KINDS · value · internal
 STEP_DIAGNOSTICS_TABLE · value · internal
 STEP_KEY_REGISTRY · value · internal
 STOP_KINDS · value · public
@@ -4884,6 +4889,7 @@ clockErrorSink · value · public
   function clockErrorSink(): ((err: unknown) => void) | undefined;
 
 closeModelAttempts · value · internal
+codeDefinitionFor · value · internal
 codeRequirementForStep · value · internal
 codeSourceOf · value · beta
   function codeSourceOf(entry: Pick<EvidenceSnapshot, 'step_id' | 'kind' | 'output_summary' | 'diagnostics' | 'code_source'>, definition: Pick<WorkflowDefinition, 'steps' | 'services'> | undefined): {
