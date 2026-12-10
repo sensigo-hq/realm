@@ -106,6 +106,12 @@ describe('check 6 — the reader takes format 1 and format 2', () => {
     ['workflows', { workflows: ['invoices', 'refunds'] }],
     ['read_only and workflows', { read_only: true, workflows: ['invoices'] }],
     ['tools and workflows', { tools: ['start_run'], workflows: ['invoices'] }],
+    // Watcher W3: `watch` alone, with workflows, and with reading tools only (the fourth reading
+    // tool too: the list is the library's).
+    ['watch', { watch: true }],
+    ['watch and workflows', { watch: true, workflows: ['invoices'] }],
+    ['watch and a reading tool', { watch: true, tools: ['get_run_state'] }],
+    ['watch and the fourth reading tool', { watch: true, tools: ['get_workflow_schema'] }],
   ] as const) {
     it(`format 2, ${label}: read as written`, () => {
       fileWith(2, limits);
@@ -147,7 +153,8 @@ describe('check 6 — the reader takes format 1 and format 2', () => {
 /** Every `limits` form the closed set refuses (Behaviour 5), each by the clause that refuses it. */
 const INVALID: ReadonlyArray<readonly [string, unknown]> = [
   ['an unknown member (a typo)', { workflow: ['invoices'] }],
-  ['an unknown member beside a valid one', { read_only: true, watch: true }],
+  // W3: `watch` is now a member, so this row's unknown member is one that stays unknown.
+  ['an unknown member beside a valid one', { read_only: true, watching: true }],
   ['no member', {}],
   ['not an object (a list)', ['read_only']],
   ['not an object (null)', null],
@@ -165,6 +172,13 @@ const INVALID: ReadonlyArray<readonly [string, unknown]> = [
   ['an empty workflows list', { workflows: [] }],
   ['an empty workflows item', { workflows: ['invoices', ''] }],
   ['a workflows item not a string', { workflows: [{}] }],
+  // W3: what the library's `assertLimitsOption` refuses beside `watch` (its throw is pinned in
+  // watcher-view-w2.test.ts); the reader refuses the same, so no request answers 500.
+  ['watch false', { watch: false }],
+  ['watch a string', { watch: 'true' }],
+  ['watch a number', { watch: 1 }],
+  ['watch beside read_only', { watch: true, read_only: true }],
+  ['watch beside a tool that is not a reading tool', { watch: true, tools: ['start_run'] }],
 ];
 
 describe('check 6 — each invalid limits form', () => {
