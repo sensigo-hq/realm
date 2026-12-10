@@ -42,7 +42,7 @@ const MASTER_C = 'c3'.repeat(32);
 const TOKEN = 'FAKE-TOKEN-0001';
 const KEY_FORM = /^[0-9a-f]{64}$/;
 const RULE =
-  'Never delete, move or replace realm.db or its side files while a Realm process is running.';
+  'Never delete, move or separate realm.db-wal and realm.db-shm from realm.db, whether or not a Realm is running, and never replace realm.db while one is.';
 
 const fpOfKey = (text: string): string =>
   createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 8);

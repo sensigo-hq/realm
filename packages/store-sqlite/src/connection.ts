@@ -54,6 +54,7 @@
 import { REALM_STORE_SCHEMA_VERSION, takeRawReading, WorkflowError } from '@sensigo/realm';
 import type { Clock } from '@sensigo/realm';
 import type { CallbackKeySealer } from './callback-keys.js';
+import { closeAtExit, forgetAtExit } from './close-at-exit.js';
 import type { DatabaseLike } from './driver.js';
 import { openRealmDb, type OpenOptions, type OpenSeams } from './open-file.js';
 
@@ -494,6 +495,8 @@ export class RealmDb {
     this.#reopen = options.reopen;
     this.#budgetMs = options.budgetMs ?? DEFAULT_BUSY_BUDGET_MS;
     this.schemaVersion = options.schemaVersion ?? REALM_STORE_SCHEMA_VERSION;
+    // Store-close: closed when the process ends, if no caller closed it first.
+    closeAtExit(this);
   }
 
   /** Runs `body` with no transaction: the open's pragmas, checkpoints, a copy of the file. */
@@ -565,8 +568,9 @@ export class RealmDb {
     return this.#withLockAndBusyWait(() => this.#immediateOnce(body, takesReading), { verify });
   }
 
-  /** Closes the connection. */
+  /** Closes the connection (the one it holds now: a reopen replaced the first). */
   close(): void {
+    forgetAtExit(this);
     this.#db.close();
   }
 
