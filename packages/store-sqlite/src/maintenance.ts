@@ -1670,7 +1670,8 @@ async function openCheck(
     close(): void {
       if (closed) return;
       closed = true;
-      file.db?.close();
+      // Store-close: the check's close, which also lets an empty log's side files go.
+      file.close();
     },
   };
 }
