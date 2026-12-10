@@ -24,7 +24,6 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -38,6 +37,7 @@ import {
   type EvidenceSnapshot,
   type WorkflowDefinition,
 } from '@sensigo/realm';
+import { openForeignConnection } from '@sensigo/realm-store-sqlite/test-support';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -608,7 +608,9 @@ describe('#828 unit 3a-ii — get_run_state carries code_source', { timeout: 180
       join(home, 'project', '.env'),
       readFileSync(join(HERE, '../corpus/0.50.0/project/stand-in.env')),
     );
-    const db = new DatabaseSync(join(home, '.realm', 'realm.db'));
+    // A second connection on the home's realm.db, through the store's one loader (#616: only its
+    // driver loads Node's SQLite).
+    const db = await openForeignConnection(join(home, '.realm'));
     // The store's fence lets a record change only with its version advanced by one; here the path is
     // the one value changed, so the fence steps aside for this write and is put back from its own SQL.
     const fence = (
