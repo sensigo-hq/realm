@@ -182,6 +182,23 @@ describe('CP-3b check 3 — the predicate: who records, and when', () => {
     expect(await rowsOf('watch-wf')).toEqual([[VERSION, 'pass', [], []]]);
   });
 
+  it('register when the record member throws: the copy stored, the Registered line as today, the record-failure line on standard error, exit unchanged', async () => {
+    vi.spyOn(h.home.workflowStore, 'recordCheck').mockRejectedValue(
+      new Error('database is locked.'),
+    );
+    await register([wfFile('r5', WF('busy-wf'))]);
+    // (1) red when the failure stops the command (an exit, or the Registered line lost), goes to
+    //     standard output, or the copy is not stored; (2) prints each.
+    expect({
+      stored: (await h.home.workflowStore.get('busy-wf')).id,
+      registered: texts().includes('Registered: busy-wf v1 (1 step)'),
+      onStderr: stderr().includes(
+        'Could not record this check beside the copy: database is locked. Nothing else changes.',
+      ),
+      exit: exitCode(),
+    }).toEqual({ stored: 'busy-wf', registered: true, onStderr: true, exit: undefined });
+  });
+
   it('listen at start stores the routed copy and records nothing', async () => {
     const def = {
       id: 'listen-wf',
@@ -434,6 +451,28 @@ describe('CP-3b check 4 — validate --registered records a whole judgment', () 
     }).toEqual({
       rows: [[VERSION, 'pass', [], ['agent_profile_resolution', 'project_extensions']]],
       line: `Recorded for this copy: passes realm ${VERSION}'s rules (2 checks cannot run for this copy).`,
+    });
+  });
+
+  it('a create_workflow copy the loader refuses: a fail row with not_run empty (the loader stopped first), the line without a checks qualifier', async () => {
+    await planted({
+      origin: 'agent',
+      source_dir: undefined,
+      trust_root: undefined,
+      steps: { a: { description: 'a', execution: 'auto', gate: { choices: ['approve', 'no'] } } },
+    });
+    await validate();
+    const rows = (await h.home.workflowStore.listChecks()).get('stored-wf') ?? [];
+    // (1) red when a refused copy's row names checks that never got the chance to run, or the line
+    //     carries a checks qualifier; (2) prints the row's verdict and not_run, the line and exit.
+    expect({
+      row: rows.map((c) => [c.verdict, c.not_run]),
+      line: texts().find((t) => t.startsWith('Recorded for this copy:')),
+      exit: exitCode(),
+    }).toEqual({
+      row: [['fail', []]],
+      line: `Recorded for this copy: fails realm ${VERSION}'s rules (1 finding above); it keeps running as registered until you register it again.`,
+      exit: 1,
     });
   });
 

@@ -192,7 +192,7 @@ describe('CP-3b check 1 — the store step to version 4 and back', () => {
 });
 
 describe('CP-3b check 2 — the table is append-only by trigger', () => {
-  it('an unknown hash, a findings value that is not a list, an UPDATE, a DELETE, a REPLACE at a taken row number and a row number below 1 are each refused; a well-formed insert passes', async () => {
+  it('an unknown hash, a not_run value that is not JSON, a findings value that is not a list, an UPDATE, a DELETE, a REPLACE at a taken row number and a row number below 1 are each refused; a well-formed insert passes', async () => {
     const { home, file } = nestedHome();
     const h = await openRealmHome({ home });
     closers.push(() => h.close());
@@ -216,6 +216,7 @@ describe('CP-3b check 2 — the table is append-only by trigger', () => {
     const AT = '2026-12-10T00:00:00.000Z';
     const outcomes = {
       unknownHash: attempt(INSERT, 'f'.repeat(64), '0.52.0', 'pass', '[]', '[]', AT),
+      notRunNotJson: attempt(INSERT, hash, '0.52.0', 'pass', '[]', 'not json', AT),
       findingsNotAList: attempt(INSERT, hash, '0.52.0', 'pass', '{}', '[]', AT),
       update: attempt("UPDATE workflow_checks SET verdict = 'fail'"),
       delete: attempt('DELETE FROM workflow_checks'),
@@ -244,6 +245,8 @@ describe('CP-3b check 2 — the table is append-only by trigger', () => {
     expect({ outcomes, rows: onFile(file, rowsOf).length }).toEqual({
       outcomes: {
         unknownHash: 'realm.db: a check must name a stored workflow version and list its findings',
+        notRunNotJson:
+          'realm.db: a check must name a stored workflow version and list its findings',
         findingsNotAList:
           'realm.db: a check must name a stored workflow version and list its findings',
         update: 'realm.db: a recorded check cannot change',
