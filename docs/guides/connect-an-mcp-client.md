@@ -54,21 +54,22 @@ Set it here, or in the entry's `env` block as `REALM_MCP_GATE_ANSWERS`: a variab
 
 ## 2. Check what the assistant sees
 
-The assistant now has ten tools under `withheld` (the value step 1's example sets), and under the default `asked` in an app that shows no forms; eleven under `asked` in an app that shows forms, and under `permitted` (`advance_run` was added after version 0.46.0, which has ten). The table lists the eleven of `permitted`:
+The assistant now has eleven tools under `withheld` (the value step 1's example sets), and under the default `asked` in an app that shows no forms; twelve under `asked` in an app that shows forms, and under `permitted` (`advance_run` was added after version 0.46.0, which has ten). The table lists the twelve of `permitted`:
 
-| Tool                    | What it does                                                                                   |
-| ----------------------- | ---------------------------------------------------------------------------------------------- |
-| `list_workflows`        | Lists the registered workflows.                                                                |
-| `get_workflow_protocol` | Returns the briefing for one workflow: its steps, schemas and rules.                           |
-| `start_run`             | Starts a run.                                                                                  |
-| `start_run_batch`       | Starts several runs of one workflow at once.                                                   |
-| `execute_step`          | Submits the answer to an agent step. An automatic step is the engine's: `advance_run` runs it. |
-| `advance_run`           | Runs the guards and automatic steps a run owes (when named).                                   |
-| `submit_human_response` | Records a person's answer to a gate.                                                           |
-| `get_run_state`         | Returns where a run stands and what to do next.                                                |
-| `abandon_run`           | Ends a run that should not continue.                                                           |
-| `create_workflow`       | Lets the assistant define a small workflow of its own and start it.                            |
-| `append_trace`          | Lets the assistant record notes while it works on a step.                                      |
+| Tool                    | What it does                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_workflows`        | Lists the registered workflows.                                                                                                       |
+| `get_workflow_protocol` | Returns the briefing for one workflow: its steps, schemas and rules.                                                                  |
+| `get_workflow_schema`   | Returns the JSON Schema of `workflow.yaml` for this version of Realm, whole or one part, for an assistant that writes workflow files. |
+| `start_run`             | Starts a run.                                                                                                                         |
+| `start_run_batch`       | Starts several runs of one workflow at once.                                                                                          |
+| `execute_step`          | Submits the answer to an agent step. An automatic step is the engine's: `advance_run` runs it.                                        |
+| `advance_run`           | Runs the guards and automatic steps a run owes (when named).                                                                          |
+| `submit_human_response` | Records a person's answer to a gate.                                                                                                  |
+| `get_run_state`         | Returns where a run stands and what to do next.                                                                                       |
+| `abandon_run`           | Ends a run that should not continue.                                                                                                  |
+| `create_workflow`       | Lets the assistant define a small workflow of its own and start it.                                                                   |
+| `append_trace`          | Lets the assistant record notes while it works on a step.                                                                             |
 
 `submit_human_response` is listed under `permitted` only. Under the default `asked`, in an app that shows forms, `present_question` takes its place; in an app without forms, and under `withheld`, neither is listed (added after version 0.47.0; changed after version 0.49.0: before, the agent kept `submit_human_response` in an app without forms).
 
@@ -92,7 +93,7 @@ Ask the assistant to list the Realm workflows. With one workflow registered, `li
 }
 ```
 
-Every reply in JSON ends with `disclosure`: what Realm hid from the reply before the assistant read it. `declared` says whether Realm knew the secrets declared by the deployment manifest of the project the reply is about: `resolved`, as here, where the workflow's project has no `realm.yaml` and so declares none; `partial`, with `declared_cause: manifest_changed`, when the run's manifest no longer refers to a secret the run recorded, or its `secrets` block changed since the run recorded it; or `unknown`, with `declared_cause: load_failed` when the manifest or a secret it names could not be read, or `no_manifest` when the workflow has no project. A reply about several workflows, such as `list_workflows`, gives the weakest of theirs. `environment: swept` says the server's environment variables were checked; `hidden` counts what was replaced with `[REDACTED]` by this reply's own mask, by kind (a value hidden before a template's filters ran, in a step's prompt or a gate's instructions, shows its marker and is not counted here); `too_deep` counts the values shown as their type and size because they lie more than 64 levels deep. When a reply shows a gate's question, `question: declared_only` says the question hides only the declared secrets, except a failure's message the question reads through `$settlement.<step>.message`, in which every secret Realm knows of was hidden when the question opened; when a `realm` command other than `realm mcp` and `realm serve` opened the question, your home folder and user name were not among them (added after version 0.50.0). When Realm cannot read the declared secrets, because the manifest cannot be read (`load_failed`) or changed since the run recorded it (`manifest_changed`), the reply shows its values as their type and size and its question as `withheld (…)`, and says `values: withheld` and `question: withheld`.
+Every reply in JSON ends with `disclosure`: what Realm hid from the reply before the assistant read it. `declared` says whether Realm knew the secrets declared by the deployment manifest of the project the reply is about: `resolved`, as here, where the workflow's project has no `realm.yaml` and so declares none; `partial`, with `declared_cause: manifest_changed`, when the run's manifest no longer refers to a secret the run recorded, or its `secrets` block changed since the run recorded it; or `unknown`, with `declared_cause: load_failed` when the manifest or a secret it names could not be read, or `no_manifest` when the workflow has no project. A reply about several workflows, such as `list_workflows`, gives the weakest of theirs. `environment: swept` says the server's environment variables were checked; `hidden` counts what was replaced with `[REDACTED]` by this reply's own mask, by kind (a value hidden before a template's filters ran, in a step's prompt or a gate's instructions, shows its marker and is not counted here); `too_deep` counts the values shown as their type and size because they lie more than 64 levels deep. When a reply shows a gate's question, `question: declared_only` says the question hides only the declared secrets, except a failure's message the question reads through `$settlement.<step>.message`, in which every secret Realm knows of was hidden when the question opened; when a `realm` command other than `realm mcp` and `realm serve` opened the question, your home folder and user name were not among them (added after version 0.50.0). When Realm cannot read the declared secrets, because the manifest cannot be read (`load_failed`) or changed since the run recorded it (`manifest_changed`), the reply shows its values as their type and size and its question as `withheld (…)`, and says `values: withheld` (and why, in `values_cause`) and `question: withheld`.
 
 Notice that only registered workflows appear. If yours is missing, run `realm workflow register` on it.
 
@@ -156,7 +157,7 @@ Three things to know:
 
 ## Other clients
 
-Codex keeps only the first and the last part of a long tool reply unless that tool's limit is raised: set `mcp_servers.<id>.tools.<tool>.output_token_limit` in its config (checked against Codex's source at 73bdd06f, 2026-10-27). The limit is set per tool as `output_token_limit`, in tokens; without it, Codex applies its own default, as little as 10,000 bytes. Realm keeps a reply at or under 40,000 characters when shortening its lists can make it fit (three tools shorten nothing yet — see [The reply](../reference/mcp/tools.md#the-reply)).
+Codex keeps only the first and the last part of a long tool reply unless that tool's limit is raised: set `mcp_servers.<id>.tools.<tool>.output_token_limit` in its config (checked against Codex's source at 73bdd06f, 2026-10-27). The limit is set per tool as `output_token_limit`, in tokens; without it, Codex applies its own default, as little as 10,000 bytes. Realm keeps a reply at or under 40,000 characters when shortening its lists can make it fit (four tools shorten nothing yet — see [The reply](../reference/mcp/tools.md#the-reply)).
 
 ## Workflows that use your own code or secrets
 

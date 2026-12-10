@@ -9,7 +9,9 @@
 // field tables, word for word (`ROWS`; a test holds them equal). The loader's rules that tie one
 // key to another sit beside the shapes (`RULES`), each mirroring one check of the loader and never
 // stricter; a step's `execution` picks its variant, so a wrong key or word is named at its place.
-// `scripts/generate-workflow-schema.mjs` writes the file from the BUILT module; no entry re-exports it.
+// `scripts/generate-workflow-schema.mjs` writes the file from the BUILT module, as `workflowSchemaText`
+// serializes it; CP-3a-ii: the internal entry exports both, for `realm workflow schema` and the MCP
+// tool `get_workflow_schema`.
 import {
   GATE_TRUST_LEVELS,
   KNOWN_GATE_KEYS,
@@ -619,7 +621,10 @@ function extensionKeyPattern(): string {
   return `^${EXTENSION_KEY_PREFIX}(?!${anyCase.join('')})`;
 }
 
-/** The whole file: the schema of `workflow.yaml`, as `npm run docs:schema` writes it. */
+/**
+ * The whole file: the schema of `workflow.yaml`, as `npm run docs:schema` writes it.
+ * @internal
+ */
 export function workflowSchemaFile(): Schema {
   // `tsc` holds the four typed key lists to their shapes; this, the loader's own untyped list.
   const exhaustion = Object.keys(EXHAUSTION_SHAPES);
@@ -712,4 +717,14 @@ export function workflowSchemaFile(): Schema {
     allOf: rules,
     $defs,
   };
+}
+
+/**
+ * CP-3a-ii: the file's text — {@link workflowSchemaFile} at two-space indent with a final newline, the
+ * one serialization `scripts/generate-workflow-schema.mjs` writes and `realm workflow schema` prints,
+ * so the command's output and the committed file are the same bytes at the same commit.
+ * @internal
+ */
+export function workflowSchemaText(): string {
+  return `${JSON.stringify(workflowSchemaFile(), null, 2)}\n`;
 }

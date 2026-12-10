@@ -1115,11 +1115,19 @@
               "type": "string"
             },
             "preview": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {}
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                },
+                {
+                  "type": "string",
+                  "description": "Its shape, under a key that only watches runs."
+                }
+              ]
             },
             "choices": {
               "type": "array",
@@ -1155,7 +1163,7 @@
                 },
                 {
                   "type": "string",
-                  "description": "One sentence, \"withheld (declared values could not be read)\" or \"withheld (declared values changed)\", in place of the messages when Realm withholds values."
+                  "description": "One sentence, \"withheld (declared values could not be read)\", \"withheld (declared values changed)\" or \"withheld (this key only watches runs)\", in place of the messages when Realm withholds values."
                 }
               ]
             },
@@ -1211,11 +1219,19 @@
           "type": "string"
         },
         "params": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {}
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "string",
+              "description": "Its shape, under a key that only watches runs."
+            }
+          ]
         },
         "abort_context": {
           "type": "object",
@@ -6155,6 +6171,21 @@
                 }
               ]
             },
+            "values_cause": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "load_failed",
+                    "manifest_changed",
+                    "watch_key"
+                  ]
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
             "failure_text": {
               "anyOf": [
                 {
@@ -6237,11 +6268,19 @@
           ]
         },
         "data": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {}
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "string",
+              "description": "Its shape, under a key that only watches runs."
+            }
+          ]
         },
         "evidence": {
           "type": "array",
@@ -6662,6 +6701,21 @@
                 {
                   "type": "string",
                   "const": "withheld"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "values_cause": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "load_failed",
+                    "manifest_changed",
+                    "watch_key"
+                  ]
                 },
                 {
                   "type": "string"

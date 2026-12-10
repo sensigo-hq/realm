@@ -193,24 +193,24 @@ describe('#625 PR-2a, C174 lane E2 — guides, reference pages and READMEs: MCP 
     });
   });
 
-  it('connect-an-mcp-client.md, glossary.md, packages/mcp-server/README.md: the server has 11 tools, advance_run among them, each in the guide’s table', async () => {
+  it('connect-an-mcp-client.md, glossary.md, packages/mcp-server/README.md: the server has 12 tools, advance_run among them, each in the guide’s table', async () => {
     claim(
       'docs/guides/connect-an-mcp-client.md',
       // Correction 2 (6.5): by value.
-      "The assistant now has ten tools under `withheld` (the value step 1's example sets), and under the default `asked` in an app that shows no forms; eleven under `asked` in an app that shows forms, and under `permitted` (`advance_run` was added after version 0.46.0, which has ten). The table lists the eleven of `permitted`:",
+      "The assistant now has eleven tools under `withheld` (the value step 1's example sets), and under the default `asked` in an app that shows no forms; twelve under `asked` in an app that shows forms, and under `permitted` (`advance_run` was added after version 0.46.0, which has ten). The table lists the twelve of `permitted`:",
     );
     claim(
       'docs/reference/glossary.md',
-      'Realm is an MCP server with 11 tools, or 10 where no answer tool is listed (10 in version 0.46.0).',
+      'Realm is an MCP server with 12 tools, or 11 where no answer tool is listed (10 in version 0.46.0).',
     );
     claim(
       'packages/mcp-server/README.md',
       // Correction 2 (4.4): listed per value, and what is REGISTERED under asked.
-      'Creates the MCP server with its tools registered. A client is listed 11 tools under `permitted`, and under `asked` in a session whose client shows forms (never with `statelessHttp`); else 10. Under `asked` `present_question` is registered, and a session whose client shows forms enables it.',
+      'Creates the MCP server with its tools registered. A client is listed 12 tools under `permitted`, and under `asked` in a session whose client shows forms (never with `statelessHttp`); else 11. Under `asked` `present_question` is registered, and a session whose client shows forms enables it.',
     );
     const { client } = await connect();
     const listed = (await client.listTools()).tools.map((t) => t.name);
-    // The gate-answers default (2026-11-14): a default server's client with no forms is listed 10.
+    // The gate-answers default (2026-11-14): a default server's client with no forms is listed 11.
     const { client: plain } = await connect(undefined, 'default');
     const plainListed = (await plain.listTools()).tools.map((t) => t.name);
     const guide = readFileSync(join(ROOT, 'docs/guides/connect-an-mcp-client.md'), 'utf8');
@@ -218,7 +218,7 @@ describe('#625 PR-2a, C174 lane E2 — guides, reference pages and READMEs: MCP 
     // (a) red when a tool is added or removed without the pages, or the guide's table differs
     //     from the server's list; (b) prints both.
     expect([listed.length, listed.includes('advance_run'), [...rows].sort()]).toEqual([
-      11,
+      12,
       true,
       [...listed].sort(),
     ]);
@@ -227,7 +227,7 @@ describe('#625 PR-2a, C174 lane E2 — guides, reference pages and READMEs: MCP 
     expect([
       plainListed.length,
       plainListed.some((n) => n === 'submit_human_response' || n === 'present_question'),
-    ]).toEqual([10, false]);
+    ]).toEqual([11, false]);
     // Correction 2 (4.4): the REGISTERED set per value — the SDK's own table of the server's tools.
     // #616 PR-2a (ii-a): each server is built on a temp home's four stores.
     const home = await makeTempHome();
@@ -249,9 +249,9 @@ describe('#625 PR-2a, C174 lane E2 — guides, reference pages and READMEs: MCP 
       permitted: [registered('permitted').length, answerTools(registered('permitted'))],
       withheld: [registered('withheld').length, answerTools(registered('withheld'))],
     }).toEqual({
-      asked: [11, ['present_question']],
-      permitted: [11, ['submit_human_response']],
-      withheld: [10, []],
+      asked: [12, ['present_question']],
+      permitted: [12, ['submit_human_response']],
+      withheld: [11, []],
     });
     await home.cleanup();
   });
@@ -1094,7 +1094,7 @@ describe('#872 (b1) B11 — error-codes.md, agent-created-workflows.md, connect-
     // execution in reply-ceiling-correction-872.test.ts (AC3, the guard arm).
     claim(
       'docs/guides/connect-an-mcp-client.md',
-      "Codex keeps only the first and the last part of a long tool reply unless that tool's limit is raised: set `mcp_servers.<id>.tools.<tool>.output_token_limit` in its config (checked against Codex's source at 73bdd06f, 2026-10-27). The limit is set per tool as `output_token_limit`, in tokens; without it, Codex applies its own default, as little as 10,000 bytes. Realm keeps a reply at or under 40,000 characters when shortening its lists can make it fit (three tools shorten nothing yet — see [The reply](../reference/mcp/tools.md#the-reply)).",
+      "Codex keeps only the first and the last part of a long tool reply unless that tool's limit is raised: set `mcp_servers.<id>.tools.<tool>.output_token_limit` in its config (checked against Codex's source at 73bdd06f, 2026-10-27). The limit is set per tool as `output_token_limit`, in tokens; without it, Codex applies its own default, as little as 10,000 bytes. Realm keeps a reply at or under 40,000 characters when shortening its lists can make it fit (four tools shorten nothing yet — see [The reply](../reference/mcp/tools.md#the-reply)).",
     );
   });
 });

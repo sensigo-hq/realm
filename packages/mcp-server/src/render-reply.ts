@@ -78,6 +78,7 @@ import {
   stripSpanMarks,
   tierFor,
   withheldCauseOf,
+  watchedSet,
   weakestDeclared,
   withDeclaredStanding,
   EVIDENCE_TABLE,
@@ -91,6 +92,12 @@ import {
 } from '@sensigo/realm';
 import { sseJsonStringify } from './sse-json.js';
 import type {
+  AnswerView,
+  AttemptView,
+  CacheRequestedEntry,
+  CostCacheRequested,
+  CostModels,
+  CostView,
   DriveFailureCost,
   EngineRunnable,
   FactProducers,
@@ -98,21 +105,32 @@ import type {
   Money,
   Outcome,
   PreconditionFacts,
+  RememberedView,
   RunHealthFinding,
 } from '@sensigo/realm';
 import type { WorkflowProtocol } from './protocol/generator.js';
 import type { ABANDON_RUN_TABLE, AbandonRunSummary } from './tools/abandon-run.js';
 import type { APPEND_TRACE_TABLE, AppendTraceOkResult } from './tools/append-trace.js';
 import type {
+  CACHE_REQUESTED_ENTRY_TABLE,
+  COST_CACHE_REQUESTED_TABLE,
+  COST_MODELS_TABLE,
+  COST_VIEW_TABLE,
   DRIVE_FAILURE_COST_TABLE,
   ENGINE_RUNNABLE_TABLE,
   MONEY_TABLE,
   NOT_PRICED_TABLE,
+  STEP_ANSWER_TABLE,
+  STEP_ANSWERER_TABLE,
+  STEP_ATTEMPT_TABLE,
+  STEP_DRIVER_TABLE,
+  STEP_REMEMBERED_TABLE,
   PRECONDITION_FACTS_TABLE,
   RUN_STATE_SUMMARY_TABLE,
   RunStateSummary,
 } from './tools/get-run-state.js';
 import type { WORKFLOW_PROTOCOL_TABLE } from './tools/get-workflow-protocol.js';
+import type { WORKFLOW_SCHEMA_TABLE, WorkflowSchemaResult } from './tools/get-workflow-schema.js';
 import type {
   LIST_WORKFLOWS_TABLE,
   ListWorkflowsResult,
@@ -2681,7 +2699,9 @@ export function environmentSet(
  * Gap 2, unit (iv-a2-i): under the failure-text setting `hidden`, every arm's set is handed out as
  * the door's own copy, marked for core's renders (`noteHidingFailureWords`): a prompt and a gated
  * step's instructions show a failure message as its shape. The provider's object is never marked, so
- * a `shown` server sharing it is unchanged; under `shown` the set is handed out as it is.
+ * a `shown` server sharing it is unchanged; under `shown` the set is handed out as it is. Watcher W2:
+ * under `limits.watch`, every arm's set is first handed out as a copy carrying the watch mark
+ * (core's `watchedSet`), the one place the mark is stamped.
  */
 export function doorDisclosureOf(
   options?: {
@@ -2690,13 +2710,17 @@ export function doorDisclosureOf(
       run?: RunRecord,
     ) => Promise<DisclosureSet>;
     disclosure?: { notSecret?: string[] };
+    limits?: { watch?: true };
   },
   failureText: 'shown' | 'hidden' = 'shown',
 ): DoorDisclosure {
   const notSecret = options?.disclosure?.notSecret;
   const provider = options?.disclosureProvider;
-  const handedOut = (set: DisclosureSet): DisclosureSet =>
-    failureText === 'hidden' ? noteHidingFailureWords({ ...set }) : set;
+  const watch = options?.limits?.watch === true;
+  const handedOut = (given: DisclosureSet): DisclosureSet => {
+    const set = watch ? watchedSet(given) : given;
+    return failureText === 'hidden' ? noteHidingFailureWords({ ...set }) : set;
+  };
   return {
     async setFor(definition, run) {
       if (provider === undefined) return handedOut(environmentSet('embedder_none', notSecret));
@@ -3091,6 +3115,55 @@ export const DOOR_FACTS = {
     step: 'author_literal',
     error_class: 'enum',
   } satisfies FactProducers<typeof DRIVE_FAILURE_COST_TABLE, DriveFailureCost>,
+  // Watcher W2: the step view's and a cost view's facts that can hold text — Realm's words (read
+  // against their lists, or worked out when the run is read), the author's names, and times.
+  cost_view: {
+    endpoints: 'enum',
+    cache_head: 'enum',
+    misses: 'enum',
+  } satisfies FactProducers<typeof COST_VIEW_TABLE, CostView>,
+  cost_models: { absent_cause: 'enum' } satisfies FactProducers<
+    typeof COST_MODELS_TABLE,
+    Merged<CostModels>
+  >,
+  cost_cache_requested: { absent_cause: 'enum' } satisfies FactProducers<
+    typeof COST_CACHE_REQUESTED_TABLE,
+    Merged<CostCacheRequested>
+  >,
+  cache_requested_entry: { auto: 'enum', provider: 'enum' } satisfies FactProducers<
+    typeof CACHE_REQUESTED_ENTRY_TABLE,
+    CacheRequestedEntry
+  >,
+  step_driver: { by_source: 'enum', channel: 'enum', absent_cause: 'enum' } satisfies FactProducers<
+    typeof STEP_DRIVER_TABLE,
+    Merged<AttemptView['driven_by']>
+  >,
+  step_answerer: { by_source: 'enum', absent_cause: 'enum' } satisfies FactProducers<
+    typeof STEP_ANSWERER_TABLE,
+    Merged<AnswerView['answered_by']>
+  >,
+  step_remembered: {
+    as: 'author_literal',
+    expires_at: 'time',
+    key_name: 'author_literal',
+  } satisfies FactProducers<typeof STEP_REMEMBERED_TABLE, Merged<RememberedView>>,
+  step_attempt: {
+    started_at: 'time',
+    completed_at: 'time',
+    started_at_absent: 'enum',
+    cost_unrecorded: 'enum',
+    remembered_absent: 'enum',
+  } satisfies FactProducers<typeof STEP_ATTEMPT_TABLE, AttemptView>,
+  step_answer: {
+    choice: 'author_literal',
+    at: 'time',
+    claim_proof: 'enum',
+    claim_proof_absent: 'enum',
+    account_absent: 'enum',
+    admitted_by: 'enum',
+    admitted_by_absent: 'enum',
+    remembered_absent: 'enum',
+  } satisfies FactProducers<typeof STEP_ANSWER_TABLE, AnswerView>,
   workflow_protocol: {
     workflow_id: 'author_literal',
     name: 'author_literal',
@@ -3102,6 +3175,13 @@ export const DOOR_FACTS = {
     error_handling: 'enum',
     quick_start: 'command_span',
   } satisfies FactProducers<typeof WORKFLOW_PROTOCOL_TABLE, WorkflowProtocol>,
+  // CP-3a-ii: the part's name is one of a closed set; the document is Realm's own, built from its word
+  // lists and key tables (`rules`' producer: Realm's fixed text).
+  workflow_schema: {
+    status: 'enum',
+    part: 'enum',
+    schema: 'enum',
+  } satisfies FactProducers<typeof WORKFLOW_SCHEMA_TABLE, WorkflowSchemaResult>,
   list_workflows: {
     status: 'enum',
     workflows: 'author_literal',
