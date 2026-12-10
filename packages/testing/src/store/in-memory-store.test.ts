@@ -135,13 +135,16 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
       ...(purge !== undefined ? { purge: purge as (runId: string) => Promise<void> } : {}),
     });
 
-  it('InMemoryStore registers the three purge cases as skipped, by name', () => {
+  it('InMemoryStore registers the three purge cases and the eight memory cases as skipped, by name', () => {
     const skipped = casesOf(new InMemoryStore())
       .filter((c) => c.skipped === true)
       .map((c) => ({ law: c.law, name: c.name, skipped: c.skipped }));
     // (1) red when a purge case is registered without `skipped: true` (a wiring then runs it, and it
     //     fails on a store with nothing to purge) or loses its name, or another case is skipped;
+    //     gap 3 unit 2c: or when a memory case is not skipped for this store, which keeps no memory,
+    //     or is skipped under another reason than the memory check, which comes first;
     //     (2) prints each skipped case's law, name and field.
+    const MEMORY = 'SKIPPED — store keeps no memory (memory is null or absent): ';
     expect(skipped).toEqual([
       {
         law: 'KEY_RESOLVES_THREE_WAYS',
@@ -158,6 +161,40 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
         name: `${SKIP}tombstonesSince is an ISO instant at or before every purged_at a scan or resolveKey lists`,
         skipped: true,
       },
+      ...[
+        [
+          'MEMORY_ROW_PER_STAMP',
+          'a run written by update gets one row per remembered entry, the row core derives, in seq order, and none for an entry with a not-remembered stamp or none',
+        ],
+        [
+          'MEMORY_ROW_PER_STAMP',
+          'rowsOfRun gives [] for a run with no remembered entry and for a run id the store never held',
+        ],
+        [
+          'MEMORY_ROW_PER_STAMP',
+          "a gate answer's row, written after the entry its question opened on, names that entry's supplier",
+        ],
+        [
+          'MEMORY_ROW_PER_STAMP',
+          "a second write of the same run adds only its new entry's row, and the earlier rows read back unchanged",
+        ],
+        [
+          'MEMORY_ROW_PER_STAMP',
+          "a step claimed and settled through settleStep gets its remembered entry's row, after the rows the run already held",
+        ],
+        [
+          'MEMORY_OUTLIVES_PURGE',
+          "an ended run's memory rows still read back after the adapter's purge deleted the run",
+        ],
+        [
+          'MEMORY_IMPORT_SKIPS_EXPIRED',
+          'an import given now writes no row for an entry whose keep time had ended by then, and one for the entry kept after it',
+        ],
+        [
+          'MEMORY_IMPORT_SKIPS_EXPIRED',
+          'an import without now writes a row for every remembered entry',
+        ],
+      ].map(([law, name]) => ({ law, name: `${MEMORY}${name}`, skipped: true })),
     ]);
   });
 

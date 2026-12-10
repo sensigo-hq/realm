@@ -336,6 +336,12 @@ export const CENSUS: Record<string, Entry> = {
     'outside',
     "the TCK brackets a system-clock store's stamp with the wall (01 §E)",
   ],
+  // Gap 3, unit 2c: the memory laws' entries are written at the store's own reading.
+  'testing/src/store/run-store-fidelity-contract.ts#memoryEntryTimes#clock.now()': [
+    1,
+    'event',
+    "the memory laws stamp a remembered entry's completed_at with the store's own reading, as the engine stamps a step's, so a store that judges expiry by its clock at write still owes every row",
+  ],
   'testing/src/store/settlement-contract.ts#run#clock.now()': [
     1,
     'read',

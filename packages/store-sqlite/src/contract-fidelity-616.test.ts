@@ -45,6 +45,9 @@ describe('#616 unit 16b — SqliteRunStore runs the run-store fidelity contract'
         purge: async (id) => {
           await store.deleteAllForRun(id);
         },
+        // Gap 3 unit 2c: the store's own import verb, given the importer's reading, so the memory
+        // laws' expiry case runs here.
+        save: (record, now) => store.save(record, now),
       }).filter((c) => c.law === law);
       // (1) red when the contract stops registering a case for a law this file runs, or when the
       //     store declares no field a law reads (it would then run zero cases and pass); (2) prints
