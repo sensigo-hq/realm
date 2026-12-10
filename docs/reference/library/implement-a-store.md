@@ -72,6 +72,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`PurgedItem`](#purgeditem) | interface | A deleted run's tombstone, as a scan with `include_purged` gives it. |
 | [`RealmBrand`](#realmbrand) | interface | What one copy of one package says about itself, on the prototype of each class it defines. |
 | [`ReconcileSummary`](#reconcilesummary) | interface | Summary returned by `JsonFileStore.reconcileKeys`. |
+| [`RecordedWorkflowCheck`](#recordedworkflowcheck) | interface | A verdict as a registry recorded it. |
 | [`RegistryListing`](#registrylisting) | interface | What a registrar's diagnostic listing returns (`WorkflowRegistrar.listWithDiagnostics`). |
 | [`ReleaseStepDelta`](#releasestepdelta) | interface | Releases a step's claim without settling the step. |
 | [`ReplayRecord`](#replayrecord) | interface | A persisted replay snapshot: the result of replayRun() + the metadata that produced it. |
@@ -95,6 +96,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`UnreadableIdEntry`](#unreadableidentry) | interface | A registered copy a registry with no files (the SQLite registry) could not read, named by its workflow's id. |
 | [`UnreadableRunFileEntry`](#unreadablerunfileentry) | interface | One run file the JSON store could not read as a run, as a listing reports it (`RunListing.unreadable`). |
 | [`ValidationErrorSummaryEntry`](#validationerrorsummaryentry) | interface | A single whitelisted Ajv error — value echoes (`params`/`data`) are intentionally excluded. |
+| [`WorkflowCheck`](#workflowcheck) | interface | One verdict on a registered copy, by the rules of one Realm version. |
 | [`WorkflowRegistrar`](#workflowregistrar) | interface | Where a program registers its workflows and reads them back by id. |
 | [`CallbackClaimedItem`](#callbackclaimeditem) | type | A claimed row: the item with the instants a sender judges its ends from. |
 | [`CallbackClaimResult`](#callbackclaimresult) | type | What a claim answers: the claimed item and the claim's one reading, or why it did not apply. |
@@ -135,7 +137,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`OutboundResult`](#outboundresult) | type | What a lease or a mark answers. |
 | [`ProbeFailureClass`](#probefailureclass) | type | What a registry read can fail as, before any bytes are parsed (`ProbeResult`). |
 | [`ProbeResult`](#proberesult) | type | What a registry's probe found for a workflow id before any bytes are parsed: the file's size, or the class of failure and its path (`probe`). |
-| [`RealmWorkflowRegistrar`](#realmworkflowregistrar) | type | A registrar with every optional member, `listWithDiagnostics` and `getCapped`, as Realm's own JSON and SQLite registries are. |
+| [`RealmWorkflowRegistrar`](#realmworkflowregistrar) | type | A registrar with every optional member, `listWithDiagnostics`, `getCapped`, `recordCheck` and `listChecks`, as Realm's SQLite registry is. |
 | [`RunScopedFencePredicate`](#runscopedfencepredicate) | type | The members that condition only the run — the only ones the run-wide `deleteAllForRunFenced` accepts. |
 | [`ScanItem`](#scanitem) | type | One item of a scan's page: a run in the scan's projection, or a tombstone. |
 | [`SealResult`](#sealresult) | type | The outcome of `sealFenced`; `TraceBufferStore.sealFenced` holds the full contract. |
@@ -150,6 +152,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`TraceCapability`](#tracecapability) | type | The optional rungs a trace buffer store can declare, `seal` and `writer_nonce_carriage` (`TraceBufferStore.traceCapabilities`). |
 | [`Unleased`](#unleased) | type | What `leaseFactOf` answers for a claim that names no lease. |
 | [`UnreadableRegistryEntry`](#unreadableregistryentry) | type | A registered copy a listing could not read (`RegistryListing.unreadable`). |
+| [`WorkflowCheckNotRun`](#workflowchecknotrun) | type | A context check `realm workflow validate --registered` cannot run for a copy that never recorded the path it needs (a copy `create_workflow` made, or one registered before v0.14). |
 | [`CALLBACK_KEY_SLOTS`](#callback_key_slots) | const | The two places a pair keeps a key, one list for every use of the word. |
 | [`CALLBACK_LAST_STATUS_WORDS`](#callback_last_status_words) | const | The words a try's last answer can be when it got no HTTP status. |
 | [`CALLBACK_STATUSES`](#callback_statuses) | const | The states a callback row can be in, one list for every use of the word. |
@@ -545,7 +548,7 @@ class · public
 Stores WorkflowDefinition objects as JSON files at ~/.realm/workflows/{id}.json.
 
 ```ts
-class JsonWorkflowStore implements RealmWorkflowRegistrar {
+class JsonWorkflowStore implements WorkflowRegistrar {
     constructor(baseDir?: string);
     register(definition: WorkflowDefinition): Promise<void>;
     probe(workflowId: string): ProbeResult;
@@ -1360,6 +1363,18 @@ interface ReconcileSummary {
 }
 ```
 
+### RecordedWorkflowCheck
+
+interface · public
+
+A verdict as a registry recorded it.
+
+```ts
+interface RecordedWorkflowCheck extends WorkflowCheck {
+    readonly checked_at: string;
+}
+```
+
 ### RegistryListing
 
 interface · public
@@ -1862,6 +1877,21 @@ interface ValidationErrorSummaryEntry {
 }
 ```
 
+### WorkflowCheck
+
+interface · public
+
+One verdict on a registered copy, by the rules of one Realm version.
+
+```ts
+interface WorkflowCheck {
+    readonly realm: string;
+    readonly verdict: 'pass' | 'fail';
+    readonly findings: readonly string[];
+    readonly not_run: readonly WorkflowCheckNotRun[];
+}
+```
+
 ### WorkflowRegistrar
 
 interface · public
@@ -1875,6 +1905,8 @@ interface WorkflowRegistrar {
     list(): Promise<WorkflowDefinition[]>;
     listWithDiagnostics?(): Promise<RegistryListing>;
     getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
+    recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
+    listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
 }
 ```
 
@@ -2535,13 +2567,13 @@ type ProbeResult = {
 
 type · public
 
-A registrar with every optional member, `listWithDiagnostics` and `getCapped`, as Realm's own
-JSON and SQLite registries are.
+A registrar with every optional member, `listWithDiagnostics`, `getCapped`, `recordCheck` and
+`listChecks`, as Realm's SQLite registry is.
 Realm's
 homes carry this type, so a command that needs a member never meets a registrar without it.
 
 ```ts
-type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped'>>;
+type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'recordCheck' | 'listChecks'>>;
 ```
 
 ### RunScopedFencePredicate
@@ -2800,6 +2832,17 @@ Each entry carries exactly one of
 
 ```ts
 type UnreadableRegistryEntry = UnreadableFileEntry | UnreadableIdEntry;
+```
+
+### WorkflowCheckNotRun
+
+type · public
+
+A context check `realm workflow validate --registered` cannot run for a copy that never recorded
+the path it needs (a copy `create_workflow` made, or one registered before v0.14).
+
+```ts
+type WorkflowCheckNotRun = 'agent_profile_resolution' | 'project_extensions';
 ```
 
 ## Constants

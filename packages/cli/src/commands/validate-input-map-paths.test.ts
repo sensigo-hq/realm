@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CURRENT_WORKFLOW_SCHEMA_VERSION } from '@sensigo/realm';
-import type { WorkflowRegistrar, WorkflowDefinition } from '@sensigo/realm';
+import type { RealmWorkflowRegistrar, WorkflowRegistrar, WorkflowDefinition } from '@sensigo/realm';
 // The built core's resolver, the very module `@sensigo/realm` loads: check 5 plants a throw in it.
 import { PathIndex } from '../../../core/dist/workflow/path-resolver.js';
 import { validateCommand } from './validate.js';
@@ -327,9 +327,13 @@ describe('register and watch — fix 1, unit 1: a path that can never be found i
       'utf8',
     );
     const registered: WorkflowDefinition[] = [];
-    const store: WorkflowRegistrar = {
+    const store: WorkflowRegistrar & Pick<RealmWorkflowRegistrar, 'recordCheck'> = {
       async register(def) {
         registered.push(def);
+      },
+      // CP-3b: watch records its acceptance beside the copy.
+      async recordCheck(_id, check) {
+        return { ...check, checked_at: '2026-01-01T00:00:00.000Z' };
       },
       async get(id) {
         const found = registered.find((d) => d.id === id);

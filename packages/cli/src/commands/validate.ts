@@ -28,7 +28,8 @@ import {
   type LoaderWarning,
   type LoaderNote,
   type NotCheckedPath,
-  type WorkflowRegistrar,
+  type RealmWorkflowRegistrar,
+  type WorkflowCheckNotRun,
 } from '@sensigo/realm';
 import { openCliHome } from '../lib/home.js';
 import type { WorkflowDefinition } from '@sensigo/realm';
@@ -70,6 +71,12 @@ import {
   type CheckNotRun,
 } from '../lib/admission-context.js';
 import { printJsonByTable, withCommand, writerCtx } from '../output/writer.js';
+import {
+  notRecorded,
+  printRecordOutcome,
+  recordJudgment,
+  type RecordOutcome,
+} from '../lib/workflow-check-record.js';
 import type { ClassTable } from '@sensigo/realm';
 
 /**
@@ -548,6 +555,9 @@ interface ValidateJsonEmit {
    * load-failure arm.
    */
   cacheability?: Record<string, unknown>;
+  /** CP-3b: `--registered`'s record of a judged copy, emitted as `check` (and `check_skipped` when
+   *  none was recorded); absent on the arms that judged nothing (file mode, an unreadable copy). */
+  record?: RecordOutcome;
 }
 
 /**
@@ -584,6 +594,18 @@ const VALIDATE_JSON_TABLE: ClassTable = {
   // issue #600 caching PR 5 (Δ3): sizes, counts, verdict and cause words, segment names, step ids, a
   // model id and floor numbers — never prompt text.
   cacheability: 'fact',
+  // CP-3b: the row on record — a version string, closed words, the check ids, a time; the findings
+  // are the loader's own text.
+  check: {
+    nested: {
+      realm: 'fact',
+      verdict: 'fact',
+      findings: 'bounded',
+      not_run: 'fact',
+      checked_at: 'fact',
+    },
+  },
+  check_skipped: 'fact',
 };
 
 function emitValidateJson(result: ValidateJsonEmit): void {
@@ -606,6 +628,11 @@ function emitValidateJson(result: ValidateJsonEmit): void {
       not_checked: result.notChecked,
       notes: result.notes ?? [],
       ...(result.cacheability !== undefined ? { cacheability: result.cacheability } : {}),
+      ...(result.record === undefined
+        ? {}
+        : result.record.check === null
+          ? { check: null, check_skipped: result.record.skipped }
+          : { check: result.record.check }),
     },
     VALIDATE_JSON_TABLE,
   );
@@ -659,7 +686,11 @@ interface ValidateJsonLoadFailureCtx {
  * are print-time decoration this never applied in the first place — nothing to strip), never the
  * human-rendered `renderLoadFailure(err)` string.
  */
-function exitOnLoadFailure(err: unknown, jsonCtx?: ValidateJsonLoadFailureCtx): never {
+function exitOnLoadFailure(
+  err: unknown,
+  jsonCtx?: ValidateJsonLoadFailureCtx,
+  record?: RecordOutcome,
+): never {
   if (err instanceof WorkflowError) {
     if (jsonCtx !== undefined) {
       emitValidateJson({
@@ -675,11 +706,13 @@ function exitOnLoadFailure(err: unknown, jsonCtx?: ValidateJsonLoadFailureCtx): 
         checksNotRun: jsonCtx.checksNotRun,
         extensionKeys: [],
         notChecked: [],
+        ...(record !== undefined ? { record } : {}),
       });
       process.exit(1);
     }
     if (err.warnings !== undefined) printLoaderWarnings(err.warnings);
     console.error(renderLoadFailure(err));
+    if (record !== undefined) printRecordOutcome(record);
     process.exit(1);
   }
   throw err;
@@ -722,7 +755,7 @@ function rejectIfPolicyEscalates(warnings: LoaderWarning[]): boolean {
  * entirely — see the legacy arm below: it is not grandfathered, it is already unreachable.
  */
 async function validateRegistered(
-  store: Pick<WorkflowRegistrar, 'get'>,
+  store: Pick<RealmWorkflowRegistrar, 'get' | 'recordCheck'>,
   id: string,
   strict: boolean,
   json: boolean,
@@ -938,6 +971,27 @@ async function validateRegistered(
   // path still exists and the check RUNS with it, or the check is declared not run — here, on
   // the human line, and in `checks_not_run` on every `--json` arm from this point.
   const notRun: CheckNotRun[] = [];
+  // CP-3b: the record. A check that cannot run because the copy never recorded its path is the
+  // copy's own shape and goes on the row; one whose recorded path is gone, an extensions-load
+  // failure or `--extensions-module` leaves the judgment not whole, and nothing is written.
+  const neverRecorded: WorkflowCheckNotRun[] = [];
+  let gone = 0;
+  const judged = (
+    verdict: 'pass' | 'fail',
+    findings: readonly string[],
+    extensionsFailed = false,
+  ): Promise<RecordOutcome> =>
+    Promise.resolve(
+      overrideModule !== undefined
+        ? notRecorded('extensions_overridden')
+        : gone > 0
+          ? notRecorded('path_gone', gone)
+          : extensionsFailed
+            ? notRecorded('extensions_failed')
+            : recordJudgment(store, id, verdict, findings, neverRecorded),
+    );
+  const refusal = async (err: unknown): Promise<RecordOutcome | undefined> =>
+    err instanceof WorkflowError ? judged('fail', err.errors ?? [err.message]) : undefined;
   const registeredCtx = (
     workflowId: string | null,
     diagnostics: readonly LoaderWarning[],
@@ -966,7 +1020,8 @@ async function validateRegistered(
       notes,
     } = loadWorkflowFromStringWithDiagnostics(stripped));
   } catch (err) {
-    exitOnLoadFailure(err, json ? registeredCtx(id, warningsOf(err)) : undefined);
+    const record = await refusal(err);
+    exitOnLoadFailure(err, json ? registeredCtx(id, warningsOf(err)) : undefined, record);
   }
 
   const applicable = CONTEXT_DEPENDENT_CHECKS.filter((check) => check.applies(definition));
@@ -977,6 +1032,8 @@ async function validateRegistered(
     // `admitProjectExtensions` against a nonexistent trust root returns defaults SILENTLY
     // (executed) — a copy whose tree moved would audit as if it had no manifest at all.
     if (path === undefined || !existsSync(path)) {
+      if (path === undefined) neverRecorded.push(check.id);
+      else gone += 1;
       const reason = notRunReason(check.needs, path, stored.origin);
       // issue #553 correction C5 — the extensions member cannot apply an override it never
       // reaches: say so beside the reason, never silently, on the human line AND
@@ -1008,7 +1065,12 @@ async function validateRegistered(
       try {
         resolveAgentProfiles(definition, recorded.source_dir!);
       } catch (err) {
-        exitOnLoadFailure(err, json ? registeredCtx(definition.id, loaderWarnings) : undefined);
+        const record = await refusal(err);
+        exitOnLoadFailure(
+          err,
+          json ? registeredCtx(definition.id, loaderWarnings) : undefined,
+          record,
+        );
       }
     } else {
       // The extensions pass exactly as loadWorkflowForAdmission runs it — ONE shared call
@@ -1029,6 +1091,7 @@ async function validateRegistered(
         // warnings-first — the file arm's shape, on the stored copy.
         const accumulated = [...loaderWarnings, ...findRetryWithoutExplicitTimeout(definition)];
         const msg = `Error loading extensions: ${err instanceof Error ? err.message : String(err)}`;
+        const record = await judged('fail', [msg], true);
         if (json) {
           emitValidateJson({
             valid: false,
@@ -1043,11 +1106,13 @@ async function validateRegistered(
             checksNotRun: notRun,
             extensionKeys: [],
             notChecked: [],
+            record,
           });
           process.exit(1);
         }
         for (const w of accumulated) console.warn(renderLoaderWarning(w));
         console.error(msg);
+        printRecordOutcome(record);
         process.exit(1);
       }
       sentinelWarnings = loaded.sentinelWarnings;
@@ -1063,7 +1128,12 @@ async function validateRegistered(
           ...slackAnswererWarnings(definition, loaded.notifiers?.slack_gate),
         ];
       } catch (err) {
-        exitOnLoadFailure(err, json ? registeredCtx(definition.id, warningsOf(err)) : undefined);
+        const record = await refusal(err);
+        exitOnLoadFailure(
+          err,
+          json ? registeredCtx(definition.id, warningsOf(err)) : undefined,
+          record,
+        );
       }
     }
   }
@@ -1101,8 +1171,13 @@ async function validateRegistered(
     ...(cacheEconomicsPath !== undefined ? { cacheEconomicsPath } : {}),
     ...(economicsNotRun !== undefined ? { economicsNotRun } : {}),
   });
+  // CP-3b: the verdict is register's acceptance without --strict — a policy escalation fails it.
+  const escalated = rejectOnErrorSeverity(accumulated);
+  const record = escalated
+    ? await judged('fail', [renderEscalationLine(accumulated)])
+    : await judged('pass', []);
   if (json) {
-    if (rejectOnErrorSeverity(accumulated)) {
+    if (escalated) {
       emitValidateJson({
         valid: false,
         mode: 'registered',
@@ -1118,6 +1193,7 @@ async function validateRegistered(
         notChecked,
         notes,
         cacheability: cacheabilityJson(cache),
+        record,
       });
       process.exit(1);
     }
@@ -1137,6 +1213,7 @@ async function validateRegistered(
       notChecked,
       notes,
       cacheability: cacheabilityJson(cache),
+      record,
     });
     if (strictFailed) {
       process.exit(1);
@@ -1144,6 +1221,7 @@ async function validateRegistered(
     return;
   }
   if (rejectIfPolicyEscalates(accumulated)) {
+    printRecordOutcome(record);
     process.exit(1);
   }
   const strictFailed = printValidationOutcome(
@@ -1155,6 +1233,7 @@ async function validateRegistered(
     notChecked,
     notes,
   );
+  printRecordOutcome(record);
   // issue #600 caching PR 5: the last block (no nudge in this mode), before a --strict exit.
   printCacheabilityLines(renderCacheabilityLines(cache));
   // #600 D1 (G-5): information, not a warning: never in the accumulator, so it moves no exit code and

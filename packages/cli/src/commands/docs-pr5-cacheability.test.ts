@@ -1355,7 +1355,8 @@ describe(
       // in F-8's link list. (a) red when the old sentence returns; (b) prints the sentence.
       claim(
         'docs/guides/upgrade.md',
-        "The command changes nothing. Its checks run the new version's loader on the registered copy, as registering the unchanged workflow again would. From the version after 0.48.0 it also prints a cache line for each agent step, sized from the copy as stored, profile text included, not from the files now in the folder (see [the cache lines](../reference/cli/realm-workflow.md#the-cache-lines)).",
+        // CP-3b: the command records its verdict beside the copy (pinned in validate-record-cp3b.test.ts).
+        "The command changes no copy and no run; from the version after 0.51.0 it records its verdict beside the copy. Its checks run the new version's loader on the registered copy, as registering the unchanged workflow again would. From the version after 0.48.0 it also prints a cache line for each agent step, sized from the copy as stored, profile text included, not from the files now in the folder (see [the cache lines](../reference/cli/realm-workflow.md#the-cache-lines)).",
       );
       const dir = project({
         workflow:

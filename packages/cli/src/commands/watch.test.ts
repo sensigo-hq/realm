@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { mkdirSync, writeFileSync, renameSync, rmSync, rmdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import type { WorkflowRegistrar, WorkflowDefinition } from '@sensigo/realm';
+import type {
+  RealmWorkflowRegistrar,
+  WorkflowCheck,
+  WorkflowRegistrar,
+  WorkflowDefinition,
+} from '@sensigo/realm';
 import { watchWorkflow, makeCoalescedTrigger } from './watch.js';
 
 // ---------------------------------------------------------------------------
@@ -40,13 +45,24 @@ function makeTempFile(content: string): string {
   return filePath;
 }
 
-/** Creates a mock WorkflowRegistrar that records registered definitions. */
-function makeStore(): WorkflowRegistrar & { registered: WorkflowDefinition[] } {
+/** Creates a mock WorkflowRegistrar that records registered definitions (CP-3b: and each check
+ *  recorded beside a copy, with the workflow id it was recorded for). */
+function makeStore(): WorkflowRegistrar &
+  Pick<RealmWorkflowRegistrar, 'recordCheck'> & {
+    registered: WorkflowDefinition[];
+    checks: Array<{ id: string; check: WorkflowCheck }>;
+  } {
   const registered: WorkflowDefinition[] = [];
+  const checks: Array<{ id: string; check: WorkflowCheck }> = [];
   return {
     registered,
+    checks,
     async register(def) {
       registered.push(def);
+    },
+    async recordCheck(id, check) {
+      checks.push({ id, check });
+      return { ...check, checked_at: '2026-01-01T00:00:00.000Z' };
     },
     async get(id) {
       // Behaviour-identical to `registered.findLast(...)`; `findLast` needs lib ES2023 and the
@@ -1099,8 +1115,13 @@ describe('watchWorkflow — the directory itself dies or is replaced (issue #453
     const filePath = makeTempFile(yamlAt(1));
     let callCount = 0;
     const registered: WorkflowDefinition[] = [];
-    const store: WorkflowRegistrar & { registered: WorkflowDefinition[] } = {
+    const store: WorkflowRegistrar &
+      Pick<RealmWorkflowRegistrar, 'recordCheck'> & { registered: WorkflowDefinition[] } = {
       registered,
+      // CP-3b: watch records its acceptance beside the copy.
+      async recordCheck(_id, check) {
+        return { ...check, checked_at: '2026-01-01T00:00:00.000Z' };
+      },
       async register(def) {
         callCount += 1;
         if (callCount === 1) {

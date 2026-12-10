@@ -23,6 +23,7 @@ import {
   ExtensionLoadError,
 } from '../lib/load-workflow-for-admission.js';
 import { parseProvider } from './agent.js';
+import { recordAcceptance } from '../lib/workflow-check-record.js';
 import type { ProviderName } from '../agent/providers/llm-provider.js';
 import {
   CACHE_FLAG_HELP,
@@ -96,6 +97,8 @@ export const registerCommand = new Command('register')
         // #616 PR-2a (iii): the one door, opened inside this try, as the registry was built here.
         const store = (await openCliHome()).workflowStore;
         await store.register(definition);
+        // CP-3b: this acceptance is a whole judgment by this Realm's rules — recorded beside the copy.
+        await recordAcceptance(store, definition.id);
         printLoaderWarnings(warnings);
         const contextWarnings = lintWorkflowContext(definition);
         for (const warning of contextWarnings) {

@@ -249,6 +249,9 @@ describe('#616 R3 — realm rollback, on the built CLI', { timeout: 120_000 }, (
         ),
         `Backed up ${shown(file)} (schema version ${REALM_STORE_SCHEMA_VERSION}, ${readFileSync(copy).length} bytes) to ` +
           `${shown(copy)}; the copy passes SQLite's quick check.`,
+        // CP-3b: version 4's step back first (its one statement).
+        `Stepped ${shown(file)} back from schema version 4 to 3: 1 statement(s) ran, the schema ` +
+          "matches version 3's. The workflow_checks table was dropped; it held no record of a check.",
         // Callback B1a: version 3's step back first (its two statements), then version 2's.
         `Stepped ${shown(file)} back from schema version 3 to 2: 2 statement(s) ran, the schema ` +
           "matches version 2's. The callbacks and callback_keys tables were dropped; they held no " +

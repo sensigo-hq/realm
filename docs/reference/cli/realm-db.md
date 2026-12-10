@@ -129,11 +129,13 @@ Version 2's step back drops the `outbound` table, where `realm agent` and `realm
 
 Version 3's step back drops the `callbacks` and `callback_keys` tables, which are for the callback a run asks for and the keys that sign callbacks: `The callbacks and callback_keys tables were dropped: <k> undelivered callback(s) and signing key(s), counted together, are no longer in the file.`, where `<k>` counts the callbacks not delivered (a failed one too) and the signing keys, or, when it held none, `The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.` Every run is kept, and the copy made first keeps the dropped rows.
 
+Version 4's step back drops the `workflow_checks` table, where `realm workflow register` and `realm workflow validate --registered` record which version's rules each stored copy passed or failed: `The workflow_checks table was dropped: the record of <k> check(s) of registered copies against a version's rules is no longer in the file.`, where `<k>` counts the checks recorded, or, when it held none, `The workflow_checks table was dropped; it held no record of a check.`
+
 After the last step:
 
 ``Every command of this Realm that uses the store, except `realm db check`, `realm db backup`, `realm db migrate` and `realm db restore`, now refuses the file, because it is at schema version <n> and this Realm writes version <r>. To use it, install a Realm that writes schema version <n>: npm install -g "@sensigo/realm-cli@<range>" (in a project that lists Realm packages, give every one of them the same exact version within <range>; see "Upgrade every package together" in the upgrade guide).``
 
-`<range>` is `0.49` for schema version 1. It is `>=0.50.0 <0.51.0` for schema version 2.
+`<range>` is `0.49` for schema version 1. It is `>=0.50.0 <0.51.0` for schema version 2. It is `>=0.51.0 <0.52.0` for schema version 3 and `>=0.52.0` for schema version 4.
 
 **Exit code:** 0 when every step ran, or none was needed. 1 when the command refuses or a step fails, with one `Error:` line on standard error. Besides the refusals above (the store file cannot be opened, another process has it open, the backups folder or the copy):
 

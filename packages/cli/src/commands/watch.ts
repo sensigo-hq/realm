@@ -7,7 +7,7 @@ import {
   renderLoaderWarning,
   WorkflowError,
 } from '@sensigo/realm';
-import type { WorkflowRegistrar, LoaderWarning } from '@sensigo/realm';
+import type { RealmWorkflowRegistrar, LoaderWarning } from '@sensigo/realm';
 import {
   loadWorkflowForAdmission,
   ExtensionLoadError,
@@ -31,6 +31,7 @@ import {
   renderExtensionKeysClause,
 } from '../lib/loader-warnings.js';
 import { openCliHome } from '../lib/home.js';
+import { recordAcceptance } from '../lib/workflow-check-record.js';
 
 /**
  * issue #425: watch's own lines are timestamped and its warnings block was not, so on a busy
@@ -84,7 +85,7 @@ function printWarningsBlock(
  */
 async function registerFile(
   filePath: string,
-  store: WorkflowRegistrar,
+  store: Pick<RealmWorkflowRegistrar, 'register' | 'recordCheck'>,
   cache: { flags: CacheFlags; last?: string },
 ): Promise<void> {
   const timestamp = new Date().toISOString();
@@ -101,6 +102,8 @@ async function registerFile(
       return;
     }
     await store.register(definition);
+    // CP-3b: the same record register writes, through the same helper, with watch's prefix.
+    await recordAcceptance(store, definition.id, `[${timestamp}] `);
     printWarningsBlock(timestamp, warnings);
     const stepCount = Object.keys(definition.steps).length;
     // issue #559 — the SAME tail register composes, through the SAME helper. watch is the third
@@ -246,7 +249,7 @@ function renderProfilesGone(): string {
  */
 export async function watchWorkflow(
   filePath: string,
-  store: WorkflowRegistrar,
+  store: Pick<RealmWorkflowRegistrar, 'register' | 'recordCheck'>,
   signal?: AbortSignal,
   profilesDir?: string,
   cacheFlags: CacheFlags = {},

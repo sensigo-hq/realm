@@ -107,9 +107,13 @@ interface Ran {
   out: string;
   err: string;
 }
-/** The tree's version written as the page's, where a line prints it. */
+/** The tree's version written as the page's, where a line prints it (CP-3b: the record's line too). */
 const asPage = (t: string): string =>
-  t.split(`realm ${version}'s loader`).join(`realm ${PAGE_VERSION}'s loader`);
+  t
+    .split(`realm ${version}'s loader`)
+    .join(`realm ${PAGE_VERSION}'s loader`)
+    .split(`realm ${version}'s rules`)
+    .join(`realm ${PAGE_VERSION}'s rules`);
 /** The built CLI, environment PATH and HOME. */
 function realm(args: string[], home: string, cwd: string): Ran {
   const r = spawnSync(process.execPath, [CLI, ...args], {

@@ -7,7 +7,8 @@
 // published, frozen, its hash pinned by `store-schema-versions.test.ts`. A schema change adds the next
 // version: its whole schema (the version before's statements, then the new ones) and the statements
 // that move a file to it from the version before. #597 D1c-1 adds version 2: the `outbound` table.
-// Callback B1a adds version 3: the `callbacks` and `callback_keys` tables.
+// Callback B1a adds version 3: the `callbacks` and `callback_keys` tables. CP-3b adds version 4:
+// `workflow_checks`.
 import { REALM_STORE_SCHEMA } from './store-schema.js';
 
 /** One schema version: what a file at it holds, and how a file reaches it from the version before. */
@@ -122,6 +123,45 @@ const V3_STATEMENTS: readonly string[] = [
 /** Version 3's schema: version 2's statements, then the callback tables. Not exported from core. */
 const REALM_STORE_SCHEMA_V3: readonly string[] = [...REALM_STORE_SCHEMA_V2, ...V3_STATEMENTS];
 
+// ---- workflow_checks (CP-3b): one row per verdict a Realm's rules gave a stored workflow text, beside
+// `workflow_versions` and never in it: the text's hash, the judging Realm's version, `pass` or
+// `fail`, the refusal's lines and the context checks that could not run (JSON arrays), and the time.
+// Append-only; the newest row is the highest row number. A rowid table guarded as
+// `workflow_versions` is: an insert at a taken row number is refused, as a REPLACE there would
+// delete a row without firing the delete guard ----
+const WORKFLOW_CHECKS_TABLE = `CREATE TABLE workflow_checks (
+  hash TEXT NOT NULL,
+  realm TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  findings TEXT NOT NULL,
+  not_run TEXT NOT NULL,
+  checked_at TEXT NOT NULL
+)`;
+
+/** Version 4's statements on top of version 3's: the table, its index and its guards. */
+const V4_STATEMENTS: readonly string[] = [
+  WORKFLOW_CHECKS_TABLE,
+  `CREATE INDEX workflow_checks_by_hash ON workflow_checks (hash)`,
+  `CREATE TRIGGER workflow_checks_insert_valid BEFORE INSERT ON workflow_checks
+WHEN CASE
+    WHEN NOT EXISTS (SELECT 1 FROM workflow_versions WHERE hash = new.hash) THEN 1
+    WHEN json_valid(new.findings) IS NOT 1 OR json_valid(new.not_run) IS NOT 1 THEN 1
+    WHEN json_type(new.findings) IS NOT 'array' OR json_type(new.not_run) IS NOT 'array' THEN 1
+    ELSE 0
+  END
+BEGIN SELECT RAISE(ABORT, 'realm.db: a check must name a stored workflow version and list its findings'); END`,
+  `CREATE TRIGGER workflow_checks_insert_once BEFORE INSERT ON workflow_checks
+WHEN EXISTS (SELECT 1 FROM workflow_checks WHERE rowid = new.rowid)
+BEGIN SELECT RAISE(ABORT, 'realm.db: a recorded check cannot change'); END`,
+  `CREATE TRIGGER workflow_checks_no_update BEFORE UPDATE ON workflow_checks
+BEGIN SELECT RAISE(ABORT, 'realm.db: a recorded check cannot change'); END`,
+  `CREATE TRIGGER workflow_checks_no_delete BEFORE DELETE ON workflow_checks
+BEGIN SELECT RAISE(ABORT, 'realm.db: a recorded check cannot change'); END`,
+  `CREATE TRIGGER workflow_checks_rowid_positive AFTER INSERT ON workflow_checks
+WHEN new.rowid < 1
+BEGIN SELECT RAISE(ABORT, 'realm.db: a row number must be 1 or more'); END`,
+];
+
 /** This Realm's versions of the store's schema. */
 export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
   [1, { schema: REALM_STORE_SCHEMA, upgrade: [], writtenBy: '0.49' }],
@@ -159,7 +199,24 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
           "SELECT (SELECT COUNT(*) FROM callbacks WHERE status <> 'delivered') + (SELECT COUNT(*) FROM callback_keys)",
         none: 'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.',
       },
-      writtenBy: '>=0.51.0',
+      // CP-3b: closed by version 4.
+      writtenBy: '>=0.51.0 <0.52.0',
+    },
+  ],
+  // CP-3b: the verdict record, created empty (no backfill). The step back drops it with its guards.
+  [
+    4,
+    {
+      schema: [...REALM_STORE_SCHEMA_V3, ...V4_STATEMENTS],
+      upgrade: V4_STATEMENTS,
+      downgrade: ['DROP TABLE workflow_checks'],
+      loses: {
+        words:
+          "The workflow_checks table was dropped: the record of {count} check(s) of registered copies against a version's rules is no longer in the file.",
+        count: 'SELECT COUNT(*) FROM workflow_checks',
+        none: 'The workflow_checks table was dropped; it held no record of a check.',
+      },
+      writtenBy: '>=0.52.0',
     },
   ],
 ]);

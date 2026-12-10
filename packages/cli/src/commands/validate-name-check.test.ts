@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { WorkflowDefinition, WorkflowRegistrar } from '@sensigo/realm';
+import type { RealmWorkflowRegistrar, WorkflowDefinition, WorkflowRegistrar } from '@sensigo/realm';
 import { validateCommand } from './validate.js';
 import { registerCommand } from './register.js';
 import { watchWorkflow } from './watch.js';
@@ -354,9 +354,13 @@ steps:
     manifest(['send_refund']);
     const file = write(WITH_OTHER_WARNING);
     const registered: WorkflowDefinition[] = [];
-    const store: WorkflowRegistrar = {
+    const store: WorkflowRegistrar & Pick<RealmWorkflowRegistrar, 'recordCheck'> = {
       async register(def) {
         registered.push(def);
+      },
+      // CP-3b: watch records its acceptance beside the copy.
+      async recordCheck(_id, check) {
+        return { ...check, checked_at: '2026-01-01T00:00:00.000Z' };
       },
       async get(id) {
         const found = registered.find((d) => d.id === id);

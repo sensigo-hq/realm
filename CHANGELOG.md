@@ -24,6 +24,8 @@ All notable changes to this project are documented here.
 
 **8. A value whose type is not the one its reference page gives it (`id: 5`, `idempotent: "yes"`), a tool server without `command` or with a `transport` other than `stdio`, now gets a warning that names the line and the release that will refuse it, 0.52.0.** Write the documented type — quote a number meant as text (`id: "5"`).
 
+**9. The store file moves to format version 4.** Stop every `realm listen`, `realm agent`, `realm serve` and MCP server (supervised ones too), run `realm db migrate` (it copies the store into `~/.realm-backups/` first and records the migrate there; a 0.51.0 home takes one step, a 0.50.0 home two, a 0.49.0 home three), then `realm db check`, then start them again. A 0.51 process still running when the file is migrated cannot use the store afterwards. `realm db migrate --to 3` steps a version-4 file back and drops the `workflow_checks` table — the record of which version's rules each stored copy passed or failed.
+
 ### Added
 
 - **An agent step can fail when its model request fails, so the workflow's failure route runs.** `on_model_failure: fail` on an agent step that `realm agent` or `realm listen` drives fails the step when its model request fails for good (`STEP_RETRY_EXHAUSTED` or `MODEL_REQUEST_FAILED`, with `$settlement.<step>.failure_kind`). The step's error entry keeps the failure's message, the requests' texts, the tries and their cost. A failure that needs a fix first, or one Realm cannot place, leaves the run open as before. Without the key nothing changes. `StepDefinition` gains `on_model_failure`.
@@ -73,6 +75,7 @@ All notable changes to this project are documented here.
 - Core declares the memory store's port: `RunStore`'s `memory` (beta), `MemoryStore` and `MemoryRow`. No store implements it yet. A step whose key part is over 1 KB remembers nothing: `NOT_REMEMBERED_REASONS` and `NotRememberedReason` gain `key_too_large`.
 - `get_run_state`'s step view shows when each attempt started and finished: `started_at` (for an agent step, when its first model request left) and `completed_at`, or `started_at_absent` when Realm has no record of the start.
 - Each failed try in `model_attempts` records when it was sent (`sent_at`), and a request re-sent after a refusal keeps its first send's time in `request_start`, so `get_run_state`'s step view shows a retried step's true start. `ModelAttempt` gains `sent_at`.
+- **Realm remembers which version's rules each registered copy passed or failed.** `realm workflow register` (and `watch`) and `realm workflow validate --registered` record the verdict beside the stored copy — never in its text, so an unchanged file stays one text. A copy that fails today's rules keeps running as registered until you register it again; a copy `create_workflow` made is recorded with the checks that cannot run for it named. The record is store format 4's `workflow_checks` table, append-only; `recordCheck` and `listChecks` on `WorkflowRegistrar` (optional there, required on `RealmWorkflowRegistrar`) carry it, with the new types `WorkflowCheck`, `RecordedWorkflowCheck` and `WorkflowCheckNotRun` — a registry without them keeps no record. `JsonWorkflowStore`, the JSON file store a Realm home refuses, keeps no such record and is now typed as a plain `WorkflowRegistrar`.
 
 ### Changed
 

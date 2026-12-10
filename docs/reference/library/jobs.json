@@ -181,6 +181,7 @@
         "LeaseProbeReason",
         "OrphanSweepableStore",
         "PerRunArtifactStore",
+        "RealmWorkflowRegistrar",
         "ReplayStore",
         "RunStore",
         "TraceBufferStore",

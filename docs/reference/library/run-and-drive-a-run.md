@@ -3076,6 +3076,7 @@ Names this job reaches whose entry is on another page.
 - [`RateLimitConfig`](write-a-handler.md#ratelimitconfig): How fast Realm calls a service: requests per second, the burst it allows, and how long it waits after a 429 (`ServiceDefinition.rate_limit`).
 - [`RateLimiter`](write-a-handler.md#ratelimiter): Controls the rate at which requests are sent to an external service.
 - [`ReconcileSummary`](implement-a-store.md#reconcilesummary): Summary returned by `JsonFileStore.reconcileKeys`.
+- [`RecordedWorkflowCheck`](implement-a-store.md#recordedworkflowcheck): A verdict as a registry recorded it.
 - [`RegistryListing`](implement-a-store.md#registrylisting): What a registrar's diagnostic listing returns (`WorkflowRegistrar.listWithDiagnostics`).
 - [`ReleaseStepDelta`](implement-a-store.md#releasestepdelta): Releases a step's claim without settling the step.
 - [`RememberConfig`](define-and-load-a-workflow.md#rememberconfig): What a step keeps for later runs of its workflow (`StepDefinition.remember`).
@@ -3162,6 +3163,8 @@ Names this job reaches whose entry is on another page.
 - [`WarningCode`](write-a-handler.md#warningcode): Every warning code the workflow loader can give (`LoaderWarning.code`).
 - [`WebhookAuth`](define-and-load-a-workflow.md#webhookauth): How a webhook trigger checks that a request is genuine: a shared secret, GitHub's or Stripe's signature, an HMAC, or none (`WebhookTrigger.auth`).
 - [`WebhookTrigger`](define-and-load-a-workflow.md#webhooktrigger): A workflow's webhook trigger: the path it answers, how it checks requests, which requests it takes, how it drops repeats, and how it maps a payload to run params.
+- [`WorkflowCheck`](implement-a-store.md#workflowcheck): One verdict on a registered copy, by the rules of one Realm version.
+- [`WorkflowCheckNotRun`](implement-a-store.md#workflowchecknotrun): A context check `realm workflow validate --registered` cannot run for a copy that never recorded the path it needs (a copy `create_workflow` made, or one registered before v0.14).
 - [`WorkflowContextEntry`](define-and-load-a-workflow.md#workflowcontextentry): A single named entry in the workflow_context section.
 - [`WorkflowContextSnapshot`](read-a-runs-record.md#workflowcontextsnapshot): Snapshot of a single workflow context entry taken at run start.
 - [`WorkflowCopyFault`](write-a-handler.md#workflowcopyfault): What a registered copy that is a JSON object lacks to be a workflow: a numeric `schema_version`, an `id`, `steps`, or the legacy shape.

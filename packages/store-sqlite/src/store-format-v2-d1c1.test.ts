@@ -241,6 +241,8 @@ describe('#597 D1c-1 — a version-1 file moves to version 2 with `realm db migr
         { from: 1, to: 2, statements: 1, evidenceChecked: evidence },
         // Callback B1a: version 3's step, the two callback tables and their index.
         { from: 2, to: 3, statements: 3, evidenceChecked: evidence },
+        // CP-3b: version 4's step, `workflow_checks`, its index and five triggers.
+        { from: 3, to: 4, statements: 7, evidenceChecked: evidence },
       ],
       versions: [1, REALM_STORE_SCHEMA_VERSION],
       rowsAsBefore: true,

@@ -24,7 +24,7 @@ import { openDatabase, type DatabaseLike } from './driver.js';
 import { openRealmHome } from './index.js';
 import { openMaintenance, type MigrateProgress } from './maintenance.js';
 import { openHome, type RealmHome } from './open-realm-home.js';
-import { storedSchemaDifference } from './schema-ladder.js';
+import { migrateSchema, storedSchemaDifference } from './schema-ladder.js';
 import { plantCallbackRow, testSealer } from './test-support/callbacks.js';
 import { openForeignConnection } from './test-support/foreign-connection.js';
 
@@ -144,7 +144,7 @@ const LOST_NONE =
   'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.';
 
 describe('callback B1a — store format 3: a fresh file, a migrated one and the two steps from 1', () => {
-  it('a fresh version-3 file and a version-2 file migrated to 3 hold the same schema, and both open', async () => {
+  it('a fresh version-3 file and a version-2 file migrated to 3 hold the same schema, and both open (CP-3b: both now climb on to 4; a file stepped to exactly 3 holds version 3’s schema)', async () => {
     const fresh = nestedHome();
     (await openRealmHome({ home: fresh.home })).close();
     const old = nestedHome();
@@ -153,6 +153,10 @@ describe('callback B1a — store format 3: a fresh file, a migrated one and the 
     closers.push(() => m.close());
     const report = await m.migrate({ backup: false });
     m.close();
+    // CP-3b: version 3's text pin, kept — a version-2 file stepped by the ladder to exactly 3.
+    const three = nestedHome();
+    await storeAt(three.home, 2);
+    onFile(three.file, (c) => migrateSchema(c, 3));
     const opened = await refusal(
       openRealmHome({ home: old.home }).then((h) => {
         h.close();
@@ -172,10 +176,24 @@ describe('callback B1a — store format 3: a fresh file, a migrated one and the 
         JSON.stringify(onFile(old.file, storedSchema)) ===
         JSON.stringify(onFile(fresh.file, storedSchema)),
       opened,
-    }).toEqual({ versions: [3, 3, 3], steps: [[2, 3, 3]], same: true, opened: 'resolved' });
+      atThree: onFile(three.file, (c) => ({
+        version: userVersion(c),
+        difference: storedSchemaDifference(c, REALM_STORE_VERSIONS.get(3)!.schema),
+      })),
+    }).toEqual({
+      versions: [4, 4, 4],
+      steps: [
+        [2, 3, 3],
+        // CP-3b: version 4's step — the table, its index and five triggers.
+        [3, 4, 7],
+      ],
+      same: true,
+      opened: 'resolved',
+      atThree: { version: 3, difference: { missing: [], extra: [], changed: [] } },
+    });
   });
 
-  it('a version-1 file (0.49.0) takes two steps in one migrate: one copy named 1 to 3, and one record line from 1 to 3', async () => {
+  it('a version-1 file (0.49.0) takes every step in one migrate (CP-3b: three, to version 4): one copy named 1 to 4, and one record line from 1 to 4', async () => {
     const { home, file, folder } = nestedHome();
     const id = await storeAt(home, 1);
     const m = await openMaintenance({ home, verb: 'migrate' }, {});
@@ -197,19 +215,20 @@ describe('callback B1a — store format 3: a fresh file, a migrated one and the 
       version: onFile(file, userVersion),
       run: (await h.runStore.get(id)).record.id,
     }).toEqual({
-      seen: ['backup at version 1', 'step 1 to 2', 'step 2 to 3', 'restamped'],
-      copy: 'realm-v1-to-v3-<UTC>.db',
+      seen: ['backup at version 1', 'step 1 to 2', 'step 2 to 3', 'step 3 to 4', 'restamped'],
+      copy: 'realm-v1-to-v4-<UTC>.db',
       copyVersion: 1,
-      record: [[1, 3]],
-      version: 3,
+      record: [[1, 4]],
+      version: 4,
       run: id,
     });
   });
 });
 
-/** A version-3 home holding a pending, a failed and a delivered callback row and two keys. */
+/** A version-3 home holding a pending, a failed and a delivered callback row and two keys (CP-3b:
+ *  made at 3 through the open's seam, as this Realm makes 4). */
 async function holdingRows(home: string): Promise<void> {
-  const h = await openRealmHome({ home, clock, sealer: testSealer() });
+  const h = await openHome({ home, clock, sealer: testSealer() }, { schemaVersion: 3 });
   await h.runStore.keys.make('wf-v3', 'hooks.example:443', 'ab'.repeat(32));
   await h.runStore.keys.rotate('wf-v3', 'hooks.example:443', {
     candidate: 'cd'.repeat(32),
@@ -262,7 +281,8 @@ describe('callback B1a — the step back from 3 to 2', () => {
 
   it('with no rows: the none sentence', async () => {
     const { home } = nestedHome();
-    (await openRealmHome({ home })).close();
+    // CP-3b: a version-3 file, through the open's seam.
+    (await openHome({ home }, { schemaVersion: 3 })).close();
     const m = await openMaintenance({ home, verb: 'migrate' }, {});
     closers.push(() => m.close());
     const r = recorder();
@@ -276,7 +296,7 @@ describe('callback B1a — the step back from 3 to 2', () => {
     ]);
   });
 
-  it('realm rollback after a forward migrate from 2 to 3 steps the file back to 2, saying what it dropped', async () => {
+  it('realm rollback after a forward migrate from 2 to 3 steps the file back to 2, saying what it dropped (CP-3b: the forward migrate goes on to 4, so the rollback steps back through 3)', async () => {
     const { home, file, folder } = nestedHome();
     await storeAt(home, 2);
     const forward = await openMaintenance({ home, verb: 'migrate' }, {});
@@ -297,16 +317,17 @@ describe('callback B1a — the step back from 3 to 2', () => {
       record: recordLines(folder),
     }).toEqual({
       seen: [
-        'rolling back 2 to 3',
-        'backup at version 3',
+        'rolling back 2 to 4',
+        'backup at version 4',
+        'back 4 to 3: The workflow_checks table was dropped; it held no record of a check.',
         `back 3 to 2: ${LOST_NONE}`,
         'install >=0.50.0 <0.51.0 for 2',
       ],
       version: 2,
       to: 2,
       record: [
-        [2, 3],
-        [3, 2],
+        [2, 4],
+        [4, 2],
       ],
     });
   });
@@ -315,7 +336,8 @@ describe('callback B1a — the step back from 3 to 2', () => {
 describe('callback B1a — the refusals between versions 2 and 3, unchanged', () => {
   it('a Realm that writes 2 refuses a version-3 file as newer; this Realm refuses a version-2 file as older, naming realm db migrate', async () => {
     const three = nestedHome();
-    (await openRealmHome({ home: three.home })).close();
+    // CP-3b: a version-3 file, through the open's seam (a fresh file is at 4).
+    (await openHome({ home: three.home }, { schemaVersion: 3 })).close();
     const two = nestedHome();
     await storeAt(two.home, 2);
     const older = await openRealmHome({ home: two.home }).then(
@@ -335,7 +357,7 @@ describe('callback B1a — the refusals between versions 2 and 3, unchanged', ()
       older: {
         code: 'STATE_STORE_VERSION_OLDER',
         message:
-          "This store's file is at schema version 2; this Realm writes version 3. Run `realm db migrate` with Realm stopped to upgrade it.",
+          "This store's file is at schema version 2; this Realm writes version 4. Run `realm db migrate` with Realm stopped to upgrade it.",
       },
     });
   });

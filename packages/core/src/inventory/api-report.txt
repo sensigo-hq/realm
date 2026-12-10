@@ -2012,7 +2012,7 @@ JsonSchema · type · public
   }
 
 JsonWorkflowStore · both · public
-  class JsonWorkflowStore implements RealmWorkflowRegistrar {
+  class JsonWorkflowStore implements WorkflowRegistrar {
       constructor(baseDir?: string);
       register(definition: WorkflowDefinition): Promise<void>;
       probe(workflowId: string): ProbeResult;
@@ -3101,7 +3101,7 @@ RealmBrand · type · public
 
 RealmClass · type · internal
 RealmWorkflowRegistrar · type · public
-  type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped'>>;
+  type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'recordCheck' | 'listChecks'>>;
 
 ReclaimOutcome · type · public
   type ReclaimOutcome = 'reclaimed' | 'already_settled' | 'taken_over' | 'no_active_claim';
@@ -3153,6 +3153,11 @@ ReconcileSummary · type · public
           canonical_run_id: string;
           extra_live_run_ids: string[];
       }>;
+  }
+
+RecordedWorkflowCheck · type · public
+  interface RecordedWorkflowCheck extends WorkflowCheck {
+      readonly checked_at: string;
   }
 
 RefusedCheck · type · public
@@ -4647,6 +4652,17 @@ WebhookTrigger · type · public
   }
 
 WithheldCause · type · internal
+WorkflowCheck · type · public
+  interface WorkflowCheck {
+      readonly realm: string;
+      readonly verdict: 'pass' | 'fail';
+      readonly findings: readonly string[];
+      readonly not_run: readonly WorkflowCheckNotRun[];
+  }
+
+WorkflowCheckNotRun · type · public
+  type WorkflowCheckNotRun = 'agent_profile_resolution' | 'project_extensions';
+
 WorkflowContextEntry · type · public
   interface WorkflowContextEntry {
       source: {
@@ -4741,6 +4757,8 @@ WorkflowRegistrar · type · public
       list(): Promise<WorkflowDefinition[]>;
       listWithDiagnostics?(): Promise<RegistryListing>;
       getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
+      recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
+      listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
   }
 
 WriteOnceRunField · type · internal

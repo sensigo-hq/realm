@@ -198,6 +198,8 @@ const NONE = 'The outbound table was dropped; it held no record of a reminder or
 /** Callback B1a: version 3's step back (two statements) on a file with no callback row or key. */
 const NONE_3 =
   'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.';
+/** CP-3b: version 4's step back (one statement) on a file with no recorded check. */
+const NONE_4 = 'The workflow_checks table was dropped; it held no record of a check.';
 const INSTALL = (n: number, r: number, range: string): string =>
   'Every command of this Realm that uses the store, except `realm db check`, `realm db backup`, ' +
   '`realm db migrate` and `realm db restore`, now refuses the file, because it is at schema ' +
@@ -250,7 +252,8 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
       stderr: '',
       lines: [
         `Backed up ${shown(file)} (schema version ${REALM_STORE_SCHEMA_VERSION}, ${existsSync(copy) ? statSync(copy).size : 0} bytes) to ${shown(copy)}; the copy passes SQLite's quick check.`,
-        // Callback B1a: version 3's step back first, then version 2's.
+        // Callback B1a: version 3's step back first, then version 2's. CP-3b: version 4's before them.
+        STEPPED(4, 3, NONE_4),
         STEPPED(3, 2, NONE_3, 2),
         STEPPED(2, 1, SENT(1)),
         `Recorded this migrate in ${shown(join(folder, 'migrations.jsonl'))}.`,
@@ -283,7 +286,11 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
       code: run.code,
       printed: lines(run.stdout).join('\n').replace(STAMP, '<stamp>'),
     }).toEqual({ code: 0, printed: guideExample().replace(STAMP, '<stamp>') });
-    expect(lines(run.stdout).slice(1, 3)).toEqual([STEPPED(3, 2, NONE_3, 2), STEPPED(2, 1, NONE)]);
+    expect(lines(run.stdout).slice(1, 4)).toEqual([
+      STEPPED(4, 3, NONE_4),
+      STEPPED(3, 2, NONE_3, 2),
+      STEPPED(2, 1, NONE),
+    ]);
   });
 
   it('--to equal to the file’s version: the nothing-to-undo line, exit 0; no copy (a --backup path ignored), no record, no folder', async () => {

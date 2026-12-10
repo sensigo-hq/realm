@@ -29,10 +29,11 @@ export const V2_SCHEMA = [...REALM_STORE_SCHEMA, V2_TABLE, V2_TAGS];
 // The rebuilt table keeps its place in the schema's order; in a climbed file it lands after `ladder_tags`.
 export const V3_SCHEMA = [...REALM_STORE_SCHEMA, V3_TABLE, V2_TAGS, V3_INDEX];
 
-/** Core's versions, with the synthetic 2 and 3 after them; `step3` replaces version 3's step. */
+/** Core's versions, with the synthetic 2 and 3 after them; `step3` replaces version 3's step. CP-3b:
+ *  the synthetic ladder tops at 3, so core's version 4 (`workflow_checks`) is left off it. */
 export function ladder(step3: readonly string[] = STEP_3): StoreSchemaVersions {
   return new Map([
-    ...REALM_STORE_VERSIONS,
+    ...[...REALM_STORE_VERSIONS].filter(([version]) => version < 4),
     [2, { schema: V2_SCHEMA, upgrade: STEP_2 }],
     [3, { schema: V3_SCHEMA, upgrade: step3 }],
   ]);

@@ -80,7 +80,7 @@ realm workflow validate <path> [flags]
 realm workflow validate --registered <id> [flags]
 ```
 
-Checks a workflow and prints the result. It stores nothing. With a path it checks the file; with `--registered` it checks the stored copy of a registered workflow against the rules of the installed version.
+Checks a workflow and prints the result. It stores no workflow; with `--registered` it records its verdict beside the copy, and nothing else about the copy or its runs changes. With a path it checks the file; with `--registered` it checks the stored copy of a registered workflow against the rules of the installed version.
 
 | Flag                         | What it does                                                                                                                            |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -110,6 +110,8 @@ anthropic: the cache is kept per workspace (per organization on Bedrock and Goog
 ```
 
 See [What the loader refuses and warns about](../workflow/loader-diagnostics.md) for every form the output takes, and for the JSON fields.
+
+With `--registered`, after the verdict: `Recorded for this copy: passes realm 0.52.0's rules.` — or `fails realm 0.52.0's rules (N findings above); it keeps running as registered until you register it again.` A copy that never recorded a source folder (one `create_workflow` made) is recorded with the checks that cannot run for it named: `Recorded for this copy: passes realm 0.52.0's rules (2 checks cannot run for this copy).` When a check did not run because a recorded folder is gone, the extensions could not be loaded, or `--extensions-module` replaced them, nothing is recorded and `Not recorded for this copy: <reason>.` says so; when the store cannot take the record, `Could not record this check beside the copy: <reason>. Nothing else changes.` goes to standard error. The exit code is the verdict's in every case. `--json` carries `check` (`realm`, `verdict`, `findings`, `not_run`, `checked_at`) or `check: null` with `check_skipped` (`path_gone`, `extensions_failed`, `extensions_overridden` or `store_error`). Added after version 0.51.0.
 
 **Exit code:** 0 if the workflow is accepted; 1 if it is refused, if `--strict` was given and there was a warning, or if neither a path nor `--registered` was given:
 

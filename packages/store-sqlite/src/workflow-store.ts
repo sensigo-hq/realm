@@ -1,7 +1,8 @@
 // workflow-store.ts — issue #616 PR-1b B3: THE WORKFLOW REGISTRY ON SQLITE. `SqliteWorkflowStore`
 // implements core's `WorkflowRegistrar` (`register`, `get`, `list`, and since #616 PR-2c c5a and c5b
 // its optional members: the diagnostic listing `listWithDiagnostics`, by workflow id, and the capped
-// read `getCapped`) on the home's database, in the
+// read `getCapped`; since CP-3b the verdict record, `recordCheck` and `listChecks`, in
+// `workflow_checks`) on the home's database, in the
 // three tables core's schema constant declares (`workflow_versions`, `workflow_registrations`,
 // `workflows`; their guards are the design):
 //   - each distinct definition text is stored once, under the lowercase hex sha256 of its UTF-8
@@ -27,6 +28,8 @@ import {
   WorkflowError,
   type CappedRead,
   type RealmWorkflowRegistrar,
+  type RecordedWorkflowCheck,
+  type WorkflowCheck,
   type UnreadableIdEntry,
   type WorkflowDefinition,
 } from '@sensigo/realm';
@@ -54,6 +57,31 @@ const INSERT_REGISTRATION =
   'INSERT INTO workflow_registrations (id, seq, hash, registered_at) VALUES (?, ?, ?, ?)';
 const INSERT_POINTER = 'INSERT INTO workflows (id, current_hash, registered_at) VALUES (?, ?, ?)';
 const MOVE_POINTER = 'UPDATE workflows SET current_hash = ?, registered_at = ? WHERE id = ?';
+const CHECK_COLUMNS = 'realm, verdict, findings, not_run, checked_at';
+const NEWEST_CHECK = `SELECT ${CHECK_COLUMNS} FROM workflow_checks WHERE hash = ? ORDER BY rowid DESC LIMIT 1`;
+const CHECK_AT = `SELECT hash, ${CHECK_COLUMNS} FROM workflow_checks WHERE rowid = ?`;
+const INSERT_CHECK = `INSERT INTO workflow_checks (hash, ${CHECK_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?)`;
+const CURRENT_CHECKS = `SELECT w.id AS id, ${CHECK_COLUMNS}
+FROM workflows w JOIN workflow_checks c ON c.hash = w.current_hash ORDER BY w.id, c.rowid`;
+
+/** A `workflow_checks` row as read: its lists still JSON text. */
+interface CheckRow {
+  readonly realm: string;
+  readonly verdict: 'pass' | 'fail';
+  readonly findings: string;
+  readonly not_run: string;
+  readonly checked_at: string;
+}
+
+function checkOf(row: CheckRow): RecordedWorkflowCheck {
+  return {
+    realm: row.realm,
+    verdict: row.verdict,
+    findings: JSON.parse(row.findings) as string[],
+    not_run: JSON.parse(row.not_run) as RecordedWorkflowCheck['not_run'],
+    checked_at: row.checked_at,
+  };
+}
 
 /**
  * What a register's body did: nothing, or a write: whether it added the version, and the history row
@@ -266,6 +294,65 @@ export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
       }
     }
     return { workflows, unreadable, mismatched: [] };
+  }
+
+  /**
+   * CP-3b: records `check` beside the workflow's current copy, in one write: nothing when the
+   * pointer's text's newest record already says the same; otherwise a new row. Resolves to the record
+   * that stands. A register between the caller's judgment and this write lands the row on the newer
+   * text (accepted).
+   */
+  async recordCheck(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck> {
+    const findings = JSON.stringify(check.findings);
+    const notRun = JSON.stringify(check.not_run);
+    const done = await this.#db.immediate(
+      (db, reading) => {
+        const pointer = db.prepare(POINTER).get(workflowId) as { current_hash: string } | undefined;
+        if (pointer === undefined) throw workflowNotFoundError(workflowId);
+        const newest = db.prepare(NEWEST_CHECK).get(pointer.current_hash) as CheckRow | undefined;
+        if (
+          newest?.realm === check.realm &&
+          newest.verdict === check.verdict &&
+          newest.findings === findings &&
+          newest.not_run === notRun
+        ) {
+          return { row: newest, seq: undefined };
+        }
+        const row = { ...check, findings, not_run: notRun, checked_at: reading.toISOString() };
+        const at = db
+          .prepare(INSERT_CHECK)
+          .run(pointer.current_hash, row.realm, row.verdict, findings, notRun, row.checked_at);
+        return { row, seq: Number(at.lastInsertRowid), hash: pointer.current_hash };
+      },
+      // The COMMIT outcome check: the row this write inserted is in the file, as written.
+      (db, done) => {
+        if (done.seq === undefined) return true;
+        const row = db.prepare(CHECK_AT).get(done.seq) as (CheckRow & { hash: string }) | undefined;
+        return (
+          row?.hash === done.hash &&
+          row.realm === done.row.realm &&
+          row.verdict === done.row.verdict &&
+          row.findings === done.row.findings &&
+          row.not_run === done.row.not_run &&
+          row.checked_at === done.row.checked_at
+        );
+      },
+    );
+    return checkOf(done.row);
+  }
+
+  /** CP-3b: every workflow's current copy's records, by workflow id, oldest first, in one snapshot. */
+  async listChecks(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>> {
+    const rows = await this.#db.snapshot(
+      (db) => db.prepare(CURRENT_CHECKS).all() as unknown as Array<CheckRow & { id: string }>,
+    );
+    const byId = new Map<string, RecordedWorkflowCheck[]>();
+    for (const row of rows) {
+      const list = byId.get(row.id) ?? [];
+      list.push(checkOf(row));
+      byId.set(row.id, list);
+    }
+    return byId;
   }
 }
 
