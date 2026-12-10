@@ -4,7 +4,8 @@
 // derives that table's rows the same way: core declares the row, the port a store implements, and
 // ONE pure function, `memoryRowsOf`, that each store calls inside its write transaction (the
 // callback store's pattern, `callbackRowOf`). A second write path kept in step by hand would leave a
-// store's memory silently empty. No store implements the port yet, and nothing reads a row.
+// store's memory silently empty. The SQLite store implements the port (gap 3 unit 2b); nothing reads
+// a row yet.
 //
 // `memoryRowsOf` checks every stamp again, whatever wrote it: an imported run's entries are not
 // checked strictly at import, and a masked export keeps mask markers in a key, so a masked key would

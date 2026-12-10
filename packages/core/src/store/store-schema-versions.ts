@@ -4,10 +4,12 @@
 // connection, and the open (unit 7b) compares a file at a known version with that version's schema.
 //
 // Version 1 IS `REALM_STORE_SCHEMA`, the same array and never a copy of its text: the schema 0.49.0
-// published, frozen, its hash pinned by `store-schema-versions.test.ts`. A schema change adds the next
-// version: its whole schema (the version before's statements, then the new ones) and the statements
-// that move a file to it from the version before. #597 D1c-1 adds version 2: the `outbound` table.
-// Callback B1a adds version 3: the `callbacks` and `callback_keys` tables.
+// published, frozen, its hash pinned by `store-schema-versions.test.ts`. A schema change folds into
+// the newest version while that version is in no release, and the first change after a release opens
+// the next version: its whole schema (the version before's statements, then the new ones) and the
+// statements that move a file to it from the version before. #597 D1c-1 adds version 2: the
+// `outbound` table. Callback B1a and gap 3 unit 2b add version 3: the `callbacks` and `callback_keys`
+// tables, and the memory tables (`memory`, `memory_forgotten`, `memory_horizons`).
 import { REALM_STORE_SCHEMA } from './store-schema.js';
 
 /** One schema version: what a file at it holds, and how a file reaches it from the version before. */
@@ -26,11 +28,16 @@ export interface StoreSchemaVersion {
    */
   readonly downgrade?: readonly string[];
   /**
-   * #616 R2: what the step back drops, said after it (only with `downgrade`). `count`, when given, is a
-   * query read on the file before the step whose one value is the number `words` names as `{count}`;
-   * `none` is said instead when that number is 0.
+   * #616 R2: what the step back drops, said after it (only with `downgrade`), one item per feature it
+   * drops, in order (gap 3 unit 2b: a list, so each feature has its own count). `count` is a query read
+   * on the file before the step whose one value is the number `words` names as `{count}`; `none` is
+   * said instead when that number is 0.
    */
-  readonly loses?: { readonly words: string; readonly count?: string; readonly none?: string };
+  readonly loses?: readonly {
+    readonly words: string;
+    readonly count: string;
+    readonly none?: string;
+  }[];
   /** #616 R2: why the step to this version cannot be undone, as a clause. Only without `downgrade`. */
   readonly cannotUndo?: string;
   /**
@@ -112,14 +119,79 @@ const CALLBACK_KEYS_TABLE = `CREATE TABLE callback_keys (
   PRIMARY KEY (workflow_id, host, slot)
 ) WITHOUT ROWID`;
 
-/** Version 3's statements on top of version 2's: the two tables and the index `due` reads. */
+// ---- memory (gap 3 unit 2b; owner 73eb38fd: "the memory should live in it's own table"): one row per
+// evidence entry that remembered something for later runs, the fields of core's `MemoryRow`, derived
+// only by core's `memoryRowsOf` and written in the same transaction as the entry. Kept beside the run
+// record and never in it, and kept when the run is purged: memory outlives runs. `key` is the key's
+// canonical JSON (names sorted), `value` the remembered value's JSON; `choice` and `supplied_by` are
+// NULL when the row has none. A row is written once and never changed: the two triggers refuse a
+// second row at a run's `seq` (an INSERT OR REPLACE included, before its delete runs) and any UPDATE.
+// The index serves a later run's read of one memory and key, newest first (unit 3) ----
+const MEMORY_TABLE = `CREATE TABLE memory (
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  workflow_id TEXT NOT NULL,
+  workflow_version INTEGER NOT NULL,
+  step TEXT NOT NULL,
+  memory TEXT NOT NULL,
+  key TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  choice TEXT,
+  supplied_by TEXT,
+  value TEXT NOT NULL,
+  PRIMARY KEY (run_id, seq)
+) WITHOUT ROWID`;
+
+const MEMORY_BY_KEY_INDEX = `CREATE INDEX memory_by_key ON memory (workflow_id, memory, key_hash, at DESC)`;
+
+const MEMORY_INSERT_ONCE = `CREATE TRIGGER memory_insert_once BEFORE INSERT ON memory
+WHEN EXISTS (SELECT 1 FROM memory WHERE run_id = new.run_id AND seq = new.seq)
+BEGIN SELECT RAISE(ABORT, 'realm.db: memory rows are written once'); END`;
+
+const MEMORY_NO_UPDATE = `CREATE TRIGGER memory_no_update BEFORE UPDATE ON memory
+BEGIN SELECT RAISE(ABORT, 'realm.db: memory rows are written once'); END`;
+
+// ---- memory_forgotten and memory_horizons (gap 3 unit 2b): the record of what was forgotten, per
+// workflow: a forget marker keeps a memory's key hash, never the key's text, and a horizon a memory's
+// cut-off time. `memoryRowsOf` derives no row they cover, so an import never writes a forgotten row
+// back. Created empty here and read by the row writer; unit 6's commands write them ----
+const MEMORY_FORGOTTEN_TABLE = `CREATE TABLE memory_forgotten (
+  workflow_id TEXT NOT NULL,
+  memory TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  forgotten_at TEXT NOT NULL,
+  PRIMARY KEY (workflow_id, memory, key_hash, forgotten_at)
+) WITHOUT ROWID`;
+
+const MEMORY_HORIZONS_TABLE = `CREATE TABLE memory_horizons (
+  workflow_id TEXT NOT NULL,
+  memory TEXT NOT NULL,
+  through TEXT NOT NULL,
+  PRIMARY KEY (workflow_id, memory, through)
+) WITHOUT ROWID`;
+
+/**
+ * Version 3's statements on top of version 2's: the two callback tables and the index `due` reads,
+ * then the memory tables, the index a recall reads and the memory table's two triggers.
+ */
 const V3_STATEMENTS: readonly string[] = [
   CALLBACKS_TABLE,
   CALLBACKS_DUE_INDEX,
   CALLBACK_KEYS_TABLE,
+  MEMORY_TABLE,
+  MEMORY_BY_KEY_INDEX,
+  MEMORY_INSERT_ONCE,
+  MEMORY_NO_UPDATE,
+  MEMORY_FORGOTTEN_TABLE,
+  MEMORY_HORIZONS_TABLE,
 ];
 
-/** Version 3's schema: version 2's statements, then the callback tables. Not exported from core. */
+/**
+ * Version 3's schema: version 2's statements, then the callback tables and the memory tables. Not
+ * exported from core.
+ */
 const REALM_STORE_SCHEMA_V3: readonly string[] = [...REALM_STORE_SCHEMA_V2, ...V3_STATEMENTS];
 
 /** This Realm's versions of the store's schema. */
@@ -133,32 +205,59 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
       schema: REALM_STORE_SCHEMA_V2,
       upgrade: [OUTBOUND_TABLE],
       downgrade: ['DROP TABLE outbound'],
-      loses: {
-        words:
-          'The outbound table was dropped: the record of {count} reminder(s) and escalation(s) sent is no longer in the file.',
-        count: "SELECT COUNT(*) FROM outbound WHERE status = 'sent'",
-        none: 'The outbound table was dropped; it held no record of a reminder or escalation sent.',
-      },
+      loses: [
+        {
+          words:
+            'The outbound table was dropped: the record of {count} reminder(s) and escalation(s) sent is no longer in the file.',
+          count: "SELECT COUNT(*) FROM outbound WHERE status = 'sent'",
+          none: 'The outbound table was dropped; it held no record of a reminder or escalation sent.',
+        },
+      ],
       // Callback B1a: closed by version 3. The bound is the release after 0.50.0, the one v3 ships
       // in (INFERRED: its release cut corrects both ranges).
       writtenBy: '>=0.50.0 <0.51.0',
     },
   ],
-  // Callback B1a: the callback tables, created empty: a migrate needs no master key. The step back
-  // drops both, and with them every undelivered callback (a failed one too) and every signing key.
+  // Callback B1a: the callback tables, created empty: a migrate needs no master key. Gap 3 unit 2b:
+  // the memory tables, folded into this version while it is in no release (MA 3, v3's owner), created
+  // empty too and never filled from the runs' entries. The step back drops the callback tables, and
+  // with them every undelivered callback (a failed one too) and every signing key, and the memory
+  // tables (their index and triggers with them), and with them every remembered value and every
+  // record of what was forgotten; the runs' own evidence stays. Each feature's loss has its own count.
   [
     3,
     {
       schema: REALM_STORE_SCHEMA_V3,
       upgrade: V3_STATEMENTS,
-      downgrade: ['DROP TABLE callback_keys', 'DROP TABLE callbacks'],
-      loses: {
-        words:
-          'The callbacks and callback_keys tables were dropped: {count} undelivered callback(s) and signing key(s), counted together, are no longer in the file.',
-        count:
-          "SELECT (SELECT COUNT(*) FROM callbacks WHERE status <> 'delivered') + (SELECT COUNT(*) FROM callback_keys)",
-        none: 'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.',
-      },
+      downgrade: [
+        'DROP TABLE memory_horizons',
+        'DROP TABLE memory_forgotten',
+        'DROP TABLE memory',
+        'DROP TABLE callback_keys',
+        'DROP TABLE callbacks',
+      ],
+      loses: [
+        {
+          words:
+            'The callbacks and callback_keys tables were dropped: {count} undelivered callback(s) and signing key(s), counted together, are no longer in the file.',
+          count:
+            "SELECT (SELECT COUNT(*) FROM callbacks WHERE status <> 'delivered') + (SELECT COUNT(*) FROM callback_keys)",
+          none: 'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.',
+        },
+        {
+          words:
+            "The memory tables were dropped: {count} remembered value(s) that later runs could recall are no longer in the file. The runs' own evidence is kept. Migrating forward again starts memory empty.",
+          count: 'SELECT COUNT(*) FROM memory',
+          none: 'The memory tables were dropped; they held no remembered value.',
+        },
+        {
+          words:
+            "{count} record(s) of what was forgotten are no longer in the file: an import made after this can bring a forgotten customer's memory back.",
+          count:
+            'SELECT (SELECT COUNT(*) FROM memory_forgotten) + (SELECT COUNT(*) FROM memory_horizons)',
+          none: 'They held no record of what was forgotten.',
+        },
+      ],
       writtenBy: '>=0.51.0',
     },
   ],

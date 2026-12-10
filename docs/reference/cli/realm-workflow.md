@@ -2,11 +2,12 @@
 
 <!-- description: Reference for the realm workflow subcommands, which work on workflow files and registered workflows: their arguments, flags, output and exit codes. -->
 
-`realm workflow` has seven subcommands that work on workflow files and on the workflows registered in the Realm home's store. This page gives the arguments, flags, output and exit code of each. Every output shown came from a run of the command.
+`realm workflow` has eight subcommands that work on workflow files and on the workflows registered in the Realm home's store. This page gives the arguments, flags, output and exit code of each. Every output shown came from a run of the command.
 
 | Subcommand              | What it does                                           |
 | ----------------------- | ------------------------------------------------------ |
 | [`init`](#init)         | Creates a folder with a starting workflow.             |
+| [`schema`](#schema)     | Prints the JSON Schema of `workflow.yaml`.             |
 | [`validate`](#validate) | Checks a workflow file, or a registered copy.          |
 | [`register`](#register) | Checks a workflow file and stores it.                  |
 | [`watch`](#watch)       | Registers a workflow again each time its file changes. |
@@ -23,6 +24,8 @@ realm workflow init <name>
 ```
 
 Creates a folder called `<name>` with six files. Inside a project — when a folder above it holds a `package.json` or a `.git` — it writes four: Realm reads `realm.yaml` only from the project's top folder ([Deployment manifest](../deployment-manifest.md#where-realm-looks-for-it)), so `init` leaves `realm.yaml` and `.env.example` out of the new folder and names the project's folder.
+
+`workflow.yaml` opens with a comment line that names the schema of the installed version of Realm — `# yaml-language-server: $schema=https://raw.githubusercontent.com/sensigo-hq/realm/v<version>/docs/reference/workflow/workflow.schema.json` — so an editor that reads `yaml-language-server` lines (VS Code with the YAML extension, among others) checks the file and describes each field as you write it. The line resolves once that version is released (a development build's line names a version that has no tag); `realm workflow schema` prints the same schema at any time.
 
 ```bash
 realm workflow init invoice-check
@@ -59,6 +62,16 @@ Next: realm workflow validate ./invoice-check/
 When the project already has a `realm.yaml`, the last of those lines reads `The project's realm.yaml applies to this workflow.`
 
 **Exit code:** 0, or 1 if the folder already exists: `Directory already exists: …/invoice-check`.
+
+## `schema`
+
+```text
+realm workflow schema
+```
+
+Prints the JSON Schema of `workflow.yaml` for the installed version of Realm — the same document as `docs/reference/workflow/workflow.schema.json` at that version's tag, byte for byte, so a check that runs where the repository is not, or an editor that cannot fetch the line `init` writes, has the right schema: `realm workflow schema > workflow.schema.json`. Over MCP, `get_workflow_schema` returns it, whole or one part at a time ([MCP tools](../mcp/tools.md#get_workflow_schema)).
+
+**Exit code:** 0.
 
 ## `validate`
 

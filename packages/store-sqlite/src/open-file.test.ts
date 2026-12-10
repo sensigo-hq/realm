@@ -1334,9 +1334,12 @@ describe("#616 unit 7b — the mapper's guard slice", () => {
       'realm.db: a workflow version cannot change',
       "realm.db: a registration can only name one of its own workflow's versions",
       'realm.db: the registration history cannot change',
+      // Gap 3 unit 2b: the memory rows' two guards (store format v3), one message, no code.
+      'realm.db: memory rows are written once',
     ];
+    // Every version's schema, so a guard a later version adds is scanned too (gap 3 unit 2b).
     const inSchema = new Set<string>();
-    for (const statement of REALM_STORE_SCHEMA) {
+    for (const statement of [...REALM_STORE_VERSIONS.values()].flatMap((v) => v.schema)) {
       for (const m of statement.matchAll(/RAISE\(ABORT, '((?:[^']|'')*)'\)/g)) {
         inSchema.add(m[1]!.replaceAll("''", "'"));
       }

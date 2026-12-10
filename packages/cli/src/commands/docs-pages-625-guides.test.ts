@@ -135,18 +135,18 @@ describe(
       return run.id;
     }
 
-    it("realm-mcp-and-serve.md: realm mcp and realm serve both serve the 11 tools, for the workflows in the Realm home's store, and keep runs there", async () => {
+    it("realm-mcp-and-serve.md: realm mcp and realm serve both serve the 12 tools, for the workflows in the Realm home's store, and keep runs there", async () => {
       claim(
         'docs/reference/cli/realm-mcp-and-serve.md',
         // #616 PR-2c c12: the home's store, `realm.db` (LEFTOVERS-2c 43).
-        "Both serve the 11 tools listed in [MCP tools](../mcp/tools.md) (`advance_run` was added after version 0.46.0, which serves 10), for every workflow registered in the Realm home's store, and both keep runs there (`~/.realm/realm.db`).",
+        "Both serve the 12 tools listed in [MCP tools](../mcp/tools.md) (`advance_run` was added after version 0.46.0, which serves 10; `get_workflow_schema` after version 0.50.0), for every workflow registered in the Realm home's store, and both keep runs there (`~/.realm/realm.db`).",
       );
       // #627 W correction 2 (6.1): the answer tool by value — present_question only on `realm mcp`;
       // `realm serve` sends no forms (executed by realm-mcp's http-door-627 :: "a server built per
       // request …"; the counts by docs-627 :: "6.6 (a)").
       claim(
         'docs/reference/cli/realm-mcp-and-serve.md',
-        "Which answer tool is among them follows the server's gate-answers value and the client: `submit_human_response` under `permitted`, `present_question` under `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms), and neither under `withheld`, or under `asked` with a client that shows no forms, which serve 10.",
+        "Which answer tool is among them follows the server's gate-answers value and the client: `submit_human_response` under `permitted`, `present_question` under `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms), and neither under `withheld`, or under `asked` with a client that shows no forms, which serve 11.",
       );
       registered();
       async function served(client: Client) {
@@ -168,8 +168,8 @@ describe(
           ),
         };
       }
-      // The gate-answers default (2026-11-14): the 11 tools are listed under permitted (the default
-      // lists 10 to a client that shows no forms, as this one does).
+      // The gate-answers default (2026-11-14): the 12 tools are listed under permitted (the default
+      // lists 11 to a client that shows no forms, as this one does).
       const viaMcp = await stdio(CLI, ['mcp', '--gate-answers', 'permitted']);
       const mcp = await served(viaMcp).finally(() => viaMcp.close());
       const port = await new Promise<number>((resolve, reject) => {
@@ -218,7 +218,7 @@ describe(
       } finally {
         child.kill('SIGTERM');
       }
-      const each = { tools: 11, advance: true, workflows: ['price'], runFile: true };
+      const each = { tools: 12, advance: true, workflows: ['price'], runFile: true };
       // (a) red when either serves another number of tools, misses the registered workflow, or
       //     keeps its run elsewhere; (b) prints what each served.
       expect({ mcp, serve }).toEqual({ mcp: each, serve: each });

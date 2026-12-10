@@ -4613,6 +4613,7 @@ WAY_VERBS · value · public
       "reclaim"
   ];
 
+WITHHELD_CAUSES · value · internal
 WITHHELD_WORDS · value · internal
 WRITE_ONCE_RUN_FIELDS · value · internal
 WalkOptions · type · internal
@@ -5254,6 +5255,7 @@ overdueOf · value · internal
 owedList · value · internal
 owedNames · value · internal
 owedWords · value · internal
+ownWordsRow · value · internal
 parseCacheEconomics · value · internal
 parseDeploymentManifest · value · internal
 parseFailureError · value · internal
@@ -5438,6 +5440,7 @@ unreadableRunFilesError · value · public
 unreadableRunFilesOf · value · public
   function unreadableRunFilesOf(err: unknown): UnreadableRunFilesFacts | undefined;
 
+unwatchedSet · value · internal
 validateAgentSubmission · value · internal
 validateDeploymentManifest · value · internal
 validateDeprecations · value · internal
@@ -5454,6 +5457,7 @@ waitingOnAnswer · value · internal
 walkField · value · public
   function walkField(data: unknown, fieldName: string): Record<string, unknown>[];
 
+watchedSet · value · internal
 waysStoreOf · value · internal
 weakestDeclared · value · internal
 whitelistValidationRow · value · internal
@@ -5468,6 +5472,8 @@ withTestClockNotice · value · internal
 withheldCauseOf · value · internal
 withheldQuestion · value · internal
 workflowNotFoundError · value · internal
+workflowSchemaFile · value · internal
+workflowSchemaText · value · internal
 worstCaseScheduleSeconds · value · internal
 writeTestClockFile · value · internal
 writtenSnapshot · value · public

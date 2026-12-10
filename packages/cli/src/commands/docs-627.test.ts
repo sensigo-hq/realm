@@ -656,7 +656,7 @@ describe('#627 W — the other pages W changed', () => {
     // shape …" (no form, the answer tool stays) and door-627's tool list per session.
     claim(
       'docs/reference/cli/realm-mcp-and-serve.md',
-      '`present_question` under `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms), and neither under `withheld`, or under `asked` with a client that shows no forms, which serve 10.',
+      '`present_question` under `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms), and neither under `withheld`, or under `asked` with a client that shows no forms, which serve 11.',
     );
     claim(
       'docs/guides/connect-an-mcp-client.md',
@@ -967,12 +967,12 @@ describe('#627 W correction 2 (Part 6) — the claims still missing', () => {
     // listed: under withheld, and under the default for a client that shows no forms).
     claim(
       'README.md',
-      '| `@sensigo/realm-mcp` | [![npm](https://img.shields.io/npm/v/@sensigo/realm-mcp)](https://www.npmjs.com/package/@sensigo/realm-mcp) | `realm-mcp` MCP server — 11 tools (10 without an answer tool) |',
+      '| `@sensigo/realm-mcp` | [![npm](https://img.shields.io/npm/v/@sensigo/realm-mcp)](https://www.npmjs.com/package/@sensigo/realm-mcp) | `realm-mcp` MCP server — 12 tools (11 without an answer tool) |',
     );
     // :148 (6.1): the per-request door's tools — http-door-627 :: "a server built per request …".
     claim(
       'README.md',
-      'Once connected the agent has access to up to 11 tools: `list_workflows`, `get_workflow_protocol`, `start_run`, `start_run_batch`, `execute_step`, `advance_run`, `submit_human_response` (under `permitted` only; `present_question` in its place under the default `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms); neither under `withheld`, or under `asked` with a client that shows no forms, which list 10), `get_run_state`, `abandon_run`, `create_workflow`, and `append_trace`',
+      'Once connected the agent has access to up to 12 tools: `list_workflows`, `get_workflow_protocol`, `start_run`, `start_run_batch`, `execute_step`, `advance_run`, `submit_human_response` (under `permitted` only; `present_question` in its place under the default `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms); neither under `withheld`, or under `asked` with a client that shows no forms, which list 11), `get_run_state`, `get_workflow_schema`, `abandon_run`, `create_workflow`, and `append_trace`',
     );
     // :40 — the bin and `realm mcp` list the same tools: executed here, over stdio.
     claim(
@@ -1018,7 +1018,7 @@ describe('#627 W correction 2 (Part 6) — the claims still missing', () => {
         await count('withheld', false),
       ],
       sameTools: { bin, cli },
-    }).toEqual({ counts: [11, 10, 11, 10], sameTools: { bin: cli, cli } });
+    }).toEqual({ counts: [12, 11, 12, 11], sameTools: { bin: cli, cli } });
   }, 60_000);
 
   it('6.6 (b): the CHANGELOG’s E8 quote (answer-record-627 :: "`realm run respond` records route cli …" prints it)', () => {

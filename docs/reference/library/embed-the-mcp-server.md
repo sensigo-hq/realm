@@ -350,6 +350,7 @@ interface RealmMcpServerOptions {
         readOnly?: true;
         tools?: readonly string[];
         workflows?: readonly string[];
+        watch?: true;
     };
     monotonicNow?: () => number;
 }
