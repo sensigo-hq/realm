@@ -4,8 +4,8 @@
 //
 // The fallback is prepended on SIGINT, SIGTERM and SIGHUP once, at the start of the program's entry
 // (`index.ts`), never by a library module. It acts only when every listener on the signal is itself or
-// signal-exit's: every Realm program loads signal-exit 3 (through proper-lockfile), which acts only when
-// its own listeners are the only ones, counted on `process.__signal_exit_emitter__`. It then closes every
+// signal-exit's: every Realm program loads signal-exit 3 (through proper-lockfile), and a project module
+// may load signal-exit 4; each acts only when signal-exit's listeners are the only ones. It then closes every
 // store, removes itself from the three signals and sends the process the same signal; signal-exit, now
 // alone, runs its cleanup and sends it again, so the process dies by the signal, as it does today.
 // Another listener (the agent holding a step, `realm serve`'s and `realm listen`'s stop, the relay's
@@ -16,11 +16,20 @@ import { closeEveryStore } from '@sensigo/realm-store-sqlite';
 
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
-/** How many copies of signal-exit are loaded: each keeps one listener on every signal it watches. */
+/**
+ * How many copies of signal-exit are loaded: each keeps one listener on every signal it watches.
+ * Version 3 counts its copies on `process.__signal_exit_emitter__`, version 4 on the global
+ * `Symbol.for('signal-exit emitter')`; version 4 acts only when the listeners equal both counts
+ * (correction 1: a project module that uses version 4 loads it inside the program).
+ */
 function signalExitCopies(): number {
-  const emitter = (process as { __signal_exit_emitter__?: { count?: unknown } })
-    .__signal_exit_emitter__;
-  return typeof emitter?.count === 'number' ? emitter.count : 0;
+  const v3 = (process as { __signal_exit_emitter__?: { count?: unknown } }).__signal_exit_emitter__;
+  const v4 = (globalThis as { [key: symbol]: { count?: unknown } | undefined })[
+    Symbol.for('signal-exit emitter')
+  ];
+  let copies = 0;
+  for (const emitter of [v3, v4]) if (typeof emitter?.count === 'number') copies += emitter.count;
+  return copies;
 }
 
 function stopFallback(signal: NodeJS.Signals): void {

@@ -8,7 +8,7 @@ SQLite-backed stores for Realm: runs, duplicate-webhook ids, workflow definition
 
 ## The store file
 
-Realm keeps run records in one SQLite file, `realm.db`, in the Realm home. Never delete, move or separate `realm.db-wal` and `realm.db-shm` from `realm.db`, whether or not a Realm is running, and never replace `realm.db` while one is. When the process ends, the package closes every store it opened, so the two side files go with it.
+Realm keeps run records in one SQLite file, `realm.db`, in the Realm home. Never delete, move or separate `realm.db-wal` and `realm.db-shm` from `realm.db`, whether or not a Realm is running, and never replace `realm.db` while one is. When the process ends through an exit (`process.exit`, the end of its work, or an uncaught error), the package closes every store it opened, and the two side files go unless another process still has the store open. A process that dies by a signal it does not handle, or is killed, closes nothing: the side files stay, still holding saved runs, until the next Realm other than a check opens the store and ends. A program that handles its stop signals and exits gets the close.
 
 Text of a deleted run may stay readable in `realm.db`'s free pages and in `realm.db-wal` until the file is vacuumed and checkpointed (the home's purge does both when no other process is using the file).
 

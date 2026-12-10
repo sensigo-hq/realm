@@ -27,6 +27,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -46,6 +47,20 @@ const STORE_DRIVER = url('packages', 'store-sqlite', 'dist', 'driver.js');
 const CORE_INTERNAL = url('packages', 'core', 'dist', 'internal.js');
 const FALLBACK = url('packages', 'cli', 'dist', 'lib', 'stop-fallback.js');
 const LLM_PROVIDER = url('packages', 'cli', 'dist', 'agent', 'providers', 'llm-provider.js');
+/** The real signal-exit 4 (a devDependency, pinned), loaded by its path as a project module would. */
+const SIGNAL_EXIT_4 = createRequire(import.meta.url).resolve('signal-exit');
+const SIGNAL_EXIT_4_VERSION = (
+  JSON.parse(readFileSync(join(dirname(SIGNAL_EXIT_4), '..', '..', 'package.json'), 'utf8')) as {
+    version: string;
+  }
+).version;
+/** A module that loads signal-exit 4 and keeps one `onExit` registration, whose callback writes
+ *  `<code> <signal>` to `SC_V4` (an import alone adds no listener: SC-AUC1-01). */
+const ON_EXIT_V4 =
+  "import { createRequire } from 'node:module';\n" +
+  "import { writeFileSync } from 'node:fs';\n" +
+  `const { onExit } = createRequire(import.meta.url)(${JSON.stringify(SIGNAL_EXIT_4)});\n` +
+  "onExit((code, signal) => writeFileSync(process.env.SC_V4, String(code) + ' ' + signal));\n";
 /** File modes bind no root login: the read-only cells are skipped as root. */
 const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
@@ -317,6 +332,54 @@ describe(
       });
     });
 
+    /** A built MCP program answers `initialize` and one `list_workflows`, then gets SIGTERM. */
+    async function oneCallThenSigterm(
+      argv: readonly string[],
+      s: ReturnType<typeof scratch>,
+      extra: Record<string, string> = {},
+    ): Promise<{
+      during: string[];
+      end: Awaited<ReturnType<Started['endWithin']>>;
+      text: string;
+    }> {
+      const m = await started([...argv], {
+        cwd: s.home,
+        env: env(s.home, extra),
+        ready: () => true,
+      });
+      const send = (msg: unknown): void => void m.child.stdin!.write(`${JSON.stringify(msg)}\n`);
+      const answered = async (id: number): Promise<void> => {
+        const by = Date.now() + 20_000;
+        while (!m.text().includes(`"id":${id}`)) {
+          if (Date.now() > by) throw new Error(`fixture: no answer ${id}: ${m.text()}`);
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      };
+      send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'sc', version: '0' },
+        },
+      });
+      await answered(1);
+      send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+      send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'list_workflows', arguments: {} },
+      });
+      await answered(2);
+      const during = sideFiles(s.store);
+      m.child.kill('SIGTERM');
+      const end = await m.endWithin(15_000);
+      return { during, end, text: m.text() };
+    }
+
     it.each([
       ['realm mcp', [CLI, 'mcp']],
       ['realm-mcp', [REALM_MCP]],
@@ -324,47 +387,54 @@ describe(
       'check 7: `%s` stopped by SIGTERM after answering one call: death by SIGTERM, no side files',
       async (_name, argv) => {
         const s = scratch();
-        const m = await started([...argv], {
-          cwd: s.home,
-          env: env(s.home),
-          ready: () => true,
-        });
-        const send = (msg: unknown): void => void m.child.stdin!.write(`${JSON.stringify(msg)}\n`);
-        const answered = async (id: number): Promise<void> => {
-          const by = Date.now() + 20_000;
-          while (!m.text().includes(`"id":${id}`)) {
-            if (Date.now() > by) throw new Error(`fixture: no answer ${id}: ${m.text()}`);
-            await new Promise((r) => setTimeout(r, 25));
-          }
-        };
-        send({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2025-06-18',
-            capabilities: {},
-            clientInfo: { name: 'sc', version: '0' },
-          },
-        });
-        await answered(1);
-        send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-        send({
-          jsonrpc: '2.0',
-          id: 2,
-          method: 'tools/call',
-          params: { name: 'list_workflows', arguments: {} },
-        });
-        await answered(2);
-        const during = sideFiles(s.store);
-        m.child.kill('SIGTERM');
-        const end = await m.endWithin(15_000);
+        const { during, end, text } = await oneCallThenSigterm(argv, s);
         // (a) red without that program's fallback (neither program nor the SDK listens: the side files
         //     stay); `during` fails when the store was not open; (b) prints the end and the output.
-        expect({ during, end, left: sideFiles(s.store) }, m.text()).toEqual({
+        expect({ during, end, left: sideFiles(s.store) }, text).toEqual({
           during: ['realm.db-shm', 'realm.db-wal'],
           end: { code: null, signal: 'SIGTERM' },
           left: [],
+        });
+      },
+    );
+
+    // Correction 1, check 2: each program's own copy of the fallback, with a project's signal-exit 4
+    // loaded by a preload that keeps one `onExit` registration (as write-file-atomic 7 does around a
+    // write, or execa while its child runs).
+    it.each([
+      ['realm mcp', [CLI, 'mcp']],
+      ['realm-mcp', [REALM_MCP]],
+    ] as const)(
+      'check 7 with signal-exit 4 loaded: `%s` stopped by SIGTERM after answering one call: death by SIGTERM, no side files',
+      async (_name, argv) => {
+        const s = scratch();
+        const preload = join(s.root, 'on-exit-v4.mjs');
+        writeFileSync(preload, ON_EXIT_V4);
+        const v4 = join(s.root, 'v4');
+        const { during, end, text } = await oneCallThenSigterm(
+          ['--import', pathToFileURL(preload).href, ...argv],
+          s,
+          { SC_V4: v4 },
+        );
+        // (a) red when that program's fallback counts signal-exit 3's copies only (no listener acts:
+        //     the process is still running after 15 s, with both side files); `during` fails when the
+        //     store was not open; `v4` fails when signal-exit 4 was not loaded or its callback did not
+        //     run; (b) prints the end, the files, the callback's record and the output.
+        expect(
+          {
+            version: SIGNAL_EXIT_4_VERSION,
+            during,
+            end,
+            left: sideFiles(s.store),
+            v4: existsSync(v4) ? readFileSync(v4, 'utf8') : 'no callback',
+          },
+          text,
+        ).toEqual({
+          version: '4.1.0',
+          during: ['realm.db-shm', 'realm.db-wal'],
+          end: { code: null, signal: 'SIGTERM' },
+          left: [],
+          v4: 'null SIGTERM',
         });
       },
     );
@@ -403,7 +473,11 @@ describe(
 
     // Check 9: a child that loads proper-lockfile as the programs load it (core's internal entry → the
     // JSON-file store → proper-lockfile → signal-exit 3), opens a home, writes a run, and then waits.
-    const listenerChild = (mode: 'alone' | 'stop uses the store' | 'once, before'): string =>
+    // (d), correction 1: after the install it also loads signal-exit 4 and keeps one `onExit`
+    // registration, as a project module does inside a Realm program.
+    const listenerChild = (
+      mode: 'alone' | 'stop uses the store' | 'once, before' | 'signal-exit 4 after the install',
+    ): string =>
       `await import(${JSON.stringify(CORE_INTERNAL)});
 const { openRealmHome } = await import(${JSON.stringify(STORE)});
 const { installStopFallback } = await import(${JSON.stringify(FALLBACK)});
@@ -419,6 +493,11 @@ const stop = (code) => async () => {
 if (mode === 'once, before') process.once('SIGTERM', stop(143));
 installStopFallback();
 if (mode === 'stop uses the store') process.on('SIGTERM', stop(0));
+if (mode === 'signal-exit 4 after the install') {
+  const { createRequire } = await import('node:module');
+  const { onExit } = createRequire(import.meta.url)(${JSON.stringify(SIGNAL_EXIT_4)});
+  onExit((code, signal) => writeFileSync(process.env.SC_V4, String(code) + ' ' + signal));
+}
 h = await openRealmHome({ home: process.env.SC_STORE });
 await h.runStore.create({ workflowId: 'sc', workflowVersion: 1, params: {} });
 writeFileSync(process.env.SC_READY, 'ready');
@@ -449,6 +528,39 @@ setInterval(() => {}, 1000);`;
         expect({ end, left: sideFiles(s.store) }, c.text()).toEqual({ end: expected, left: [] });
       },
     );
+
+    it('check 9: the fallback and the other listeners on SIGTERM — (d) signal-exit 4 loaded after the install, one `onExit` kept: death by SIGTERM, no side files, its callback ran', async () => {
+      const s = scratch();
+      const ready = join(s.root, 'ready');
+      const v4 = join(s.root, 'v4');
+      const c = await started(
+        ['--input-type=module', '-e', listenerChild('signal-exit 4 after the install')],
+        {
+          cwd: s.root,
+          env: { PATH: process.env['PATH'] ?? '', SC_STORE: s.store, SC_READY: ready, SC_V4: v4 },
+          ready: () => existsSync(ready),
+        },
+      );
+      c.child.kill('SIGTERM');
+      const end = await c.endWithin(2_000);
+      // (a) red when the fallback counts signal-exit 3's copies only: with both versions loaded no
+      //     listener acts, and the process is still running after 2 s; `v4` fails when signal-exit 4's
+      //     callback did not run; (b) prints the end, the files, the callback's record and the output.
+      expect(
+        {
+          version: SIGNAL_EXIT_4_VERSION,
+          end,
+          left: sideFiles(s.store),
+          v4: existsSync(v4) ? readFileSync(v4, 'utf8') : 'no callback',
+        },
+        c.text(),
+      ).toEqual({
+        version: '4.1.0',
+        end: { code: null, signal: 'SIGTERM' },
+        left: [],
+        v4: 'null SIGTERM',
+      });
+    });
   },
 );
 
