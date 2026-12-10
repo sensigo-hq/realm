@@ -1251,7 +1251,7 @@ EnactorBasis · type · public
       error_code: LoadErrorCode;
   };
 
-EngineReply · type · public (beta: own_act)
+EngineReply · type · public (beta: own_act, replaced_built_ins)
   interface EngineReply {
       command: string;
       run_id: string;
@@ -1284,6 +1284,11 @@ EngineReply · type · public (beta: own_act)
           step: string;
           run_phase: string;
           branched_via?: string;
+      }>;
+      replaced_built_ins?: Array<{
+          step: string;
+          kind: 'handler' | 'adapter';
+          name: string;
       }>;
       adopted_own?: number;
       adopted_anonymous?: number;
@@ -3233,6 +3238,7 @@ ReminderOccurrence · type · internal
 ReminderSchedule · type · internal
 ReminderSettings · type · internal
 RenderedList · type · internal
+ReplacedBuiltIn · type · internal
 ReplayRecord · type · public
   interface ReplayRecord {
       id: string;
@@ -5022,6 +5028,11 @@ drainFinalizers · value · public
       warnings: string[];
       leftPending: string[];
       attempted: string[];
+      replaced_built_ins?: Array<{
+          step: string;
+          kind: 'handler' | 'adapter';
+          name: string;
+      }>;
   }>;
 
 driveFailureTextLoss · value · internal
@@ -5149,6 +5160,7 @@ isTerminalPhase · value · internal
 isTerminalState · value · internal
 isTestLocationClock · value · internal
 isWorkflowComplete · value · internal
+joinReplacedBuiltIns · value · internal
 judgeAnswerer · value · internal
 judgeFailureText · value · internal
 judgeFormWait · value · internal
@@ -5350,6 +5362,9 @@ renderUnreadableStoredFile · value · public
   function renderUnreadableStoredFile(facts: UnreadableFileFacts): string;
 
 repairActFor · value · internal
+replacedBuiltInLines · value · internal
+replacedBuiltInLinesIn · value · internal
+replacedBuiltInsOf · value · internal
 replacesBuiltIn · value · internal
 requirementForStep · value · internal
 resolveAgentProfiles · value · internal

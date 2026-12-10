@@ -68,6 +68,9 @@ import {
   discloseLeaf,
   failureTextMarkOf,
   failureTextShape,
+  ownWordsRow,
+  replacedBuiltInLinesIn,
+  STEP_CODE_KINDS,
   holdsShapedFailureMessage,
   holdsShapedQuestion,
   noteHidingFailureWords,
@@ -1693,7 +1696,11 @@ function heldBackReply(reply: EngineReply, host: McpHost): RenderedReply {
       status: 'error',
       data: {},
       evidence: [],
-      warnings: [],
+      // #828 unit 3b: the call ran — a step it ran in place of a built-in is still said.
+      warnings: replacedBuiltInLinesIn(reply.warnings, reply.replaced_built_ins),
+      ...(reply.replaced_built_ins !== undefined
+        ? { replaced_built_ins: reply.replaced_built_ins }
+        : {}),
       errors: [],
       error_code: 'ENGINE_INTERNAL',
       agent_action: 'report_to_user',
@@ -1992,6 +1999,20 @@ export const GATE_CLAIM_TABLE = {
   answered_by: { nested: GATE_CLAIM_ANSWERED_BY_TABLE },
 } as const satisfies Record<keyof NonNullable<EngineReply['gate_claim']>, DisclosureClass>;
 
+/**
+ * #828 unit 3b: one `replaced_built_ins` entry, field by field — the step and the built-in's name are
+ * the workflow's own names (facts), the kind Realm's own word — so a driver whose values are withheld
+ * still sees which built-in was replaced, while the `warnings` line naming the code arrives as its shape.
+ */
+const REPLACED_BUILT_IN_TABLE = {
+  step: 'fact',
+  kind: ownWordsRow(STEP_CODE_KINDS),
+  name: 'fact',
+} as const satisfies Record<
+  keyof NonNullable<EngineReply['replaced_built_ins']>[number],
+  DisclosureClass
+>;
+
 /** The MCP envelope's rows: what the agent reads, field by field. */
 export const MCP_ENVELOPE_ROWS = {
   command: { class: 'fact' },
@@ -2015,6 +2036,9 @@ export const MCP_ENVELOPE_ROWS = {
   races: { class: 'fact', route: { mcp: 'published' } },
   expiry: { class: 'fact', route: { mcp: 'published' } },
   chained_auto_steps: { class: 'fact' },
+  // #828 unit 3b: published as data; no plan part and no `_more` row — like `warnings`, it is never
+  // cut (at most one entry per step of the workflow).
+  replaced_built_ins: { class: { nested: REPLACED_BUILT_IN_TABLE }, route: { mcp: 'published' } },
   adopted_own: { class: 'fact' },
   adopted_anonymous: { class: 'fact' },
   preserved_foreign: { class: 'fact' },
@@ -2991,6 +3015,11 @@ export const DOOR_FACTS = {
   own_act: { command: 'author_literal' } satisfies FactProducers<
     (typeof MCP_ENVELOPE_ROWS)['own_act']['class']['nested'],
     NonNullable<McpEnvelope['own_act']>
+  >,
+  // #828 unit 3b: the step and the built-in's name, as the workflow and the registry name them.
+  replaced_built_in: { step: 'author_literal', name: 'author_literal' } satisfies FactProducers<
+    typeof REPLACED_BUILT_IN_TABLE,
+    NonNullable<McpEnvelope['replaced_built_ins']>[number]
   >,
   // #625 PR-2b A2a: the answer's verdict and carry-on in realm's own words; the programs' names.
   gate_claim: {

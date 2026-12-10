@@ -49,6 +49,7 @@ import {
   shellWord,
   pendingCleanupLine,
   pendingCleanupWay,
+  replacedBuiltInLines,
   writtenSnapshot,
 } from '@sensigo/realm';
 import { loadProjectExtensions } from '../extensions/load-project-extensions.js';
@@ -534,6 +535,22 @@ export interface DrainCommandOptions {
   expired?: boolean;
 }
 
+/**
+ * #828 unit 3b: what a drain pass printed and says — its warnings, then one line per finalizer it ran
+ * in place of a built-in, composed from the pass's run and list by core's one composer (the replies'
+ * own). The pass's `warnings` hold no such line, so none is printed twice.
+ */
+function drainLines(outcome: {
+  run: RunRecord;
+  warnings: readonly string[];
+  replaced_built_ins?: ReadonlyArray<{ step: string; kind: 'handler' | 'adapter'; name: string }>;
+}): string[] {
+  return [
+    ...outcome.warnings,
+    ...replacedBuiltInLines(outcome.run, outcome.replaced_built_ins ?? []),
+  ];
+}
+
 /** The three `@sensigo/realm` runtime values `runDrainAction` needs, injected explicitly (never
  *  re-imported internally) — this is what makes the function testable without a `$HOME` override:
  *  see the file-header note on why `$HOME`-override alone is unreliable for this command. */
@@ -556,6 +573,8 @@ export interface DrainRuntimeDeps {
     warnings: string[];
     leftPending: string[];
     attempted: string[];
+    /** #828 unit 3b: the finalizers the pass ran whose code replaced one of Realm's built-ins. */
+    replaced_built_ins?: Array<{ step: string; kind: 'handler' | 'adapter'; name: string }>;
   }>;
   captureEvidence: (params: CaptureEvidenceParams) => EvidenceSnapshot;
   drainLeaseMax: number;
@@ -750,7 +769,7 @@ export async function runDrainAction(
         }
         const outcome = await deps.drainFinalizers(runStore, workflow, registry, r.id, deps.driver);
         drained += 1;
-        for (const w of outcome.warnings) console.log(`  ⚠ ${r.id}: ${w}`);
+        for (const w of drainLines(outcome)) console.log(`  ⚠ ${r.id}: ${w}`);
         console.log(`  ✓ ${r.id}: drained`);
       } catch (err) {
         console.error(`  ✗ ${r.id}: ${err instanceof Error ? err.message : String(err)}`);
@@ -803,7 +822,7 @@ export async function runDrainAction(
             r.id,
             deps.driver,
           );
-          for (const w of outcome.warnings) console.log(`  ⚠ ${r.id}: ${w}`);
+          for (const w of drainLines(outcome)) console.log(`  ⚠ ${r.id}: ${w}`);
         }
       } catch (err) {
         console.error(`  ✗ ${r.id}: ${err instanceof Error ? err.message : String(err)}`);
@@ -1005,7 +1024,7 @@ export async function runDrainAction(
       return;
     }
     const outcome = await deps.drainFinalizers(runStore, workflow, registry, runId, deps.driver);
-    for (const w of outcome.warnings) console.log(`  ⚠ ${w}`);
+    for (const w of drainLines(outcome)) console.log(`  ⚠ ${w}`);
     // issue #558 PR-C: a pass that left a finalizer pending is not a completed drain. Saying
     // `Drained run` and exiting 0 made `realm run list --stuck` re-offer this very command
     // forever — a closed loop with no printed exit. Name the escape per finalizer (each command
