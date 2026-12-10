@@ -1,7 +1,7 @@
 // docs-g3u2c.test.ts — gap 3 (memory across runs), unit 2c, check 10: every new sentence about the
 // store kit's memory laws, pinned word for word where a person reads it, beside the cells that
 // execute it: the testing package's memory-laws-g3u2c.test.ts (the laws pass a store that keeps the
-// rows core derives and fail three that keep them wrong; the import law's skip without `save`),
+// rows core derives and fail six that keep them wrong; the import law's skip without `save`),
 // in-memory-store.test.ts (every memory case skipped for a store with no memory) and store-sqlite's
 // contract-fidelity-616.test.ts (Realm's own store runs every law). The counts on the two reference
 // pages are pinned by running the contract (the testing package's docs-pages-625.test.ts). Source
@@ -39,7 +39,7 @@ describe('gap 3 (2c), check 10 — the words', () => {
   it('testing-package.md: the adapter row, the three law rows and the skipped clause', () => {
     for (const sentence of [
       "| `save` | A function that writes one whole run as the store's import does, given the importer's reading `now`, for `MEMORY_IMPORT_SKIPS_EXPIRED`. Leave it out for a store that does not import runs: that law's cases are then registered as skipped. |",
-      "| `MEMORY_ROW_PER_STAMP` | A store that keeps memory (`RunStore.memory`) writes exactly one row for each evidence entry that remembered something, the row core's `memoryRowsOf` derives, and none for an entry that remembered nothing; through `update` and through a settle. A gated step's row names the supplier of the entry its question opened on, and a later write adds only its own rows. `rowsOfRun` gives `[]` for a run the store never held. A store with no `memory` gets the law's cases as skipped. Added after version 0.50.0. |",
+      "| `MEMORY_ROW_PER_STAMP` | A store that keeps memory (`RunStore.memory`) writes exactly one row for each evidence entry that remembered something, even two that share a memory and key, the row core's `memoryRowsOf` derives, and none for an entry that remembered nothing; through `update` and through a settle. A gated step's row names the supplier of the entry its question opened on, and a later write adds only its own rows. `rowsOfRun` gives `[]` for a run the store never held. A store with no `memory` gets the law's cases as skipped. Added after version 0.50.0. |",
       "| `MEMORY_OUTLIVES_PURGE` | A store that keeps memory and deletes runs keeps a purged run's memory rows: memory outlives the runs. Skipped for a store with no `memory`, or one that never deletes a run. Added after version 0.50.0. |",
       "| `MEMORY_IMPORT_SKIPS_EXPIRED` | A store that keeps memory, given an import's reading (the adapter's `save` with `now`), writes no row for an entry whose keep time had ended by then, and one for every other remembered entry. Without `now`, every remembered entry gets its row. Skipped for a store with no `memory`, or an adapter with no `save`. Added after version 0.50.0. |",
       "(it never deletes a run, so the purge laws' cases are skipped, and it keeps no memory, so the memory laws' cases are skipped).",
@@ -66,7 +66,7 @@ describe('gap 3 (2c), check 10 — the words', () => {
   it('CHANGELOG.md: the entry', () => {
     claim(
       'CHANGELOG.md',
-      "- The store kit's `runStoreFidelityContract` gains three laws for a store that keeps memory (`RunStore.memory`): `MEMORY_ROW_PER_STAMP` (one row per remembered entry, the row core derives), `MEMORY_OUTLIVES_PURGE` (a purged run's rows stay) and `MEMORY_IMPORT_SKIPS_EXPIRED` (an import writes no row for an entry already past its keep time). A store with no memory gets them as skipped cases. Its adapter takes `save`, the store's import, for the last law.",
+      "- The store kit's `runStoreFidelityContract` gains three laws for a store that keeps memory (`RunStore.memory`): `MEMORY_ROW_PER_STAMP` (one row per remembered entry, the row core derives), `MEMORY_OUTLIVES_PURGE` (a purged run's rows stay) and `MEMORY_IMPORT_SKIPS_EXPIRED` (an import given its reading writes no row for an entry whose keep time had ended by then). A store with no memory gets them as skipped cases. Its adapter takes `save`, the store's import, for the last law.",
     );
   });
 });

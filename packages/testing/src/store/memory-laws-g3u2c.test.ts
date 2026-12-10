@@ -1,15 +1,19 @@
 // memory-laws-g3u2c.test.ts — gap 3 (memory across runs), unit 2c, check 8: the store kit's memory
 // laws pass a store that keeps memory rows as core derives them, and fail one that keeps them wrong.
 // The store is a test-only double over InMemoryStore: a `memory` port whose rows come from core's
-// `memoryRowsOf` on update, settle and import. It is not the in-memory store's port (unit 7). Three
+// `memoryRowsOf` on update, settle and import. It is not the in-memory store's port (unit 7). Six
 // wrong doubles each break one law: rows derived from 0 again at every write (a doubled row), a row
-// for an entry that remembered nothing, and an import that ignores the importer's `now`. Realm's own
-// store runs the laws in store-sqlite's contract-fidelity-616.test.ts; the purge law fails there.
+// for an entry that remembered nothing, an import that ignores the importer's `now`, one row per
+// memory and key kept newest or kept first (correction 1), and an import that fills a missing `now`
+// from its own clock (correction 1). Realm's own store runs the laws in store-sqlite's
+// contract-fidelity-616.test.ts, where no case may be skipped; the purge law's break is shown on that
+// store, as this double deletes no run.
 //
 // Every assertion carries (a) the change that turns it red and (b) what it prints on failure.
 import { describe, expect, it } from 'vitest';
 import { memoryRowsOf } from '@sensigo/realm';
 import type {
+  Clock,
   MemoryRow,
   MemoryStore,
   RunRecord,
@@ -18,6 +22,7 @@ import type {
   StoreSettlement,
   WorkflowDefinition,
 } from '@sensigo/realm';
+import { settableClock } from '../clock/settable-clock.js';
 import { InMemoryStore } from './in-memory-store.js';
 import {
   runStoreFidelityContract,
@@ -32,7 +37,24 @@ const wf: WorkflowDefinition = {
 };
 
 /** How a double keeps its rows wrong, if it does. */
-type Flaw = 'none' | 'derives_from_0' | 'row_for_not_remembered' | 'ignores_now';
+type Flaw =
+  | 'none'
+  | 'derives_from_0'
+  | 'row_for_not_remembered'
+  | 'ignores_now'
+  | 'keeps_newest_per_key'
+  | 'keeps_first_per_key'
+  | 'fills_now_from_clock';
+
+/** A run's rows with one per memory and key: the newest (highest seq) or the first, in seq order. */
+function onePerKey(rows: readonly MemoryRow[], newest: boolean): MemoryRow[] {
+  const byKey = new Map<string, MemoryRow>();
+  for (const row of rows) {
+    const id = `${row.memory}\u0000${row.key_hash}`;
+    if (newest || !byKey.has(id)) byKey.set(id, row);
+  }
+  return [...byKey.values()].sort((a, b) => a.seq - b.seq);
+}
 
 /** InMemoryStore with a memory port: each write keeps the rows core derives from its new entries. */
 class MemoryDouble extends InMemoryStore {
@@ -41,8 +63,11 @@ class MemoryDouble extends InMemoryStore {
   /** Each run's evidence count after its last write: the next write's `fromSeq`. */
   private readonly counted = new Map<string, number>();
 
-  constructor(private readonly flaw: Flaw = 'none') {
-    super();
+  constructor(
+    private readonly flaw: Flaw = 'none',
+    clock?: Clock,
+  ) {
+    super(clock !== undefined ? { clock } : undefined);
     this.memory = { rowsOfRun: async (runId) => [...(this.kept.get(runId) ?? [])] };
   }
 
@@ -80,10 +105,14 @@ class MemoryDouble extends InMemoryStore {
               : [],
           )
         : [];
-    const all = [...(this.kept.get(record.id) ?? []), ...rows, ...madeUp];
+    const all = [...(this.kept.get(record.id) ?? []), ...rows, ...madeUp].sort(
+      (a, b) => a.seq - b.seq,
+    );
     this.kept.set(
       record.id,
-      all.sort((a, b) => a.seq - b.seq),
+      this.flaw === 'keeps_newest_per_key' || this.flaw === 'keeps_first_per_key'
+        ? onePerKey(all, this.flaw === 'keeps_newest_per_key')
+        : all,
     );
     this.counted.set(record.id, record.evidence.length);
   }
@@ -110,7 +139,11 @@ class MemoryDouble extends InMemoryStore {
   async save(record: RunRecord, now?: Date): Promise<'imported' | 'unchanged'> {
     if (this.counted.has(record.id)) return 'unchanged';
     this.seed(record);
-    this.keep(record, 0, now);
+    this.keep(
+      record,
+      0,
+      now ?? (this.flaw === 'fills_now_from_clock' ? this.clock.now() : undefined),
+    );
     return 'imported';
   }
 }
@@ -192,5 +225,43 @@ describe('gap 3, unit 2c — the store kit’s memory laws', () => {
     expect(failed[0]).toMatch(
       /^MEMORY_IMPORT_SKIPS_EXPIRED: run [^ ,]+, entry 0: after an import given now, rowsOfRun must return no row for an entry whose keep time had ended by then, .*; it returned \[\{"run_id".*\}\], core derives \[\]$/,
     );
+  });
+
+  it('REJECT a store that keeps one row per memory and key in a run, the newest (correction 1)', async () => {
+    const { failed } = await memoryRun(adapterOf(new MemoryDouble('keeps_newest_per_key')));
+    // (a) red when no case writes two entries with the same memory and key in one run (the
+    //     second-write case's new entry given a key of its own again); (b) prints the message: the
+    //     first write's row is gone.
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatch(
+      /^MEMORY_ROW_PER_STAMP: run [^ ,]+, entry 0: rowsOfRun must return the one row core's memoryRowsOf derives for each remembered entry; it returned \[\], core derives \[\{"run_id".*\}\]$/,
+    );
+  });
+
+  it('REJECT a store that keeps one row per memory and key in a run, the first (correction 1)', async () => {
+    const { failed } = await memoryRun(adapterOf(new MemoryDouble('keeps_first_per_key')));
+    // (a) red as the test above; (b) prints the message: the second write's row is missing.
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatch(
+      /^MEMORY_ROW_PER_STAMP: run [^ ,]+, entry 1: rowsOfRun must return the one row core's memoryRowsOf derives for each remembered entry; it returned \[\], core derives \[\{"run_id".*\}\]$/,
+    );
+  });
+
+  it('REJECT a store whose import fills a missing now from its own clock, frozen before any fixed date (correction 1)', async () => {
+    const frozen = '2026-01-01T00:00:00.000Z';
+    // (a) red when the import law's entries are dated by constants, not from the store's clock
+    //     (the double then keeps both rows without now); (b) prints the message.
+    const { failed } = await memoryRun(
+      adapterOf(new MemoryDouble('fills_now_from_clock', settableClock(frozen))),
+    );
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatch(
+      /^MEMORY_IMPORT_SKIPS_EXPIRED: run [^ ,]+, entry 0: after an import without now, rowsOfRun must return the one row core's memoryRowsOf derives for each remembered entry; it returned \[\], core derives \[\{"run_id".*\}\]$/,
+    );
+    // (a) red when the frozen clock alone fails a correct store (the failure above would then not
+    //     be the flaw's); (b) prints each failure.
+    expect(
+      (await memoryRun(adapterOf(new MemoryDouble('none', settableClock(frozen))))).failed,
+    ).toEqual([]);
   });
 });

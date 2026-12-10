@@ -1077,9 +1077,6 @@ const MEMORY_IMPORT_NOW_RULE =
 const MEMORY_IMPORT_RULE =
   "after an import without now, rowsOfRun must return the one row core's memoryRowsOf derives for each remembered entry";
 
-/** The import law's reading: its first entry's keep time ends exactly then, its second's a day later. */
-const MEMORY_IMPORT_NOW = new Date('2026-06-01T00:00:00.000Z');
-
 /**
  * A memory law's case (gap 3, unit 2c). The memory check comes first: a store whose `memory` is
  * undefined or `null` gets the case skipped, by name, whatever else it supports. Only a store with
@@ -1243,36 +1240,37 @@ async function assertMemoryRows(
 }
 
 /**
- * The import law's run: two remembered entries, the first kept until exactly
- * {@link MEMORY_IMPORT_NOW} and the second a day longer, under a new id, made from an unkeyed run of a
- * workflow of its own (a live record whose key another live run holds is refused at import).
+ * The import law's run and its reading `now`, one reading of the store's own clock taken after the
+ * run is created: two remembered entries, both written 30 whole days before `now`, the first kept 30
+ * days (its keep time ends exactly at `now`) and the second 31, under a new id, made from an unkeyed
+ * run of a workflow of its own (a live record whose key another live run holds is refused at import).
+ * Dated from the store's clock, so a store whose import fills a missing `now` from that clock fails
+ * the case without `now`, whatever its clock reads.
  */
 async function memoryImportRecord(
   adapter: RunStoreFidelityContractAdapter,
   what: string,
-): Promise<RunRecord> {
+): Promise<{ record: RunRecord; now: Date }> {
   const run = await memoryRun(adapter, what);
-  // Written on 2026-05-02, kept 30 and 31 whole days.
-  const times = {
-    started_at: '2026-05-02T00:00:00.000Z',
-    completed_at: '2026-05-02T00:00:00.000Z',
-  };
-  const item = (customer: string, expiresAt: string) => ({
+  const now = adapter.store.clock.now();
+  const writtenMs = now.getTime() - 30 * MEMORY_DAY_MS;
+  const written = new Date(writtenMs).toISOString();
+  const times = { started_at: written, completed_at: written };
+  const item = (customer: string, keptDays: number) => ({
     as: 'offers',
     key: { customer_email: customer },
-    expires_at: expiresAt,
+    expires_at: new Date(writtenMs + keptDays * MEMORY_DAY_MS).toISOString(),
   });
   return {
-    ...run,
-    id: randomUUID(),
-    evidence: [
-      memoryEntry(adapter.stepName, times, {
-        remembered: item('ended@example.test', MEMORY_IMPORT_NOW.toISOString()),
-      }),
-      memoryEntry(adapter.stepName, times, {
-        remembered: item('kept@example.test', '2026-06-02T00:00:00.000Z'),
-      }),
-    ],
+    record: {
+      ...run,
+      id: randomUUID(),
+      evidence: [
+        memoryEntry(adapter.stepName, times, { remembered: item('ended@example.test', 30) }),
+        memoryEntry(adapter.stepName, times, { remembered: item('kept@example.test', 31) }),
+      ],
+    },
+    now,
   };
 }
 
@@ -3253,7 +3251,8 @@ export function runStoreFidelityContract(
       async () => {
         const run = await memoryRun(adapter, 'gated');
         const times = memoryEntryTimes(adapter.store, 30);
-        const opened = [memoryEntry(adapter.stepName, times, { supplied_by: 'agent' })];
+        const supplier = 'agent';
+        const opened = [memoryEntry(adapter.stepName, times, { supplied_by: supplier })];
         const before = memoryRowsWanted(ROW, run, opened, 0);
         const { record: written } = await adapter.store.update({ ...run, evidence: opened });
         const answered = [
@@ -3265,6 +3264,16 @@ export function runStoreFidelityContract(
           }),
         ];
         const added = memoryRowsWanted(ROW, run, answered, opened.length);
+        // The oracle's row for the answer must carry the supplier this case wrote on the entry the
+        // question opened on, compared with that written value (core's own test pins the rule).
+        // Should core's rule change, the case fails here and never silently stops catching a
+        // store that loses the supplier.
+        const answer = added[0];
+        if (answer?.supplied_by !== supplier) {
+          throw new Error(
+            `${ROW}: run ${run.id}, entry ${opened.length}: core's memoryRowsOf must give the gate answer's row the supplier the case wrote on the entry its question opened on ('${supplier}'), so the case can catch a store that loses it; core gives ${answer?.supplied_by === undefined ? 'none' : JSON.stringify(answer.supplied_by)}`,
+          );
+        }
         await adapter.store.update({ ...written, evidence: answered });
         await assertMemoryRows(adapter, ROW, run.id, [...before, ...added], MEMORY_ROW_RULE);
       },
@@ -3284,10 +3293,12 @@ export function runStoreFidelityContract(
         const earlier = memoryRowsWanted(ROW, run, first, 0);
         const { record: written } = await adapter.store.update({ ...run, evidence: first });
         await assertMemoryRows(adapter, ROW, run.id, earlier, MEMORY_ROW_RULE);
+        // The new entry remembers the same memory and key with a new value: core gives each entry
+        // its own row, so a store that keeps one row per memory and key fails here.
         const second = [
           ...first,
           memoryEntry(adapter.stepName, times, {
-            remembered: offer('e@example.test', times.expires_at),
+            remembered: { ...offer('d@example.test', times.expires_at), value: { rung: 2 } },
           }),
         ];
         const added = memoryRowsWanted(ROW, run, second, first.length);
@@ -3357,12 +3368,12 @@ export function runStoreFidelityContract(
       'MEMORY_IMPORT_SKIPS_EXPIRED',
       'an import given now writes no row for an entry whose keep time had ended by then, and one for the entry kept after it',
       async () => {
-        const record = await memoryImportRecord(adapter, 'import-now');
+        const { record, now } = await memoryImportRecord(adapter, 'import-now');
         const want = memoryRowsWanted('MEMORY_IMPORT_SKIPS_EXPIRED', record, record.evidence, 0, {
-          now: MEMORY_IMPORT_NOW,
+          now,
           expired: [0],
         });
-        await adapter.save!(record, MEMORY_IMPORT_NOW);
+        await adapter.save!(record, now);
         await assertMemoryRows(
           adapter,
           'MEMORY_IMPORT_SKIPS_EXPIRED',
@@ -3377,7 +3388,9 @@ export function runStoreFidelityContract(
       'MEMORY_IMPORT_SKIPS_EXPIRED',
       'an import without now writes a row for every remembered entry',
       async () => {
-        const record = await memoryImportRecord(adapter, 'import');
+        // The same dates as the case given now: an import that fills the missing now from the
+        // store's clock skips the first entry here.
+        const { record } = await memoryImportRecord(adapter, 'import');
         const want = memoryRowsWanted('MEMORY_IMPORT_SKIPS_EXPIRED', record, record.evidence, 0);
         await adapter.save!(record);
         await assertMemoryRows(
