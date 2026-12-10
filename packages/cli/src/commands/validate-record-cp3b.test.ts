@@ -259,7 +259,8 @@ describe('CP-3b check 3 — the predicate: who records, and when', () => {
     // (1) red when another file calls the record (a new writer), or when one of the four stops
     //     calling it; (2) prints both lists.
     expect({
-      record: named(/\b(recordCheck|recordAcceptance|recordJudgment)\(/),
+      // A call in any form: `recordCheck(`, `recordCheck?.(`, `recordCheck!(`.
+      record: named(/\b(recordCheck|recordAcceptance|recordJudgment)\s*(\?\.|!)?\s*\(/),
       storesWithoutRecord: named(/\.register\(definition\)|workflowStore\.register\(/).filter(
         (f) => !/register\.ts$|watch\.ts$/.test(f),
       ),
@@ -273,6 +274,7 @@ describe('CP-3b check 3 — the predicate: who records, and when', () => {
       storesWithoutRecord: expect.arrayContaining([
         'cli:agent/run-agent.ts',
         'cli:commands/listen.ts',
+        'mcp:tools/create-workflow.ts',
       ]),
     });
   });
