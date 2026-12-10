@@ -9,7 +9,7 @@
 | `realm mcp`   | Over the standard input and output of the process. | The assistant's client, on your machine. | The client that started it. |
 | `realm serve` | Over HTTP.                                         | You.                                     | Anyone who has the token.   |
 
-Both serve the 11 tools listed in [MCP tools](../mcp/tools.md) (`advance_run` was added after version 0.46.0, which serves 10), for every workflow registered in the Realm home's store, and both keep runs there (`~/.realm/realm.db`). Which answer tool is among them follows the server's gate-answers value and the client: `submit_human_response` under `permitted`, `present_question` under `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms), and neither under `withheld`, or under `asked` with a client that shows no forms, which serve 10. See [Gate answers over MCP](../mcp/gate-answers.md). Added after version 0.47.0; changed after version 0.49.0: before, `asked` listed `submit_human_response` for a client that shows no forms. For setting up a client, see [Connect an MCP client](../../guides/connect-an-mcp-client.md).
+Both serve the 12 tools listed in [MCP tools](../mcp/tools.md) (`advance_run` was added after version 0.46.0, which serves 10; `get_workflow_schema` after version 0.50.0), for every workflow registered in the Realm home's store, and both keep runs there (`~/.realm/realm.db`). Which answer tool is among them follows the server's gate-answers value and the client: `submit_human_response` under `permitted`, `present_question` under `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms), and neither under `withheld`, or under `asked` with a client that shows no forms, which serve 11. See [Gate answers over MCP](../mcp/gate-answers.md). Added after version 0.47.0; changed after version 0.49.0: before, `asked` listed `submit_human_response` for a client that shows no forms. For setting up a client, see [Connect an MCP client](../../guides/connect-an-mcp-client.md).
 
 ## `realm mcp`
 
@@ -138,15 +138,15 @@ A file that cannot be read, or is not a valid key file, refuses every request wi
 
 A key can be limited when it is made. Added after version 0.50.0.
 
-- `--read-only`: the key may call only the reading tools, `list_workflows`, `get_workflow_protocol` and `get_run_state` (the tools marked read-only). A reading tool added in a later release is included.
-- `--allow <tools>`: the key may call only these tools, comma-separated, from the tools `realm serve` offers: `list_workflows`, `get_workflow_protocol`, `start_run`, `start_run_batch`, `execute_step`, `advance_run`, `submit_human_response`, `get_run_state`, `abandon_run`, `create_workflow` and `append_trace`.
+- `--read-only`: the key may call only the reading tools, `list_workflows`, `get_workflow_protocol`, `get_run_state` and `get_workflow_schema` (the tools marked read-only). A reading tool added in a later release is included.
+- `--allow <tools>`: the key may call only these tools, comma-separated, from the tools `realm serve` offers: `list_workflows`, `get_workflow_protocol`, `start_run`, `start_run_batch`, `execute_step`, `advance_run`, `submit_human_response`, `get_run_state`, `get_workflow_schema`, `abandon_run`, `create_workflow` and `append_trace`.
 - `--workflows <ids>`: the key may reach only these workflows and their runs, for reading as for starting and driving. A workflow need not be registered when the key is made. Such a key cannot call `create_workflow`, whose new workflow's id is made by the call.
 
 `--read-only` and `--allow` cannot be used together, and `--allow create_workflow` cannot be used with `--workflows`. A tool realm serve does not offer, and an empty item in a list, are refused too. Each refusal says `No key was changed.` To change a key's limits, remove the key and add a new one.
 
 Every tool the server offers stays listed for a limited key. A call outside its limits is refused before the tool does anything, with the error code `CALL_OUTSIDE_LIMITS` and one sentence that names the key and the limit:
 
-- `Key '<name>' may not call <tool>: it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state). Ask the server's operator for a key that allows it.`
+- `Key '<name>' may not call <tool>: it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state, get_workflow_schema). Ask the server's operator for a key that allows it.`
 - `Key '<name>' may not call <tool>: it may call only <tools>. Ask the server's operator for a key that allows it.`
 - `Key '<name>' may not use workflow '<id>': it may reach only the workflows <ids>. Ask the server's operator for a key that allows it.`
 - `Key '<name>' may not reach run '<run_id>': it may reach only the runs of the workflows <ids>. Ask the server's operator for a key that allows it.`

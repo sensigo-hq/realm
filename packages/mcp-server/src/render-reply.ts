@@ -113,6 +113,7 @@ import type {
   RunStateSummary,
 } from './tools/get-run-state.js';
 import type { WORKFLOW_PROTOCOL_TABLE } from './tools/get-workflow-protocol.js';
+import type { WORKFLOW_SCHEMA_TABLE, WorkflowSchemaResult } from './tools/get-workflow-schema.js';
 import type {
   LIST_WORKFLOWS_TABLE,
   ListWorkflowsResult,
@@ -3102,6 +3103,13 @@ export const DOOR_FACTS = {
     error_handling: 'enum',
     quick_start: 'command_span',
   } satisfies FactProducers<typeof WORKFLOW_PROTOCOL_TABLE, WorkflowProtocol>,
+  // CP-3a-ii: the part's name is one of a closed set; the document is Realm's own, built from its word
+  // lists and key tables (`rules`' producer: Realm's fixed text).
+  workflow_schema: {
+    status: 'enum',
+    part: 'enum',
+    schema: 'enum',
+  } satisfies FactProducers<typeof WORKFLOW_SCHEMA_TABLE, WorkflowSchemaResult>,
   list_workflows: {
     status: 'enum',
     workflows: 'author_literal',

@@ -141,6 +141,7 @@ const NAMED_BY: Record<ToolName, (args: Record<string, unknown>) => Named[]> = {
   submit_human_response: RUN_TOOL,
   present_question: RUN_TOOL,
   get_run_state: RUN_TOOL,
+  get_workflow_schema: () => [], // CP-3a-ii: it names no workflow and no run
   abandon_run: RUN_TOOL,
   append_trace: RUN_TOOL,
   create_workflow: () => [{ creates: true }],
