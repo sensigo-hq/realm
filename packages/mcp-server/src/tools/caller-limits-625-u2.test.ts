@@ -609,7 +609,7 @@ describe('check 5 — a malformed limits option is refused when the server is bu
     [
       'an unknown member (a typo)',
       { caller: 'k', workflow: ['x'] },
-      'has an unknown member "workflow" (its members are caller, readOnly, tools and workflows)',
+      'has an unknown member "workflow" (its members are caller, readOnly, tools, workflows and watch)',
     ],
     ['an empty object', {}, 'has no caller: caller must be a non-empty string'],
     [
@@ -617,7 +617,7 @@ describe('check 5 — a malformed limits option is refused when the server is bu
       { caller: '', readOnly: true },
       'has no caller: caller must be a non-empty string',
     ],
-    ['no limit', { caller: 'k' }, 'names no limit: give readOnly, tools or workflows'],
+    ['no limit', { caller: 'k' }, 'names no limit: give readOnly, tools, workflows or watch'],
     ['readOnly false', { caller: 'k', readOnly: false }, 'has a readOnly that is not true'],
     [
       'readOnly beside tools',

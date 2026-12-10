@@ -440,7 +440,8 @@ describe('CP-2 — get_run_state on the MCP wire', () => {
       ...verdicts(twin),
     }).toStrictEqual({
       values: 'withheld',
-      attempt: '‹number›',
+      // Watcher W2: an attempt's number is a fact of the step view, shown under withheld values too.
+      attempt: 1,
       isError: undefined,
       texts: 1,
       twinIsText: true,

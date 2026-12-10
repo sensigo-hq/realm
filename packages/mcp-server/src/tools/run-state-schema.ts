@@ -7,7 +7,8 @@
 // Every list is open (`openWord`: its words, or any other string); every object is a `looseObject`
 // (a key it does not know is accepted); a union of object variants is ONE object, its keys merged; a
 // one-word field is that word or any other string. A number or true/false the door shows as its shape
-// when it withholds values (`withholdable`) also admits a string.
+// when it withholds values (`withholdable`) also admits a string, and so does (watcher W2) an object
+// the door shows as one shape to a key that only watches runs (`watchShaped`).
 import { z } from 'zod';
 import {
   ACCOUNT_ABSENT_CAUSES,
@@ -71,6 +72,7 @@ import {
   STARTED_AT_ABSENT_CAUSES,
   TRIGGER_RULES,
   WAY_VERBS,
+  WITHHELD_CAUSES,
   type DisclosureReceipt,
 } from '@sensigo/realm';
 import { ALSO_VERBS, POLL_REASONS, type McpEnvelope } from '../render-reply.js';
@@ -82,17 +84,26 @@ function openWord<const T extends readonly [string, ...string[]]>(words: T) {
 }
 
 /**
- * A number or true/false under a field the reply's disclosure table marks `bounded` (`steps`,
- * `drive_failure_costs[].cost`): when
- * the door withholds values (the receipt's `values` is `withheld`) it arrives as its shape, a string
- * such as `‹number›` or `‹boolean›`, so the schema admits a string beside it. The string carries a
- * description so zod renders `anyOf` (a bare `.or(z.string())` folds into `type: [number, string]`,
- * which Ajv in strict mode refuses to load).
+ * A number or true/false of `steps` or `drive_failure_costs[].cost`: Realm 0.50.0 classed both
+ * `bounded` whole, so when the door withheld values (the receipt's `values` is `withheld`) such a
+ * leaf arrived as its shape, a string such as `‹number›` or `‹boolean›`; since watcher W2 each
+ * number and true/false there is a fact, and the schema still admits the string beside it. The
+ * string carries a description so zod renders `anyOf` (a bare `.or(z.string())` folds into
+ * `type: [number, string]`, which Ajv in strict mode refuses to load).
  */
 function withholdable<T extends z.ZodNumber | z.ZodBoolean>(leaf: T) {
   return leaf.or(
     z.string().describe('Its shape, such as ‹number› or ‹boolean›, when Realm withholds values.'),
   );
+}
+
+/**
+ * Watcher W2: an object under a `value` row (`params`, `pending_gate.preview`, a refusal's `data`):
+ * to a key that only watches runs the door shows it as one shape, a string such as
+ * `‹object, 3 keys›`, so the schema admits that string beside it, described as `withholdable`'s.
+ */
+function watchShaped<T extends z.ZodType>(node: T) {
+  return node.or(z.string().describe('Its shape, under a key that only watches runs.'));
 }
 
 /** The paths the file describes loosely, as the sidecar's `described_loosely` names them: none. */
@@ -117,6 +128,8 @@ export const RUN_STATE_ADDED_AFTER: Record<
       'steps.*.attempts[].started_at_absent': '0.50.0',
       // Watcher W1b: a failed try's send time.
       'drive_failures.entries[].model_attempts[].sent_at': '0.50.0',
+      // Watcher W2: why values were withheld.
+      'disclosure.values_cause': '0.50.0',
       // Gap 3, unit 1b-ii: what a step remembered, or why not, on an attempt and on an answer.
       ...Object.fromEntries(
         ['steps.*.attempts[]', 'steps.*.answers[]'].flatMap((at) =>
@@ -135,6 +148,8 @@ export const RUN_STATE_ADDED_AFTER: Record<
     words: {
       // #625 named keys unit 2: the code of a call outside the caller's limits.
       'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      // Watcher W2: why values were withheld.
+      'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
       'steps.*.attempts[].started_at_absent': {
         start_not_recorded: '0.50.0',
         step_kind_unknown: '0.50.0',
@@ -148,7 +163,14 @@ export const RUN_STATE_ADDED_AFTER: Record<
       ),
     },
   },
-  refusal: { fields: {}, words: { error_code: { CALL_OUTSIDE_LIMITS: '0.50.0' } } },
+  refusal: {
+    // Watcher W2: why values were withheld, as on the ok arm.
+    fields: { 'disclosure.values_cause': '0.50.0' },
+    words: {
+      error_code: { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
+    },
+  },
 };
 
 const receipt = z.looseObject({
@@ -162,6 +184,7 @@ const receipt = z.looseObject({
   too_deep: z.number(),
   question: openWord(DISCLOSURE_QUESTIONS).optional(),
   values: z.literal('withheld').or(z.string()).optional(),
+  values_cause: openWord(WITHHELD_CAUSES).optional(),
   failure_text: z.literal('withheld').or(z.string()).optional(),
   shaped: z.array(z.string()).optional(),
   members: z.array(z.string()).optional(),
@@ -215,9 +238,10 @@ const engineRunnable = z.looseObject({
 });
 
 // ─── The cost view (d2b) ────────────────────────────────────────────────────────────────────────
-// Under `steps` and `drive_failure_costs[].cost` the door shows a withheld value as its shape, so
-// those shapes are built with `shaped` true; `run_cost` and a drive failure's `usage` and
-// `model_attempts` are facts.
+// Under `steps` and `drive_failure_costs[].cost` Realm 0.50.0 showed every withheld number and
+// true/false as its shape, so those shapes are built with `shaped` true, and still admit it (since
+// watcher W2 they are facts there); `run_cost` and a drive failure's `usage` and `model_attempts` are
+// facts.
 
 /** A number or a true/false of the cost view, as it arrives under a shaped or a plain root. */
 const num = (shaped: boolean) => (shaped ? withholdable(z.number()) : z.number());
@@ -616,7 +640,7 @@ const OK_SHAPE = {
     .looseObject({
       gate_id: z.string(),
       step_name: z.string(),
-      preview: z.record(z.string(), z.unknown()),
+      preview: watchShaped(z.record(z.string(), z.unknown())),
       choices: z.array(z.string()),
       opened_at: z.string(),
       owner: z.string().optional(),
@@ -629,7 +653,7 @@ const OK_SHAPE = {
           z
             .string()
             .describe(
-              'One sentence, "withheld (declared values could not be read)" or "withheld (declared values changed)", in place of the messages when Realm withholds values.',
+              'One sentence, "withheld (declared values could not be read)", "withheld (declared values changed)" or "withheld (this key only watches runs)", in place of the messages when Realm withholds values.',
             ),
         )
         .optional(),
@@ -644,7 +668,7 @@ const OK_SHAPE = {
   last_step: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
-  params: z.record(z.string(), z.unknown()),
+  params: watchShaped(z.record(z.string(), z.unknown())),
   abort_context: z
     .looseObject({
       step_id: z.string(),
@@ -815,7 +839,7 @@ export const RUN_STATE_REFUSAL = z.looseObject({
   command: z.string(),
   run_id: z.string(),
   status: openWord(RUN_STATUSES),
-  data: z.record(z.string(), z.unknown()),
+  data: watchShaped(z.record(z.string(), z.unknown())),
   evidence: z.array(z.unknown()),
   warnings: z.array(z.string()),
   errors: z.array(z.string()),
