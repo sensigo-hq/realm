@@ -12,6 +12,7 @@
 // nothing, and says how the form ended (1.4).
 import {
   composeWaysOn,
+  joinReplacedBuiltIns,
   openWithOwnAct,
   stepCompletedWords,
   waysStoreOf,
@@ -603,7 +604,9 @@ function cameBackSentence(
  * its command and its warnings stay. #625 A1a: when `before` carried `own_act` (the caller's own act
  * was recorded before the chain reached the question), every arm carries it, the two arms that keep
  * `before.status` keep its `stopped_step`, and each hint opens with `opening` — by default the act's
- * step words; `start_run` passes its creation sentence.
+ * step words; `start_run` passes its creation sentence. #828 unit 3b: every arm carries the steps
+ * whose code replaced a built-in in either engine call — `before`'s and the answer's, one entry per
+ * step, kind and name, `before`'s first — and each call's lines once, in the warnings kept above.
  */
 export async function replyAfterForm(
   before: EngineReply,
@@ -613,17 +616,24 @@ export async function replyAfterForm(
 ): Promise<EngineReply> {
   const ownAct = before.own_act;
   const words = opening ?? (ownAct !== undefined ? stepCompletedWords(ownAct.command) : '');
+  // #828 unit 3b: the two engine calls' lists as one; the wait between them is in neither window.
+  const replaced = joinReplacedBuiltIns(
+    before.replaced_built_ins,
+    result.kind === 'answered' ? result.reply.replaced_built_ins : undefined,
+  );
+  const listed = (reply: EngineReply): EngineReply =>
+    replaced.length > 0 ? { ...reply, replaced_built_ins: replaced } : reply;
   const carried = (reply: EngineReply, keepsStatus = false): EngineReply =>
     ownAct === undefined
-      ? reply
-      : {
+      ? listed(reply)
+      : listed({
           ...reply,
           own_act: ownAct,
           ...(keepsStatus && before.stopped_step !== undefined
             ? { stopped_step: before.stopped_step }
             : {}),
           context_hint: openWithOwnAct(reply.context_hint, words),
-        };
+        });
   // Correction 1 (B6): the reply that preceded the wait keeps its warnings (a pre-flight warning).
   const warnings =
     result.kind === 'answered' ? [...before.warnings, ...result.reply.warnings] : before.warnings;

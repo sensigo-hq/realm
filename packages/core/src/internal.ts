@@ -254,6 +254,14 @@ export { CODE_SOURCE_ABSENT_CAUSES, codeSourceOf } from './engine/code-source.js
 export type { CodeSourceAbsentCause } from './engine/code-source.js';
 // #828 unit 3a-i: the one composer of the phrase that says which code ran an attempt.
 export { codeSourcePhrase } from './engine/code-source-words.js';
+// #828 unit 3b: the steps whose code replaced a built-in during one call, and their one line each.
+export {
+  replacedBuiltInsOf,
+  replacedBuiltInLines,
+  replacedBuiltInLinesIn,
+  joinReplacedBuiltIns,
+} from './engine/replaced-built-ins.js';
+export type { ReplacedBuiltIn } from './engine/replaced-built-ins.js';
 // #828 unit 3a-ii: the one version rule for the code reader's definition, and the words of a code
 // source, for get_run_state's published shape (internal, as FAILURE_ABSENT_CAUSES is).
 export {
