@@ -1160,6 +1160,11 @@ export {
   withheldQuestion,
   // Q1 (#592) d1b: every word a receipt's `question` can hold.
   DISCLOSURE_QUESTIONS,
+  // Watcher W2: the mark of a caller that only watches runs, and every word a receipt's
+  // `values_cause` can hold.
+  watchedSet,
+  unwatchedSet,
+  WITHHELD_CAUSES,
 } from './utils/disclosure-walk.js';
 export type {
   DisclosureClass,
@@ -1189,6 +1194,8 @@ export {
   discloseGate,
   discloseRecord,
   discloseReply,
+  // Watcher W2: the row of a field Realm fills with its own closed words, for the step view's tables.
+  ownWordsRow,
 } from './utils/disclosure-tables.js';
 export type { ShownGate } from './utils/disclosure-tables.js';
 // #729 PR-4: the ONE question composer — minted once at gate open (stripped, masked, then cut to the

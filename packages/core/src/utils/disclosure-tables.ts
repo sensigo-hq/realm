@@ -97,12 +97,15 @@ export const GATE_INFO_TABLE = {
 
 // ── The record views (inspect, export) ────────────────────────────────────────────────────────
 
-/** Caching 3-B (A6): a SHA-256 per part of a request's cached start, as sent — Realm's digests. */
+/** Caching 3-B (A6): a SHA-256 per part of a request's cached start, as sent — Realm's digests.
+ *  Watcher W2: `bounded`, so a prompt's digest is shown as its shape when values are withheld (a
+ *  short prompt's digest would confirm a guess); shown whole otherwise (a hex digest masks to
+ *  itself). */
 const PREFIX_PARTS_TABLE = {
-  tools: 'fact',
-  system: 'fact',
-  prompt: 'fact',
-  format: 'fact',
+  tools: 'bounded',
+  system: 'bounded',
+  prompt: 'bounded',
+  format: 'bounded',
 } as const satisfies Row<PrefixParts>;
 
 /** Caching 3-B (A6, E3): an endpoint's refusal of Realm's cache fields — Realm's closed words; what
@@ -130,9 +133,10 @@ const CACHE_DIAGNOSTICS_TABLE = {
  * A row for a field whose values are Realm's own closed words (`words`) but which a provider module
  * may fill with any text: chosen by its value. A string exactly equal to one of the words (case
  * counts: `Off` is not `off`) is Realm's own word, shown whole; anything else is text, checked at
- * every tier and counted where it is hidden, as a `bounded` row is.
+ * every tier and counted where it is hidden, as a `bounded` row is. Watcher W2: also the row of a
+ * word the step view copies as stored (`get_run_state`'s step tables).
  */
-function ownWordsRow(words: readonly string[]): ChosenClass {
+export function ownWordsRow(words: readonly string[]): ChosenClass {
   return {
     choose: (value) => (typeof value === 'string' && words.includes(value) ? 'fact' : 'bounded'),
   };
@@ -178,7 +182,8 @@ const USAGE_RECORD_ROWS = {
   request_in_call: 'fact',
   // Caching 3-B (A6): each written at the request's mint by the adapter, normalised at the write
   // (`boundRequestFacts`): digests of the head and parts as sent, a count, closed words, a boolean.
-  prefix_sha256: 'fact',
+  // Watcher W2: the digests are `bounded`, shown as their shapes when values are withheld.
+  prefix_sha256: 'bounded',
   prefix_chars: 'fact',
   prefix_parts: { nested: PREFIX_PARTS_TABLE },
   cache_marked: 'fact',
@@ -737,7 +742,6 @@ export const USAGE_RECORD_FACTS = {
   cache_auto: 'enum',
   provider: 'enum',
   request_id: 'id',
-  prefix_sha256: 'hash',
   cache_marked: 'enum',
 } as const satisfies FactProducers<typeof USAGE_RECORD_TABLE, UsageRecord>;
 
@@ -750,13 +754,6 @@ export const REFERENCE_FACTS = {
   cache_auto: USAGE_RECORD_FACTS.cache_auto,
   cache_marked: USAGE_RECORD_FACTS.cache_marked,
 } as const satisfies FactProducers<typeof REFERENCE_TABLE, CacheReference>;
-
-export const PREFIX_PARTS_FACTS = {
-  tools: 'hash',
-  system: 'hash',
-  prompt: 'hash',
-  format: 'hash',
-} as const satisfies FactProducers<typeof PREFIX_PARTS_TABLE, PrefixParts>;
 
 /** Caching 3-M (piece B3a): per arm, as `SKIP_DETAIL_FACTS`: over the union nothing would be forced. */
 export const CACHE_DIAGNOSTICS_FACTS = {
@@ -1097,7 +1094,8 @@ export function discloseReply(
   options: WalkOptions = {},
 ): Record<string, unknown> & { disclosure: DisclosureReceipt } {
   // #729 PR-3 correction 3 (H-11'): the door has no flag to accept partial disclosure, so the set's
-  // cause alone decides — a failed or changed manifest withholds; none declared never does.
+  // cause alone decides — a failed or changed manifest withholds, and (watcher W2) so does a set made
+  // for a caller that only watches runs; none declared never does.
   const withhold = withheldCauseOf(set);
   const walked = discloseByTable(reply, table, set, audience, {
     ...options,

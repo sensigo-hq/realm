@@ -73,6 +73,7 @@ All notable changes to this project are documented here.
 - Core declares the memory store's port: `RunStore`'s `memory` (beta), `MemoryStore` and `MemoryRow`. No store implements it yet. A step whose key part is over 1 KB remembers nothing: `NOT_REMEMBERED_REASONS` and `NotRememberedReason` gain `key_too_large`.
 - `get_run_state`'s step view shows when each attempt started and finished: `started_at` (for an agent step, when its first model request left) and `completed_at`, or `started_at_absent` when Realm has no record of the start.
 - Each failed try in `model_attempts` records when it was sent (`sent_at`), and a request re-sent after a refusal keeps its first send's time in `request_start`, so `get_run_state`'s step view shows a retried step's true start. `ModelAttempt` gains `sent_at`.
+- `createRealmMcpServer`'s `limits` takes `watch: true` (beta): a caller that only watches runs. It may call only the reading tools, and every reply of theirs shows each run's shape (ids, status, times, each step's attempts, times and costs, each failure's kind and code) and none of its data: values as their type and size, a list or an object as one shape, the question withheld, no prompt fingerprints. The receipt says `values_cause: watch_key`.
 
 ### Changed
 
@@ -111,6 +112,7 @@ All notable changes to this project are documented here.
 - **The kept-surface list gains `realm serve key add`'s limit options.** New: `realm serve key add --read-only`, `realm serve key add --allow` and `realm serve key add --workflows`. See [A key's limits](docs/reference/cli/realm-mcp-and-serve.md#a-keys-limits).
 - The test runner's `runFixtureTests`, given a registry from another Realm release, now refuses it; before, it copied the registry's entries silently (#828).
 - In the library, `WarningCode` gains `FIELD_TYPE_MISMATCH`.
+- When values are withheld, `get_run_state`'s step view and a failed drive's cost show as its shape only the text that can carry a run's data or a person's name, and keep their numbers, times and other words; the prompt fingerprints (`prefix_sha256`, `prefix_parts`) are shown as their shape; the receipt names why in `values_cause`, and its `shaped` list names each shaped step field.
 
 ### Fixed
 

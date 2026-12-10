@@ -715,6 +715,7 @@
       "disclosure.too_deep": "0.50.0",
       "disclosure.question": "0.50.0",
       "disclosure.values": "0.50.0",
+      "disclosure.values_cause": "0.50.0",
       "disclosure.failure_text": "0.50.0",
       "disclosure.shaped": "0.50.0",
       "disclosure.members": "0.50.0"
@@ -1553,6 +1554,11 @@
       "disclosure.values": {
         "withheld": "0.50.0"
       },
+      "disclosure.values_cause": {
+        "load_failed": "0.50.0",
+        "manifest_changed": "0.50.0",
+        "watch_key": "0.50.0"
+      },
       "disclosure.failure_text": {
         "withheld": "0.50.0"
       }
@@ -1607,6 +1613,7 @@
       "disclosure.too_deep": "0.50.0",
       "disclosure.question": "0.50.0",
       "disclosure.values": "0.50.0",
+      "disclosure.values_cause": "0.50.0",
       "disclosure.failure_text": "0.50.0",
       "disclosure.shaped": "0.50.0",
       "disclosure.members": "0.50.0"
@@ -1773,6 +1780,11 @@
       },
       "disclosure.values": {
         "withheld": "0.50.0"
+      },
+      "disclosure.values_cause": {
+        "load_failed": "0.50.0",
+        "manifest_changed": "0.50.0",
+        "watch_key": "0.50.0"
       },
       "disclosure.failure_text": {
         "withheld": "0.50.0"
