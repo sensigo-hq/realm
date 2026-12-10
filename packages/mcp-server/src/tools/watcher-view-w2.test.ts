@@ -836,11 +836,19 @@ describe('check 9 — the published schema', () => {
       }
       const rows: Record<string, unknown> = {};
       for (const [label, r] of Object.entries(replies)) {
-        const body = bodyOf(r);
+        // A reply the server's own schema check refused is an error result whose text is a sentence.
+        let body: unknown;
+        try {
+          body = bodyOf(r);
+        } catch {
+          rows[label] = { not_json: textOf(r) };
+          continue;
+        }
         rows[label] = validate(body) ? 'valid' : validate.errors;
       }
       // (a) red when `params`, `pending_gate.preview` or the refusal's `data` has no string arm
-      //     (the watch shows them as one shape); (b) prints each reply's Ajv errors.
+      //     (the watch shows them as one shape); (b) prints each reply's Ajv errors, or the server's
+      //     own sentence when its schema check refused the reply first.
       expect(rows).toStrictEqual(Object.fromEntries(Object.keys(rows).map((l) => [l, 'valid'])));
       // The refusal of the limits is its own reply: its code, and its `data` the empty object.
       expect([
