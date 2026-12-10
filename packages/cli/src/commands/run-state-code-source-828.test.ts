@@ -1,5 +1,5 @@
 // run-state-code-source-828.test.ts — #828 unit 3a-ii (prompt feat-828-u3a-ii-run-state-code-source.md
-// rev 2.3, checks 1–6): `get_run_state` carries `code_source` on each attempt and on each failure that
+// rev 2.3, checks 1–6; and feat-828-u3a-ii-correction-1.md rev 2.2, check 2): `get_run_state` carries `code_source` on each attempt and on each failure that
 // has its evidence entry — which code Realm chose for the attempt, as `codeSourceOf` reads the entry,
 // read with the run's own version of its workflow only.
 //
@@ -581,6 +581,89 @@ describe('#828 unit 3a-ii — get_run_state carries code_source', { timeout: 180
         askedFailure: [old],
         attempt: [old],
       },
+    });
+  });
+
+  // Correction 1, check 2 (the fresh reader's case): the version rule on the failures path. A failed
+  // handler step at v1 whose entry records no code, read after v2 makes that step an agent step.
+  it('correction 1, check 2: a failure read after v2 is registered reads definition_unavailable, with and without include_steps', async () => {
+    const failing =
+      "export default { handlers: { always_fails: { id: 'always_fails', execute: async () => { throw new Error('the fictional ledger is locked'); } } } };\n";
+    const dir = project(
+      [
+        'id: u3aii-c1-again',
+        'name: Registered again',
+        'version: 1',
+        'extensions: ./ext/mod.mjs',
+        'steps:',
+        '  fail:',
+        '    description: A handler that always throws.',
+        '    execution: auto',
+        '    handler: always_fails',
+        '',
+      ].join('\n'),
+      { 'mod.mjs': failing },
+    );
+    // A deployment manifest with no secrets, so the reply's words show (as check 4's ended run).
+    writeFileSync(join(dir, 'realm.yaml'), 'version: 1\n');
+    const v1 = await h.home.workflowStore.get('u3aii-c1-again');
+    const run = await h.home.runStore.create({
+      workflowId: 'u3aii-c1-again',
+      workflowVersion: 1,
+      params: {},
+    });
+    const advanced = realm(['run', 'advance', run.record.id], dir);
+    // The run exported, its failed entry's `code_source` removed, and imported into a fresh home
+    // where v1 is registered (as check 4 makes an old entry).
+    const fresh = await makeTempHome();
+    homes.push(fresh);
+    await fresh.home.workflowStore.register(v1);
+    const file = join(dir, `${run.record.id}.realm.json`);
+    const exported = realm(['run', 'export', run.record.id, '--out', file], dir);
+    if (exported.code !== 0) throw new Error(`fixture: export failed:\n${exported.out}`);
+    const bundle = JSON.parse(readFileSync(file, 'utf8')) as { run: { evidence: Array<Json> } };
+    const removed: boolean[] = [];
+    for (const e of bundle.run.evidence) {
+      if (e['step_id'] === 'fail' && typeof e['error'] === 'string') {
+        removed.push(e['code_source'] !== undefined);
+        delete e['code_source'];
+      }
+    }
+    writeFileSync(file, JSON.stringify(bundle));
+    const imported = realm(['run', 'import', file], dir, fresh.root);
+    if (imported.code !== 0) throw new Error(`fixture: import failed:\n${imported.out}`);
+    const readBoth = async () => {
+      const state = await mcp(fresh.root);
+      const plain = await state({ run_id: run.record.id });
+      const asked = await state({ run_id: run.record.id, include_steps: true });
+      return {
+        terminal: plain.reply.terminal_state,
+        failure: plain.reply.failures?.map((f) => f['code_source']),
+        askedFailure: asked.reply.failures?.map((f) => f['code_source']),
+        attempt: asked.reply.steps?.['fail']?.attempts.map((a) => a.code_source),
+      };
+    };
+    const atV1 = await readBoth();
+    // v2: the same step is now an agent step.
+    await fresh.home.workflowStore.register({
+      ...v1,
+      version: 2,
+      steps: {
+        fail: { description: 'An agent step now.', execution: 'agent', depends_on: [] },
+      },
+    });
+    const atV2 = await readBoth();
+    const old = { absent_cause: 'predates_code_source' };
+    const gone = { absent_cause: 'definition_unavailable' };
+    // (1) red when the failures path hands the reader the definition without `codeDefinitionFor`
+    //     (the failure then reads v2's `not_a_code_step`, while its attempt stays
+    //     `definition_unavailable`); (2) prints whether advance stopped on the failure, which entry
+    //     carried the field before it was removed, and the members at v1 and at v2.
+    expect({ advanced: advanced.code !== 0, removed, atV1, atV2 }).toEqual({
+      advanced: true,
+      removed: [true],
+      atV1: { terminal: true, failure: [old], askedFailure: [old], attempt: [old] },
+      atV2: { terminal: true, failure: [gone], askedFailure: [gone], attempt: [gone] },
     });
   });
 

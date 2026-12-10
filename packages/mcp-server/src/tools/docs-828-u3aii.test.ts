@@ -1,8 +1,10 @@
 // docs-828-u3aii.test.ts — #828 unit 3a-ii (prompt feat-828-u3a-ii-run-state-code-source.md rev 2.3,
-// Words 1, 2, 4, 5 and 6): every new sentence about `get_run_state`'s `code_source`, pinned word for
+// Words 1, 2, 4 and 6): every new sentence about `get_run_state`'s `code_source`, pinned word for
 // word where a person reads it, each beside the cells that execute it: the CLI's
 // commands/run-state-code-source-828.test.ts (checks 1–6, on real runs over `realm mcp`) and this
-// package's tools/run-state-code-source-withheld-828.test.ts (check 7). Words 3 (the failure-text row)
+// package's tools/run-state-code-source-withheld-828.test.ts (correction 1's check 1). Words 5's
+// sentence is watcher W2's since correction 1, which adds to it (its Words 1): run-state-schema.test.ts
+// (f) and watcher-view-w2.test.ts (Words 7) pin it word for word. Words 3 (the failure-text row)
 // is pinned and executed by failure-text-iv-b1.test.ts's `failures[].message` cell, which holds every
 // key beside the message equal under `hidden` and `shown`. (a) red when the page no longer holds the
 // sentence word for word; (b) prints the sentence.
@@ -46,14 +48,6 @@ describe('#828 unit 3a-ii — the words', () => {
     claim(
       RUN_STATE,
       "| A code source's `kind`, `from.source` or `via` | Treat the code as not Realm's own. |",
-    );
-  });
-
-  it('run-state-and-health.md: the schema section (Words 5)', () => {
-    // Executed by: check 7 (`replaces_built_in` arrives as `‹boolean›`, and the reply fits).
-    claim(
-      RUN_STATE,
-      "When Realm withholds values (the receipt's `values` is `withheld`), a number or true/false inside `steps`, a failure's `code_source` or a failed drive's cost (`drive_failure_costs[].cost`) can arrive as its shape, a string such as `‹number›`; the schema allows it.",
     );
   });
 

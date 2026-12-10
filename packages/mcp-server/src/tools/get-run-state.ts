@@ -90,6 +90,14 @@ import {
   CACHE_REQUESTERS,
   EVIDENCE_STATUSES,
   NOT_REMEMBERED_REASONS,
+  CODE_SOURCE_ABSENT_CAUSES,
+  STEP_CODE_KINDS,
+  STEP_CODE_ABSENCES,
+  CODE_FROM_SOURCES,
+  PROJECT_SOURCE_VIAS,
+  CODE_FROM_ABSENCES,
+  type CodeSource,
+  type StepCodeSource,
 } from '@sensigo/realm';
 import { mcpHostOf } from './start-run.js';
 import type { McpDoor } from '../door.js';
@@ -626,6 +634,42 @@ export const STEP_REMEMBERED_TABLE = {
   key_name: 'fact',
 } as const satisfies Record<KeysOfUnion<RememberedView>, DisclosureClass>;
 
+/** #828 unit 3a-ii, correction 1: where the chosen code came from (`code_source.source.from`). How
+ *  it is known, how it was declared and why a hash is missing are Realm's words; the hashes are
+ *  64 lowercase hex (the reader admits nothing else). The declared text and a catalog's `use:` text
+ *  can carry a path with a person's name in it, so they are text. Not core's `CODE_FROM_TABLES`,
+ *  whose `declared` is a fact on the record views. */
+export const CODE_SOURCE_FROM_TABLE = {
+  source: ownWordsRow(CODE_FROM_SOURCES),
+  declared: 'bounded',
+  via: ownWordsRow(PROJECT_SOURCE_VIAS),
+  entry_hash: 'fact',
+  folder_tree_hash: 'fact',
+  absent: ownWordsRow(CODE_FROM_ABSENCES),
+  use: 'bounded',
+  code_text_sha256: 'fact',
+} as const satisfies Record<KeysOfUnion<CodeSource>, DisclosureClass>;
+
+/** #828 unit 3a-ii, correction 1: the code an attempt chose (`code_source.source`). Its kind and
+ *  why none was chosen are Realm's words; the handler's or adapter's name and the service are the
+ *  workflow's own names; `replaces_built_in` is only ever `true`. The Realm version is text. */
+export const STEP_CODE_SOURCE_TABLE = {
+  kind: ownWordsRow(STEP_CODE_KINDS),
+  name: 'fact',
+  service: 'fact',
+  from: { nested: CODE_SOURCE_FROM_TABLE },
+  realm_version: 'bounded',
+  replaces_built_in: 'fact',
+  absent: ownWordsRow(STEP_CODE_ABSENCES),
+} as const satisfies Record<KeysOfUnion<StepCodeSource>, DisclosureClass>;
+
+/** #828 unit 3a-ii, correction 1: one table for `code_source`, used by an attempt and by a failure,
+ *  so a path in it reads the same in both places. */
+export const CODE_SOURCE_VIEW_TABLE = {
+  source: { nested: STEP_CODE_SOURCE_TABLE },
+  absent_cause: ownWordsRow(CODE_SOURCE_ABSENT_CAUSES),
+} as const satisfies Record<KeysOfUnion<AttemptView['code_source']>, DisclosureClass>;
+
 /** Watcher W2: an attempt's `status` words — the record's, and the view's own fallback. */
 const ATTEMPT_STATUS_WORDS: readonly string[] = [...EVIDENCE_STATUSES, 'unknown'];
 
@@ -642,6 +686,7 @@ export const STEP_ATTEMPT_TABLE = {
   driven_by: { nested: STEP_DRIVER_TABLE },
   remembered: { nested: STEP_REMEMBERED_TABLE },
   remembered_absent: 'fact',
+  code_source: { nested: CODE_SOURCE_VIEW_TABLE },
 } as const satisfies Record<keyof AttemptView, DisclosureClass>;
 
 /** Watcher W2: one answer to a step's question. The account its channel reported is text. */
@@ -730,9 +775,9 @@ export const RUN_STATE_SUMMARY_TABLE = {
       message: 'bounded',
       unknown: 'fact',
       absent: 'fact',
-      // #828 unit 3a-ii: which code the failed attempt chose, classed as the attempt's own member
-      // is under `steps` (bounded), so a path in it reads the same in both places.
-      code_source: 'bounded',
+      // #828 unit 3a-ii: which code the failed attempt chose, classed by the attempt's own table
+      // (correction 1), so a path in it reads the same in both places.
+      code_source: { nested: CODE_SOURCE_VIEW_TABLE },
     } satisfies Record<keyof Merged<FailureView>, DisclosureClass>,
   },
   skipped_steps: 'fact',

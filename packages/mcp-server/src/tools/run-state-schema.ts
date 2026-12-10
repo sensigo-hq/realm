@@ -93,8 +93,9 @@ function openWord<const T extends readonly [string, ...string[]]>(words: T) {
  * A number or true/false of `steps` or `drive_failure_costs[].cost`: Realm 0.50.0 classed both
  * `bounded` whole, so when the door withheld values (the receipt's `values` is `withheld`) such a
  * leaf arrived as its shape, a string such as `‹number›` or `‹boolean›`; since watcher W2 each
- * number and true/false there is a fact, and the schema still admits the string beside it. The
- * string carries a description so zod renders `anyOf` (a bare `.or(z.string())` folds into
+ * number and true/false there is a fact, and the schema still admits the string beside it
+ * (`code_source`'s `replaces_built_in` excepted: no released Realm sent it, and it is never a shape).
+ * The string carries a description so zod renders `anyOf` (a bare `.or(z.string())` folds into
  * `type: [number, string]`, which Ajv in strict mode refuses to load).
  */
 function withholdable<T extends z.ZodNumber | z.ZodBoolean>(leaf: T) {
@@ -571,8 +572,11 @@ const remembered = z.looseObject({
 /**
  * #828 unit 3a-ii: `codeSourceOf`'s result, as an attempt and a failure carry it — one object with
  * both variants' keys: `source`, a `StepCodeSource` (its forms merged, its `from` a `CodeSource` with
- * its forms merged), or `absent_cause`. Both places are `bounded`, so when values are withheld every
- * value arrives as its shape, `replaces_built_in` included.
+ * its forms merged), or `absent_cause`. Both places share one disclosure table (correction 1): when
+ * values are withheld, `from.declared`, `from.use` and `realm_version` arrive as their shape (each is
+ * a string here anyway), a word that is not one of Realm's own arrives as its shape (the lists are
+ * open), and the rest arrive as they are. `replaces_built_in` is a fact, never a shape, and no
+ * released Realm sent it, so it is a plain true/false.
  */
 const codeSource = z.looseObject({
   source: z
@@ -593,7 +597,7 @@ const codeSource = z.looseObject({
         })
         .optional(),
       realm_version: z.string().optional(),
-      replaces_built_in: withholdable(z.boolean()).optional(),
+      replaces_built_in: z.boolean().optional(),
       absent: openWord(STEP_CODE_ABSENCES).optional(),
     })
     .optional(),

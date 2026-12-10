@@ -1192,15 +1192,7 @@
                         "type": "string"
                       },
                       "replaces_built_in": {
-                        "anyOf": [
-                          {
-                            "type": "boolean"
-                          },
-                          {
-                            "type": "string",
-                            "description": "Its shape, such as ‹number› or ‹boolean›, when Realm withholds values."
-                          }
-                        ]
+                        "type": "boolean"
                       },
                       "absent": {
                         "anyOf": [
@@ -3918,15 +3910,7 @@
                               "type": "string"
                             },
                             "replaces_built_in": {
-                              "anyOf": [
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "string",
-                                  "description": "Its shape, such as ‹number› or ‹boolean›, when Realm withholds values."
-                                }
-                              ]
+                              "type": "boolean"
                             },
                             "absent": {
                               "anyOf": [

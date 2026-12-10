@@ -1474,7 +1474,7 @@ function doorAgainstSchema(table: ClassTable, arm: Json) {
 
 const PAGE_SECTION = [
   "`get_run_state`'s reply is described by `docs/reference/mcp/run-state.schema.json` in the repository, a JSON Schema (draft 2020-12) built from the same word lists the engine uses, so the file and the code cannot drift: a test regenerates it and fails when they differ. Every list in it is open and every object accepts a key it does not know. Added after version 0.50.0.",
-  "The file describes both replies: the run's state, and a refusal (for example, the run is not found). Every field in it is kept under the rule of [Compatibility](../compatibility.md), so a new word or field is never a breaking change. When Realm withholds values (the receipt's `values` is `withheld`), `steps` and a failed drive's cost (`drive_failure_costs[].cost`) show as its shape, a string such as `‹string, 12 characters›`, only the text that can carry a run's data or a person's name (who drove or answered a step, the account, a model's name, a remembered key's text, a price's load error) and a word that is not one of Realm's own; their numbers, times and other words stay. Realm 0.50.0 also sent their numbers and true/false as shapes, such as `‹number›`, and the schema still allows it. A gate's per-choice messages (`pending_gate.resolution_messages`) arrive then as one sentence, `withheld (declared values could not be read)`, `withheld (declared values changed)` or `withheld (this key only watches runs)`, in place of the map. Under a key that only watches runs, the run's parameters, a gate's preview and a refusal's `data` arrive as one shape, such as `‹object, 3 keys›`; the schema allows these too.",
+  "The file describes both replies: the run's state, and a refusal (for example, the run is not found). Every field in it is kept under the rule of [Compatibility](../compatibility.md), so a new word or field is never a breaking change. When Realm withholds values (the receipt's `values` is `withheld`), `steps` and a failed drive's cost (`drive_failure_costs[].cost`) show as its shape, a string such as `‹string, 12 characters›`, only the text that can carry a run's data or a person's name (who drove or answered a step, the account, a model's name, a remembered key's text, a price's load error, and a code source's path, `use:` text and Realm version) and a word that is not one of Realm's own; their numbers, times and other words stay. Realm 0.50.0 also sent their numbers and true/false as shapes, such as `‹number›`, and the schema still allows it. A failure's `code_source` shows the same way as an attempt's. A gate's per-choice messages (`pending_gate.resolution_messages`) arrive then as one sentence, `withheld (declared values could not be read)`, `withheld (declared values changed)` or `withheld (this key only watches runs)`, in place of the map. Under a key that only watches runs, the run's parameters, a gate's preview and a refusal's `data` arrive as one shape, such as `‹object, 3 keys›`; the schema allows these too.",
   'A program that reads the reply must accept a word it does not know in any list, and a key it does not know in any object. For a word it does not know, it acts as for the most cautious word of that list:',
   'Where the reply types a field as a plain string, the file says so; the rule still applies to the word it carries.',
   "`docs/reference/mcp/run-state.added-after.json` says the release each field and each word arrived after: `\"0.50.0\"` marks what was there when the file was first published. A path in it is dotted keys, with `[]` for a list's entries and `.*` for a map's values (`steps.*.attempts[].status`), and `described_loosely` names the fields the schema does not yet describe in full (none today). It is a file of its own because a validator in strict mode, Ajv's default, refuses a keyword it does not know, so a release marker inside the schema would stop such a client from using it.",
@@ -1649,12 +1649,12 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
       //     out, or a key is required that a variant leaves out or that admits undefined; (b) prints
       //     each differing path with the type's side first.
       expect({ wordsDiffer, objectsDiffer }).toEqual({ wordsDiffer: [], objectsDiffer: [] });
-      // #828 unit 3a-ii: +12 word paths (six words of `code_source` in its two places) and +6
-      // objects (`code_source`, its `source` and `source.from`, in each place).
+      // Watcher W2: the receipt's `values_cause`. #828 unit 3a-ii: +12 word paths (six words of
+      // `code_source` in its two places) and +6 objects (`code_source`, its `source` and
+      // `source.from`, in each place).
       expect({ wordPaths: decl.words.size, objects: decl.objects.size }).toEqual({
-        // Watcher W2: the receipt's `values_cause`.
-        wordPaths: 126,
-        objects: 126,
+        wordPaths: 138,
+        objects: 132,
       });
     },
     BUDGET,
@@ -1854,9 +1854,11 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
         // string) and the strings.
         // Watcher W2: the step view and a failed drive's cost are classed field by field (their
         // numbers and true/false are facts now), and the watch's one shape meets `params` and the
-        // preview.
-        met: { value: 12, bounded: 29, choose: 20, question: 2 },
-        shapedLeaves: { numberOrBoolean: 0, string: 60 },
+        // preview. #828 unit 3a-ii, correction 1: `code_source`'s one table, in its two places, adds
+        // three bounded rows (`from.declared`, `from.use`, `realm_version`) and six word rows
+        // (`ownWordsRow`) in each place, each a string; `replaces_built_in` is a fact.
+        met: { value: 12, bounded: 35, choose: 32, question: 2 },
+        shapedLeaves: { numberOrBoolean: 0, string: 78 },
         questions: ['pending_gate.resolution_messages', 'pending_gate.resolved_message'],
         watchShapes: ['params', 'pending_gate.preview'],
       },
