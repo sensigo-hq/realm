@@ -13,12 +13,14 @@
 // on write) fails conformance here, before it ever ships. A store that declares NOTHING gets one
 // case of this law: the identity entry a run is created with (`extension_identity`) must not come
 // back, since the store does not list that field (J-5) — see `runStoreFidelityContract`'s own doc.
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { crossCopyNote } from './cross-copy-note.js';
 import { storeReleaseLineLaw } from './store-release-line-law.js';
 import {
   WorkflowError,
   SCAN_MAX_PAGE_SIZE,
+  memoryRowsOf,
   readAttributed,
   type Attributed,
   type ClaimRecord,
@@ -28,6 +30,7 @@ import {
   type DriveFailureRecord,
   type ListedRecord,
   type ListedSnapshot,
+  type MemoryRow,
   type ModelAttempt,
   type PurgedItem,
   type RunStore,
@@ -38,6 +41,7 @@ import {
   type CacheReference,
   type ScanFilter,
   type ScanOptions,
+  type SettlementDelta,
   type UsageRecord,
   type WorkflowDefinition,
 } from '@sensigo/realm';
@@ -111,6 +115,9 @@ import {
  * field for field, from `get` and from a listing, and an `update` that keeps them unchanged is
  * accepted; an entry written without it reads back without it (its listing case is skipped for a
  * store with no `scanListed`).
+ * Gap 3, unit 2c, adds three laws for a store that keeps memory (`RunStore.memory`):
+ * `MEMORY_ROW_PER_STAMP`, `MEMORY_OUTLIVES_PURGE` and `MEMORY_IMPORT_SKIPS_EXPIRED`. Their cases are
+ * skipped for a store with no `memory`.
  */
 export const RUN_STORE_FIDELITY_LAWS = [
   'FIDELITY_HONESTY',
@@ -141,6 +148,9 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'CLAIM_HOLDER_KEEPS_KEY_SOURCE',
   'EVIDENCE_KEEPS_REMEMBERED',
   'EVIDENCE_KEEPS_CODE_SOURCE',
+  'MEMORY_ROW_PER_STAMP',
+  'MEMORY_OUTLIVES_PURGE',
+  'MEMORY_IMPORT_SKIPS_EXPIRED',
 ] as const;
 
 export type RunStoreFidelityLaw = (typeof RUN_STORE_FIDELITY_LAWS)[number];
@@ -169,6 +179,12 @@ export interface RunStoreFidelityContractAdapter {
    * a run, whose purge laws' cases are then skipped. The contract ends the run before it calls it.
    */
   purge?: (runId: string) => Promise<void>;
+  /**
+   * Writes one whole run as the store's import does, given the importer's reading `now` (gap 3, unit
+   * 2c), for `MEMORY_IMPORT_SKIPS_EXPIRED`. Leave it out for a store that does not import runs: that
+   * law's cases are then registered as skipped.
+   */
+  save?: (record: RunRecord, now?: Date) => Promise<unknown>;
   /**
    * A workflow definition carrying exactly one step, named `stepName`, that is immediately
    * eligible on a freshly-created run (no unmet `depends_on`) — used by CLAIM_SINGLE_OWNER to
@@ -1046,6 +1062,216 @@ async function purgedRun(adapter: RunStoreFidelityContractAdapter, what: string)
   await endRun(adapter.store, run);
   await adapter.purge!(run.id);
   return { tag, runId: run.id };
+}
+
+/** A day: a remembered entry's keep time is a whole number of them, 1 to 3,650 (core's rule). */
+const MEMORY_DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What the memory laws require of `rowsOfRun`, in each failure message after `<LAW>: run <id>`. */
+const MEMORY_ROW_RULE =
+  "rowsOfRun must return the one row core's memoryRowsOf derives for each remembered entry";
+const MEMORY_PURGE_RULE =
+  "after the run's purge, rowsOfRun must still return the one row core's memoryRowsOf derives for each remembered entry";
+const MEMORY_IMPORT_NOW_RULE =
+  "after an import given now, rowsOfRun must return no row for an entry whose keep time had ended by then, and the one row core's memoryRowsOf derives for each other remembered entry";
+const MEMORY_IMPORT_RULE =
+  "after an import without now, rowsOfRun must return the one row core's memoryRowsOf derives for each remembered entry";
+
+/**
+ * A memory law's case (gap 3, unit 2c). The memory check comes first: a store whose `memory` is
+ * undefined or `null` gets the case skipped, by name, whatever else it supports. Only a store with
+ * `memory` meets the purge law's skip (no run deleted, {@link purgeCase}) or the import law's (no
+ * `save` in the adapter).
+ */
+function memoryCase(
+  adapter: RunStoreFidelityContractAdapter,
+  law: RunStoreFidelityLaw,
+  name: string,
+  run: () => Promise<void>,
+): RunStoreFidelityContractCase {
+  const skipped = (why: string): RunStoreFidelityContractCase => ({
+    law,
+    name: `SKIPPED — ${why}: ${name}`,
+    skipped: true,
+    run: async () => {
+      // Intentional no-op — see the case name for why.
+    },
+  });
+  if (adapter.store.memory === undefined || adapter.store.memory === null) {
+    return skipped('store keeps no memory (memory is null or absent)');
+  }
+  if (law === 'MEMORY_OUTLIVES_PURGE') return purgeCase(adapter, law, name, run);
+  if (law === 'MEMORY_IMPORT_SKIPS_EXPIRED' && adapter.save === undefined) {
+    return skipped('the adapter gives no save');
+  }
+  return { law, name, run };
+}
+
+/**
+ * A remembered entry's times on the store's own clock: written at its reading, kept `days` whole
+ * days. So a store that judges a stamp's expiry by its own clock at the write still owes its row.
+ */
+function memoryEntryTimes(
+  store: RunStore,
+  days: number,
+): { started_at: string; completed_at: string; expires_at: string } {
+  const at = store.clock.now();
+  return {
+    started_at: at.toISOString(),
+    completed_at: at.toISOString(),
+    expires_at: new Date(at.getTime() + days * MEMORY_DAY_MS).toISOString(),
+  };
+}
+
+/** One evidence entry of a memory law, at `times`, with `fields` (a stamp, a kind, a supplier). */
+function memoryEntry(
+  step: string,
+  times: { started_at: string; completed_at: string },
+  fields: Partial<EvidenceSnapshot> = {},
+): EvidenceSnapshot {
+  return {
+    step_id: step,
+    started_at: times.started_at,
+    completed_at: times.completed_at,
+    duration_ms: 0,
+    input_summary: {},
+    output_summary: { offer: 'tck' },
+    status: 'success',
+    evidence_hash: 'tck-memory',
+    ...fields,
+  };
+}
+
+/** A fresh unkeyed run of a workflow of its own, for one memory case. */
+async function memoryRun(adapter: RunStoreFidelityContractAdapter, what: string) {
+  const { record } = await adapter.store.create({
+    workflowId: mintTag(`memory-${what}`),
+    workflowVersion: 1,
+    params: {},
+  });
+  return record;
+}
+
+/**
+ * The rows a write must add, by core's own rule (`memoryRowsOf`; the kit keeps no copy of it): from
+ * the run's whole evidence after the write, as the case wrote it, from `fromSeq`, the count stored
+ * before the write. No forget marker or horizon exists before gap 3's unit 6. It first checks the
+ * case's own entries: each remembered entry from `fromSeq` gives one row, except those in `expired`,
+ * which core skips as `expired`, so a fixture core would refuse fails the case and never passes it
+ * with no rows to compare.
+ */
+function memoryRowsWanted(
+  law: RunStoreFidelityLaw,
+  run: RunRecord,
+  evidence: readonly EvidenceSnapshot[],
+  fromSeq: number,
+  options: { now?: Date; expired?: number[] } = {},
+): MemoryRow[] {
+  const { rows, skipped } = memoryRowsOf({
+    workflowId: run.workflow_id,
+    workflowVersion: run.workflow_version,
+    runId: run.id,
+    evidence,
+    fromSeq,
+    forgotten: [],
+    horizons: [],
+    ...(options.now !== undefined ? { now: options.now } : {}),
+  });
+  const expired = options.expired ?? [];
+  const remembered = evidence.flatMap((entry, seq) =>
+    seq >= fromSeq && entry.remembered !== undefined && !('not_remembered' in entry.remembered)
+      ? [seq]
+      : [],
+  );
+  const want = {
+    rows: remembered.filter((seq) => !expired.includes(seq)),
+    skipped: expired.map((seq) => ({ seq, reason: 'expired' })),
+  };
+  if (!isDeepStrictEqual({ rows: rows.map((row) => row.seq), skipped }, want)) {
+    throw new Error(
+      `${law}: run ${run.id}: the case's own entries must give one row from core's memoryRowsOf for each remembered entry from entry ${fromSeq}${expired.length > 0 ? `, but none for the entries it expired (${expired.join(', ')})` : ''}; core derives rows for entries ${JSON.stringify(rows.map((row) => row.seq))} and skips ${JSON.stringify(skipped)}`,
+    );
+  }
+  return rows;
+}
+
+/** A row's `seq`, or `undefined` when it has none. */
+function seqOfRow(row: unknown): number | undefined {
+  const seq: unknown =
+    typeof row === 'object' && row !== null ? (row as { seq?: unknown }).seq : undefined;
+  return typeof seq === 'number' ? seq : undefined;
+}
+
+/**
+ * Reads `runId`'s rows through the store's `memory` and throws, in `law`'s words, unless they are
+ * `want`, compared as the family compares (`isDeepStrictEqual`: a store's key order does not count).
+ * The message names the run, the first entry whose rows differ, the rows read back for it and the
+ * rows core derives for it.
+ */
+async function assertMemoryRows(
+  adapter: RunStoreFidelityContractAdapter,
+  law: RunStoreFidelityLaw,
+  runId: string,
+  want: readonly MemoryRow[],
+  rule: string,
+): Promise<void> {
+  const got: unknown = await adapter.store.memory!.rowsOfRun(runId);
+  if (!Array.isArray(got)) {
+    throw new Error(
+      `${law}: run ${runId}: ${rule}; it returned ${got === undefined ? 'undefined' : JSON.stringify(got)}, not a list`,
+    );
+  }
+  if (isDeepStrictEqual(got, want)) return;
+  const seqs = [...new Set([...want.map((row) => row.seq), ...got.map(seqOfRow)])].sort(
+    (a, b) => (a ?? Infinity) - (b ?? Infinity),
+  );
+  for (const seq of seqs) {
+    const gotAt = got.filter((row) => seqOfRow(row) === seq);
+    const wantAt = want.filter((row) => row.seq === seq);
+    if (!isDeepStrictEqual(gotAt, wantAt)) {
+      throw new Error(
+        `${law}: run ${runId}, entry ${seq ?? '(no seq)'}: ${rule}; it returned ${JSON.stringify(gotAt)}, core derives ${JSON.stringify(wantAt)}`,
+      );
+    }
+  }
+  throw new Error(
+    `${law}: run ${runId}: rowsOfRun must return the run's rows in seq order; it returned entries ${JSON.stringify(got.map(seqOfRow))}, core derives ${JSON.stringify(want.map((row) => row.seq))}`,
+  );
+}
+
+/**
+ * The import law's run and its reading `now`, one reading of the store's own clock taken after the
+ * run is created: two remembered entries, both written 30 whole days before `now`, the first kept 30
+ * days (its keep time ends exactly at `now`) and the second 31, under a new id, made from an unkeyed
+ * run of a workflow of its own (a live record whose key another live run holds is refused at import).
+ * Dated from the store's clock, so a store whose import fills a missing `now` from that clock fails
+ * the case without `now`, whatever its clock reads.
+ */
+async function memoryImportRecord(
+  adapter: RunStoreFidelityContractAdapter,
+  what: string,
+): Promise<{ record: RunRecord; now: Date }> {
+  const run = await memoryRun(adapter, what);
+  const now = adapter.store.clock.now();
+  const writtenMs = now.getTime() - 30 * MEMORY_DAY_MS;
+  const written = new Date(writtenMs).toISOString();
+  const times = { started_at: written, completed_at: written };
+  const item = (customer: string, keptDays: number) => ({
+    as: 'offers',
+    key: { customer_email: customer },
+    expires_at: new Date(writtenMs + keptDays * MEMORY_DAY_MS).toISOString(),
+  });
+  return {
+    record: {
+      ...run,
+      id: randomUUID(),
+      evidence: [
+        memoryEntry(adapter.stepName, times, { remembered: item('ended@example.test', 30) }),
+        memoryEntry(adapter.stepName, times, { remembered: item('kept@example.test', 31) }),
+      ],
+    },
+    now,
+  };
 }
 
 /** The four branches of `CREATE_REPORTS_CREATED`, as each failure message names its own. */
@@ -2958,6 +3184,225 @@ export function runStoreFidelityContract(
         adapter.store.get('store-release-line-true-missing-run'),
       ),
   });
+
+  // Gap 3, unit 2c — the memory laws, for a store that keeps memory (`RunStore.memory`); every case
+  // is skipped for a store with none (`memoryCase`). The rows a store must hold are core's
+  // `memoryRowsOf`'s, from the entries as the case wrote them, never from what the store reads back.
+  const offer = (customer: string, expiresAt: string, extra: { choice?: string } = {}) => ({
+    as: 'offers',
+    key: { customer_email: customer },
+    expires_at: expiresAt,
+    ...extra,
+  });
+  const ROW = 'MEMORY_ROW_PER_STAMP';
+  cases.push(
+    memoryCase(
+      adapter,
+      ROW,
+      'a run written by update gets one row per remembered entry, the row core derives, in seq order, and none for an entry with a not-remembered stamp or none',
+      async () => {
+        const run = await memoryRun(adapter, 'update');
+        const times = memoryEntryTimes(adapter.store, 30);
+        const evidence = [
+          memoryEntry(adapter.stepName, times, {
+            remembered: {
+              ...offer('a@example.test', times.expires_at),
+              key: { customer_email: 'a@example.test', order: '42' },
+              value: { rung: 2, note: { lines: ['x', 'y'] } },
+            },
+          }),
+          memoryEntry(adapter.stepName, times, {
+            remembered: { as: 'offers', not_remembered: 'key_absent', key_name: 'customer_email' },
+          }),
+          memoryEntry(adapter.stepName, times),
+          memoryEntry(adapter.stepName, times, {
+            output_summary: { rung: 3 },
+            remembered: offer('b@example.test', times.expires_at),
+          }),
+        ];
+        const want = memoryRowsWanted(ROW, run, evidence, 0);
+        await adapter.store.update({ ...run, evidence });
+        await assertMemoryRows(adapter, ROW, run.id, want, MEMORY_ROW_RULE);
+      },
+    ),
+    memoryCase(
+      adapter,
+      ROW,
+      'rowsOfRun gives [] for a run with no remembered entry and for a run id the store never held',
+      async () => {
+        const run = await memoryRun(adapter, 'none');
+        const times = memoryEntryTimes(adapter.store, 30);
+        const evidence = [
+          memoryEntry(adapter.stepName, times, {
+            remembered: { as: 'offers', not_remembered: 'key_absent', key_name: 'customer_email' },
+          }),
+          memoryEntry(adapter.stepName, times),
+        ];
+        const want = memoryRowsWanted(ROW, run, evidence, 0);
+        await adapter.store.update({ ...run, evidence });
+        await assertMemoryRows(adapter, ROW, run.id, want, MEMORY_ROW_RULE);
+        await assertMemoryRows(adapter, ROW, mintTag('memory-never-held'), [], MEMORY_ROW_RULE);
+      },
+    ),
+    memoryCase(
+      adapter,
+      ROW,
+      "a gate answer's row, written after the entry its question opened on, names that entry's supplier",
+      async () => {
+        const run = await memoryRun(adapter, 'gated');
+        const times = memoryEntryTimes(adapter.store, 30);
+        const supplier = 'agent';
+        const opened = [memoryEntry(adapter.stepName, times, { supplied_by: supplier })];
+        const before = memoryRowsWanted(ROW, run, opened, 0);
+        const { record: written } = await adapter.store.update({ ...run, evidence: opened });
+        const answered = [
+          ...opened,
+          memoryEntry(adapter.stepName, times, {
+            kind: 'gate_response',
+            output_summary: { choice: 'approve' },
+            remembered: offer('c@example.test', times.expires_at, { choice: 'approve' }),
+          }),
+        ];
+        const added = memoryRowsWanted(ROW, run, answered, opened.length);
+        // The oracle's row for the answer must carry the supplier this case wrote on the entry the
+        // question opened on, compared with that written value (core's own test pins the rule).
+        // Should core's rule change, the case fails here and never silently stops catching a
+        // store that loses the supplier.
+        const answer = added[0];
+        if (answer?.supplied_by !== supplier) {
+          throw new Error(
+            `${ROW}: run ${run.id}, entry ${opened.length}: core's memoryRowsOf must give the gate answer's row the supplier the case wrote on the entry its question opened on ('${supplier}'), so the case can catch a store that loses it; core gives ${answer?.supplied_by === undefined ? 'none' : JSON.stringify(answer.supplied_by)}`,
+          );
+        }
+        await adapter.store.update({ ...written, evidence: answered });
+        await assertMemoryRows(adapter, ROW, run.id, [...before, ...added], MEMORY_ROW_RULE);
+      },
+    ),
+    memoryCase(
+      adapter,
+      ROW,
+      "a second write of the same run adds only its new entry's row, and the earlier rows read back unchanged",
+      async () => {
+        const run = await memoryRun(adapter, 'second-write');
+        const times = memoryEntryTimes(adapter.store, 30);
+        const first = [
+          memoryEntry(adapter.stepName, times, {
+            remembered: { ...offer('d@example.test', times.expires_at), value: { rung: 1 } },
+          }),
+        ];
+        const earlier = memoryRowsWanted(ROW, run, first, 0);
+        const { record: written } = await adapter.store.update({ ...run, evidence: first });
+        await assertMemoryRows(adapter, ROW, run.id, earlier, MEMORY_ROW_RULE);
+        // The new entry remembers the same memory and key with a new value: core gives each entry
+        // its own row, so a store that keeps one row per memory and key fails here.
+        const second = [
+          ...first,
+          memoryEntry(adapter.stepName, times, {
+            remembered: { ...offer('d@example.test', times.expires_at), value: { rung: 2 } },
+          }),
+        ];
+        const added = memoryRowsWanted(ROW, run, second, first.length);
+        await adapter.store.update({ ...written, evidence: second });
+        await assertMemoryRows(adapter, ROW, run.id, [...earlier, ...added], MEMORY_ROW_RULE);
+      },
+    ),
+    memoryCase(
+      adapter,
+      ROW,
+      "a step claimed and settled through settleStep gets its remembered entry's row, after the rows the run already held",
+      async () => {
+        const run = await memoryRun(adapter, 'settle');
+        const times = memoryEntryTimes(adapter.store, 30);
+        const stored = [
+          memoryEntry('tck-earlier', times, {
+            remembered: offer('f@example.test', times.expires_at),
+          }),
+        ];
+        const earlier = memoryRowsWanted(ROW, run, stored, 0);
+        await adapter.store.update({ ...run, evidence: stored });
+        const { record: claimed } = await adapter.store.claimStep(
+          run.id,
+          adapter.stepName,
+          adapter.definition,
+        );
+        const token = claimed.claims?.[adapter.stepName]?.token;
+        const settled = memoryEntry(adapter.stepName, times, {
+          remembered: offer('g@example.test', times.expires_at),
+        });
+        const delta: SettlementDelta = {
+          kind: 'settle_step',
+          step: adapter.stepName,
+          outcome: 'complete',
+          ...(token !== undefined ? { claimToken: token } : {}),
+          evidence: [settled],
+        };
+        const result = await adapter.store.settleStep(run.id, delta, adapter.definition);
+        if (!result.applied) {
+          throw new Error(
+            `${ROW}: run ${run.id}: the settle of step '${adapter.stepName}' must apply, so that it writes its entry; it was refused (${result.reason})`,
+          );
+        }
+        const added = memoryRowsWanted(ROW, run, [...stored, settled], stored.length);
+        await assertMemoryRows(adapter, ROW, run.id, [...earlier, ...added], MEMORY_ROW_RULE);
+      },
+    ),
+    memoryCase(
+      adapter,
+      'MEMORY_OUTLIVES_PURGE',
+      "an ended run's memory rows still read back after the adapter's purge deleted the run",
+      async () => {
+        const run = await memoryRun(adapter, 'purge');
+        const times = memoryEntryTimes(adapter.store, 30);
+        const evidence = [
+          memoryEntry('tck-step', times, { remembered: offer('h@example.test', times.expires_at) }),
+        ];
+        const want = memoryRowsWanted('MEMORY_OUTLIVES_PURGE', run, evidence, 0);
+        const { record: written } = await adapter.store.update({ ...run, evidence });
+        await endRun(adapter.store, written);
+        await adapter.purge!(run.id);
+        await assertMemoryRows(adapter, 'MEMORY_OUTLIVES_PURGE', run.id, want, MEMORY_PURGE_RULE);
+      },
+    ),
+    memoryCase(
+      adapter,
+      'MEMORY_IMPORT_SKIPS_EXPIRED',
+      'an import given now writes no row for an entry whose keep time had ended by then, and one for the entry kept after it',
+      async () => {
+        const { record, now } = await memoryImportRecord(adapter, 'import-now');
+        const want = memoryRowsWanted('MEMORY_IMPORT_SKIPS_EXPIRED', record, record.evidence, 0, {
+          now,
+          expired: [0],
+        });
+        await adapter.save!(record, now);
+        await assertMemoryRows(
+          adapter,
+          'MEMORY_IMPORT_SKIPS_EXPIRED',
+          record.id,
+          want,
+          MEMORY_IMPORT_NOW_RULE,
+        );
+      },
+    ),
+    memoryCase(
+      adapter,
+      'MEMORY_IMPORT_SKIPS_EXPIRED',
+      'an import without now writes a row for every remembered entry',
+      async () => {
+        // The same dates as the case given now: an import that fills the missing now from the
+        // store's clock skips the first entry here.
+        const { record } = await memoryImportRecord(adapter, 'import');
+        const want = memoryRowsWanted('MEMORY_IMPORT_SKIPS_EXPIRED', record, record.evidence, 0);
+        await adapter.save!(record);
+        await assertMemoryRows(
+          adapter,
+          'MEMORY_IMPORT_SKIPS_EXPIRED',
+          record.id,
+          want,
+          MEMORY_IMPORT_RULE,
+        );
+      },
+    ),
+  );
 
   return cases;
 }

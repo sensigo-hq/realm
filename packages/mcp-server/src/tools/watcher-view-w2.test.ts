@@ -896,9 +896,12 @@ describe('check 10 — the words, where each is shown', () => {
       'and says `values: withheld` (and why, in `values_cause`) and `question: withheld`.',
     ],
     [
+      // #828 unit 3a-ii, correction 1 (its Words 1): the sentence adds a code source's three texts,
+      // and a failure's `code_source` is shown as an attempt's; both executed by its check 1
+      // (tools/run-state-code-source-withheld-828.test.ts).
       'Words 7',
       'docs/reference/mcp/run-state-and-health.md',
-      "When Realm withholds values (the receipt's `values` is `withheld`), `steps` and a failed drive's cost (`drive_failure_costs[].cost`) show as its shape, a string such as `‹string, 12 characters›`, only the text that can carry a run's data or a person's name (who drove or answered a step, the account, a model's name, a remembered key's text, a price's load error) and a word that is not one of Realm's own; their numbers, times and other words stay. Realm 0.50.0 also sent their numbers and true/false as shapes, such as `‹number›`, and the schema still allows it. A gate's per-choice messages (`pending_gate.resolution_messages`) arrive then as one sentence, `withheld (declared values could not be read)`, `withheld (declared values changed)` or `withheld (this key only watches runs)`, in place of the map. Under a key that only watches runs, the run's parameters, a gate's preview and a refusal's `data` arrive as one shape, such as `‹object, 3 keys›`; the schema allows these too.",
+      "When Realm withholds values (the receipt's `values` is `withheld`), `steps` and a failed drive's cost (`drive_failure_costs[].cost`) show as its shape, a string such as `‹string, 12 characters›`, only the text that can carry a run's data or a person's name (who drove or answered a step, the account, a model's name, a remembered key's text, a price's load error, and a code source's path, `use:` text and Realm version) and a word that is not one of Realm's own; their numbers, times and other words stay. Realm 0.50.0 also sent their numbers and true/false as shapes, such as `‹number›`, and the schema still allows it. A failure's `code_source` shows the same way as an attempt's. A gate's per-choice messages (`pending_gate.resolution_messages`) arrive then as one sentence, `withheld (declared values could not be read)`, `withheld (declared values changed)` or `withheld (this key only watches runs)`, in place of the map. Under a key that only watches runs, the run's parameters, a gate's preview and a refusal's `data` arrive as one shape, such as `‹object, 3 keys›`; the schema allows these too.",
     ],
     [
       'Words 8',

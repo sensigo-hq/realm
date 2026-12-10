@@ -22,6 +22,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { escapeShownString } from '@sensigo/realm';
+import { READING_TOOLS } from '@sensigo/realm-mcp';
 import { writerCtx } from '../output/writer.js';
 import { typedWord } from './callback/master-key-words.js';
 
@@ -35,9 +36,13 @@ export function serveKeysPath(home: string): string {
 
 /**
  * A key's limits (unit 2), a closed set: `read_only` (the reading tools only) or `tools` (only these
- * tools), and `workflows` (only these workflows and their runs). At least one member.
+ * tools), and `workflows` (only these workflows and their runs). At least one member. Watcher W3:
+ * `watch` (the key only watches runs: the reading tools only, each run's shape and none of its data);
+ * never beside `read_only`, and beside it `tools` names reading tools only, as the library's own
+ * `limits` check refuses at build.
  */
 export interface ServeKeyLimits {
+  readonly watch?: true;
   readonly read_only?: true;
   readonly tools?: readonly string[];
   readonly workflows?: readonly string[];
@@ -90,7 +95,7 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const ENTRY_FIELDS = ['created_at', 'expires_at', 'name', 'sha256'];
-const LIMITS_FIELDS = ['read_only', 'tools', 'workflows'];
+const LIMITS_FIELDS = ['watch', 'read_only', 'tools', 'workflows'];
 
 /** Whether `name` passes the key-name rule. */
 export function isKeyName(name: string): boolean {
@@ -138,10 +143,18 @@ function limitsOf(value: unknown): ServeKeyLimits | undefined {
   if (!isObject(value)) return undefined;
   const fields = Object.keys(value);
   if (fields.length === 0 || fields.some((f) => !LIMITS_FIELDS.includes(f))) return undefined;
-  const { read_only, tools, workflows } = value;
+  const { watch, read_only, tools, workflows } = value;
   if (read_only !== undefined && (read_only !== true || tools !== undefined)) return undefined;
+  // Watcher W3: what `assertLimitsOption` refuses beside `watch`, so a valid file never makes the
+  // per-request server build throw (a 500 to the caller).
+  if (watch !== undefined && (watch !== true || read_only !== undefined)) return undefined;
   const toolList =
-    tools === undefined ? undefined : listOf(tools, (t) => SERVE_KEY_TOOLS.includes(t));
+    tools === undefined
+      ? undefined
+      : listOf(
+          tools,
+          (t) => SERVE_KEY_TOOLS.includes(t) && (watch === undefined || READING_TOOLS.includes(t)),
+        );
   const workflowList = workflows === undefined ? undefined : listOf(workflows, () => true);
   if (
     (tools !== undefined && toolList === undefined) ||
@@ -149,7 +162,9 @@ function limitsOf(value: unknown): ServeKeyLimits | undefined {
   ) {
     return undefined;
   }
+  // The members in `key add`'s order, so a re-written entry keeps its bytes.
   return {
+    ...(watch === true ? { watch: true as const } : {}),
     ...(read_only === true ? { read_only: true as const } : {}),
     ...(toolList !== undefined ? { tools: toolList } : {}),
     ...(workflowList !== undefined ? { workflows: workflowList } : {}),

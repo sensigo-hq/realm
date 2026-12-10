@@ -90,6 +90,14 @@ import {
   CACHE_REQUESTERS,
   EVIDENCE_STATUSES,
   NOT_REMEMBERED_REASONS,
+  CODE_SOURCE_ABSENT_CAUSES,
+  STEP_CODE_KINDS,
+  STEP_CODE_ABSENCES,
+  CODE_FROM_SOURCES,
+  PROJECT_SOURCE_VIAS,
+  CODE_FROM_ABSENCES,
+  type CodeSource,
+  type StepCodeSource,
 } from '@sensigo/realm';
 import { mcpHostOf } from './start-run.js';
 import type { McpDoor } from '../door.js';
@@ -626,6 +634,42 @@ export const STEP_REMEMBERED_TABLE = {
   key_name: 'fact',
 } as const satisfies Record<KeysOfUnion<RememberedView>, DisclosureClass>;
 
+/** #828 unit 3a-ii, correction 1: where the chosen code came from (`code_source.source.from`). How
+ *  it is known, how it was declared and why a hash is missing are Realm's words; the hashes are
+ *  64 lowercase hex (the reader admits nothing else). The declared text and a catalog's `use:` text
+ *  can carry a path with a person's name in it, so they are text. Not core's `CODE_FROM_TABLES`,
+ *  whose `declared` is a fact on the record views. */
+export const CODE_SOURCE_FROM_TABLE = {
+  source: ownWordsRow(CODE_FROM_SOURCES),
+  declared: 'bounded',
+  via: ownWordsRow(PROJECT_SOURCE_VIAS),
+  entry_hash: 'fact',
+  folder_tree_hash: 'fact',
+  absent: ownWordsRow(CODE_FROM_ABSENCES),
+  use: 'bounded',
+  code_text_sha256: 'fact',
+} as const satisfies Record<KeysOfUnion<CodeSource>, DisclosureClass>;
+
+/** #828 unit 3a-ii, correction 1: the code an attempt chose (`code_source.source`). Its kind and
+ *  why none was chosen are Realm's words; the handler's or adapter's name and the service are the
+ *  workflow's own names; `replaces_built_in` is only ever `true`. The Realm version is text. */
+export const STEP_CODE_SOURCE_TABLE = {
+  kind: ownWordsRow(STEP_CODE_KINDS),
+  name: 'fact',
+  service: 'fact',
+  from: { nested: CODE_SOURCE_FROM_TABLE },
+  realm_version: 'bounded',
+  replaces_built_in: 'fact',
+  absent: ownWordsRow(STEP_CODE_ABSENCES),
+} as const satisfies Record<KeysOfUnion<StepCodeSource>, DisclosureClass>;
+
+/** #828 unit 3a-ii, correction 1: one table for `code_source`, used by an attempt and by a failure,
+ *  so a path in it reads the same in both places. */
+export const CODE_SOURCE_VIEW_TABLE = {
+  source: { nested: STEP_CODE_SOURCE_TABLE },
+  absent_cause: ownWordsRow(CODE_SOURCE_ABSENT_CAUSES),
+} as const satisfies Record<KeysOfUnion<AttemptView['code_source']>, DisclosureClass>;
+
 /** Watcher W2: an attempt's `status` words — the record's, and the view's own fallback. */
 const ATTEMPT_STATUS_WORDS: readonly string[] = [...EVIDENCE_STATUSES, 'unknown'];
 
@@ -642,6 +686,7 @@ export const STEP_ATTEMPT_TABLE = {
   driven_by: { nested: STEP_DRIVER_TABLE },
   remembered: { nested: STEP_REMEMBERED_TABLE },
   remembered_absent: 'fact',
+  code_source: { nested: CODE_SOURCE_VIEW_TABLE },
 } as const satisfies Record<keyof AttemptView, DisclosureClass>;
 
 /** Watcher W2: one answer to a step's question. The account its channel reported is text. */
@@ -730,6 +775,9 @@ export const RUN_STATE_SUMMARY_TABLE = {
       message: 'bounded',
       unknown: 'fact',
       absent: 'fact',
+      // #828 unit 3a-ii: which code the failed attempt chose, classed by the attempt's own table
+      // (correction 1), so a path in it reads the same in both places.
+      code_source: { nested: CODE_SOURCE_VIEW_TABLE },
     } satisfies Record<keyof Merged<FailureView>, DisclosureClass>,
   },
   skipped_steps: 'fact',
@@ -1523,11 +1571,15 @@ export async function handleGetRunState(
   };
   let resumable: { steps: string[]; command: string } | undefined;
   let waitingOnAnswer: string[] = [];
+  // #828 unit 3a-ii (D1): the copy an ended run's or a waiting run's read already holds, for the
+  // views (`viewDefinition` below) — never a second read.
+  let readForViews: WorkflowDefinition | undefined;
   // F12: judged at this call's clock (a lease that has not passed holds the cleanup step).
   const cleanupPending = pendingCleanupWay(run, now);
   if (run.terminal_state) {
     nextActionsStatus = 'skipped_terminal';
     const ended = await readWorkflow();
+    readForViews = ended;
     // F2: offered only for an engine failure — a run an operator ended carries its ending as data
     // (`terminal_reason`, `sealed_by_arm`), never the undo.
     resumable = ended === undefined ? undefined : offeredResumeWay(run, ended);
@@ -1537,6 +1589,7 @@ export async function handleGetRunState(
     // token (only the reply that opened the question carries it). #729 PR-0 (T-21): answering reads
     // the definition, so the way is offered when the definition can be found.
     const held = await readWorkflow();
+    readForViews = held;
     waitingOnAnswer = held === undefined ? [] : waitingOnAnswerOf(held, run);
   } else {
     definition =
@@ -1674,7 +1727,10 @@ export async function handleGetRunState(
   // would be equivalent). Never called unless asked (`include_steps`) — a poll that does not ask
   // pays no extra registrar call, and a status-path failure already tried (`definitionError` set)
   // is not retried a second time — the view simply goes on without a definition.
-  let viewDefinition: WorkflowDefinition | undefined = definition;
+  // #828 unit 3a-ii (D1): the reply's one definition for its views is the copy it already read — the
+  // live branch's `definition`, else the ended or the waiting branch's read — so the failures read
+  // the same with `include_steps` and without it, and no call makes a read it did not make before.
+  let viewDefinition: WorkflowDefinition | undefined = definition ?? readForViews;
   if (
     asked &&
     viewDefinition === undefined &&
@@ -1753,7 +1809,12 @@ export async function handleGetRunState(
 
   // Gap 2, unit (iv-b1): the failure fields as shown — under `hidden`, each failure's words as their
   // shape, N the record's length (never the 500-character cut's); under `shown`, today's fields.
-  const failures = composeFailures(run, hideFailureText ? { message: failureTextShape } : {});
+  // #828 unit 3a-ii: each failure's `code_source`, read with the views' definition (core gates it to
+  // the run's own version).
+  const failures = composeFailures(run, {
+    ...(hideFailureText ? { message: failureTextShape } : {}),
+    ...(viewDefinition !== undefined ? { definition: viewDefinition } : {}),
+  });
   const shapedReason = hideFailureText ? terminalReasonHidingFailureText(run) : undefined;
   const shapedAbortMessage = hideFailureText ? abortMessageHidingFailureText(run) : undefined;
   const driveFailuresShown =

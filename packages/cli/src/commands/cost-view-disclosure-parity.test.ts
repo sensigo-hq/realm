@@ -486,6 +486,41 @@ beforeAll(async () => {
   } as unknown as RunRecord;
   REMEMBERED.out = await inspectRun('run_ctx1', makeStore(run), workflowStore);
 });
+/**
+ * #828 unit 3a-ii: context 1 with one code step's attempt — a project's handler, as its entry records
+ * it — and its `realm run inspect`, rendered once. No definition is registered, so the line comes from
+ * the entry's own `code_source`.
+ */
+const CODED = { out: '' };
+beforeAll(async () => {
+  const codeStep = {
+    step_id: 'code_step',
+    status: 'success' as const,
+    started_at: '2026-01-01T00:00:00.000Z',
+    completed_at: '2026-01-01T00:00:01.000Z',
+    duration_ms: 10,
+    input_summary: {},
+    output_summary: {},
+    evidence_hash: 'h-code',
+    diagnostics: { input_token_estimate: 1, precondition_trace: [] },
+    code_source: {
+      kind: 'handler',
+      name: 'make_doc',
+      from: {
+        source: 'project',
+        declared: './ext/mod.mjs',
+        via: 'manifest',
+        entry_hash: 'a'.repeat(64),
+        folder_tree_hash: 'b'.repeat(64),
+      },
+    },
+  };
+  const run = {
+    ...contextOneRun,
+    evidence: [...contextOneRun.evidence, codeStep],
+  } as unknown as RunRecord;
+  CODED.out = await inspectRun('run_ctx1', makeStore(run), workflowStore);
+});
 /** Gap 3, unit 1b-ii: the lines of `stepId`'s block in `out`, its heading to the next step's. */
 function stepBlock(out: string, stepId: string): string[] {
   const lines = out.split('\n');
@@ -703,6 +738,14 @@ const STEP_LINE_ATTEMPT_VIEW = {
     probe: () =>
       expect(stepBlock(REMEMBERED.out, 'corrupt_step')).toContain(
         '     Remembered: its record could not be read.',
+      ),
+  },
+  // #828 unit 3a-ii: which code the attempt chose — inspect's `Code:` line, from the same reader.
+  code_source: {
+    surface: 'rendered',
+    probe: () =>
+      expect(stepBlock(CODED.out, 'code_step')).toContain(
+        "     Code: the project's ./ext/mod.mjs (entry file sha256 aaaaaaaaaaaa)",
       ),
   },
 } satisfies Record<keyof AttemptView, DisclosureRoute>;

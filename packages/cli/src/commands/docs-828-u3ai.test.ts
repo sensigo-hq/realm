@@ -83,7 +83,7 @@ describe('#828 unit 3a-i — the words', () => {
     );
     claim(
       'CHANGELOG.md',
-      "`realm run export` and a library reply's `evidence` entries carry it; the MCP replies show it in a warning line in a later release (#828).",
+      "`realm run export` and a library reply's `evidence` entries carry it; `get_run_state` carries it, and the other MCP replies show it in a warning line in a later release (#828).",
     );
   });
 });
