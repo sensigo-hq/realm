@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { Command } from 'commander';
 import { findTrustRoot, shellWord } from '@sensigo/realm';
+import { VERSION as SCHEMA_VERSION } from '@sensigo/realm/internal';
 import { writerCtx } from '../output/writer.js';
+
+/** CP-3a-ii: the scaffold's first line, around core's VERSION (Windmill's `wmill init` form). */
+const SCHEMA_LINE_PREFIX =
+  '# yaml-language-server: $schema=https://raw.githubusercontent.com/sensigo-hq/realm/v';
+const SCHEMA_LINE_SUFFIX = '/docs/reference/workflow/workflow.schema.json';
 
 /** What `initWorkflow` did (#878). */
 export interface InitResult {
@@ -36,7 +42,11 @@ export async function initWorkflow(name: string, targetDir: string): Promise<Ini
   const root = findTrustRoot(targetDir);
   const ownProject = root === targetDir;
 
-  const workflowYaml = `# ${name} workflow
+  // CP-3a-ii: the first line names the schema of the installed `@sensigo/realm` (core's VERSION, the
+  // schema's own version, which `realm workflow schema` prints — the CLI depends on core at `*`), at
+  // that version's tag, for an editor that reads `yaml-language-server` lines. Written, never fetched.
+  const workflowYaml = `${SCHEMA_LINE_PREFIX}${SCHEMA_VERSION}${SCHEMA_LINE_SUFFIX}
+# ${name} workflow
 id: ${name}
 name: "${name}"
 version: 1

@@ -333,7 +333,7 @@ describe('CP-2 — get_run_state on the MCP wire', () => {
     expect(listed['anyOf']).toStrictEqual(file['anyOf']);
   });
 
-  it('2. of all twelve tools, only get_run_state lists an outputSchema', async () => {
+  it('2. of all thirteen tools, only get_run_state lists an outputSchema', async () => {
     // (a) red when the schema is registered envelope-wide; (b) prints each tool's name and whether
     //     it lists one.
     // `permitted` lists submit_human_response; present_question is registered beside it here (no one
@@ -352,6 +352,7 @@ describe('CP-2 — get_run_state on the MCP wire', () => {
       execute_step: false,
       get_run_state: true,
       get_workflow_protocol: false,
+      get_workflow_schema: false,
       list_workflows: false,
       present_question: false,
       start_run: false,

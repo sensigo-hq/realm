@@ -22,6 +22,9 @@ export * from './store/callback-keys.js';
 export * from './store/memory-store.js';
 // The name pattern of `remember:`'s names, which `memoryRowsOf` checks a stamp against again.
 export { NAME_PATTERN } from './workflow/remember-block.js';
+// CP-3a-ii: the JSON Schema of workflow.yaml, as an object and as the file's text, for `realm workflow
+// schema`, the scaffold's line and the MCP tool `get_workflow_schema`.
+export { workflowSchemaFile, workflowSchemaText } from './workflow/workflow-schema.js';
 // #729, the claim window, CW-1b: the facts a store's lease port found, and their one reader.
 export { leaseFactsOf, leaseFactOf, NO_LEASE_FACTS, LeaseFactsClass } from './store/lease-facts.js';
 export type { LeaseFacts, Unleased } from './store/lease-facts.js';

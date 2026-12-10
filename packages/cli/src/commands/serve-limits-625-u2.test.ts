@@ -52,6 +52,7 @@ const ARGS = (runId: string): Record<string, Json> => ({
   advance_run: { run_id: runId },
   submit_human_response: { run_id: runId, gate_id: 'gate-none', choice: 'approve' },
   get_run_state: { run_id: runId },
+  get_workflow_schema: {},
   abandon_run: { run_id: runId },
   create_workflow: { steps: [{ id: 's1', description: 'Do it.' }] },
   append_trace: { run_id: runId, step_id: 'work', entries: [] },
@@ -191,14 +192,19 @@ async function table(h: TempHome, port: number, bearer: string): Promise<Record<
 
 describe('check 1 (over HTTP) — each tool under a key with a tool limit', () => {
   it(
-    'a --read-only key is served the three reading tools and refused the other eight, each with the reading-tools sentence',
+    'a --read-only key is served the four reading tools and refused the other eight, each with the reading-tools sentence',
     async () => {
       const h = await homeWithWorkflow();
       const key = await addKey(h, 'dash', { readOnly: true });
       const port = await serveOn(h);
-      const reading = ['list_workflows', 'get_workflow_protocol', 'get_run_state'];
+      const reading = [
+        'list_workflows',
+        'get_workflow_protocol',
+        'get_run_state',
+        'get_workflow_schema',
+      ];
       const sentence = (tool: string) =>
-        `Key 'dash' may not call ${tool}: it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state). ${ASK}`;
+        `Key 'dash' may not call ${tool}: it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state, get_workflow_schema). ${ASK}`;
       // (1) red when the shared check is skipped in a tool (that row reads 'served'), when serve does
       //     not pass the key's limits, or when read_only is not mapped; (2) prints the whole table.
       expect(await table(h, port, key)).toStrictEqual(
@@ -211,7 +217,7 @@ describe('check 1 (over HTTP) — each tool under a key with a tool limit', () =
   );
 
   it(
-    'an --allow start_run,abandon_run key is served those two and refused the other nine, the reading tools among them',
+    'an --allow start_run,abandon_run key is served those two and refused the other ten, the reading tools among them',
     async () => {
       const h = await homeWithWorkflow();
       const key = await addKey(h, 'ci-runner', { allow: 'start_run, abandon_run' });

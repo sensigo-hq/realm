@@ -54,21 +54,22 @@ Set it here, or in the entry's `env` block as `REALM_MCP_GATE_ANSWERS`: a variab
 
 ## 2. Check what the assistant sees
 
-The assistant now has ten tools under `withheld` (the value step 1's example sets), and under the default `asked` in an app that shows no forms; eleven under `asked` in an app that shows forms, and under `permitted` (`advance_run` was added after version 0.46.0, which has ten). The table lists the eleven of `permitted`:
+The assistant now has eleven tools under `withheld` (the value step 1's example sets), and under the default `asked` in an app that shows no forms; twelve under `asked` in an app that shows forms, and under `permitted` (`advance_run` was added after version 0.46.0, which has ten). The table lists the twelve of `permitted`:
 
-| Tool                    | What it does                                                                                   |
-| ----------------------- | ---------------------------------------------------------------------------------------------- |
-| `list_workflows`        | Lists the registered workflows.                                                                |
-| `get_workflow_protocol` | Returns the briefing for one workflow: its steps, schemas and rules.                           |
-| `start_run`             | Starts a run.                                                                                  |
-| `start_run_batch`       | Starts several runs of one workflow at once.                                                   |
-| `execute_step`          | Submits the answer to an agent step. An automatic step is the engine's: `advance_run` runs it. |
-| `advance_run`           | Runs the guards and automatic steps a run owes (when named).                                   |
-| `submit_human_response` | Records a person's answer to a gate.                                                           |
-| `get_run_state`         | Returns where a run stands and what to do next.                                                |
-| `abandon_run`           | Ends a run that should not continue.                                                           |
-| `create_workflow`       | Lets the assistant define a small workflow of its own and start it.                            |
-| `append_trace`          | Lets the assistant record notes while it works on a step.                                      |
+| Tool                    | What it does                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_workflows`        | Lists the registered workflows.                                                                                                       |
+| `get_workflow_protocol` | Returns the briefing for one workflow: its steps, schemas and rules.                                                                  |
+| `get_workflow_schema`   | Returns the JSON Schema of `workflow.yaml` for this version of Realm, whole or one part, for an assistant that writes workflow files. |
+| `start_run`             | Starts a run.                                                                                                                         |
+| `start_run_batch`       | Starts several runs of one workflow at once.                                                                                          |
+| `execute_step`          | Submits the answer to an agent step. An automatic step is the engine's: `advance_run` runs it.                                        |
+| `advance_run`           | Runs the guards and automatic steps a run owes (when named).                                                                          |
+| `submit_human_response` | Records a person's answer to a gate.                                                                                                  |
+| `get_run_state`         | Returns where a run stands and what to do next.                                                                                       |
+| `abandon_run`           | Ends a run that should not continue.                                                                                                  |
+| `create_workflow`       | Lets the assistant define a small workflow of its own and start it.                                                                   |
+| `append_trace`          | Lets the assistant record notes while it works on a step.                                                                             |
 
 `submit_human_response` is listed under `permitted` only. Under the default `asked`, in an app that shows forms, `present_question` takes its place; in an app without forms, and under `withheld`, neither is listed (added after version 0.47.0; changed after version 0.49.0: before, the agent kept `submit_human_response` in an app without forms).
 
@@ -156,7 +157,7 @@ Three things to know:
 
 ## Other clients
 
-Codex keeps only the first and the last part of a long tool reply unless that tool's limit is raised: set `mcp_servers.<id>.tools.<tool>.output_token_limit` in its config (checked against Codex's source at 73bdd06f, 2026-10-27). The limit is set per tool as `output_token_limit`, in tokens; without it, Codex applies its own default, as little as 10,000 bytes. Realm keeps a reply at or under 40,000 characters when shortening its lists can make it fit (three tools shorten nothing yet — see [The reply](../reference/mcp/tools.md#the-reply)).
+Codex keeps only the first and the last part of a long tool reply unless that tool's limit is raised: set `mcp_servers.<id>.tools.<tool>.output_token_limit` in its config (checked against Codex's source at 73bdd06f, 2026-10-27). The limit is set per tool as `output_token_limit`, in tokens; without it, Codex applies its own default, as little as 10,000 bytes. Realm keeps a reply at or under 40,000 characters when shortening its lists can make it fit (four tools shorten nothing yet — see [The reply](../reference/mcp/tools.md#the-reply)).
 
 ## Workflows that use your own code or secrets
 

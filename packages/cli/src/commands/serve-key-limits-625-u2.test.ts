@@ -17,7 +17,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', '..', 'dist', 'index.js');
 const BUDGET = 120_000;
 const TOOLS_LINE =
-  'list_workflows, get_workflow_protocol, start_run, start_run_batch, execute_step, advance_run, submit_human_response, get_run_state, abandon_run, create_workflow, append_trace';
+  'list_workflows, get_workflow_protocol, start_run, start_run_batch, execute_step, advance_run, submit_human_response, get_run_state, get_workflow_schema, abandon_run, create_workflow, append_trace';
 
 let root: string;
 let home: string;

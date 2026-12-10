@@ -66,6 +66,7 @@ export const SERVE_KEY_TOOLS: readonly string[] = [
   'advance_run',
   'submit_human_response',
   'get_run_state',
+  'get_workflow_schema',
   'abandon_run',
   'create_workflow',
   'append_trace',

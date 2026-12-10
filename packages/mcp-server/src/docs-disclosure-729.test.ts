@@ -117,6 +117,9 @@ describe('#729 PR-3 — the MCP pages: `disclosure` on every JSON reply', () => 
       create_workflow: await call('create_workflow', {
         steps: [{ id: 'only', description: 'Only.' }],
       }),
+      // CP-3a-ii: the whole document (its reply opens with the overflow line) and one part.
+      get_workflow_schema: await call('get_workflow_schema', {}),
+      get_workflow_schema_part: await call('get_workflow_schema', { part: 'defs' }),
     };
     const refusal = await call('get_workflow_protocol', { workflow_id: 'no-such-workflow' });
     const receiptKeys = Object.keys(

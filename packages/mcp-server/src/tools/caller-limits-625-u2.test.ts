@@ -79,6 +79,7 @@ const ARGS = (runId: string): Record<string, Json> => ({
   advance_run: { run_id: runId },
   submit_human_response: { run_id: runId, gate_id: 'gate-none', choice: 'yes' },
   get_run_state: { run_id: runId },
+  get_workflow_schema: {},
   abandon_run: { run_id: runId },
   create_workflow: { steps: [{ id: 's1', description: 'Do it.' }] },
   append_trace: { run_id: runId, step_id: 'a', entries: [] },
@@ -162,15 +163,20 @@ afterAll(async () => {
 
 describe('check 1 (library level) — each tool under a tool limit', () => {
   it(
-    'a readOnly caller is served the three reading tools and refused the other eight, each with the reading-tools sentence',
+    'a readOnly caller is served the four reading tools and refused the other eight, each with the reading-tools sentence',
     async () => {
       const call = await connect({ limits: { caller: 'dash', readOnly: true } });
       const table: Record<string, unknown> = {};
       for (const tool of TOOLS)
         table[tool] = refusalOf(await call(tool, ARGS(await fresh(MINE))[tool]!));
-      const reading = ['list_workflows', 'get_workflow_protocol', 'get_run_state'];
+      const reading = [
+        'list_workflows',
+        'get_workflow_protocol',
+        'get_run_state',
+        'get_workflow_schema',
+      ];
       const sentence = (tool: string) =>
-        `Key 'dash' may not call ${tool}: it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state). ${ASK}`;
+        `Key 'dash' may not call ${tool}: it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state, get_workflow_schema). ${ASK}`;
       // (a) red when the shared check is skipped in a tool (that row reads 'served'), or when a reading
       //     tool is refused; (b) prints the whole table, one row per tool.
       expect(table).toStrictEqual(
@@ -183,7 +189,7 @@ describe('check 1 (library level) — each tool under a tool limit', () => {
   );
 
   it(
-    'a caller allowed two tools that do not read is served those two and refused the other nine, the reading tools among them',
+    'a caller allowed two tools that do not read is served those two and refused the other ten, the reading tools among them',
     async () => {
       const allowed = ['start_run', 'abandon_run'];
       const call = await connect({ limits: { caller: 'ci-runner', tools: allowed } });
@@ -377,7 +383,7 @@ describe('check 2 — each tool inside and outside a workflow limit', () => {
       }).toStrictEqual({
         byRun: refused(runSentence(outside)),
         byTool: refused(
-          `Key 'dash' may not call present_question: it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state). ${ASK}`,
+          `Key 'dash' may not call present_question: it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state, get_workflow_schema). ${ASK}`,
         ),
       });
     },
@@ -601,7 +607,7 @@ describe('check 5 — a malformed limits option is refused when the server is bu
   const words = (problem: string) =>
     `createRealmMcpServer: the limits option ${problem}. Refused when the server is built: a limit that is not understood could limit nothing. Fix the option.`;
   const tools =
-    'list_workflows, get_workflow_protocol, get_run_state, start_run, start_run_batch, execute_step, advance_run, append_trace, abandon_run, create_workflow, submit_human_response, present_question';
+    'list_workflows, get_workflow_protocol, get_run_state, get_workflow_schema, start_run, start_run_batch, execute_step, advance_run, append_trace, abandon_run, create_workflow, submit_human_response, present_question';
   const CELLS: Array<[string, unknown, string]> = [
     ['not an object', 'tenant-a', 'is not an object'],
     ['null', null, 'is not an object'],
@@ -672,12 +678,13 @@ describe('check 5 — a malformed limits option is refused when the server is bu
 });
 
 describe('check 8 — the reading tools', () => {
-  it('the exported list is exactly the three reading tools, in the annotations order', () => {
+  it('the exported list is exactly the four reading tools, in the annotations order', () => {
     // (a) red when a tool is added to the list (it would widen every read-only key); (b) prints it.
     expect(READING_TOOLS).toStrictEqual([
       'list_workflows',
       'get_workflow_protocol',
       'get_run_state',
+      'get_workflow_schema',
     ]);
   });
 });
