@@ -17,6 +17,7 @@ import {
   createDefaultRegistry,
   deriveRunPhase,
   openWithOwnAct,
+  replacedBuiltInLinesIn,
   type EngineReply,
   type RunStore,
   type TraceBufferStore,
@@ -531,11 +532,17 @@ export async function handleStartRun(
             ...shownUnmet(unmet.filter((requirement) => !blockedHere.has(requirement.step))),
             ...otherWarnings,
             capabilityBlock.context_hint,
+            // #828 unit 3b: a step the call ran in place of a built-in before the block, said here
+            // too — only these lines of the call's own warnings (the rest stay as they are: filed).
+            ...replacedBuiltInLinesIn(capabilityBlock.warnings, capabilityBlock.replaced_built_ins),
           ]
         : warnings,
     errors: [],
     ...(capabilityBlock?.chained_auto_steps !== undefined
       ? { chained_auto_steps: capabilityBlock.chained_auto_steps }
+      : {}),
+    ...(capabilityBlock?.replaced_built_ins !== undefined
+      ? { replaced_built_ins: capabilityBlock.replaced_built_ins }
       : {}),
     // issue #625 PR-2a (decisions C45, C57, C64): a run this call ran nothing on — created, or
     // matched by its key — says what comes next in its own hint, so a step that cannot run, and the
