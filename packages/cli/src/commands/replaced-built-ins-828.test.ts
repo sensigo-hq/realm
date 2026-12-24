@@ -6,7 +6,7 @@
 //
 // Every cell runs the BUILT `realm` on real runs: a project folder registered by `realm workflow
 // register`, its module replacing Realm's `check_quotes`, driven over stdio by `realm mcp
-// --extensions-module`, by `realm run advance` and by `realm drain`. Two cells run in this process
+// --extensions-module`, by `realm run advance` and by `realm run drain`. Two cells run in this process
 // what those commands run, because no command line reaches them in a test's time: the withheld-values
 // server (check 7: `realm mcp`'s own construction, with a disclosure provider that throws) and the
 // gate's expiry timer (check 6: the timer a waiting `realm workflow run` schedules, on the real store
@@ -655,8 +655,8 @@ describe(
       });
     });
 
-    // Check 6: `realm drain` and the timer — a cleanup step whose code is the replaced check_quotes.
-    describe('check 6: realm drain and the timer print the line', () => {
+    // Check 6: `realm run drain` and the timer — a cleanup step whose code is the replaced check_quotes.
+    describe('check 6: realm run drain and the timer print the line', () => {
       const FIN = yaml('u3b-fin', agent('work'), cleanup('fin'));
 
       /** A run of FIN that ended with its cleanup step left to run. */
@@ -677,7 +677,7 @@ describe(
         return run.id;
       }
 
-      it("realm drain <run> --force: the single run's drain", async () => {
+      it("realm run drain <run> --force: the single run's drain", async () => {
         const { dir, module } = project(FIN);
         const runId = await endedWithCleanupOwed();
         const drained = realm(
@@ -692,7 +692,7 @@ describe(
         }).toEqual({ code: 0, line: [`  ⚠ ${lineOf('fin', module)}`] });
       });
 
-      it('realm drain --all --force: the batch pass', async () => {
+      it('realm run drain --all --force: the batch pass', async () => {
         const { dir, module } = project(FIN);
         const runId = await endedWithCleanupOwed();
         const drained = realm(
@@ -706,7 +706,7 @@ describe(
         }).toEqual({ code: 0, line: [`  ⚠ ${runId}: ${lineOf('fin', module)}`] });
       });
 
-      it('realm drain --all --expired --force: the expired-question pass ends the run and runs its cleanup', async () => {
+      it('realm run drain --all --expired --force: the expired-question pass ends the run and runs its cleanup', async () => {
         const { dir, module } = project(
           yaml(
             'u3b-fin-expired',

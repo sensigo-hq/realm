@@ -55,7 +55,7 @@ describe('#828 unit 3b — the words', () => {
     // line) and check 3's `realm run advance` cell.
     claim(
       'CHANGELOG.md',
-      "- Every reply of `execute_step`, `start_run`, `advance_run`, `submit_human_response` and `present_question`, and the library's reply to the same calls (`EngineReply`), now says when a step's code replaced one of Realm's built-ins during the call: one `warnings` line per step and the new `replaced_built_ins` list. `drainFinalizers` returns the same list for the finalizers it ran, and `realm run advance`, `realm drain` and the question-expiry timer print the line. (#828)",
+      "- Every reply of `execute_step`, `start_run`, `advance_run`, `submit_human_response` and `present_question`, and the library's reply to the same calls (`EngineReply`), now says when a step's code replaced one of Realm's built-ins during the call: one `warnings` line per step and the new `replaced_built_ins` list. `drainFinalizers` returns the same list for the finalizers it ran, and `realm run advance`, `realm run drain` and the question-expiry timer print the line. (#828)",
     );
   });
 });
