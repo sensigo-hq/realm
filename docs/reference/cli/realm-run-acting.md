@@ -142,6 +142,8 @@ The refusals:
 
 When its output goes to a file or a pipe, `realm run respond` runs its work in a second process and keeps the first to mask what reaches the file or pipe, as `realm agent` does; `kill` on the first process stops both.
 
+When the answer's own call ran a step, a cleanup step included, with a project's or host's code in place of one of Realm's built-ins, `respond` prints `⚠ Step '<step>' was served by <code>.` with the lines of what the answer settled, on every ending: recorded, recorded late, a repeat, beaten by another answer, or refused (the lines then follow what the refusal says). Added after version 0.50.0.
+
 ## `advance`
 
 ```text
@@ -668,6 +670,8 @@ Finalizer 'release' has an active drain lease (expires 2026-10-01T23:02:59.535Z)
 ```
 
 When its output goes to a file or a pipe, `realm run drain` runs its work in a second process and keeps the first to mask what reaches the file or pipe, as `realm agent` does; `kill` on the first process stops both.
+
+A cleanup step that ran a project's or host's code in place of one of Realm's built-ins gets a line, `⚠ Step '<step>' was served by <code>.`, with the pass's other warnings (in a pass over many runs, after the run's ID). Added after version 0.50.0.
 
 ## `purge`
 

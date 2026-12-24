@@ -890,6 +890,9 @@ Clock · type · public
   }
 
 ClockReadClass · type · internal
+CodeComparison · type · internal
+CodeNotComparedReason · type · internal
+CodeRead · type · internal
 CodeSource · type · beta
   type CodeSource = {
       readonly source: 'built_in';
@@ -2392,6 +2395,17 @@ MemberKind · type · public
 
 MemoryForgetMarker · type · internal
 MemoryHorizon · type · internal
+MemoryKeyRequest · type · beta
+  interface MemoryKeyRequest {
+      readonly workflow_id: string;
+      readonly memory: string;
+      readonly key_hash: string;
+      readonly since: Date;
+      readonly now: Date;
+      readonly exclude_run_id: string;
+      readonly limit: number;
+  }
+
 MemoryRow · type · beta
   interface MemoryRow {
       readonly run_id: string;
@@ -2415,6 +2429,7 @@ MemoryRowsResult · type · internal
 MemoryStore · type · beta
   interface MemoryStore {
       rowsOfRun(runId: string): Promise<MemoryRow[]>;
+      rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
   }
 
 MockAdapter · both · internal
@@ -4908,6 +4923,7 @@ codeSourcePhrase · value · internal
 codeTextOf · value · internal
 collectManifestSecretRefs · value · internal
 compareCanonical · value · internal
+compareCodeSources · value · internal
 compareStrings · value · public
   function compareStrings(a: string, b: string, mode: 'exact' | 'prefix' | 'regex'): boolean;
 

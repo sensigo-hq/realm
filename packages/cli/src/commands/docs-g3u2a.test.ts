@@ -23,7 +23,7 @@ describe('gap 3 (2a), check 7 — the words', () => {
   it("core-library.md: the run store's memory member", () => {
     claim(
       'docs/reference/core-library.md',
-      "| `memory` | No | Without it, or `null`, the store keeps no memory. Otherwise its memory store, an object with `rowsOfRun(runId)`: the memory rows Realm derived from that run's `remembered` stamps, in entry order. Realm's SQLite store keeps one. Added after version 0.50.0. |",
+      "| `memory` | No | Without it, or `null`, the store keeps no memory. Otherwise its memory store, an object with `rowsOfRun(runId)`: the memory rows Realm derived from that run's `remembered` stamps, in entry order; and `rowsForKey(request)`: the rows of one workflow, memory and key hash whose `at` is at or after `since` and whose `expires_at` is after `now`, leaving out the run `exclude_run_id`, newest first (equal times by run id, then entry), at most `limit`. It reads no clock, answers `[]` when nothing matches, rejects with its own error when it cannot be read, and deletes nothing. Realm's SQLite store keeps one, and so does `InMemoryStore` unless it is built with `memory: null`. Added after version 0.50.0. |",
     );
   });
 
