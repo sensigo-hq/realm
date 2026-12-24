@@ -1598,7 +1598,8 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
   } finally {
     abortController.abort();
     clearTimers();
-    clearExpiryTimer();
+    // #828 unit 3c: the firing under way, cleanup included — waited for at the end, after the drain.
+    const expiryDone = clearExpiryTimer();
     serverHandle?.close();
     // Let the resolving candidate's confirmation (or submit-error) reply flush before process.exit()
     // can truncate it on a run-completing gate. BOUNDED by DRAIN_TIMEOUT_MS so a hung Slack can't
@@ -1635,6 +1636,8 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
     } finally {
       clearTimeout(drainTimer!);
     }
+    // #828 unit 3c: the caller reads the run next; no bound, so a running cleanup is not cut short.
+    await expiryDone;
   }
   return endingSaid;
 }

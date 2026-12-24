@@ -594,6 +594,22 @@ send                   success      missing    3144c559   —          —
 
 The status, the output and the error message come from each step's last entry other than the entries its question's answers or its expiry wrote; the answer comes from those entries, and a question an `on_expiry: abort` expiry ended is read from the run's record of skipped steps.
 
+Under the table, after an empty line, `diff` says where the code the two runs ran differs (added after version 0.50.0). It compares each step's last entry that some code could have made, and prints nothing for a step whose code is the same, that ran no code, or whose record shows neither. In table order:
+
+```text
+Step 'quote_check' ran different code.
+  A: the project's ./ext/quotes.mjs (entry file sha256 0123456789ab), in place of Realm's built-in handler 'check_quotes'
+  B: Realm's own handler 'check_quotes'
+Step 'quote_check' ran different code: handler 'check_quotes' in A, handler 'check_strict' in B.
+Step 'quote_check' ran the same module (entry file sha256 0123456789ab), but another file in its folder differs.
+The project's lockfile differs between A and B, so its packages may differ.
+Code not compared for 'quote_check', 'ship': the record of run A does not say which code ran (Realm records it since 0.51.0).
+Code not compared for 'quote_check': the record of run A is in a form this version of Realm cannot read.
+Code not compared for 'quote_check': the files of run A's code could not be read when it ran.
+```
+
+The second form, for a handler or adapter of another name or kind, is followed by the same `A:` and `B:` lines. The lockfile line reads `The project's lockfile was not compared: it could not be read for run A.` when a run recorded that it could not be read, and no lockfile line is printed for a run that recorded none. These lines cannot see a file that a module imports from outside its own folder, and they say nothing for two runs that both lack the record when Realm has no copy of their workflow. They name no file that changed inside a folder, and they do not compare Realm's version. The table and its marks are unchanged.
+
 If the two runs are of different workflows, a warning is printed first, and the comparison is still made: `Warning: runs are from different workflows (w3 vs ex-default)`.
 
 Given two replay IDs, which begin with `rpl_`, `diff` compares two saved replays:
