@@ -2392,6 +2392,17 @@ MemberKind · type · public
 
 MemoryForgetMarker · type · internal
 MemoryHorizon · type · internal
+MemoryKeyRequest · type · beta
+  interface MemoryKeyRequest {
+      readonly workflow_id: string;
+      readonly memory: string;
+      readonly key_hash: string;
+      readonly since: Date;
+      readonly now: Date;
+      readonly exclude_run_id: string;
+      readonly limit: number;
+  }
+
 MemoryRow · type · beta
   interface MemoryRow {
       readonly run_id: string;
@@ -2415,6 +2426,7 @@ MemoryRowsResult · type · internal
 MemoryStore · type · beta
   interface MemoryStore {
       rowsOfRun(runId: string): Promise<MemoryRow[]>;
+      rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
   }
 
 MockAdapter · both · internal
