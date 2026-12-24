@@ -6,11 +6,10 @@
 //
 // Every cell runs the BUILT `realm` on real runs: a project folder registered by `realm workflow
 // register`, its module replacing Realm's `check_quotes`, driven over stdio by `realm mcp
-// --extensions-module`, by `realm run advance` and by `realm run drain`. Two cells run in this process
-// what those commands run, because no command line reaches them in a test's time: the withheld-values
-// server (check 7: `realm mcp`'s own construction, with a disclosure provider that throws) and the
-// gate's expiry timer (check 6: the timer a waiting `realm workflow run` schedules, on the real store
-// and clock). Names, paths and data are synthetic. Every assertion carries (1) the change that turns it
+// --extensions-module`, by `realm run advance` and by `realm run drain`. One cell runs in this process
+// what `realm mcp` runs, because no command line reaches it: the withheld-values server (check 7:
+// `realm mcp`'s own construction, with a disclosure provider that throws). The gate's expiry timer's
+// line is the waiting command's since unit 3c (replaced-screens-828.test.ts). Names, paths and data are synthetic. Every assertion carries (1) the change that turns it
 // red and (2) what it prints when it fails.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,17 +25,13 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createRealmMcpServer } from '@sensigo/realm-mcp';
-import {
-  makeProjectProviders,
-  loadProjectExtensions,
-} from '../extensions/load-project-extensions.js';
-import { scheduleGateExpiryTimer } from '../agent/gate/gate-expiry-timer.js';
+import { makeProjectProviders } from '../extensions/load-project-extensions.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -655,8 +650,8 @@ describe(
       });
     });
 
-    // Check 6: `realm run drain` and the timer — a cleanup step whose code is the replaced check_quotes.
-    describe('check 6: realm run drain and the timer print the line', () => {
+    // Check 6: `realm run drain` — a cleanup step whose code is the replaced check_quotes.
+    describe('check 6: realm run drain prints the line', () => {
       const FIN = yaml('u3b-fin', agent('work'), cleanup('fin'));
 
       /** A run of FIN that ended with its cleanup step left to run. */
@@ -733,59 +728,6 @@ describe(
           started: 'confirm_required',
           code: 0,
           line: [`  ⚠ ${runId}: ${lineOf('fin', module)}`],
-        });
-      });
-
-      it("the timer: an expired question's abort ends the run, its cleanup's line goes to stderr", async () => {
-        const { dir, module } = project(
-          yaml(
-            'u3b-fin-timer',
-            question('approve', [], { on_expiry: 'abort' }),
-            agent('work', ['approve']),
-            cleanup('fin'),
-          ),
-        );
-        const call = await mcp(['--extensions-module', module], dir);
-        const started = await call('start_run', { workflow_id: 'u3b-fin-timer' });
-        const runId = String(started['run_id']);
-        const { record } = await h.home.runStore.get(runId);
-        const definition = await h.home.workflowStore.get('u3b-fin-timer');
-        // The code the waiting `realm workflow run` loads: the module, as --extensions-module passes it.
-        const { registry } = await loadProjectExtensions(definition, { overrideModule: module });
-        const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-        const logged = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        // What the timer printed, taken before the spies are restored (restoring clears them).
-        let stderr: string[];
-        let stdout: string[];
-        try {
-          await new Promise<void>((resolve) => {
-            scheduleGateExpiryTimer(runId, record.pending_gate!, {
-              store: h.home.runStore,
-              definition,
-              registry,
-              onApplied: resolve,
-            });
-          });
-        } finally {
-          stderr = warned.mock.calls.map((c) => String(c[0]));
-          stdout = logged.mock.calls.map((c) => String(c[0]));
-          warned.mockRestore();
-          logged.mockRestore();
-        }
-        const after = await h.home.runStore.get(runId);
-        // (1) red when drainFinalizers' outcome carries no member (the timer composes no line); (2)
-        //     prints the run's phase, its cleanup's status, whether the timer's own line printed and
-        //     the stderr lines that say a step was served.
-        expect({
-          phase: after.record.run_phase,
-          fin: after.record.finalizer_ledger?.['fin']?.status,
-          timer: stdout.some((l) => l.startsWith('⏰ ')),
-          lines: stderr.filter((l) => l.includes(' was served by ')),
-        }).toEqual({
-          phase: 'aborted',
-          fin: 'completed',
-          timer: true,
-          lines: [`⚠ ${lineOf('fin', module)}`],
         });
       });
     });

@@ -169,6 +169,7 @@ import {
   resumeLine,
 } from '../lib/holder-render.js';
 import { rememberedNothingLines } from '../lib/remembered-lines.js';
+import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 
 export type AgentRunResult = 'completed' | 'failed';
 
@@ -774,11 +775,17 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
   // nothing, on stderr in the form of the default-answer line — judged on every snapshot the drive
   // holds: each engine call's judged record and the read that ends a gate wait.
   const rememberedNothing = rememberedNothingLines(definition);
+  // #828 unit 3c: and the line for each new entry whose code replaced a built-in.
+  const replacedBuiltIn = replacedBuiltInReader();
+  const sayReplaced = (record: RunRecord): void => {
+    for (const line of replacedBuiltIn(record)) console.warn(`⚠ ${line}`);
+  };
   const hold = (next: Snapshot): void => {
     currentSnap = next;
     currentRun = next.record;
     currentAt = next.at;
     for (const line of rememberedNothing(next.record)) console.error(`• ${line}`);
+    sayReplaced(next.record);
   };
   // decision C179: the agent steps this drive answered — the `Result` line names the program that
   // gave any other answer. Decision C189: filled from each engine call's reply (`answerRecordedByCall`).
@@ -818,6 +825,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
     runId = initialRecord.id;
     // Gap 3, unit 1b-ii: the created record is this drive's first read.
     rememberedNothing(initialRecord);
+    replacedBuiltIn(initialRecord);
   }
 
   // ═══ issue #401, CHOKEPOINT (3) — the last-resort catch opens HERE ═══
@@ -949,6 +957,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
     // already seen print nothing.
     if (endedSnap !== undefined) {
       for (const line of rememberedNothing(endedSnap.record)) console.error(`• ${line}`);
+      sayReplaced(endedSnap.record);
     }
     const ended = endedSnap?.record;
     // #729 PR-3 (L-2): the writer's context only inside the print call.
@@ -1371,7 +1380,8 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
                 options.pollIntervalMs ?? 3000,
               );
             } finally {
-              clearExpiryTimer();
+              // #828 unit 3c: the cleanup its expiry started is waited for before the next read.
+              await clearExpiryTimer();
             }
           }
 
@@ -3093,6 +3103,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
             // census): the one the engine judged the reply on, else the drive's current one.
             const judgedSnap = judgedOf(result) ?? currentSnap;
             const judged = judgedSnap.record;
+            sayReplaced(judged);
             console.log(
               outcomeNotRecordedLine(
                 notRecordedKindOf(judged, stepName),
