@@ -7,7 +7,8 @@
 // Every list is open (`openWord`: its words, or any other string); every object is a `looseObject`
 // (a key it does not know is accepted); a union of object variants is ONE object, its keys merged; a
 // one-word field is that word or any other string. A number or true/false the door shows as its shape
-// when it withholds values (`withholdable`) also admits a string.
+// when it withholds values (`withholdable`) also admits a string, and so does (watcher W2) an object
+// the door shows as one shape to a key that only watches runs (`watchShaped`).
 import { z } from 'zod';
 import {
   ACCOUNT_ABSENT_CAUSES,
@@ -28,13 +29,18 @@ import {
   CACHE_REFERENCE_SOURCES,
   CACHE_REQUEST_SOURCES,
   CACHE_REQUESTS,
+  CODE_FROM_ABSENCES,
+  CODE_FROM_SOURCES,
+  CODE_SOURCE_ABSENT_CAUSES,
   EXHAUSTED_BY,
   MODEL_ATTEMPT_THEN_WORDS,
   MODEL_FAILURE_KINDS,
   NOT_PRICED_CAUSES,
   PREDECESSOR_FROM_WORDS,
   PRICE_SOURCE_CLASSES,
+  PROJECT_SOURCE_VIAS,
   PROVIDER_MISS_REASONS,
+  REMEMBERED_ABSENT_CAUSES,
   REQUEST_ENDPOINTS,
   REQUEST_FACT_ABSENT_CAUSES,
   ADMITTED_BY_ABSENT_CAUSES,
@@ -67,8 +73,12 @@ import {
   RUN_PHASES,
   RUN_STATUSES,
   SKIP_KINDS,
+  STARTED_AT_ABSENT_CAUSES,
+  STEP_CODE_ABSENCES,
+  STEP_CODE_KINDS,
   TRIGGER_RULES,
   WAY_VERBS,
+  WITHHELD_CAUSES,
   type DisclosureReceipt,
 } from '@sensigo/realm';
 import { ALSO_VERBS, POLL_REASONS, type McpEnvelope } from '../render-reply.js';
@@ -80,12 +90,13 @@ function openWord<const T extends readonly [string, ...string[]]>(words: T) {
 }
 
 /**
- * A number or true/false under a field the reply's disclosure table marks `bounded` (`steps`,
- * `drive_failure_costs[].cost`): when
- * the door withholds values (the receipt's `values` is `withheld`) it arrives as its shape, a string
- * such as `‹number›` or `‹boolean›`, so the schema admits a string beside it. The string carries a
- * description so zod renders `anyOf` (a bare `.or(z.string())` folds into `type: [number, string]`,
- * which Ajv in strict mode refuses to load).
+ * A number or true/false of `steps` or `drive_failure_costs[].cost`: Realm 0.50.0 classed both
+ * `bounded` whole, so when the door withheld values (the receipt's `values` is `withheld`) such a
+ * leaf arrived as its shape, a string such as `‹number›` or `‹boolean›`; since watcher W2 each
+ * number and true/false there is a fact, and the schema still admits the string beside it
+ * (`code_source`'s `replaces_built_in` excepted: no released Realm sent it, and it is never a shape).
+ * The string carries a description so zod renders `anyOf` (a bare `.or(z.string())` folds into
+ * `type: [number, string]`, which Ajv in strict mode refuses to load).
  */
 function withholdable<T extends z.ZodNumber | z.ZodBoolean>(leaf: T) {
   return leaf.or(
@@ -93,8 +104,41 @@ function withholdable<T extends z.ZodNumber | z.ZodBoolean>(leaf: T) {
   );
 }
 
+/**
+ * Watcher W2: an object under a `value` row (`params`, `pending_gate.preview`, a refusal's `data`):
+ * to a key that only watches runs the door shows it as one shape, a string such as
+ * `‹object, 3 keys›`, so the schema admits that string beside it, described as `withholdable`'s.
+ */
+function watchShaped<T extends z.ZodType>(node: T) {
+  return node.or(z.string().describe('Its shape, under a key that only watches runs.'));
+}
+
 /** The paths the file describes loosely, as the sidecar's `described_loosely` names them: none. */
 export const RUN_STATE_DESCRIBED_LOOSELY = [] as const;
+
+/** #828 unit 3a-ii: where a code source is carried: each attempt, and each failure that has its entry. */
+const CODE_SOURCE_PLACES = ['steps.*.attempts[]', 'failures[]'] as const;
+/** #828 unit 3a-ii: every field of a code source, below each place. */
+const CODE_SOURCE_FIELDS = [
+  'code_source',
+  'code_source.source',
+  'code_source.source.kind',
+  'code_source.source.name',
+  'code_source.source.service',
+  'code_source.source.from',
+  'code_source.source.from.source',
+  'code_source.source.from.use',
+  'code_source.source.from.declared',
+  'code_source.source.from.via',
+  'code_source.source.from.entry_hash',
+  'code_source.source.from.folder_tree_hash',
+  'code_source.source.from.absent',
+  'code_source.source.from.code_text_sha256',
+  'code_source.source.realm_version',
+  'code_source.source.replaces_built_in',
+  'code_source.source.absent',
+  'code_source.absent_cause',
+] as const;
 
 /** The release the first publication stamps on every field and word ("added after 0.50.0"). */
 export const RUN_STATE_FIRST_PUBLISHED = '0.50.0';
@@ -107,9 +151,82 @@ export const RUN_STATE_ADDED_AFTER: Record<
   'ok' | 'refusal',
   { fields: Record<string, string>; words: Record<string, Record<string, string>> }
 > = {
-  // #625 named keys unit 2: the code of a call outside the caller's limits.
-  ok: { fields: {}, words: { 'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' } } },
-  refusal: { fields: {}, words: { error_code: { CALL_OUTSIDE_LIMITS: '0.50.0' } } },
+  ok: {
+    fields: {
+      // Watcher W1: each attempt's start and finish in the step view.
+      'steps.*.attempts[].started_at': '0.50.0',
+      'steps.*.attempts[].completed_at': '0.50.0',
+      'steps.*.attempts[].started_at_absent': '0.50.0',
+      // Watcher W1b: a failed try's send time.
+      'drive_failures.entries[].model_attempts[].sent_at': '0.50.0',
+      // Watcher W2: why values were withheld.
+      'disclosure.values_cause': '0.50.0',
+      // Gap 3, unit 1b-ii: what a step remembered, or why not, on an attempt and on an answer.
+      ...Object.fromEntries(
+        ['steps.*.attempts[]', 'steps.*.answers[]'].flatMap((at) =>
+          [
+            'remembered',
+            'remembered.as',
+            'remembered.key',
+            'remembered.expires_at',
+            'remembered.not_remembered',
+            'remembered.key_name',
+            'remembered_absent',
+          ].map((field) => [`${at}.${field}`, '0.50.0']),
+        ),
+      ),
+      // #828 unit 3a-ii: which code an attempt chose, or why its entry does not say, on an attempt
+      // and on a failure that has its entry.
+      ...Object.fromEntries(
+        CODE_SOURCE_PLACES.flatMap((at) =>
+          CODE_SOURCE_FIELDS.map((field) => [`${at}.${field}`, '0.50.0']),
+        ),
+      ),
+    },
+    words: {
+      // #625 named keys unit 2: the code of a call outside the caller's limits.
+      'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      // Watcher W2: why values were withheld.
+      'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
+      'steps.*.attempts[].started_at_absent': {
+        start_not_recorded: '0.50.0',
+        step_kind_unknown: '0.50.0',
+        unreadable: '0.50.0',
+      },
+      ...Object.fromEntries(
+        ['steps.*.attempts[]', 'steps.*.answers[]'].map((at) => [
+          `${at}.remembered_absent`,
+          Object.fromEntries(REMEMBERED_ABSENT_CAUSES.map((word) => [word, '0.50.0'])),
+        ]),
+      ),
+      // #828 unit 3a-ii: the words of a code source, in both places.
+      ...Object.fromEntries(
+        CODE_SOURCE_PLACES.flatMap((at) =>
+          (
+            [
+              ['code_source.source.kind', STEP_CODE_KINDS],
+              ['code_source.source.absent', STEP_CODE_ABSENCES],
+              ['code_source.source.from.source', CODE_FROM_SOURCES],
+              ['code_source.source.from.via', PROJECT_SOURCE_VIAS],
+              ['code_source.source.from.absent', CODE_FROM_ABSENCES],
+              ['code_source.absent_cause', CODE_SOURCE_ABSENT_CAUSES],
+            ] as const
+          ).map(([field, words]) => [
+            `${at}.${field}`,
+            Object.fromEntries(words.map((word) => [word, '0.50.0'])),
+          ]),
+        ),
+      ),
+    },
+  },
+  refusal: {
+    // Watcher W2: why values were withheld, as on the ok arm.
+    fields: { 'disclosure.values_cause': '0.50.0' },
+    words: {
+      error_code: { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
+    },
+  },
 };
 
 const receipt = z.looseObject({
@@ -123,6 +240,7 @@ const receipt = z.looseObject({
   too_deep: z.number(),
   question: openWord(DISCLOSURE_QUESTIONS).optional(),
   values: z.literal('withheld').or(z.string()).optional(),
+  values_cause: openWord(WITHHELD_CAUSES).optional(),
   failure_text: z.literal('withheld').or(z.string()).optional(),
   shaped: z.array(z.string()).optional(),
   members: z.array(z.string()).optional(),
@@ -176,9 +294,10 @@ const engineRunnable = z.looseObject({
 });
 
 // ─── The cost view (d2b) ────────────────────────────────────────────────────────────────────────
-// Under `steps` and `drive_failure_costs[].cost` the door shows a withheld value as its shape, so
-// those shapes are built with `shaped` true; `run_cost` and a drive failure's `usage` and
-// `model_attempts` are facts.
+// Under `steps` and `drive_failure_costs[].cost` Realm 0.50.0 showed every withheld number and
+// true/false as its shape, so those shapes are built with `shaped` true, and still admit it (since
+// watcher W2 they are facts there); `run_cost` and a drive failure's `usage` and `model_attempts` are
+// facts.
 
 /** A number or a true/false of the cost view, as it arrives under a shaped or a plain root. */
 const num = (shaped: boolean) => (shaped ? withholdable(z.number()) : z.number());
@@ -427,6 +546,7 @@ const usageRecord = z.looseObject({
 /** `ModelAttempt`: one failed model request of a drive, and what followed it. */
 const modelAttempt = z.looseObject({
   request: z.number(),
+  sent_at: z.string().optional(),
   kind: openWord(MODEL_FAILURE_KINDS).nullable(),
   error_class: openWord(ERROR_CLASSES).nullable(),
   status: z.number().nullable(),
@@ -436,15 +556,69 @@ const modelAttempt = z.looseObject({
   then: openWord(MODEL_ATTEMPT_THEN_WORDS).optional(),
 });
 
+/**
+ * Gap 3, unit 1b-ii: an entry's `remember:` stamp as the step view shows it — what it remembered or
+ * why it remembered nothing, one object with both kinds' keys (as `answered_by` is). The reason is
+ * stored word for word, so it is any string.
+ */
+const remembered = z.looseObject({
+  as: z.string(),
+  key: z.record(z.string(), z.string()).optional(),
+  expires_at: z.string().optional(),
+  not_remembered: z.string().optional(),
+  key_name: z.string().optional(),
+});
+
+/**
+ * #828 unit 3a-ii: `codeSourceOf`'s result, as an attempt and a failure carry it — one object with
+ * both variants' keys: `source`, a `StepCodeSource` (its forms merged, its `from` a `CodeSource` with
+ * its forms merged), or `absent_cause`. Both places share one disclosure table (correction 1): when
+ * values are withheld, `from.declared`, `from.use` and `realm_version` arrive as their shape (each is
+ * a string here anyway), a word that is not one of Realm's own arrives as its shape (the lists are
+ * open), and the rest arrive as they are. `replaces_built_in` is a fact, never a shape, and no
+ * released Realm sent it, so it is a plain true/false.
+ */
+const codeSource = z.looseObject({
+  source: z
+    .looseObject({
+      kind: openWord(STEP_CODE_KINDS),
+      name: z.string().optional(),
+      service: z.string().optional(),
+      from: z
+        .looseObject({
+          source: openWord(CODE_FROM_SOURCES),
+          use: z.string().optional(),
+          declared: z.string().optional(),
+          via: openWord(PROJECT_SOURCE_VIAS).optional(),
+          entry_hash: z.string().optional(),
+          folder_tree_hash: z.string().optional(),
+          absent: openWord(CODE_FROM_ABSENCES).optional(),
+          code_text_sha256: z.string().optional(),
+        })
+        .optional(),
+      realm_version: z.string().optional(),
+      replaces_built_in: z.boolean().optional(),
+      absent: openWord(STEP_CODE_ABSENCES).optional(),
+    })
+    .optional(),
+  absent_cause: openWord(CODE_SOURCE_ABSENT_CAUSES).optional(),
+});
+
 const stepView = z.looseObject({
   attempts: z.array(
     z.looseObject({
       attempt: withholdable(z.number()),
       status: z.string(),
+      started_at: z.string().optional(),
+      completed_at: z.string().optional(),
+      started_at_absent: openWord(STARTED_AT_ABSENT_CAUSES).optional(),
       cost: costView.optional(),
       cost_unrecorded: openWord(COST_UNRECORDED_CAUSES).optional(),
       cost_unreadable: withholdable(z.boolean()).optional(),
       driven_by: actor,
+      remembered: remembered.optional(),
+      remembered_absent: openWord(REMEMBERED_ABSENT_CAUSES).optional(),
+      code_source: codeSource,
     }),
   ),
   answers: z
@@ -468,6 +642,8 @@ const stepView = z.looseObject({
         account_absent: openWord(ACCOUNT_ABSENT_CAUSES).optional(),
         admitted_by: openWord(ADMITTED_BY_WORDS).optional(),
         admitted_by_absent: openWord(ADMITTED_BY_ABSENT_CAUSES).optional(),
+        remembered: remembered.optional(),
+        remembered_absent: openWord(REMEMBERED_ABSENT_CAUSES).optional(),
       }),
     )
     .optional(),
@@ -548,6 +724,7 @@ const OK_SHAPE = {
       message: z.string().optional(),
       unknown: z.array(openWord(FAILURE_UNKNOWN_WORDS)).optional(),
       absent: openWord(FAILURE_ABSENT_CAUSES).optional(),
+      code_source: codeSource.optional(),
     }),
   ),
   skipped_steps: z.array(z.string()),
@@ -556,7 +733,7 @@ const OK_SHAPE = {
     .looseObject({
       gate_id: z.string(),
       step_name: z.string(),
-      preview: z.record(z.string(), z.unknown()),
+      preview: watchShaped(z.record(z.string(), z.unknown())),
       choices: z.array(z.string()),
       opened_at: z.string(),
       owner: z.string().optional(),
@@ -569,7 +746,7 @@ const OK_SHAPE = {
           z
             .string()
             .describe(
-              'One sentence, "withheld (declared values could not be read)" or "withheld (declared values changed)", in place of the messages when Realm withholds values.',
+              'One sentence, "withheld (declared values could not be read)", "withheld (declared values changed)" or "withheld (this key only watches runs)", in place of the messages when Realm withholds values.',
             ),
         )
         .optional(),
@@ -584,7 +761,7 @@ const OK_SHAPE = {
   last_step: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
-  params: z.record(z.string(), z.unknown()),
+  params: watchShaped(z.record(z.string(), z.unknown())),
   abort_context: z
     .looseObject({
       step_id: z.string(),
@@ -755,7 +932,7 @@ export const RUN_STATE_REFUSAL = z.looseObject({
   command: z.string(),
   run_id: z.string(),
   status: openWord(RUN_STATUSES),
-  data: z.record(z.string(), z.unknown()),
+  data: watchShaped(z.record(z.string(), z.unknown())),
   evidence: z.array(z.unknown()),
   warnings: z.array(z.string()),
   errors: z.array(z.string()),

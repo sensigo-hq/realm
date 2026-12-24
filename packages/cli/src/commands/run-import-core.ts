@@ -19,7 +19,8 @@
 // are), and what a bundle carries that this import does not take (its write-ahead log, its failed
 // attempts, its sealed artifacts). Every string from a file's content or name goes through core's
 // `escapedBoundedValue`, its quotes taken off, so no file can make a second line or drive a terminal.
-// It reads no clock, caches nothing between files and prints nothing.
+// It reads the store's clock once per file, so an entry already past its keep time is not imported as
+// memory; it caches nothing between files and prints nothing.
 import { readFile } from 'node:fs/promises';
 import { getSystemErrorMap } from 'node:util';
 import { deriveRunPhase, escapedBoundedValue, type RunRecord } from '@sensigo/realm';
@@ -234,7 +235,9 @@ export async function importFile(path: string, home: ImportHome): Promise<Import
 
   let saved: 'imported' | 'unchanged';
   try {
-    saved = (await home.runStore.save(record as unknown as RunRecord)).outcome;
+    // Gap 3 unit 2b: the store's reading, so an entry already past its keep time is not kept as memory.
+    const now = home.runStore.clock.now();
+    saved = (await home.runStore.save(record as unknown as RunRecord, now)).outcome;
   } catch (err) {
     return refused(path, err, record, bundle);
   }

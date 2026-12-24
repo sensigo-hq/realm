@@ -922,6 +922,26 @@ const TOOLS_LIST: Record<string, unknown> = {
     required: ['workflow_id'],
     $schema: 'http://json-schema.org/draft-07/schema#',
   },
+  // CP-3a-ii: one optional parameter, the part's name from a closed set of eight.
+  get_workflow_schema: {
+    type: 'object',
+    properties: {
+      part: {
+        type: 'string',
+        enum: [
+          'top',
+          'steps:auto',
+          'steps:agent',
+          'steps:guard',
+          'steps:finalizer',
+          'steps:template',
+          'trigger',
+          'defs',
+        ],
+      },
+    },
+    $schema: 'http://json-schema.org/draft-07/schema#',
+  },
   list_workflows: {
     type: 'object',
     properties: {},

@@ -267,6 +267,17 @@ node --input-type=module -e "import { openRealmHome } from '@sensigo/realm-store
 
 It prints `function`.
 
+**The schema the scaffold's line names.** `realm workflow init` writes a line that names the schema at the release tag; in the same folder and on the same Node, check that it resolves and is the schema the published CLI prints:
+
+```bash
+npm install @sensigo/realm-cli@<version>
+npx realm workflow schema > printed.schema.json
+curl -fsSL https://raw.githubusercontent.com/sensigo-hq/realm/v<version>/docs/reference/workflow/workflow.schema.json -o tagged.schema.json
+cmp printed.schema.json tagged.schema.json && echo equal
+```
+
+It prints `equal`: the two are byte-equal.
+
 **The upgrade guide's captures.** The outputs quoted in `docs/guides/upgrade.md` come from one real upgrade on published packages, between the two versions its first paragraph names; between releases, `packages/cli/src/commands/docs-upgrade-captures-616.test.ts` keeps the quoted outputs of steps 3–6 true to the tree. If `git diff v<previous>..v<version> -- docs/guides/upgrade.md` changes a quoted block, a product change has moved the page off that run: re-run the guide's story on the published packages, from `<previous>` to `<version>` — every command the page quotes, in the page's order, on a throwaway home that holds `packages/cli/src/commands/fixtures/old-json-home/runs`, registering the workflow files of `packages/cli/src/commands/fixtures/upgrade-story` (step 5 registers `upgrade-story-corrected/intake`) — set each re-run block to what the published version printed (the blocks the first paragraph says were kept stay as they are), name `<previous>` and `<version>` in that paragraph, and merge it as a docs PR.
 
 **7a. Record the release's corpus**

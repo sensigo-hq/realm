@@ -117,6 +117,9 @@ describe('#729 PR-3 — the MCP pages: `disclosure` on every JSON reply', () => 
       create_workflow: await call('create_workflow', {
         steps: [{ id: 'only', description: 'Only.' }],
       }),
+      // CP-3a-ii: the whole document (its reply opens with the overflow line) and one part.
+      get_workflow_schema: await call('get_workflow_schema', {}),
+      get_workflow_schema_part: await call('get_workflow_schema', { part: 'defs' }),
     };
     const refusal = await call('get_workflow_protocol', { workflow_id: 'no-such-workflow' });
     const receiptKeys = Object.keys(
@@ -391,7 +394,8 @@ describe("#729 PR-3 correction 3 (H-11') — a reply under a failed or changed m
   it('its values print as their type and size, its question is withheld, and its receipt says both', async () => {
     claim(
       TOOLS_PAGE,
-      "When `declared_cause` is `load_failed` or `manifest_changed`, the reply's values are shown as their type and size, its question reads `withheld (declared values could not be read)` or `withheld (declared values changed)`, and the receipt adds `values: withheld` and `question: withheld`.",
+      // Watcher W2 (Words 5): the sentence goes on to name why, in `values_cause`.
+      "When `declared_cause` is `load_failed` or `manifest_changed`, the reply's values are shown as their type and size, its question reads `withheld (declared values could not be read)` or `withheld (declared values changed)`, and the receipt adds `values: withheld` and `question: withheld` and `values_cause` (`load_failed` or `manifest_changed`).",
     );
     // #729 PR-3 correction 5 (J-6): the receipt's `shaped`, documented.
     claim(
@@ -400,7 +404,8 @@ describe("#729 PR-3 correction 3 (H-11') — a reply under a failed or changed m
     );
     claim(
       CONNECT_PAGE,
-      'When Realm cannot read the declared secrets, because the manifest cannot be read (`load_failed`) or changed since the run recorded it (`manifest_changed`), the reply shows its values as their type and size and its question as `withheld (…)`, and says `values: withheld` and `question: withheld`.',
+      // Watcher W2 (Words 6): the receipt also says why, in `values_cause`.
+      'When Realm cannot read the declared secrets, because the manifest cannot be read (`load_failed`) or changed since the run recorded it (`manifest_changed`), the reply shows its values as their type and size and its question as `withheld (…)`, and says `values: withheld` (and why, in `values_cause`) and `question: withheld`.',
     );
     claim(
       'CHANGELOG.md',

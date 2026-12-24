@@ -20,6 +20,9 @@ import {
 } from './agent-utils.js';
 import { failedRequestSends } from '@sensigo/realm';
 
+/** Watcher W1b: a Realm-written try carries its send time, an ISO time from the computer's clock. */
+const SENT_AT = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+
 type Wire = (init: RequestInit | undefined) => Response | Promise<Response>;
 let script: Wire[] = [];
 let bodies: Array<Record<string, unknown>> = [];
@@ -181,6 +184,7 @@ describe('gap 2, unit (i-b) — check 2: a transient failure, then success', () 
       tries: [
         {
           request: 0,
+          sent_at: SENT_AT,
           kind: 'transient',
           error_class: 'api_status',
           status: 503,
@@ -541,6 +545,7 @@ describe('gap 2, unit (i-b), correction 1 — a cap that runs out at the top of 
         [
           {
             request: 0,
+            sent_at: SENT_AT,
             kind: 'transient',
             error_class: 'api_status',
             status: 503,
@@ -556,6 +561,7 @@ describe('gap 2, unit (i-b), correction 1 — a cap that runs out at the top of 
         [
           {
             request: 0,
+            sent_at: SENT_AT,
             kind: 'permanent',
             error_class: 'api_status',
             status: 400,

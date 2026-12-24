@@ -1,0 +1,25 @@
+# CP-3a-i: a workflow whose steps come from a template, planted in the schema's agreement cell (c):
+# none of the repository's real workflow files uses `use_template`. A template of two steps, and one
+# entry that uses it with `prefix` and `params`.
+id: template-reference
+name: Template reference
+version: 1
+description: Two notes drafted and checked from one template.
+templates:
+  review:
+    params:
+      topic: { required: true }
+      tone: { default: plain }
+    steps:
+      draft:
+        description: 'Draft a note about {{ topic }} in a {{ tone }} tone.'
+        execution: agent
+      check:
+        description: Check the draft.
+        execution: agent
+        depends_on: ['{{ prefix }}_draft']
+steps:
+  notes:
+    use_template: review
+    prefix: notes
+    params: { topic: release notes }

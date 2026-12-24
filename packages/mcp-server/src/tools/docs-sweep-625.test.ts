@@ -744,10 +744,10 @@ describe('#625 PR-2a, C174 — the sweep’s corrected sentences about MCP repli
     expect([r['status'], r['context_hint']]).toEqual(['blocked', shown]);
   });
 
-  it('packages/mcp-server/README.md: the server exposes 11 tools, advance_run among them', async () => {
+  it('packages/mcp-server/README.md: the server exposes 12 tools, advance_run among them', async () => {
     claim(
       'packages/mcp-server/README.md',
-      'Exposes up to 11 workflow tools (10 without an answer tool: under `withheld`, and under the default `asked` in an app that shows no forms) over stdio or HTTP',
+      'Exposes up to 12 workflow tools (11 without an answer tool: under `withheld`, and under the default `asked` in an app that shows no forms) over stdio or HTTP',
     );
     claim(
       'packages/mcp-server/README.md',
@@ -758,7 +758,7 @@ describe('#625 PR-2a, C174 — the sweep’s corrected sentences about MCP repli
     const readme = readFileSync(join(ROOT, 'packages/mcp-server/README.md'), 'utf8');
     const inReadme = [...readme.matchAll(/^- `([a-z_]+)` — /gm)].map((m) => m[1]);
     // (a) red when the count or the README's list differs from the server's; (b) prints both.
-    expect([listed.length, [...inReadme].sort()]).toEqual([11, [...listed].sort()]);
+    expect([listed.length, [...inReadme].sort()]).toEqual([12, [...listed].sort()]);
   });
   it.each([
     ['hold', 'ends the run'],

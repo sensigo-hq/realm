@@ -225,8 +225,16 @@ export interface SchemaStepBackReport {
   readonly to: number;
   /** How many of the step's statements ran. */
   readonly statements: number;
-  /** The number the version's `loses.count` query read before the step; absent with no query. */
+  /**
+   * The number the version's first `loses` item's `count` query read before the step (version 2's
+   * only item, version 3's callbacks' item); absent when the version counts nothing.
+   */
   readonly lost?: number;
+  /**
+   * Gap 3 unit 2b: the number each `loses` item's `count` query read before the step, in `loses`'
+   * order (its first is {@link SchemaStepBackReport.lost}); absent when the version counts nothing.
+   */
+  readonly lostEach?: readonly number[];
 }
 
 /**
@@ -255,9 +263,9 @@ export function stepBackSchema(
         `The file moved to schema version ${at} while the step back was taking it from version ${from} to ${from - 1}.`,
       );
     }
-    const query = version.loses?.count;
-    const lost =
-      query === undefined ? undefined : Number(Object.values(db.prepare(query).get() ?? {})[0]);
+    const lostEach = version.loses?.map(({ count }) =>
+      Number(Object.values(db.prepare(count).get() ?? {})[0]),
+    );
     for (const statement of version.downgrade) db.exec(statement);
     const difference = storedSchemaDifference(db, before.schema);
     if (difference.missing.length + difference.extra.length + difference.changed.length > 0) {
@@ -271,7 +279,7 @@ export function stepBackSchema(
       from,
       to: from - 1,
       statements: version.downgrade.length,
-      ...(lost === undefined ? {} : { lost }),
+      ...(lostEach === undefined || lostEach.length === 0 ? {} : { lost: lostEach[0]!, lostEach }),
     };
   } catch (err) {
     if (db.isTransaction) db.exec('ROLLBACK');

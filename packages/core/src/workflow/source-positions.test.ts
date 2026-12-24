@@ -165,9 +165,9 @@ b: *anchor
     expect(map.posOf(['b'])?.line).toBe(2);
   });
 
-  it('a sequence of mappings does not produce bogus paths', () => {
-    // Sequence items have no keys of their own to name, so nothing under them is addressable by
-    // the `a.b.c` path shape. The map must not invent index-shaped paths.
+  it('a sequence of mappings is addressed by its index, never by a key path that skips it', () => {
+    // #651 (651-L): a list entry is recorded at its index segment (`'0'`), so a key inside it has
+    // its own line. A path that leaves the index out names nothing.
     const src = `mcp_servers:
   - id: github
     command: npx
@@ -175,7 +175,90 @@ b: *anchor
     const map = mapOf(src);
     expect(map.posOf(['mcp_servers'])?.line).toBe(1);
     expect(map.posOf(['mcp_servers', 'id'])).toBeUndefined();
-    expect(map.posOf(['mcp_servers', '0', 'id'])).toBeUndefined();
+    expect(map.posOf(['mcp_servers', '0', 'id'])).toEqual({
+      line: 2,
+      column: 5,
+      endLine: 2,
+      endColumn: 7,
+    });
+    expect(map.posOf(['mcp_servers', '0', 'command'])?.line).toBe(3);
+  });
+
+  describe('list entries (#651, 651-L)', () => {
+    it('a map entry starts at its first key and ends where its last key ends, never at the next dash', () => {
+      // Measured on js-yaml 4.3.2: the parser closes a map entry where the next item's dash (or the
+      // next key) begins, blank lines included. The entry is trimmed to the last key recorded
+      // inside it.
+      const src = `servers:
+  - id: a
+    command: node
+
+  - id: b
+    env:
+      A: 1
+  - id: c
+next: 1
+`;
+      const map = mapOf(src);
+      expect(map.posOf(['servers', '0'])).toEqual({
+        line: 2,
+        column: 5,
+        endLine: 3,
+        endColumn: 12,
+      });
+      // A nested map at the entry's end: the entry ends at the deepest last key (`A`).
+      expect(map.posOf(['servers', '1'])).toEqual({ line: 5, column: 5, endLine: 7, endColumn: 8 });
+      expect(map.posOf(['servers', '2'])).toEqual({ line: 8, column: 5, endLine: 8, endColumn: 7 });
+      expect(map.posOf(['servers', '1', 'env', 'A'])?.line).toBe(7);
+    });
+
+    it('a scalar entry on one line keeps its own bounds; a block scalar entry gets none', () => {
+      const src = `args:
+  - first
+  - |
+    two lines
+    of text
+  - last
+`;
+      const map = mapOf(src);
+      expect(map.posOf(['args', '0'])).toEqual({ line: 2, column: 5, endLine: 2, endColumn: 10 });
+      expect(map.posOf(['args', '1'])).toBeUndefined();
+      expect(map.posOf(['args', '2'])?.line).toBe(6);
+    });
+
+    it('a list inside a list entry is walked, and the outer entry ends at its last item', () => {
+      const src = `grid:
+  - - a
+    - b
+  - c
+`;
+      const map = mapOf(src);
+      expect(map.posOf(['grid', '0', '1'])?.line).toBe(3);
+      expect(map.posOf(['grid', '0'])).toEqual({ line: 2, column: 5, endLine: 3, endColumn: 8 });
+      expect(map.posOf(['grid', '1'])?.line).toBe(4);
+    });
+
+    it('a list whose children do not pair with its items records nothing', () => {
+      // A flow pair composes two nodes for one item; an empty item composes none.
+      const flowPair = mapOf('xs: [a: 1, b]\n');
+      expect(flowPair.posOf(['xs'])?.line).toBe(1);
+      expect(flowPair.posOf(['xs', '0'])).toBeUndefined();
+      expect(flowPair.posOf(['xs', '1'])).toBeUndefined();
+      const emptyItem = mapOf('xs:\n  - a\n  -\n  - b\n');
+      expect(emptyItem.posOf(['xs', '0'])).toBeUndefined();
+      expect(emptyItem.posOf(['xs', '2'])).toBeUndefined();
+    });
+
+    it('an entry built by a merge key records nothing inside and has no position', () => {
+      const src = `base: &b
+  id: x
+servers:
+  - <<: *b
+`;
+      const map = mapOf(src);
+      expect(map.posOf(['servers', '0'])).toBeUndefined();
+      expect(map.posOf(['servers', '0', 'id'])).toBeUndefined();
+    });
   });
 
   it('an empty document resolves nothing and does not throw', () => {

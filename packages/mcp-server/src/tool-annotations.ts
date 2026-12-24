@@ -10,6 +10,9 @@ export const TOOL_ANNOTATIONS = {
   list_workflows: { title: 'List workflows', readOnlyHint: true },
   get_workflow_protocol: { title: "Read a workflow's protocol", readOnlyHint: true },
   get_run_state: { title: 'Read a run', readOnlyHint: true },
+  // CP-3a-ii: the schema of workflow.yaml; after get_run_state, so the three earlier reading tools keep
+  // their order in every sentence that names them.
+  get_workflow_schema: { title: "Read workflow.yaml's schema", readOnlyHint: true },
   start_run: { title: 'Start a run', destructiveHint: true },
   start_run_batch: { title: 'Start several runs', destructiveHint: true },
   execute_step: { title: 'Run a step', destructiveHint: true },

@@ -283,11 +283,13 @@ describe('gap 2 (iv-b2b), check 3 — not_priced[].detail', () => {
       entries: shownEntries.map((e) => ({ ...e, detail: shape(WORDS.length) })),
       word: 'withheld',
       // The failed drive's own message, and the run-health reason that quotes it, are (iv-b1)'s.
+      // Watcher W2: a step's details and a failed drive's by their own paths (each is a table now).
       paths: [
         'drive_failures.entries[0].message',
         'run_health[0].reason',
-        'steps',
-        'drive_failure_costs[0].cost',
+        'steps.s.attempts[0].cost.money.not_priced[0].detail',
+        'steps.s.total.not_priced[0].detail',
+        'drive_failure_costs[0].cost.money.not_priced[0].detail',
         'run_cost.total.not_priced[0].detail',
       ],
     });
@@ -304,6 +306,26 @@ describe('gap 2 (iv-b2b), check 3 — not_priced[].detail', () => {
       details: [WORDS],
       same: true,
     });
+  });
+
+  it("watcher W2: a step's shaped detail is named by its own path in the walk's spelling, never as `steps`", async () => {
+    const w = await world();
+    await seedRun(w.h.stores.runStore, pricedRun('b2b-step-only', 'completed', false));
+    const priceSourceProvider = async (): Promise<PriceSource> => {
+      throw new Error(WORDS);
+    };
+    const { hidden } = await w.each(
+      { registry: new ExtensionRegistry(), priceSourceProvider },
+      'get_run_state',
+      { run_id: 'b2b-step-only', include_steps: true },
+    );
+    const paths = (receiptOf(hidden.reply)['shaped'] as string[] | undefined) ?? [];
+    // (a) red when the path helper does not follow `steps`' map row (the list then says `steps`);
+    //     (b) prints the receipt's paths under `steps`.
+    expect(paths.filter((p) => p === 'steps' || p.startsWith('steps.'))).toEqual([
+      'steps.s.attempts[0].cost.money.not_priced[0].detail',
+      'steps.s.total.not_priced[0].detail',
+    ]);
   });
 
   it("Realm's own economics_unreachable sentence stays (the run's workflow copy could not be read)", async () => {

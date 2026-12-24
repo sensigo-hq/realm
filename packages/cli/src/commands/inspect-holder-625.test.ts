@@ -651,8 +651,14 @@ describe('review correction C7 — "Question opened through" only under the atte
       const a2 = lines.findIndex((l) => l.includes('(attempt 2/2)'));
       // (a) red when every attempt of a question step is labelled "Question opened through";
       //     (b) prints the two lines under the attempts.
-      expect([lines[a1 + 1], lines[a2 + 1]]).toEqual([
+      // #828 unit 3a-i: each attempt's `Code:` line (a host's handler) sits right under its row.
+      const code = expect.stringMatching(
+        /^ {7}Code: code registered by the program hosting Realm \(code text sha256 [0-9a-f]{12}\)$/,
+      );
+      expect([lines[a1 + 1], lines[a1 + 2], lines[a2 + 1], lines[a2 + 2]]).toEqual([
+        code,
         '       Taken by: prog@host (from the OS user, via agent)',
+        code,
         '       Question opened through: prog@host (from the OS user, via agent)',
       ]);
     } finally {

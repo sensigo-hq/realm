@@ -128,14 +128,42 @@ export function createSourcePositionCollector(): {
 
     finish() {
       const positions = new Map<string, SourcePosition>();
+      let last: SourcePosition | undefined;
+      const recorder: Recorder = {
+        get last() {
+          return last;
+        },
+        reset(to) {
+          last = to;
+        },
+        set(segments, pos) {
+          positions.set(keyOf(segments), pos);
+          last = pos;
+        },
+      };
       // The document node is the last thing to close at the top level.
       const root = stack[0]?.children[stack[0].children.length - 1];
-      if (root !== undefined) collect(root, [], positions);
+      if (root !== undefined) collect(root, [], recorder);
       return {
         posOf: (segments) => positions.get(keyOf(segments)),
       };
     },
   };
+}
+
+/**
+ * Where `collect` writes, and the position it wrote last: a list entry's end is read from the last
+ * position recorded inside it (see `collectSequence`).
+ */
+interface Recorder {
+  readonly last: SourcePosition | undefined;
+  reset(to: SourcePosition | undefined): void;
+  set(segments: readonly string[], pos: SourcePosition): void;
+}
+
+/** True for a plain YAML map's value (not a list, a date or binary data). */
+function isMapping(node: Node): boolean {
+  return typeof node.result === 'object' && node.result !== null && !Array.isArray(node.result);
 }
 
 /**
@@ -153,11 +181,15 @@ export function createSourcePositionCollector(): {
  * blunt: the cost is a missing line number on an exotic shape, and the alternative is a confident
  * wrong one on the same shape.
  */
-function collect(node: Node, path: readonly string[], into: Map<string, SourcePosition>): void {
+function collect(node: Node, path: readonly string[], into: Recorder): void {
   // Only structural nodes are walked. Anchor replays surface as events nested inside scalars,
   // which have no keys to map and are never descended into.
+  if (node.kind === 'sequence') {
+    collectSequence(node, path, into);
+    return;
+  }
   if (node.kind !== 'mapping') return;
-  if (typeof node.result !== 'object' || node.result === null || Array.isArray(node.result)) return;
+  if (!isMapping(node)) return;
 
   const keys = Object.keys(node.result as Record<string, unknown>);
   if (node.children.length !== 2 * keys.length) return;
@@ -171,12 +203,57 @@ function collect(node: Node, path: readonly string[], into: Map<string, SourcePo
     const childPath = [...path, keys[i] as string];
     // +1 on every coordinate: this is the ONE place 0-based parser state becomes 1-based
     // human/agent coordinates.
-    into.set(keyOf(childPath), {
+    into.set(childPath, {
       line: keyNode.startLine + 1,
       column: keyNode.startColumn + 1,
       endLine: keyNode.endLine + 1,
       endColumn: keyNode.endColumn + 1,
     });
     collect(valueNode, childPath, into);
+  }
+}
+
+/**
+ * Walks a list (#651, unit 651-L): each entry is recorded at `[...path, String(i)]`, then walked.
+ *
+ * THE PAIRING RULE, the list's form of the mapping's: one child per item, each child's value the
+ * item itself. An empty item (`- ` with nothing after it) is pushed with no node of its own, and a
+ * flow pair (`[a: 1]`) composes two nodes for one item, so either makes the counts differ, and
+ * nothing is recorded for the whole list.
+ *
+ * WHERE AN ENTRY ENDS. An entry's own node starts at its first character (a map entry's first key,
+ * after the dash) but, measured on js-yaml 4.3.2, a map entry ENDS where the next item's dash or the
+ * next key begins, blank lines included; a nested map or a block scalar (`|`) at its end does the
+ * same. So a map or list entry ends where the last position recorded inside it ends (its last key,
+ * or its last item), which is never past the entry; one with nothing recorded inside gets no
+ * position. A scalar entry keeps its own bounds when it sits on one line, and gets none otherwise
+ * (a block scalar's end is the next item's).
+ */
+function collectSequence(node: Node, path: readonly string[], into: Recorder): void {
+  if (!Array.isArray(node.result)) return;
+  const items = node.result as unknown[];
+  if (node.children.length !== items.length) return;
+  for (let i = 0; i < items.length; i++) {
+    if (!Object.is((node.children[i] as Node).result, items[i])) return;
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const item = node.children[i] as Node;
+    const itemPath = [...path, String(i)];
+    // `last` is read for this entry alone, then restored when the entry records nothing, so an
+    // enclosing entry still ends at what was recorded before it.
+    const before = into.last;
+    into.reset(undefined);
+    collect(item, itemPath, into);
+    const inner = into.last;
+    const start = { line: item.startLine + 1, column: item.startColumn + 1 };
+    if (item.kind === 'mapping' || item.kind === 'sequence') {
+      if (inner !== undefined) {
+        into.set(itemPath, { ...start, endLine: inner.endLine, endColumn: inner.endColumn });
+      }
+    } else if (item.startLine === item.endLine) {
+      into.set(itemPath, { ...start, endLine: item.endLine + 1, endColumn: item.endColumn + 1 });
+    }
+    if (into.last === undefined) into.reset(before);
   }
 }

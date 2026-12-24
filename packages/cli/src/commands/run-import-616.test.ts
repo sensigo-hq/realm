@@ -465,6 +465,7 @@ describe('#616 PR-2c c11b — the refusals come before anything is opened or rea
 function stubbedHome(answers: Record<string, () => unknown>): ImportHome {
   return {
     runStore: {
+      clock: { now: () => new Date('2026-11-01T10:10:00.000Z'), at: () => () => undefined },
       save: async (r: RunRecord) => {
         const answer = answers[r.id]?.();
         if (answer instanceof Error || typeof answer === 'string') throw answer;

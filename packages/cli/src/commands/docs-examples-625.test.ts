@@ -82,9 +82,9 @@ const CELLS = {
     'npm install lines: each package named exists, is published, and has the bin the pages use',
   quickStart: 'README quick start: init, the edited workflow.yaml, validate, register and run',
   clients:
-    'MCP client configurations and realm mcp: started as a client starts them, 10 tools under the default',
+    'MCP client configurations and realm mcp: started as a client starts them, 11 tools under the default',
   serve:
-    'realm serve lines: up on the port, 401 without the token, 10 tools with it under the default',
+    'realm serve lines: up on the port, 401 without the token, 11 tools with it under the default',
   readmeExtensions: 'README extensions line: merged into the scaffold and validated',
   repo: 'README development and security commands: the scripts and the provenance they rely on',
   agentCreated: 'agent-created-workflows: create_workflow as sent, then realm workflow list',
@@ -101,7 +101,7 @@ const CELLS = {
     "core README: the quick start's comment gives advanceRun's call, and that call runs the step the run then owes the engine",
   coreAdapter: 'core README: the adapter fragment serves a step through executeStep',
   embedded:
-    'mcp-server README: the embedded server program serves 10 tools over stdio under the default',
+    'mcp-server README: the embedded server program serves 11 tools over stdio under the default',
   stated:
     "mcp-server README: projectSourceOf's program registers check_order with its module's source (#828 unit 2b)",
   provider: 'cli README: the custom provider module drives realm agent',
@@ -533,7 +533,7 @@ describe(
         counts.push(await toolCount(await client(command!, args)));
       }
       // (a) red when a configuration names a command or argument no package installs, or the server
-      //     it starts does not serve its tools (10 under the default for this client, which shows no
+      //     it starts does not serve its tools (11 under the default for this client, which shows no
       //     forms, and under withheld); (b) prints the configurations and the counts.
       expect({ configs, lines, counts }).toEqual({
         configs: [
@@ -545,8 +545,9 @@ describe(
         ],
         lines: ['realm mcp', 'realm mcp', 'realm mcp --gate-answers withheld'],
         // #627 W: under withheld the server lists no answer tool — 10. The gate-answers default
-        // (2026-11-14): nor does the default for a client that shows no forms — 10.
-        counts: [10, 10, 10, 10, 10, 10, 10, 10],
+        // (2026-11-14): nor does the default for a client that shows no forms — 10. CP-3a-ii:
+        // get_workflow_schema — 11.
+        counts: [11, 11, 11, 11, 11, 11, 11, 11],
       });
     });
 
@@ -594,10 +595,11 @@ describe(
       }
       // (a) red when a line does not start a server on its port, lets a request in without the
       //     token, or refuses the token; (b) prints the status without the token and the tool count.
-      // The gate-answers default (2026-11-14): realm serve's default lists no answer tool — 10.
+      // The gate-answers default (2026-11-14): realm serve's default lists no answer tool — 10;
+      // CP-3a-ii: get_workflow_schema — 11.
       expect(seen).toEqual([
-        [401, 10],
-        [401, 10],
+        [401, 11],
+        [401, 11],
       ]);
     });
 
@@ -1277,12 +1279,12 @@ describe(
         `${fence('packages/mcp-server/README.md', 'createRealmMcpServerOnHome(')}\n`,
       );
       const own = programHome();
-      // (a) red when the program does not start a server that serves its tools (10 under the default,
+      // (a) red when the program does not start a server that serves its tools (11 under the default,
       //     for a client that shows no forms — the gate-answers default, 2026-11-14); (b) prints the
       //     count.
       expect(
         await toolCount(await client(process.execPath, ['server.ts'], dir, env({ HOME: own }))),
-      ).toBe(10);
+      ).toBe(11);
       // (a) red when the program does not open the home the README says it opens; (b) prints the path.
       expect(existsSync(join(own, '.realm', 'realm.db')), join(own, '.realm', 'realm.db')).toBe(
         true,

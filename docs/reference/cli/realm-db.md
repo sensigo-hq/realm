@@ -127,13 +127,13 @@ Each step prints:
 
 Version 2's step back drops the `outbound` table, where `realm agent` and `realm listen --send-reminders` record the Slack reminders and escalations they send: `The outbound table was dropped: the record of <k> reminder(s) and escalation(s) sent is no longer in the file.`, where `<k>` counts those recorded as sent, or, when it held none, `The outbound table was dropped; it held no record of a reminder or escalation sent.` Every run is kept.
 
-Version 3's step back drops the `callbacks` and `callback_keys` tables, which are for the callback a run asks for and the keys that sign callbacks: `The callbacks and callback_keys tables were dropped: <k> undelivered callback(s) and signing key(s), counted together, are no longer in the file.`, where `<k>` counts the callbacks not delivered (a failed one too) and the signing keys, or, when it held none, `The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.` Every run is kept, and the copy made first keeps the dropped rows.
+Version 3's step back drops the `callbacks` and `callback_keys` tables, which are for the callback a run asks for and the keys that sign callbacks: `The callbacks and callback_keys tables were dropped: <k> undelivered callback(s) and signing key(s), counted together, are no longer in the file.`, where `<k>` counts the callbacks not delivered (a failed one too) and the signing keys, or, when it held none, `The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.` It also drops the memory tables (`memory`, `memory_forgotten`, `memory_horizons`), which hold what steps remembered for later runs and the record of what was forgotten, and its line adds two sentences: `The memory tables were dropped: <n> remembered value(s) that later runs could recall are no longer in the file. The runs' own evidence is kept. Migrating forward again starts memory empty.` (or `The memory tables were dropped; they held no remembered value.`) and `<m> record(s) of what was forgotten are no longer in the file: an import made after this can bring a forgotten customer's memory back.` (or `They held no record of what was forgotten.`). Every run is kept, and the copy made first keeps the dropped rows.
 
 After the last step:
 
 ``Every command of this Realm that uses the store, except `realm db check`, `realm db backup`, `realm db migrate` and `realm db restore`, now refuses the file, because it is at schema version <n> and this Realm writes version <r>. To use it, install a Realm that writes schema version <n>: npm install -g "@sensigo/realm-cli@<range>" (in a project that lists Realm packages, give every one of them the same exact version within <range>; see "Upgrade every package together" in the upgrade guide).``
 
-`<range>` is `0.49` for schema version 1. It is `>=0.50.0 <0.51.0` for schema version 2.
+`<range>` is `0.49` for schema version 1. It is `>=0.50.0 <0.51.0` for schema version 2. It is `>=0.51.0` for schema version 3.
 
 **Exit code:** 0 when every step ran, or none was needed. 1 when the command refuses or a step fails, with one `Error:` line on standard error. Besides the refusals above (the store file cannot be opened, another process has it open, the backups folder or the copy):
 
@@ -149,7 +149,7 @@ To undo the last migrate without naming the version, run [`realm rollback`](#rea
 
 `realm db check [--json] [--project <dir>]`
 
-Reports on the store file without changing it: it opens the file read-only. `db check` writes nothing to the store file; SQLite may create or update its two side files beside it (`realm.db-wal`, `realm.db-shm`), as any open of the store does.
+Reports on the store file without changing it: it opens the file read-only. `db check` writes nothing to the store file. SQLite may create or update its two side files beside it (`realm.db-wal`, `realm.db-shm`) while it reads; when it ends, it removes them if the log is empty, it can write them and no other Realm has the store open; otherwise it leaves them in place.
 
 It runs SQLite's integrity check and reads the file's settings, schema version and schema, and whether Realm can write to it. It reads every run's stored record once, checking its evidence hashes, its phase stamp, its key hash, its filter columns and its stored placeholders, and it compares the tables with each other: the purge counter, rows whose run is gone, each workflow's pointer, and each stored workflow version's hash. A problem is reported with its reason, and every check it stops is listed as not run, or as run in part. When a read meets a damaged page, or a run whose record cannot be read, that is reported and the rest of the report is kept.
 
@@ -206,7 +206,7 @@ With `--project`, two more:
 | `workflow_version_hash_mismatch` | workflow_version_hashes | `1 stored workflow version does not match its hash.` / `<n> stored workflow versions do not match their hash.`                                                                            | nothing                                                                        |
 | `changed_form_of_declared_value` | declared_forms          | `run <id>: <path> holds the <kind> form of a declared value — rotate it and purge the run`                                                                                                | nothing                                                                        |
 
-Never delete, move or replace `realm.db` or its side files while a Realm process is running.
+Never delete, move or separate `realm.db-wal` and `realm.db-shm` from `realm.db`, whether or not a Realm is running, and never replace `realm.db` while one is.
 
 ## `restore`
 

@@ -136,7 +136,10 @@ The record keeps the handler's input and output:
      Input:  {"quantity":4}
      Resolved: {"quantity":4}
      Output: {"total":50}
+     Code: the project's ./registry.mjs (entry file sha256 5f17a9c3e28d)
 ```
+
+The `Code:` line says which code ran the step. It was added after version 0.50.0.
 
 ## The three ways a handler ends
 

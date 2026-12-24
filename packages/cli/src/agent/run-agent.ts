@@ -168,6 +168,7 @@ import {
   waitingLine,
   resumeLine,
 } from '../lib/holder-render.js';
+import { rememberedNothingLines } from '../lib/remembered-lines.js';
 
 export type AgentRunResult = 'completed' | 'failed';
 
@@ -769,10 +770,15 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
   // #715 (b) (D6-17, D6-19): the reading `currentRun` was read at — every judgement of it is made at
   // that instant, never at a fresh clock read.
   let currentAt!: Date;
+  // Gap 3, unit 1b-ii: the line for each entry new since this drive's first read that remembered
+  // nothing, on stderr in the form of the default-answer line — judged on every snapshot the drive
+  // holds: each engine call's judged record and the read that ends a gate wait.
+  const rememberedNothing = rememberedNothingLines(definition);
   const hold = (next: Snapshot): void => {
     currentSnap = next;
     currentRun = next.record;
     currentAt = next.at;
+    for (const line of rememberedNothing(next.record)) console.error(`• ${line}`);
   };
   // decision C179: the agent steps this drive answered — the `Result` line names the program that
   // gave any other answer. Decision C189: filled from each engine call's reply (`answerRecordedByCall`).
@@ -810,6 +816,8 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
         : {}),
     });
     runId = initialRecord.id;
+    // Gap 3, unit 1b-ii: the created record is this drive's first read.
+    rememberedNothing(initialRecord);
   }
 
   // ═══ issue #401, CHOKEPOINT (3) — the last-resort catch opens HERE ═══
@@ -936,6 +944,12 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
   // ending only while it is unset.
   let endingSaid = false;
   const printResumeLine = (endedSnap: Snapshot | undefined): void => {
+    // Gap 3, unit 1b-ii (correction 1): a stop that ends the drive hands over the record the engine
+    // judged its last reply on without holding it, so its new entries are judged here; positions
+    // already seen print nothing.
+    if (endedSnap !== undefined) {
+      for (const line of rememberedNothing(endedSnap.record)) console.error(`• ${line}`);
+    }
     const ended = endedSnap?.record;
     // #729 PR-3 (L-2): the writer's context only inside the print call.
     if (ended !== undefined && resumeLine(ended, definition, PLAIN, endingSaid) !== undefined) {

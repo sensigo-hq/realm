@@ -1,15 +1,19 @@
 // caller-limits.ts — #625 named keys unit 2: the limits a caller's key (or an embedding program's
 // `limits` option) puts on what it may call, and the one check every tool runs first.
 //
-// A limit is a tool list (`readOnly`, the reading tools; or `tools`) and a workflow list
-// (`workflows`). The check runs before the tool does anything: the tool first, then what the call
-// names — its workflow, or its run's workflow, read from the run's record and nothing else (never the
-// run's definition or its project's `realm.yaml`). A refusal is rendered with the door's set for no
-// subject, so a missing run, another workflow's run and a run that cannot be read give the same
-// reply bytes: the refusal tells a limited caller nothing about runs it may not reach.
+// A limit is a tool list (`readOnly`, the reading tools; or `tools`), a workflow list (`workflows`)
+// and (watcher W2) `watch`: a caller that only watches runs, the reading tools only, whose every reply
+// withholds the run's values (the door's set carries the watch mark). The check runs before the tool
+// does anything: the tool first, then what the call names — its workflow, or its run's workflow, read
+// from the run's record and nothing else (never the run's definition or its project's `realm.yaml`).
+// A refusal is rendered with the door's set for no subject, without the watch mark (it holds Realm's
+// words, the key's name and the caller's own input), so a missing run, another workflow's run and a
+// run that cannot be read give the same reply bytes: the refusal tells a limited caller nothing about
+// runs it may not reach.
 import {
   buildPreExecutionErrorEnvelope,
   capText,
+  unwatchedSet,
   WorkflowError,
   type RunStore,
 } from '@sensigo/realm';
@@ -37,6 +41,8 @@ export interface CallerLimits {
   readonly readOnly?: true;
   readonly tools?: readonly string[];
   readonly workflows?: readonly string[];
+  /** Watcher W2: the caller only watches runs. */
+  readonly watch?: true;
 }
 
 /** The option every tool registration reads its caller's limits from. */
@@ -48,7 +54,7 @@ export interface WithCallerLimits {
 type LimitStores = WithCallerLimits &
   WithDoorDisclosure & { runStore?: RunStore; door?: McpDoor; operatorRoute?: OperatorRoute };
 
-const LIMITS_MEMBERS = ['caller', 'readOnly', 'tools', 'workflows'];
+const LIMITS_MEMBERS = ['caller', 'readOnly', 'tools', 'workflows', 'watch'];
 
 /** The refusal of a `limits` option the server does not understand: thrown when it is built. */
 export function invalidLimitsOption(problem: string): string {
@@ -68,7 +74,7 @@ function listProblem(value: unknown, member: string): string | undefined {
 /**
  * Checks a `limits` option when the server is built (a closed shape, as the principal is): throws
  * {@link invalidLimitsOption} naming the first problem. A tool name must be one of Realm's tools,
- * whatever this server registers.
+ * whatever this server registers, and beside `watch` one of the reading tools.
  */
 export function assertLimitsOption(value: unknown): void {
   const refuse = (problem: string): never => {
@@ -81,18 +87,27 @@ export function assertLimitsOption(value: unknown): void {
   const unknownMember = Object.keys(limits).find((key) => !LIMITS_MEMBERS.includes(key));
   if (unknownMember !== undefined) {
     refuse(
-      `has an unknown member ${JSON.stringify(unknownMember)} (its members are caller, readOnly, tools and workflows)`,
+      `has an unknown member ${JSON.stringify(unknownMember)} (its members are caller, readOnly, tools, workflows and watch)`,
     );
   }
   if (typeof limits['caller'] !== 'string' || limits['caller'] === '') {
     refuse('has no caller: caller must be a non-empty string');
   }
-  const { readOnly, tools, workflows } = limits;
-  if (readOnly === undefined && tools === undefined && workflows === undefined) {
-    refuse('names no limit: give readOnly, tools or workflows');
+  const { readOnly, tools, workflows, watch } = limits;
+  if (
+    readOnly === undefined &&
+    tools === undefined &&
+    workflows === undefined &&
+    watch === undefined
+  ) {
+    refuse('names no limit: give readOnly, tools, workflows or watch');
   }
   if (readOnly !== undefined && readOnly !== true) refuse('has a readOnly that is not true');
+  if (watch !== undefined && watch !== true) refuse('has a watch that is not true');
   if (readOnly !== undefined && tools !== undefined) refuse('has both readOnly and tools');
+  if (readOnly !== undefined && watch !== undefined) {
+    refuse('has both readOnly and watch (watch already allows only the reading tools)');
+  }
   if (tools !== undefined) {
     const problem = listProblem(tools, 'tools');
     if (problem !== undefined) refuse(problem);
@@ -100,6 +115,15 @@ export function assertLimitsOption(value: unknown): void {
     if (unknownTool !== undefined) {
       refuse(
         `names the tool ${JSON.stringify(unknownTool)}, which is not a Realm tool (its tools: ${Object.keys(TOOL_ANNOTATIONS).join(', ')})`,
+      );
+    }
+    const notReading =
+      watch !== undefined
+        ? (tools as string[]).find((name) => !READING_TOOLS.includes(name))
+        : undefined;
+    if (notReading !== undefined) {
+      refuse(
+        `has watch and the tool ${JSON.stringify(notReading)} in tools, which is not a reading tool (the reading tools: ${READING_TOOLS.join(', ')})`,
       );
     }
   }
@@ -110,10 +134,11 @@ export function assertLimitsOption(value: unknown): void {
 }
 
 /** Whether `limits` lets its caller call `tool` (the tool rule alone; `create_workflow` also needs no
- *  workflow list). */
+ *  workflow list). `readOnly` and (watcher W2) `watch` allow only the reading tools. */
 export function mayCall(limits: CallerLimits | undefined, tool: ToolName): boolean {
   if (limits === undefined) return true;
   if (limits.readOnly === true && !READING_TOOLS.includes(tool)) return false;
+  if (limits.watch === true && !READING_TOOLS.includes(tool)) return false;
   if (limits.tools !== undefined && !limits.tools.includes(tool)) return false;
   return tool !== 'create_workflow' || limits.workflows === undefined;
 }
@@ -141,6 +166,7 @@ const NAMED_BY: Record<ToolName, (args: Record<string, unknown>) => Named[]> = {
   submit_human_response: RUN_TOOL,
   present_question: RUN_TOOL,
   get_run_state: RUN_TOOL,
+  get_workflow_schema: () => [], // CP-3a-ii: it names no workflow and no run
   abandon_run: RUN_TOOL,
   append_trace: RUN_TOOL,
   create_workflow: () => [{ creates: true }],
@@ -184,6 +210,10 @@ async function outsideLimits(
   if (limits.tools !== undefined && !limits.tools.includes(tool)) {
     return `${key} may not call ${tool}: it may call only ${limits.tools.join(', ')}. ${ASK}`;
   }
+  // Watcher W2: after `tools`, which beside `watch` names reading tools only and is the narrower.
+  if (limits.watch === true && !READING_TOOLS.includes(tool)) {
+    return `${key} may not call ${tool}: it only watches runs, so it may call only the reading tools (${READING_TOOLS.join(', ')}). ${ASK}`;
+  }
   const workflows = limits.workflows;
   if (workflows === undefined) return undefined;
   const ids = workflows.join(', ');
@@ -209,8 +239,9 @@ async function outsideLimits(
  * handler that refuses a call outside them — before the tool reads or writes anything but the named
  * run's record — and otherwise calls `handler`. The refusal is Realm's ordinary error reply
  * (`CALL_OUTSIDE_LIMITS`, the sentence as `errors[0]` and `context_hint`), rendered with the door's
- * set for no subject; `floor` gives it the twin a tool with an output schema sends. A check that
- * fails sends the fixed text, never the call.
+ * set for no subject without the watch mark (watcher W2: the sentence shows whole, unless the set
+ * withholds for its own cause); `floor` gives it the twin a tool with an output schema sends. A check
+ * that fails sends the fixed text, never the call.
  */
 export function withinLimits<A extends unknown[]>(
   tool: ToolName,
@@ -239,7 +270,7 @@ export function withinLimits<A extends unknown[]>(
       // As every tool's refusal that read no run: no `run_version`.
       const { run_version: _version, ...envelope } = rendered.envelope;
       const disclosure = {
-        set: await disclosureOfTool(opts).setFor(undefined),
+        set: unwatchedSet(await disclosureOfTool(opts).setFor(undefined)),
         audience: 'agent' as const,
         table: MCP_ENVELOPE_TABLE,
       };

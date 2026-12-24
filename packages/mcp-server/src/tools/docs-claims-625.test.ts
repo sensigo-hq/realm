@@ -850,14 +850,14 @@ const WAY_OUT =
   'Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.';
 
 describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentence by sentence', () => {
-  it('C163: the server has 11 tools, advance_run among them', async () => {
+  it('C163: the server has 12 tools, advance_run among them', async () => {
     claim(
       'mcp/tools.md',
-      "Realm's MCP server has 11 tools under `permitted`, and, on `realm mcp`, under `asked` in an app that shows forms (where `present_question` takes the place of `submit_human_response`); and 10 under `withheld`, and under the default `asked` in an app that shows no forms, which list no answer tool.",
+      "Realm's MCP server has 12 tools under `permitted`, and, on `realm mcp`, under `asked` in an app that shows forms (where `present_question` takes the place of `submit_human_response`); and 11 under `withheld`, and under the default `asked` in an app that shows no forms, which list no answer tool.",
     );
     claim(
       'core-library.md',
-      '`createRealmMcpServer` returns the MCP server that `realm mcp` runs, with 11 tools, or 10 where no answer tool is listed: under `withheld`, and under the default `asked` in a session whose client shows no forms',
+      '`createRealmMcpServer` returns the MCP server that `realm mcp` runs, with 12 tools, or 11 where no answer tool is listed: under `withheld`, and under the default `asked` in a session whose client shows no forms',
     );
     const listOf = async (options: { gateAnswers?: 'permitted' }) => {
       const h = await makeTempHome();
@@ -872,9 +872,9 @@ describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentenc
     const plain = await listOf({});
     // (a) red when a tool is added or dropped without the page, or the default lists an answer tool
     //     to a client with no forms; (b) prints the lists.
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(12);
     expect(tools).toContain('advance_run');
-    expect([plain.length, plain.includes('submit_human_response')]).toEqual([10, false]);
+    expect([plain.length, plain.includes('submit_human_response')]).toEqual([11, false]);
   });
 
   it.each([

@@ -61,6 +61,7 @@ function limitsOfKey(
 ): NonNullable<RealmMcpServerOptions['limits']> {
   return {
     caller: name,
+    ...(limits.watch === true ? { watch: true as const } : {}),
     ...(limits.read_only === true ? { readOnly: true as const } : {}),
     ...(limits.tools !== undefined ? { tools: limits.tools } : {}),
     ...(limits.workflows !== undefined ? { workflows: limits.workflows } : {}),

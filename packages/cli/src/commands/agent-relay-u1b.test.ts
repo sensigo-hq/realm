@@ -1029,10 +1029,14 @@ describe('U1b — exits, signals and the drain', () => {
     const rssOf = (pid: number | undefined): number =>
       Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0);
     // A relay's resident size once it is STEADY: sampled every 500 ms until two consecutive samples
-    // are within 1 MiB and at least 3 s have passed, at most 20 s. A fixed 3 s was the flake: under
+    // are within 1 MiB and at least 3 s have passed, at most 20 s. A fixed 3 s was the first flake: under
     // machine load a relay has not finished starting at 3 s (74–80 MB against its usual 133–143 MB), so
     // a baseline taken then makes an honest flood relay look unbounded (two reds at load 10–13,
-    // 47/47 at load 4). The seconds waited are printed with the figure.
+    // 47/47 at load 4). Sampling from the spawn was the second (CI node22, 2026-12-03, twice): on a
+    // slow start the relay sits three seconds or more at a start-up plateau (86 MB) before its worker's
+    // first bytes reach it, the sampler returns there, and a finished 144 MB relay reads as unbounded.
+    // So the clock starts at the relay's readiness — its first relayed chunk — for both relays. The
+    // seconds to the first chunk and the seconds waited are printed with each figure.
     const steadyRss = async (
       pid: number | undefined,
     ): Promise<{ kib: number; waitedS: number }> => {
@@ -1048,8 +1052,29 @@ describe('U1b — exits, signals and the drain', () => {
         last = now;
       }
     };
+    // Reads a relay's first stdout chunk, then pauses its consumer: the relay has started relaying, so
+    // its resident size from here on is a relaying relay's, never a starting one's. The chunk is kept,
+    // so the caller's byte count includes it. A relay that prints nothing in 30 s fails here, named.
+    const firstChunkThenPause = (
+      p: ChildProcess,
+      label: string,
+    ): Promise<{ chunk: Buffer; afterS: number }> =>
+      new Promise((resolve, reject) => {
+        const from = Date.now();
+        const timer = setTimeout(() => {
+          reject(
+            new Error(`${label}: no first chunk within 30000 ms (exit ${String(p.exitCode)})`),
+          );
+        }, 30_000);
+        p.stdout!.once('data', (chunk: Buffer) => {
+          clearTimeout(timer);
+          p.stdout!.pause();
+          resolve({ chunk, afterS: Math.round((Date.now() - from) / 100) / 10 });
+        });
+      });
     // The relay's own resident size in this layout, measured in the same run: a drive that prints one
-    // line and waits (`go`), its consumer paused until the relay is steady; then it is let finish.
+    // line and waits (`go`), its consumer paused from its first chunk until the relay is steady; then
+    // it is let finish.
     const go = join(root, 'go-n2');
     const quiet = spawn(process.execPath, agentArgs(oneStep('flood-baseline', 'go')), {
       cwd,
@@ -1059,7 +1084,7 @@ describe('U1b — exits, signals and the drain', () => {
     onTestFinished(() => {
       if (quiet.exitCode === null && quiet.signalCode === null) quiet.kill('SIGKILL');
     });
-    quiet.stdout!.pause();
+    const { afterS: baselineFirst } = await firstChunkThenPause(quiet, 'baseline relay');
     const { kib: baseline, waitedS: baselineWait } = await steadyRss(quiet.pid);
     writeFileSync(go, '');
     quiet.stdout!.resume();
@@ -1072,10 +1097,10 @@ describe('U1b — exits, signals and the drain', () => {
     onTestFinished(() => {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     });
-    child.stdout!.pause();
+    const { chunk: first, afterS: pausedFirst } = await firstChunkThenPause(child, 'flood relay');
     const { kib: whilePaused, waitedS: pausedWait } = await steadyRss(child.pid);
-    let bytes = 0;
-    let tail = '';
+    let bytes = first.length;
+    let tail = first.toString().slice(-4096);
     child.stdout!.on('data', (d: Buffer) => {
       bytes += d.length;
       tail = (tail + d.toString()).slice(-4096);
@@ -1093,7 +1118,7 @@ describe('U1b — exits, signals and the drain', () => {
         everyLine: bytes >= 65536 * 1024,
         ended: tail.includes('flood done'),
       },
-      `relay VmRSS ${String(whilePaused)} KiB while paused (steady after ${String(pausedWait)} s; baseline ${String(baseline)} KiB, steady after ${String(baselineWait)} s); ${String(bytes)} bytes read`,
+      `relay VmRSS ${String(whilePaused)} KiB while paused (first chunk after ${String(pausedFirst)} s, steady after ${String(pausedWait)} s); baseline ${String(baseline)} KiB (first chunk after ${String(baselineFirst)} s, steady after ${String(baselineWait)} s); ${String(bytes)} bytes read`,
     ).toEqual({ code: 0, bounded: true, everyLine: true, ended: true });
   }, 90_000);
 

@@ -21,6 +21,8 @@ import { initCommand } from './commands/init.js';
 import { testCommand } from './commands/test.js';
 import { watchCommand } from './commands/watch.js';
 import { workflowListCommand } from './commands/workflow-list.js';
+// CP-3a-ii: `realm workflow schema`, the installed version's schema of workflow.yaml.
+import { workflowSchemaCommand } from './commands/workflow-schema.js';
 import { listCommand } from './commands/list.js';
 import { mcpCommand } from './commands/mcp.js';
 import { makeServeCommand, serveCommand } from './commands/serve.js';
@@ -51,6 +53,7 @@ export { attachOptionValueGuard, optionValueGuard } from './lib/option-value-gua
 export const workflowCommands = [
   initCommand,
   workflowListCommand,
+  workflowSchemaCommand,
   validateCommand,
   registerCommand,
   watchCommand,

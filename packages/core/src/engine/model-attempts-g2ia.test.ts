@@ -1,8 +1,8 @@
 // model-attempts-g2ia.test.ts — gap 2, unit (i-a): `StepMeta.modelAttempts` reaches the entries
 // `modelText` reaches (the attempt's entry, the default entry and #220's fail entry) as
-// `model_attempts`, and the write closes each try to its eight members: numbers, closed words and
-// `null` only, so the stored entry holds no text whatever a program passed. Realm itself passes none
-// yet (unit i-b does).
+// `model_attempts`, and the write closes each try to its nine members: numbers, closed words, `null`
+// and (watcher W1b) a send time in `request_start`'s shape only, so the stored entry holds no text
+// whatever a program passed. Realm itself passes none yet (unit i-b does).
 //
 // Every assertion carries (a) the change that turns it red and (b) what it prints on failure.
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -11,6 +11,7 @@ import { InMemoryStore } from '@sensigo/realm-testing';
 import type { StepDispatcher } from './execution-loop.js';
 import type { WorkflowDefinition, StepDefinition } from '../types/workflow-definition.js';
 import type { ModelAttempt } from '../types/run-record.js';
+import { closeModelAttempts } from './model-failure.js';
 
 const echoDispatcher: StepDispatcher = async (_step, input) => ({ ...input });
 const OUTPUT_SCHEMA = {
@@ -42,6 +43,7 @@ const SECRET = 'sk-fake-g2ia-0123456789';
 const PASSED: unknown[] = [
   {
     request: 0,
+    sent_at: '2026-12-02T10:00:00.000Z',
     kind: 'transient',
     error_class: 'api_status',
     status: 503,
@@ -50,6 +52,8 @@ const PASSED: unknown[] = [
   },
   {
     request: 0,
+    // Watcher W1b: a send time with a text after it, which the closer's shape check keeps out.
+    sent_at: `2026-12-02T10:00:00Z ${SECRET}`,
     kind: `retry-me ${SECRET}`,
     error_class: SECRET,
     status: `status ${SECRET}`,
@@ -81,6 +85,7 @@ const PASSED: unknown[] = [
 const CLOSED: ModelAttempt[] = [
   {
     request: 0,
+    sent_at: '2026-12-02T10:00:00.000Z',
     kind: 'transient',
     error_class: 'api_status',
     status: 503,
@@ -204,5 +209,20 @@ describe('gap 2, unit (i-a) — StepMeta.modelAttempts on the entries, closed at
     expect(failed, "fixture: #220's fail entry").toBeDefined();
     // (a) red when the fail site leaves the member out; (b) prints the entry's list.
     expect(failed?.model_attempts).toEqual(CLOSED);
+  });
+});
+
+describe("watcher W1b — a try's sent_at is kept only in request_start's shape (Behaviour 6)", () => {
+  it('a text, a month 13 and a stamp with words after it are left out; a time with an offset is kept', () => {
+    // (a) red when the closer copies `sent_at` as given (rows a, b, c then keep it), or keeps only a
+    //     `Z` time (row d then loses its offset time); (b) prints what each row keeps.
+    const kept = (sent_at: unknown) =>
+      closeModelAttempts([{ request: 0, sent_at, kind: 'transient', status: 529 }])?.[0]?.sent_at;
+    expect({
+      a: kept('x'),
+      b: kept('2026-13-02T10:00:00Z'),
+      c: kept(`2026-12-02T10:00:00Z ${SECRET}`),
+      d: kept('2026-12-02T10:00:00+02:00'),
+    }).toStrictEqual({ a: undefined, b: undefined, c: undefined, d: '2026-12-02T10:00:00+02:00' });
   });
 });

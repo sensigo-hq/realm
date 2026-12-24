@@ -250,6 +250,8 @@ describe('gap 2 (ii-b1), check 5 — failures[].failure_kind on the reply an ass
       agent_action: 'report_to_user',
       failure_kind: 'permanent',
       attempt: 1,
+      // #828 unit 3a-ii: the failure's code source — an agent step's, read with its definition.
+      code_source: { absent_cause: 'not_a_code_step' },
     };
     // (a) red when the composer does not read the kind, its disclosure row is not a fact (it is cut
     //     or shaped under hidden), or its producer row is missing; (b) prints both disclosed lists.

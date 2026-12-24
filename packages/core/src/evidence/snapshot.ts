@@ -76,7 +76,7 @@ export interface CaptureEvidenceParams {
    *  `model_text`. Not hashed. */
   modelText?: ModelText;
   /** Gap 2, unit (i-a): the attempt's failed model tries, as a program passed them — written as
-   *  `model_attempts`, each entry closed to its eight members ({@link closeModelAttempts}); a value
+   *  `model_attempts`, each entry closed to its nine members ({@link closeModelAttempts}); a value
    *  that is not a list is not written. Not hashed. */
   modelAttempts?: unknown;
 }

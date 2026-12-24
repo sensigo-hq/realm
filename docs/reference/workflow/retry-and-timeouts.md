@@ -68,12 +68,17 @@ The number of tries, counting the first. With `max_attempts: 3`, a step that fai
 ```text
   1. fetch
      (attempt 1/3)  error   1ms   hash: 44136fa3
+       Code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20)
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
      (attempt 2/3)  error   0ms   hash: 44136fa3
+       Code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20)
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
      (attempt 3/3)  success   0ms   hash: d038311e
+       Code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20)
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
 ```
+
+The `Code:` line under each attempt says which code ran it. It was added after version 0.50.0.
 
 When every attempt fails, the step fails with `STEP_RETRY_EXHAUSTED`:
 
@@ -107,8 +112,10 @@ With `on_timeout: true`, an attempt that is stopped by `timeout_seconds` counts 
 ```text
   1. fetch
      (attempt 1/2)  error   1002ms   hash: 44136fa3
+       Code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20)
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
      (attempt 2/2)  success   0ms   hash: e715712f
+       Code: the project's ./registry.mjs (entry file sha256 3c9e5a1f7b20)
        Taken by: ops@server-1 (from the OS user, via mcp-stdio)
 ```
 

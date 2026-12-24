@@ -149,6 +149,8 @@ export interface DisclosureTally {
   question: boolean;
   /** H-11': whether the walk withheld the values, and a non-empty question. */
   withheld: boolean;
+  /** Watcher W2: why the walk withheld the values, when it did. */
+  withheldCause?: WithheldCause;
   questionWithheld: boolean;
   /** Gap 2, unit (iv-b1): whether the walk met a field its composer shaped under the failure-text
    *  setting (`WalkOptions.failureTextShaped`). */
@@ -162,8 +164,10 @@ export interface WalkOptions {
   /**
    * #729 PR-3 correction 3 (H-7'', H-11'): the declared values could not be read, or changed, so
    * the walk withholds what could hold one — `value` and `bounded` leaves as their shapes, a
-   * question as {@link withheldQuestion} — and its receipt says so. P-9's one exception, bounded to a
-   * failed or changed manifest (never `no_manifest` or `embedder_none`).
+   * question as {@link withheldQuestion} — and its receipt says so, and why (`values_cause`). P-9's
+   * exception, bounded to a failed or changed manifest (never `no_manifest` or `embedder_none`) and
+   * (watcher W2) to a caller that only watches runs (`watch_key`), for whom a `value` that is an
+   * object or a list is shown as one shape, its keys too.
    */
   withhold?: WithheldCause;
   /**
@@ -176,12 +180,54 @@ export interface WalkOptions {
   failureTextShaped?: ReadonlySet<string>;
 }
 
-/** The causes the declared values are withheld for (H-7''): a manifest Realm was told about that
- *  cannot be read, or has changed. */
-export type WithheldCause = 'load_failed' | 'manifest_changed';
+/** The causes values are withheld for (H-7''): a manifest Realm was told about that cannot be read,
+ *  or has changed; and (watcher W2) a caller that only watches runs, whatever the declared values. */
+export type WithheldCause = 'load_failed' | 'manifest_changed' | 'watch_key';
 
-/** The cause a set's values are withheld for, when its declared cause is one of them. */
+/**
+ * Every cause a disclosure receipt's `values_cause` can give, in the type's order.
+ * Compile-checked both ways: a word added to the type and not to the list fails the build,
+ * and so does a word in the list the type does not have (Q1, #592, unit d1b).
+ */
+export const WITHHELD_CAUSES = [
+  'load_failed',
+  'manifest_changed',
+  'watch_key',
+] as const satisfies readonly WithheldCause[];
+type MissingWithheldCauses = Exclude<WithheldCause, (typeof WITHHELD_CAUSES)[number]>;
+const _everyWithheldCausesListed: [MissingWithheldCauses] extends [never]
+  ? true
+  : MissingWithheldCauses = true;
+void _everyWithheldCausesListed;
+
+/** Watcher W2: the mark of a set made for a caller that only watches runs. A symbol key on the set
+ *  itself, so a set rebuilt by object rest keeps it (`withDeclaredStanding`, `list_workflows`). */
+const WATCH_KEY_MARK: unique symbol = Symbol('realm.watchKey');
+
+/** A set that may carry the watch mark. */
+type MaybeWatched = DisclosureSet & { readonly [WATCH_KEY_MARK]?: true };
+
+/**
+ * Watcher W2: `set`, marked as made for a caller that only watches runs (`limits.watch`): every walk
+ * with it withholds values for `watch_key` ({@link withheldCauseOf}). A copy; `set` is not changed.
+ */
+export function watchedSet(set: DisclosureSet): DisclosureSet {
+  return { ...set, [WATCH_KEY_MARK]: true } as MaybeWatched;
+}
+
+/**
+ * Watcher W2: `set` without the watch mark, for the refusal of a call outside a caller's limits:
+ * Realm's words, the key's name and the caller's own input, nothing from a run. A copy.
+ */
+export function unwatchedSet(set: DisclosureSet): DisclosureSet {
+  const { [WATCH_KEY_MARK]: _mark, ...rest } = set as MaybeWatched;
+  return rest;
+}
+
+/** The cause a set's values are withheld for: `watch_key` when it carries the watch mark, else its
+ *  declared cause when it is one of the two. The one reader of the mark. */
 export function withheldCauseOf(set: DisclosureSet): WithheldCause | undefined {
+  if ((set as MaybeWatched)[WATCH_KEY_MARK] === true) return 'watch_key';
   return set.declaredCause === 'load_failed' || set.declaredCause === 'manifest_changed'
     ? set.declaredCause
     : undefined;
@@ -191,6 +237,7 @@ export function withheldCauseOf(set: DisclosureSet): WithheldCause | undefined {
 export const WITHHELD_WORDS: Readonly<Record<WithheldCause, string>> = {
   load_failed: 'declared values could not be read',
   manifest_changed: 'declared values changed',
+  watch_key: 'this key only watches runs',
 };
 
 /** H-11': the sentence a withheld question is replaced by (a string, as the question was). */
@@ -459,6 +506,18 @@ function walkRow(
   ctx: WalkContext,
 ): unknown {
   if (row === 'fact' || row === 'frozen') return child;
+  if (
+    row === 'value' &&
+    ctx.withhold === 'watch_key' &&
+    typeof child === 'object' &&
+    child !== null
+  ) {
+    // Watcher W2: for a caller that only watches runs, an object or a list is one shape, keys and all
+    // (a preview keyed by a customer's data shows none of it).
+    noteShaped(ctx, path);
+    ctx.tally.shapedCount += 1;
+    return shapeOf(child);
+  }
   if (row === 'value') {
     return walkValue(
       child,
@@ -605,7 +664,10 @@ export function discloseByTable(
       ? { failureTextShaped: options.failureTextShaped }
       : {}),
   };
-  if (options.withhold !== undefined) tally.withheld = true;
+  if (options.withhold !== undefined) {
+    tally.withheld = true;
+    tally.withheldCause = options.withhold;
+  }
   return { value: walkTable(value, table, '', 0, ctx), tally };
 }
 
@@ -669,8 +731,12 @@ export interface DisclosureReceipt {
    *  `withheld` when it was withheld (H-11'). */
   question?: 'declared_only' | 'withheld';
   /** H-11': `withheld` when the values were shown as their shapes because the declared values
-   *  could not be read or changed (beside `declared` and `declared_cause`). */
+   *  could not be read or changed (beside `declared` and `declared_cause`), or (watcher W2) the
+   *  caller only watches runs; why, in `values_cause`. */
   values?: 'withheld';
+  /** Watcher W2: why the values were withheld — `load_failed`, `manifest_changed` or `watch_key`;
+   *  present with `values`. */
+  values_cause?: WithheldCause;
   /** Gap 2, unit (iv-b1): `withheld` when a failure's words were shown as their shape under the MCP
    *  door's failure-text setting (`hidden`); the paths are in `shaped`. */
   failure_text?: 'withheld';
@@ -714,6 +780,9 @@ export function disclosureReceipt(set: DisclosureSet, tally: DisclosureTally): D
         ? { question: 'declared_only' as const }
         : {}),
     ...(tally.withheld ? { values: 'withheld' as const } : {}),
+    ...(tally.withheld && tally.withheldCause !== undefined
+      ? { values_cause: tally.withheldCause }
+      : {}),
     ...(tally.failureText ? { failure_text: 'withheld' as const } : {}),
     // I-9b: the shaped paths on every audience that shaped anything (a broadcast always says them).
     ...(tally.audience === 'broadcast' || tally.shapedCount > 0

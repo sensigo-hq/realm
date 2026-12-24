@@ -17,6 +17,14 @@ export * from './store/outbound-ledger.js';
 export * from './store/callback-store.js';
 // R1.3 callback A2: the callback store's signing keys, their request check, fingerprint and deciders.
 export * from './store/callback-keys.js';
+// Gap 3 (memory across runs), unit 2a: the memory row, the port a store implements, and the one pure
+// function every store derives its rows with, inside the transaction that writes the evidence.
+export * from './store/memory-store.js';
+// The name pattern of `remember:`'s names, which `memoryRowsOf` checks a stamp against again.
+export { NAME_PATTERN } from './workflow/remember-block.js';
+// CP-3a-ii: the JSON Schema of workflow.yaml, as an object and as the file's text, for `realm workflow
+// schema`, the scaffold's line and the MCP tool `get_workflow_schema`.
+export { workflowSchemaFile, workflowSchemaText } from './workflow/workflow-schema.js';
 // #729, the claim window, CW-1b: the facts a store's lease port found, and their one reader.
 export { leaseFactsOf, leaseFactOf, NO_LEASE_FACTS, LeaseFactsClass } from './store/lease-facts.js';
 export type { LeaseFacts, Unleased } from './store/lease-facts.js';
@@ -241,6 +249,29 @@ export {
   outputSourceOf,
 } from './engine/output-source.js';
 export type { OutputSourceAbsentCause } from './engine/output-source.js';
+// #828 unit 2d: which code made an evidence entry — its code source, or why the record has none.
+export { CODE_SOURCE_ABSENT_CAUSES, codeSourceOf } from './engine/code-source.js';
+export type { CodeSourceAbsentCause } from './engine/code-source.js';
+// #828 unit 3a-i: the one composer of the phrase that says which code ran an attempt.
+export { codeSourcePhrase } from './engine/code-source-words.js';
+// #828 unit 3b: the steps whose code replaced a built-in during one call, and their one line each.
+export {
+  replacedBuiltInsOf,
+  replacedBuiltInLines,
+  replacedBuiltInLinesIn,
+  joinReplacedBuiltIns,
+} from './engine/replaced-built-ins.js';
+export type { ReplacedBuiltIn } from './engine/replaced-built-ins.js';
+// #828 unit 3a-ii: the one version rule for the code reader's definition, and the words of a code
+// source, for get_run_state's published shape (internal, as FAILURE_ABSENT_CAUSES is).
+export {
+  codeDefinitionFor,
+  STEP_CODE_KINDS,
+  STEP_CODE_ABSENCES,
+  CODE_FROM_SOURCES,
+  PROJECT_SOURCE_VIAS,
+  CODE_FROM_ABSENCES,
+} from './engine/code-source.js';
 // issue #729 PR-0: the ways on — one vocabulary judged once in core (PR0-CONTRACT §1–§4): the verbs,
 // the parties, the codes and their facts, the one input contract per verb, the composer, the one
 // admission, the narrowing for a door, the one derivation of an agent's action word, and (T-1) the
@@ -633,6 +664,7 @@ export type { ReminderItem, ReminderSettings } from './engine/reminder-due.js';
 export {
   readInstant,
   parseStamp,
+  isStoredInstant,
   isPastDeadline,
   overdueOf,
   recordStampedAheadSentence,
@@ -717,11 +749,22 @@ export {
   composeDriveFailureCosts,
   composeRunCost,
   COST_UNRECORDED_CAUSES,
+  // Watcher W1: why an attempt has no `started_at`.
+  STARTED_AT_ABSENT_CAUSES,
   isAnswerEntry,
   // Q1 (#592) d1b correction 1: every reason a cache miss's provider can give (beside the cache
   // misses' other lists, CACHE_MISS_CAUSES and CACHE_MISS_RULES).
   PROVIDER_MISS_REASONS,
+  // Gap 3, unit 1b-ii: what a step remembered, or why not — the one reader of an entry's stamp, the
+  // memory name a definition declares, the drivers' line, and why a stamp that is due is absent.
+  REMEMBERED_ABSENT_CAUSES,
+  rememberedFactsOf,
+  declaredRememberAs,
+  rememberedNothingLineOf,
 } from './engine/step-view.js';
+// Gap 3, unit 1b-ii: why a step remembered nothing, in words — the one table, which never throws.
+export { rememberedNothingWords, rememberedNothingSentence } from './engine/remember-words.js';
+export type { RememberedNothing } from './engine/remember-words.js';
 export type {
   CostFigure,
   CostView,
@@ -733,6 +776,12 @@ export type {
   CostCacheFieldsRefused,
   CostMiss,
   CostUnrecordedCause,
+  StartedAtAbsentCause,
+  RememberedAbsentCause,
+  RememberedItemView,
+  NotRememberedView,
+  RememberedView,
+  RememberedFacts,
   AttemptView,
   AnswerView,
   StepView,
@@ -745,6 +794,8 @@ export type {
 // Q1 (#592) unit b: a run's failures, read from the record — one composer, shown by get_run_state's
 // `failures[]` and by `realm run inspect` under `Failed:`.
 export { composeFailures, composeFailureOfEntry } from './engine/failure-view.js';
+// #828 unit 3a-i: the entry each failure is read from, the pick `composeFailures` makes.
+export { lastFailedEntries } from './engine/failure-view.js';
 // Q1 (#592) d1b: the words a failure's `unknown` and `absent` can hold.
 export { FAILURE_UNKNOWN_WORDS, FAILURE_ABSENT_CAUSES } from './engine/failure-view.js';
 export type { FailureView } from './engine/failure-view.js';
@@ -1127,6 +1178,11 @@ export {
   withheldQuestion,
   // Q1 (#592) d1b: every word a receipt's `question` can hold.
   DISCLOSURE_QUESTIONS,
+  // Watcher W2: the mark of a caller that only watches runs, and every word a receipt's
+  // `values_cause` can hold.
+  watchedSet,
+  unwatchedSet,
+  WITHHELD_CAUSES,
 } from './utils/disclosure-walk.js';
 export type {
   DisclosureClass,
@@ -1156,6 +1212,8 @@ export {
   discloseGate,
   discloseRecord,
   discloseReply,
+  // Watcher W2: the row of a field Realm fills with its own closed words, for the step view's tables.
+  ownWordsRow,
 } from './utils/disclosure-tables.js';
 export type { ShownGate } from './utils/disclosure-tables.js';
 // #729 PR-4: the ONE question composer — minted once at gate open (stripped, masked, then cut to the

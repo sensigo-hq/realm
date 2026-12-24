@@ -325,6 +325,14 @@ const ELIGIBLE = flow('eligible-flow', {
   needs: { description: 'Needs.', execution: 'auto', depends_on: [], handler: 'missing_handler' },
   refused: agentStep([], { preconditions: ['run.params.ok == true'] }),
 });
+// Gap 3, unit 1b-ii: steps that remember, one of them gated.
+const REMEMBER = { as: 'customer', key: { id: 'run.params.id' }, keep_days: 30 };
+const MEMORY = flow('memory-flow', {
+  kept: agentStep([], { remember: REMEMBER }),
+  missed: agentStep([], { remember: REMEMBER }),
+  old: agentStep([], { remember: REMEMBER }),
+  asked: agentStep([], { trust: 'human_confirmed', remember: REMEMBER }),
+});
 const exec = (step_id: string, status: string, extra: Json = {}) => ({
   step_id,
   kind: 'execution',
@@ -368,6 +376,35 @@ const record = (id: string, workflow_id: string, extra: Json): RunRecord =>
     terminal_state: false,
     ...extra,
   }) as never;
+// #828 unit 3a-ii: recorded code sources, so every word a reply's `code_source` can carry is carried
+// in both places. Each is copied from an entry the 2c writer recorded, not made by hand:
+// - PROJECT_CODE: check 1's run (run-state-code-source-828.test.ts), `quote_check`'s attempt — a
+//   project module passed by `--extensions-module` replacing Realm's `check_quotes` (`kind`,
+//   `from.source`, `from.via`);
+// - HOST_UNREADABLE_CODE: a host handler whose `execute` is bound, run by `executeStep` on the built
+//   core — its code text cannot be read (`from.absent`);
+// - UNREGISTERED_CODE: a handler step whose handler is not registered, run the same way (`absent`).
+// The probe and its two equal runs: plans/issue-828/u3/ia-3a-ii/plant-probe/. The ended run's
+// attempts carry all three and its failure the second; the rich run's `broke` failure the third; the
+// failed run's failure the first.
+const PROJECT_CODE = {
+  kind: 'handler',
+  name: 'check_quotes',
+  from: {
+    source: 'project',
+    declared: '/tmp/realm-828-u3aii-proj-D9Ol2x/ext/cq.mjs',
+    via: 'override_flag',
+    entry_hash: '1521caef6a8c038b89326e1d9322935ad59ee5bcfb6e6ed1ca92c33fbcd63a40',
+    folder_tree_hash: 'd4d22815209b7957080e7868e17a8be2e328d55ed38b0e4d2a9eaa4061e90aea',
+  },
+  replaces_built_in: true,
+};
+const HOST_UNREADABLE_CODE = {
+  kind: 'handler',
+  name: 'bound_handler',
+  from: { source: 'host_registered', absent: 'code_text_unavailable' },
+};
+const UNREGISTERED_CODE = { absent: 'not_registered', kind: 'handler', name: 'missing_handler' };
 /** Every planted run: what it carries, and the get_run_state call that reads it. */
 const PLANTED: Array<[string, RunRecord, Json]> = [
   [
@@ -443,7 +480,7 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
           evidence_hash: 'g4',
           driven_by: undefined,
         },
-        failed(),
+        { ...failed(), code_source: UNREGISTERED_CODE },
         exec('old_broke', 'failed', { error: 'old' }),
         exec('ask', 'success'),
       ],
@@ -487,7 +524,11 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
       failed_steps: ['broke'],
       run_phase: 'failed',
       version: 5,
-      evidence: [exec('a', 'success'), failed()],
+      evidence: [
+        exec('a', 'success', { code_source: PROJECT_CODE }),
+        { ...failed(), attempt: 1, code_source: UNREGISTERED_CODE },
+        { ...failed(), attempt: 2, code_source: HOST_UNREADABLE_CODE },
+      ],
       aborted_at: {
         step_id: 'broke',
         conditions: [{ condition: 'x == 1', resolved_value: 2, passed: false }],
@@ -585,12 +626,50 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
       run_phase: 'failed',
       terminal_state: true,
       failed_steps: ['broke'],
-      evidence: [failed()],
+      evidence: [{ ...failed(), code_source: PROJECT_CODE }],
       sealed_by: { arm: 'step_failure', step: 'broke' },
       finalizer_ledger: { cleanup: { status: 'pending', rank: 0 } },
       terminal_reason: 'step broke failed',
     }),
     {},
+  ],
+  [
+    // gap 3, unit 1b-ii: what each step remembered, or why not — a remembered item, a key that was
+    // not there, an entry an older Realm wrote, and a gated step whose question expired
+    'remembered',
+    record('mem-1', MEMORY.id, {
+      completed_steps: ['kept', 'missed', 'old', 'asked'],
+      run_phase: 'completed',
+      terminal_state: true,
+      params: { id: 'C-1' },
+      evidence: [
+        exec('kept', 'success', {
+          remembered: {
+            as: 'customer',
+            key: { id: 'C-1' },
+            value: { name: 'Ana' },
+            expires_at: '2026-01-31T00:00:01.000Z',
+          },
+        }),
+        exec('missed', 'success', {
+          remembered: { as: 'customer', not_remembered: 'key_absent', key_name: 'id' },
+        }),
+        exec('old', 'success'),
+        exec('asked', 'success'),
+        {
+          ...exec('asked', 'success'),
+          kind: 'gate_response',
+          started_at: T1,
+          completed_at: T2,
+          input_summary: { choice: 'approve' },
+          output_summary: { choice: 'approve' },
+          responded_by: 'timeout',
+          resolution: 'expired_default',
+          driven_by: undefined,
+        },
+      ],
+    }),
+    { include_steps: true },
   ],
 ];
 
@@ -817,6 +896,8 @@ const pricedAttempt = (step_id: string, requests: readonly Json[]) =>
 const ATTEMPTS = [
   {
     request: 0,
+    // Watcher W1b: the try's send time.
+    sent_at: '2026-12-02T10:00:00.000Z',
     kind: 'transient',
     error_class: 'api_status',
     status: 429,
@@ -969,7 +1050,9 @@ beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'realm-run-state-schema-'));
   await writeTestClockFile(root, new Date('2026-01-01T00:10:00.000Z'));
   home = await makeTempHome({ home: root });
-  for (const d of [FRESH, RICH, WAIT, ELIGIBLE, COSTS]) await home.stores.workflowStore.register(d);
+  for (const d of [FRESH, RICH, WAIT, ELIGIBLE, COSTS, MEMORY]) {
+    await home.stores.workflowStore.register(d);
+  }
   for (const [, run] of PLANTED) await seedRun(home.stores.runStore, run);
   await seedRun(home.stores.runStore, COST_RUN);
   // The default answers setting: the agent never answers a question, so an open one is a wait.
@@ -1159,9 +1242,22 @@ const ajvOf = (draft2020: boolean, options: object = {}): { compile(schema: obje
   const mod = sdkRequire(draft2020 ? 'ajv/dist/2020' : 'ajv') as { default: AjvClass };
   return new mod.default(options);
 };
-/** Validates `value` against `schema` with the SDK's validator; the errors when it fails. */
+/** Validates `value` against `schema` with the SDK's validator; the errors when it fails. One
+ *  compiled validator per schema text: the SDK compiles on every `getValidator`, and the two (e)(ii)
+ *  cells validate about twenty replies against four renderings each — some eighty compiles of this
+ *  schema, 10–15 s here and twice past the 30 s default under load (a local run and CI run
+ *  46897373010, 2026-12-02). `file()` and `wire()` return a fresh object each call, so the key is
+ *  the schema's text, not its identity. */
+type Validate = ReturnType<ReturnType<typeof sdkValidator>['getValidator']>;
+const validators = new Map<string, Validate>();
 function errorsOf(schema: Json, value: unknown): string | undefined {
-  const result = sdkValidator().getValidator(schema)(value);
+  const key = JSON.stringify(schema);
+  let validate = validators.get(key);
+  if (validate === undefined) {
+    validate = sdkValidator().getValidator(schema);
+    validators.set(key, validate);
+  }
+  const result = validate(value);
   return result.valid ? undefined : result.errorMessage;
 }
 /** The wire's rendering of the ok arm, exactly as `registerTool` renders an output schema. */
@@ -1237,13 +1333,16 @@ const LEAF_WORDS = { numberOrBoolean: 'a number or true/false', string: 'a strin
  * object it describes is walked as a value. Two rules the door imposes: (a) a key no table classes
  * is walked as a value — the receipt `disclosure` is attached after the walk, so it is skipped by
  * name at the root, and any other such key is a finding; (b) a table chosen by its value is
- * resolved for every value it can be chosen by.
+ * resolved for every value it can be chosen by. Watcher W2: under a key that only watches runs, a
+ * `value` row's object or list becomes ONE shape, a string, so where the schema types such a row as
+ * an object or a list it must admit a plain string too (`watchShapes`).
  */
 function doorAgainstSchema(table: ClassTable, arm: Json) {
   const findings = new Set<string>();
   const skipped: string[] = [];
   const rows = new Map<string, Set<string>>();
   const shapedLeaves = { numberOrBoolean: new Set<string>(), string: new Set<string>() };
+  const watchShapes = new Set<string>();
   const met = (cls: string, path: string) => rows.set(cls, (rows.get(cls) ?? new Set()).add(path));
   const at = (path: string, key: string) => (path === '' ? key : `${path}.${key}`);
   /** Every leaf of `walked` (alternatives at `path`) and below — a number, a true/false or a
@@ -1325,7 +1424,20 @@ function doorAgainstSchema(table: ClassTable, arm: Json) {
     }
     if (cls === 'value' || cls === 'bounded' || 'choose' in cls) {
       met(typeof cls === 'string' ? cls : 'choose', path);
-      return leaves(alternatives(nodes), path);
+      const alts = alternatives(nodes);
+      if (
+        cls === 'value' &&
+        alts.some((n) => typesOf(n).some((t) => ['object', 'array'].includes(t)))
+      ) {
+        // Watcher W2: the watch's one shape, `‹object, N keys›` or `‹array, N items›`.
+        watchShapes.add(path);
+        if (!admitsString(alts)) {
+          findings.add(
+            `${path}: an object or a list with no plain string beside it (the watch's shape)`,
+          );
+        }
+      }
+      return leaves(alts, path);
     }
     if ('map' in cls) {
       // `walkMap`: a node that is not a map is walked as a value; each entry by its table.
@@ -1354,6 +1466,7 @@ function doorAgainstSchema(table: ClassTable, arm: Json) {
       string: shapedLeaves.string.size,
     },
     questions: [...(rows.get('question') ?? [])].sort(),
+    watchShapes: [...watchShapes].sort(),
   };
 }
 
@@ -1361,7 +1474,7 @@ function doorAgainstSchema(table: ClassTable, arm: Json) {
 
 const PAGE_SECTION = [
   "`get_run_state`'s reply is described by `docs/reference/mcp/run-state.schema.json` in the repository, a JSON Schema (draft 2020-12) built from the same word lists the engine uses, so the file and the code cannot drift: a test regenerates it and fails when they differ. Every list in it is open and every object accepts a key it does not know. Added after version 0.50.0.",
-  "The file describes both replies: the run's state, and a refusal (for example, the run is not found). Every field in it is kept under the rule of [Compatibility](../compatibility.md), so a new word or field is never a breaking change. When Realm withholds values (the receipt's `values` is `withheld`), a number or true/false inside `steps` or a failed drive's cost (`drive_failure_costs[].cost`) can arrive as its shape, a string such as `‹number›`; the schema allows it. A gate's per-choice messages (`pending_gate.resolution_messages`) arrive then as one sentence, `withheld (declared values could not be read)` or `withheld (declared values changed)`, in place of the map; the schema allows that too.",
+  "The file describes both replies: the run's state, and a refusal (for example, the run is not found). Every field in it is kept under the rule of [Compatibility](../compatibility.md), so a new word or field is never a breaking change. When Realm withholds values (the receipt's `values` is `withheld`), `steps` and a failed drive's cost (`drive_failure_costs[].cost`) show as its shape, a string such as `‹string, 12 characters›`, only the text that can carry a run's data or a person's name (who drove or answered a step, the account, a model's name, a remembered key's text, a price's load error, and a code source's path, `use:` text and Realm version) and a word that is not one of Realm's own; their numbers, times and other words stay. Realm 0.50.0 also sent their numbers and true/false as shapes, such as `‹number›`, and the schema still allows it. A failure's `code_source` shows the same way as an attempt's. A gate's per-choice messages (`pending_gate.resolution_messages`) arrive then as one sentence, `withheld (declared values could not be read)`, `withheld (declared values changed)` or `withheld (this key only watches runs)`, in place of the map. Under a key that only watches runs, the run's parameters, a gate's preview and a refusal's `data` arrive as one shape, such as `‹object, 3 keys›`; the schema allows these too.",
   'A program that reads the reply must accept a word it does not know in any list, and a key it does not know in any object. For a word it does not know, it acts as for the most cautious word of that list:',
   'Where the reply types a field as a plain string, the file says so; the rule still applies to the word it carries.',
   "`docs/reference/mcp/run-state.added-after.json` says the release each field and each word arrived after: `\"0.50.0\"` marks what was there when the file was first published. A path in it is dotted keys, with `[]` for a list's entries and `.*` for a map's values (`steps.*.attempts[].status`), and `described_loosely` names the fields the schema does not yet describe in full (none today). It is a file of its own because a validator in strict mode, Ajv's default, refuses a keyword it does not know, so a release marker inside the schema would stop such a client from using it.",
@@ -1416,9 +1529,11 @@ const CONSUMER_TABLE = [
   ['`poll_reason`', 'Poll as for `fixed`.'],
   ['`on_expiry`', 'The question may end without an answer: ask the person.'],
   [
-    "The receipt's words (`declared`, `declared_cause`, `environment`, `question`)",
+    "The receipt's words (`declared`, `declared_cause`, `environment`, `question`, `values_cause`)",
     'Treat the value as withheld or unverified.',
   ],
+  // #828 unit 3a-ii: the words of a code source.
+  ["A code source's `kind`, `from.source` or `via`", "Treat the code as not Realm's own."],
   [
     'An absence cause, an admission word or a class word (`absent_cause`, `admitted_by`, `by_source`, …)',
     'The fact is unknown.',
@@ -1534,9 +1649,12 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
       //     out, or a key is required that a variant leaves out or that admits undefined; (b) prints
       //     each differing path with the type's side first.
       expect({ wordsDiffer, objectsDiffer }).toEqual({ wordsDiffer: [], objectsDiffer: [] });
+      // Watcher W2: the receipt's `values_cause`. #828 unit 3a-ii: +12 word paths (six words of
+      // `code_source` in its two places) and +6 objects (`code_source`, its `source` and
+      // `source.from`, in each place).
       expect({ wordPaths: decl.words.size, objects: decl.objects.size }).toEqual({
-        wordPaths: 122,
-        objects: 124,
+        wordPaths: 138,
+        objects: 132,
       });
     },
     BUDGET,
@@ -1622,89 +1740,97 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
     });
   });
 
-  it('(e)(ii) #2464: every planted reply validates as the wire carries it, also with an unknown word in every list and an unknown key in every object', () => {
-    const [ok] = arms();
-    const nodes = nodesByPath(ok!);
-    const words = new Set<string>();
-    const fields = new Set<string>();
-    const results = [...replies.ok].map(([label, reply]) => {
-      const odd = withUnknowns(reply, nodes);
-      odd.words.forEach((w) => words.add(w));
-      odd.fields.forEach((f) => fields.add(f));
-      return {
-        label,
-        okArm: errorsOf(ok!, reply) ?? 'valid',
-        file: errorsOf(file(), reply) ?? 'valid',
-        wire: errorsOf(wire(), reply) ?? 'valid',
-        withUnknowns: errorsOf(wire(), odd.reply) ?? errorsOf(file(), odd.reply) ?? 'valid',
-        keysPlanted: odd.keys > 0,
-      };
-    });
-    // (a) red when the tree refuses a real reply: a key required that a reply leaves out, a closed
-    //     list or object, a union of variants; (b) prints each reply's errors.
-    expect(results).toEqual(
-      [...replies.ok.keys()].map((label) => ({
-        label,
-        okArm: 'valid',
-        file: 'valid',
-        wire: 'valid',
-        withUnknowns: 'valid',
-        keysPlanted: true,
-      })),
-    );
-    // Reality pinned: every top-level key is carried by a planted reply, and every word path gets
-    // an unknown word but those no reply can carry (a reason each, above).
-    const carried = new Set([...replies.ok.values()].flatMap((r) => Object.keys(r)));
-    const top = Object.keys((ok!['properties'] as Json) ?? {});
-    const listed = [...nodes].filter(([, n]) => wordsOf(n).length > 0).map(([p]) => p);
-    const costView = inventory(ok!).fields.filter((f) =>
-      COST_VIEW.some((root) => f.startsWith(`${root}.`) || f.startsWith(`${root}[]`)),
-    );
-    expect({
-      notCarried: top.filter((k) => !carried.has(k)),
-      noUnknownWord: listed.filter((p) => !words.has(p)),
-      costViewNotReached: costView.filter((f) => !fields.has(f)),
-    }).toEqual({
-      notCarried: [],
-      noUnknownWord: NO_UNKNOWN_WORD,
-      costViewNotReached: NO_COST_FIELD,
-    });
-  });
+  it(
+    '(e)(ii) #2464: every planted reply validates as the wire carries it, also with an unknown word in every list and an unknown key in every object',
+    () => {
+      const [ok] = arms();
+      const nodes = nodesByPath(ok!);
+      const words = new Set<string>();
+      const fields = new Set<string>();
+      const results = [...replies.ok].map(([label, reply]) => {
+        const odd = withUnknowns(reply, nodes);
+        odd.words.forEach((w) => words.add(w));
+        odd.fields.forEach((f) => fields.add(f));
+        return {
+          label,
+          okArm: errorsOf(ok!, reply) ?? 'valid',
+          file: errorsOf(file(), reply) ?? 'valid',
+          wire: errorsOf(wire(), reply) ?? 'valid',
+          withUnknowns: errorsOf(wire(), odd.reply) ?? errorsOf(file(), odd.reply) ?? 'valid',
+          keysPlanted: odd.keys > 0,
+        };
+      });
+      // (a) red when the tree refuses a real reply: a key required that a reply leaves out, a closed
+      //     list or object, a union of variants; (b) prints each reply's errors.
+      expect(results).toEqual(
+        [...replies.ok.keys()].map((label) => ({
+          label,
+          okArm: 'valid',
+          file: 'valid',
+          wire: 'valid',
+          withUnknowns: 'valid',
+          keysPlanted: true,
+        })),
+      );
+      // Reality pinned: every top-level key is carried by a planted reply, and every word path gets
+      // an unknown word but those no reply can carry (a reason each, above).
+      const carried = new Set([...replies.ok.values()].flatMap((r) => Object.keys(r)));
+      const top = Object.keys((ok!['properties'] as Json) ?? {});
+      const listed = [...nodes].filter(([, n]) => wordsOf(n).length > 0).map(([p]) => p);
+      const costView = inventory(ok!).fields.filter((f) =>
+        COST_VIEW.some((root) => f.startsWith(`${root}.`) || f.startsWith(`${root}[]`)),
+      );
+      expect({
+        notCarried: top.filter((k) => !carried.has(k)),
+        noUnknownWord: listed.filter((p) => !words.has(p)),
+        costViewNotReached: costView.filter((f) => !fields.has(f)),
+      }).toEqual({
+        notCarried: [],
+        noUnknownWord: NO_UNKNOWN_WORD,
+        costViewNotReached: NO_COST_FIELD,
+      });
+    },
+    BUDGET,
+  );
 
-  it('(e)(ii) #2464: every planted reply validates when the door withholds values (a leaf of steps arrives as its shape)', () => {
-    const [ok] = arms();
-    const rendered = runStateSchemaFile();
-    // (a) red when a number or true/false inside `steps` is described with no string beside it, or
-    //     (d2c) a gate's per-choice messages admit no sentence in place of the map — in the committed
-    //     file or in the module's own rendering; (b) prints each reply's errors.
-    expect(
-      [...replies.withheld].map(([label, reply]) => ({
-        label,
-        file: errorsOf(file(), reply) ?? 'valid',
-        okArm: errorsOf(ok!, reply) ?? 'valid',
-        module: errorsOf(rendered, reply) ?? 'valid',
-      })),
-    ).toEqual(
-      [...replies.withheld.keys()].map((label) => ({
-        label,
-        file: 'valid',
-        okArm: 'valid',
-        module: 'valid',
-      })),
-    );
-    // The set did withhold: the rich run's steps were shown as their shape, and the gate's messages
-    // as the door's two sentences.
-    expect((replies.withheld.get('rich')!['disclosure'] as Json)['values']).toBe('withheld');
-    const messages = (label: string) =>
-      (replies.withheld.get(label)!['pending_gate'] as Json)['resolution_messages'];
-    expect([
-      messages('waiting, with messages'),
-      messages('waiting, with messages, declared values changed'),
-    ]).toEqual([
-      'withheld (declared values could not be read)',
-      'withheld (declared values changed)',
-    ]);
-  });
+  it(
+    '(e)(ii) #2464: every planted reply validates when the door withholds values (a leaf of steps arrives as its shape)',
+    () => {
+      const [ok] = arms();
+      const rendered = runStateSchemaFile();
+      // (a) red when a number or true/false inside `steps` is described with no string beside it, or
+      //     (d2c) a gate's per-choice messages admit no sentence in place of the map — in the committed
+      //     file or in the module's own rendering; (b) prints each reply's errors.
+      expect(
+        [...replies.withheld].map(([label, reply]) => ({
+          label,
+          file: errorsOf(file(), reply) ?? 'valid',
+          okArm: errorsOf(ok!, reply) ?? 'valid',
+          module: errorsOf(rendered, reply) ?? 'valid',
+        })),
+      ).toEqual(
+        [...replies.withheld.keys()].map((label) => ({
+          label,
+          file: 'valid',
+          okArm: 'valid',
+          module: 'valid',
+        })),
+      );
+      // The set did withhold: the texts of the rich run's steps were shown as their shape, and the gate's messages
+      // as the door's two sentences.
+      expect((replies.withheld.get('rich')!['disclosure'] as Json)['values']).toBe('withheld');
+      const messages = (label: string) =>
+        (replies.withheld.get(label)!['pending_gate'] as Json)['resolution_messages'];
+      expect([
+        messages('waiting, with messages'),
+        messages('waiting, with messages, declared values changed'),
+      ]).toEqual([
+        'withheld (declared values could not be read)',
+        'withheld (declared values changed)',
+      ]);
+    },
+    BUDGET,
+  );
 
   it('(e)(iv) d2c: wherever the door writes a string when it withholds values, the schema admits one — every row of both tables that is not a fact', () => {
     const [ok, refusal] = runStateSchemaFile()['anyOf'] as Json[];
@@ -1726,16 +1852,24 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
         // What the cell met, so a zero is not a blind one: the rows by class, and the leaves below
         // them, by kind — the numbers and true/false (every path where the file gives such a leaf a
         // string) and the strings.
-        met: { value: 12, bounded: 12, choose: 7, question: 2 },
-        shapedLeaves: { numberOrBoolean: 135, string: 122 },
+        // Watcher W2: the step view and a failed drive's cost are classed field by field (their
+        // numbers and true/false are facts now), and the watch's one shape meets `params` and the
+        // preview. #828 unit 3a-ii, correction 1: `code_source`'s one table, in its two places, adds
+        // three bounded rows (`from.declared`, `from.use`, `realm_version`) and six word rows
+        // (`ownWordsRow`) in each place, each a string; `replaces_built_in` is a fact.
+        met: { value: 12, bounded: 35, choose: 32, question: 2 },
+        shapedLeaves: { numberOrBoolean: 0, string: 78 },
         questions: ['pending_gate.resolution_messages', 'pending_gate.resolved_message'],
+        watchShapes: ['params', 'pending_gate.preview'],
       },
       refusal: {
         findings: [],
         skipped: ['disclosure: the receipt, attached after the walk (never shaped)'],
         met: { value: 2, bounded: 4 },
-        shapedLeaves: { numberOrBoolean: 0, string: 4 },
+        // Watcher W2: `data`'s string arm, the watch's one shape.
+        shapedLeaves: { numberOrBoolean: 0, string: 5 },
         questions: [],
+        watchShapes: ['data'],
       },
     });
   });

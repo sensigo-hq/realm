@@ -844,7 +844,11 @@ export interface UsageRecord {
    * requests, never assume 2 or 3.
    */
   request_index: number;
-  /** ISO, when this request left. */
+  /**
+   * ISO, when this request was first sent: a re-send after a refusal keeps the first send's time.
+   * A record written by Realm 0.50.0 or earlier, on a step with tools or OpenAI's strict output,
+   * may carry the re-send's start.
+   */
   request_start: string;
   /** The WHOLE prompt this request billed (engine semantics — see the interface doc above). */
   prompt_tokens?: number;
@@ -1037,8 +1041,8 @@ export type SupplierRole = (typeof SUPPLIER_ROLES)[number];
 /**
  * Why a step with `remember:` remembered nothing on its entry (`NotRemembered.not_remembered`). In the
  * order they are checked: it took its default answer; a path could not be read; a key part was
- * absent, `null`, empty or only whitespace, not text or a finite number, or held a mask marker; what
- * it would keep was over 32 KB as JSON.
+ * absent, `null`, empty or only whitespace, not text or a finite number, held a mask marker, or was
+ * over 1 KB in UTF-8; what it would keep was over 32 KB as JSON.
  * @public
  */
 export const NOT_REMEMBERED_REASONS = [
@@ -1049,6 +1053,7 @@ export const NOT_REMEMBERED_REASONS = [
   'key_empty',
   'key_not_text',
   'key_masked',
+  'key_too_large',
   'value_too_large',
 ] as const;
 /**
@@ -1308,7 +1313,7 @@ export interface EvidenceSnapshot {
   model_text?: ModelText;
   /**
    * Gap 2, unit (i-a): the failed tries of the attempt's model requests ({@link ModelAttempt}), in
-   * send order, with no text and no usage. Each entry is closed at the write to its eight members.
+   * send order, with no text and no usage. Each entry is closed at the write to its nine members.
    * `realm agent` and `realm listen` write it for an agent step that declares `retry` (gap 2, unit
    * (i-b)); a program that embeds the engine can still pass its own in `StepMeta.modelAttempts`.
    * Absent means no tries were recorded for the entry, as on every entry written by Realm 0.50.0 or
@@ -2140,13 +2145,18 @@ export type ModelFailureKind = (typeof MODEL_FAILURE_KINDS)[number];
 
 /**
  * One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry
- * and on a drive-failure entry. Numbers, closed words and `null` only: never a text, never usage
- * (gap 2, unit i-a).
+ * and on a drive-failure entry. Numbers, closed words, `null` and the try's send time only: never a
+ * text, never usage (gap 2, unit i-a).
  * @public
  */
 export interface ModelAttempt {
   /** The request's place among the step's model requests, from 0. */
   request: number;
+  /**
+   * When this try was sent: an ISO time in the shape `request_start` is kept in, from the
+   * computer's clock.
+   */
+  sent_at?: string;
   /** What the failure needs ({@link ModelFailureKind}), or `null` when it could not be placed. */
   kind: ModelFailureKind | null;
   /** The failure's class, in a drive-failure entry's words, or `null`. */

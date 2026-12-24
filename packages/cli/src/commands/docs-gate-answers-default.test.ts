@@ -105,15 +105,15 @@ const HTTP_PER_SESSION: Cell = [
 const REFUSAL: Cell = [`${CLI}/commands/docs-627.test.ts`, 'who can answer follows the value'];
 const COUNT_TOOLS_MD: Cell = [
   `${MCP}/tools/docs-claims-625.test.ts`,
-  'C163: the server has 11 tools',
+  'C163: the server has 12 tools',
 ];
 const COUNT_GUIDE: Cell = [
   `${MCP}/tools/docs-pages-625-guides.test.ts`,
-  'connect-an-mcp-client.md, glossary.md, packages/mcp-server/README.md: the server has 11 tools',
+  'connect-an-mcp-client.md, glossary.md, packages/mcp-server/README.md: the server has 12 tools',
 ];
 const COUNT_README: Cell = [
   `${MCP}/tools/docs-sweep-625.test.ts`,
-  'packages/mcp-server/README.md: the server exposes 11 tools',
+  'packages/mcp-server/README.md: the server exposes 12 tools',
 ];
 const GATE_EXAMPLE: Cell = [
   `${MCP}/tools/docs-claims-625.test.ts`,
@@ -209,7 +209,7 @@ const SENTENCES: ReadonlyArray<readonly [page: string, sentence: string, cells: 
   ['docs/guides/connect-an-mcp-client.md', `${S1} See [Gate answers over MCP]`, [AC1, ROWS]],
   [
     'docs/guides/connect-an-mcp-client.md',
-    "The assistant now has ten tools under `withheld` (the value step 1's example sets), and under the default `asked` in an app that shows no forms; eleven under `asked` in an app that shows forms, and under `permitted` (`advance_run` was added after version 0.46.0, which has ten). The table lists the eleven of `permitted`:",
+    "The assistant now has eleven tools under `withheld` (the value step 1's example sets), and under the default `asked` in an app that shows no forms; twelve under `asked` in an app that shows forms, and under `permitted` (`advance_run` was added after version 0.46.0, which has ten). The table lists the twelve of `permitted`:",
     [COUNT_GUIDE, ROWS],
   ],
   [
@@ -227,7 +227,7 @@ const SENTENCES: ReadonlyArray<readonly [page: string, sentence: string, cells: 
   ['docs/reference/cli/realm-mcp-and-serve.md', SERVE_LINE, [AC5_SERVE]],
   [
     'docs/reference/cli/realm-mcp-and-serve.md',
-    "Which answer tool is among them follows the server's gate-answers value and the client: `submit_human_response` under `permitted`, `present_question` under `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms), and neither under `withheld`, or under `asked` with a client that shows no forms, which serve 10.",
+    "Which answer tool is among them follows the server's gate-answers value and the client: `submit_human_response` under `permitted`, `present_question` under `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms), and neither under `withheld`, or under `asked` with a client that shows no forms, which serve 11.",
     [ROWS, HTTP_PER_REQUEST],
   ],
   [
@@ -262,7 +262,7 @@ const SENTENCES: ReadonlyArray<readonly [page: string, sentence: string, cells: 
   ],
   [
     'docs/reference/mcp/tools.md',
-    "Realm's MCP server has 11 tools under `permitted`, and, on `realm mcp`, under `asked` in an app that shows forms (where `present_question` takes the place of `submit_human_response`); and 10 under `withheld`, and under the default `asked` in an app that shows no forms, which list no answer tool. A reply on this page that shows the answer call came from a server started with `--gate-answers permitted`.",
+    "Realm's MCP server has 12 tools under `permitted`, and, on `realm mcp`, under `asked` in an app that shows forms (where `present_question` takes the place of `submit_human_response`); and 11 under `withheld`, and under the default `asked` in an app that shows no forms, which list no answer tool. A reply on this page that shows the answer call came from a server started with `--gate-answers permitted`.",
     [COUNT_TOOLS_MD, ROWS, HTTP_PER_REQUEST],
   ],
   [
@@ -300,20 +300,20 @@ const SENTENCES: ReadonlyArray<readonly [page: string, sentence: string, cells: 
     "The question's answer, `submit_human_response`, without a `claim_token`, where the session has the answer tool (under `permitted`); under the default `asked` and under `withheld`, the await entry.",
     [AWAITING_HUMAN],
   ],
-  ['README.md', '`realm-mcp` MCP server — 11 tools (10 without an answer tool)', [COUNT_TOOLS_MD]],
+  ['README.md', '`realm-mcp` MCP server — 12 tools (11 without an answer tool)', [COUNT_TOOLS_MD]],
   [
     'README.md',
-    '`submit_human_response` (under `permitted` only; `present_question` in its place under the default `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms); neither under `withheld`, or under `asked` with a client that shows no forms, which list 10),',
+    '`submit_human_response` (under `permitted` only; `present_question` in its place under the default `asked` with a forms client of `realm mcp` (never on `realm serve`, which sends no forms); neither under `withheld`, or under `asked` with a client that shows no forms, which list 11),',
     [ROWS, HTTP_PER_REQUEST],
   ],
   [
     'packages/mcp-server/README.md',
-    'Exposes up to 11 workflow tools (10 without an answer tool: under `withheld`, and under the default `asked` in an app that shows no forms) over stdio or HTTP',
+    'Exposes up to 12 workflow tools (11 without an answer tool: under `withheld`, and under the default `asked` in an app that shows no forms) over stdio or HTTP',
     [COUNT_README, COUNT_GUIDE],
   ],
   [
     'packages/mcp-server/README.md',
-    'A client is listed 11 tools under `permitted`, and under `asked` in a session whose client shows forms (never with `statelessHttp`); else 10. Under `asked` `present_question` is registered, and a session whose client shows forms enables it.',
+    'A client is listed 12 tools under `permitted`, and under `asked` in a session whose client shows forms (never with `statelessHttp`); else 11. Under `asked` `present_question` is registered, and a session whose client shows forms enables it.',
     [COUNT_GUIDE, HTTP_PER_REQUEST],
   ],
   [
@@ -333,12 +333,12 @@ const SENTENCES: ReadonlyArray<readonly [page: string, sentence: string, cells: 
   ],
   [
     'docs/reference/core-library.md',
-    '`createRealmMcpServer` returns the MCP server that `realm mcp` runs, with 11 tools, or 10 where no answer tool is listed: under `withheld`, and under the default `asked` in a session whose client shows no forms',
+    '`createRealmMcpServer` returns the MCP server that `realm mcp` runs, with 12 tools, or 11 where no answer tool is listed: under `withheld`, and under the default `asked` in a session whose client shows no forms',
     [COUNT_TOOLS_MD],
   ],
   [
     'docs/reference/glossary.md',
-    'Realm is an MCP server with 11 tools, or 10 where no answer tool is listed (10 in version 0.46.0).',
+    'Realm is an MCP server with 12 tools, or 11 where no answer tool is listed (10 in version 0.46.0).',
     [COUNT_GUIDE],
   ],
   [

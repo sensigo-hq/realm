@@ -817,12 +817,17 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     // Gap 1, unit A1: each answered request's text, one per entry of `requests` (unit A2b: and the
     // last send while it has no answer).
     const texts = callTexts.answered;
+    // Watcher W1b: a request's start is its first send, which a re-send after a refusal keeps.
+    let firstSendStart: string | undefined;
     try {
       const timedCreate = async (
         o: Rec,
         resend?: ModelResend,
       ): Promise<Record<string, unknown>> => {
-        const requestStart = new Date().toISOString();
+        if (resend === undefined || firstSendStart === undefined) {
+          firstSendStart = new Date().toISOString();
+        }
+        const requestStart = firstSendStart;
         // Gap 1, unit A2b: while this send has no answer, it is the call's unanswered request.
         const response = await trackSend(
           callTexts,
@@ -1025,10 +1030,15 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     // issue #610: the ONE point every request of this loop goes through, and the one place it is
     // recorded. The record is pushed the instant the answer arrives, before any code reads it: a
     // throw while reading must not lose what was billed. A request that fails on the wire has no
-    // record, as on the single-shot path.
+    // record, as on the single-shot path. Watcher W1b: a request's start is its first send, which a
+    // re-send after a refusal keeps.
+    let firstSendStart: string | undefined;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bounded = async (body: Rec, resend?: ModelResend): Promise<any> => {
-      const requestStart = new Date().toISOString();
+      if (resend === undefined || firstSendStart === undefined) {
+        firstSendStart = new Date().toISOString();
+      }
+      const requestStart = firstSendStart;
       // Gap 1, unit A2b: while this send has no answer, it is the call's unanswered request.
       const response = await trackSend(
         callTexts,

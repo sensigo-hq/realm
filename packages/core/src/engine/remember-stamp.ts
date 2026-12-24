@@ -22,41 +22,43 @@ import { markersIn } from '../utils/redaction.js';
 import { isRememberBlock } from '../workflow/remember-block.js';
 import { resolveInputMap } from './input-map.js';
 import { parseStamp } from './instants.js';
+import { rememberedNothingSentence } from './remember-words.js';
 
 /** The most a remembered value may hold, as JSON in UTF-8 bytes; recall's cap reuses it (unit 3). */
 export const REMEMBER_VALUE_MAX_BYTES = 32_768;
 
+/** The most one key part may hold, as UTF-8 bytes (gap 3, unit 2a); `memoryRowsOf` checks it again. */
+export const REMEMBER_KEY_PART_MAX_BYTES = 1_024;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The reply's warning (Words 9), per reason. */
-const NOT_REMEMBERED_WORDS: Readonly<Record<NotRememberedReason, (name: string) => string>> = {
-  settled_by_default: () => 'it took its default answer',
-  paths_unreadable: () => 'its paths could not be read',
-  key_absent: (name) => `its key '${name}' was not there`,
-  key_null: (name) => `its key '${name}' was null`,
-  key_empty: (name) => `its key '${name}' was empty`,
-  key_not_text: (name) => `its key '${name}' was not text or a number`,
-  key_masked: (name) => `its key '${name}' was a masked value`,
-  value_too_large: () => 'what it would remember was over 32 KB',
-};
-
-/** The warning a `not_remembered` stamp adds to the reply of the write that applied it. */
+/**
+ * The warning a `not_remembered` stamp adds to the reply of the write that applied it (Words 9),
+ * through the one table of words (unit 1b-ii), which never throws on a reason it does not know.
+ */
 export function notRememberedWarning(stepName: string, stamp: NotRemembered): string {
-  const reason = NOT_REMEMBERED_WORDS[stamp.not_remembered](stamp.key_name ?? '');
-  return `Step '${stepName}' remembered nothing in '${stamp.as}': ${reason}.`;
+  return rememberedNothingSentence(stepName, stamp.as, stamp);
 }
 
 /** A key part as its text, or why it cannot be one. */
 function keyPartOf(value: unknown): { text: string } | { reason: NotRememberedReason } {
   if (value === undefined) return { reason: 'key_absent' };
   if (value === null) return { reason: 'key_null' };
+  let text: string;
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? { text: String(value) } : { reason: 'key_not_text' };
+    if (!Number.isFinite(value)) return { reason: 'key_not_text' };
+    text = String(value);
+  } else {
+    if (typeof value !== 'string') return { reason: 'key_not_text' };
+    if (value.trim() === '') return { reason: 'key_empty' };
+    if (markersIn(value).length > 0) return { reason: 'key_masked' };
+    text = value;
   }
-  if (typeof value !== 'string') return { reason: 'key_not_text' };
-  if (value.trim() === '') return { reason: 'key_empty' };
-  if (markersIn(value).length > 0) return { reason: 'key_masked' };
-  return { text: value };
+  // A number's digits count as its text (they never come near the cap).
+  if (Buffer.byteLength(text, 'utf8') > REMEMBER_KEY_PART_MAX_BYTES) {
+    return { reason: 'key_too_large' };
+  }
+  return { text };
 }
 
 /** Whether a resolved leaf is something JSON can hold: an absent value or a function is left out. */

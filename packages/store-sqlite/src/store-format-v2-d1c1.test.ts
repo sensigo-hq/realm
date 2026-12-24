@@ -239,8 +239,9 @@ describe('#597 D1c-1 — a version-1 file moves to version 2 with `realm db migr
     }).toEqual({
       steps: [
         { from: 1, to: 2, statements: 1, evidenceChecked: evidence },
-        // Callback B1a: version 3's step, the two callback tables and their index.
-        { from: 2, to: 3, statements: 3, evidenceChecked: evidence },
+        // Callback B1a: version 3's step, the two callback tables and their index; gap 3 unit 2b: the
+        // memory table, its index and its two triggers, and the two tables of what was forgotten.
+        { from: 2, to: 3, statements: 9, evidenceChecked: evidence },
       ],
       versions: [1, REALM_STORE_SCHEMA_VERSION],
       rowsAsBefore: true,

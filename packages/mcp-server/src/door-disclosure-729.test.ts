@@ -13,7 +13,7 @@ import {
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { createRealmMcpServer, elicitDisclosedWith } from './server.js';
+import { createRealmMcpServer, elicitDisclosedWith, type RealmMcpServerOptions } from './server.js';
 import type { ElicitFn } from './form-path.js';
 import {
   MCP_ENVELOPE_TABLE,
@@ -503,7 +503,11 @@ describe('#729 PR-3 correction 1 (F34) — when a tool cannot compose its reply'
           : value;
       },
     });
-  const replyOf = async (name: string, args: Record<string, unknown>) => {
+  const replyOf = async (
+    name: string,
+    args: Record<string, unknown>,
+    extra: Partial<RealmMcpServerOptions> = {},
+  ) => {
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const h = await makeTempHome();
     handles.push(h);
@@ -513,6 +517,7 @@ describe('#729 PR-3 correction 1 (F34) — when a tool cannot compose its reply'
       workflowStore: poisoned(h.stores.workflowStore),
       traceBufferStore: poisoned(h.stores.traceBufferStore),
       failedAttemptStore: poisoned(h.stores.failedAttemptStore),
+      ...extra,
     });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'door-f34', version: '0' });
@@ -526,19 +531,30 @@ describe('#729 PR-3 correction 1 (F34) — when a tool cannot compose its reply'
   // One cell per tool with no run, and get_run_state: the constant never sends the caller to
   // `get_run_state` (and get_run_state never to itself), and an error whose text cannot be read
   // never escapes to the client.
-  for (const [tool, args] of [
+  for (const [tool, args, extra] of [
     ['list_workflows', {}],
     ['get_workflow_protocol', { workflow_id: 'w' }],
     ['create_workflow', CREATE],
     ['start_run', { workflow_id: 'w', params: {} }],
     ['start_run_batch', { workflow_id: 'w', items: [{ params: {} }] }],
     ['get_run_state', { run_id: 'r' }],
-  ] as const) {
+    // CP-3a-ii: it reads no store, so its reply fails where it is composed — the door's set, from a
+    // disclosure provider that throws the poison.
+    [
+      'get_workflow_schema',
+      {},
+      {
+        disclosureProvider: async () => {
+          throw poison;
+        },
+      },
+    ],
+  ] as Array<[string, Record<string, unknown>, Partial<RealmMcpServerOptions>?]>) {
     it(`${tool}: the runless constant`, async () => {
       // (a) red when the tool passes the run's constant (`call get_run_state`), or the error path's
       //     failure escapes to the SDK (the client reads its message); (b) prints the reply text
       //     (a constant).
-      expect(await replyOf(tool, args)).toBe(SAFE_TOOL_CONSTANT_RUNLESS);
+      expect(await replyOf(tool, args, extra)).toBe(SAFE_TOOL_CONSTANT_RUNLESS);
     });
   }
 

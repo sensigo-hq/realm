@@ -42,6 +42,7 @@ import { checkInputMapPaths, type LoaderNote, type NotCheckedPath } from './inpu
 import type { WhenLeaf } from './when-paths.js';
 import { checkProvidedNames, type DeclaredNames } from './name-check.js';
 import { checkTemplates } from './template-check.js';
+import { checkStepFieldTypes, checkWorkflowFieldTypes } from './field-types.js';
 import { templateLeaves } from './template-paths.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import { normalizeTriggerFilter, validateTriggerStructure } from './trigger-schema.js';
@@ -806,8 +807,10 @@ export function attachLoaderWarnings(err: WorkflowError, warnings: readonly Load
  * @throws WorkflowError (`VALIDATION_WORKFLOW_SCHEMA`) naming every missing profile.
  */
 export function resolveAgentProfiles(definition: WorkflowDefinition, workflowDir: string): void {
+  // #651 (651-L): a `profiles_dir` that is not text counts as not set, so the file loads with its
+  // FIELD_TYPE_MISMATCH warning instead of stopping on a Node error from `resolve`.
   const profilesDir =
-    definition.profiles_dir !== undefined
+    typeof definition.profiles_dir === 'string'
       ? resolve(workflowDir, definition.profiles_dir)
       : join(workflowDir, 'profiles');
 
@@ -1444,6 +1447,10 @@ function parseWorkflowString(
       );
     }
 
+    // #651 (651-L): the top-level values and tool-server entries whose type is not the documented
+    // one, minted here, before any structural refusal below, so they ride its `err.warnings`.
+    warnings.push(...checkWorkflowFieldTypes(doc, sourceMap));
+
     // Project extensions: hard error for string-based loading (fires before any other
     // processing); shape validation (string | string[], relative-only) for file-based loading.
     if ('extensions' in doc && doc['extensions'] !== undefined) {
@@ -1551,7 +1558,7 @@ function parseWorkflowString(
           if (blockLine !== undefined) {
             return (
               `${message} (line ${blockLine}; the keyword is not written on this line — it ` +
-              `sits in a list entry, or in a value declared elsewhere, e.g. at an anchor)`
+              `sits in a value declared elsewhere, e.g. at an anchor)`
             );
           }
         }
@@ -2593,6 +2600,18 @@ function parseWorkflowString(
       const gateOnNonGatingKind =
         step['gate'] !== undefined && (stepKind === 'guard' || stepKind === 'finalizer');
       const gateBlockRefused = gateWithoutTrust || gateOnNonGatingKind;
+
+      // #651 (651-L): this step's values whose type is not the documented one, after template
+      // expansion; a key the kind prohibits and a refused gate block's `owner` are left to the
+      // refusals above and below.
+      warnings.push(
+        ...checkStepFieldTypes(stepName, step, {
+          kind: stepKind,
+          gateBlockRefused,
+          workflowId: typeof doc['id'] === 'string' ? doc['id'] : undefined,
+          sourceMap,
+        }),
+      );
 
       // Renders the OFFENDING KEY's own line via its full nested path, falling back to the
       // step's line and then to no position — the same two-rung univocal vocabulary

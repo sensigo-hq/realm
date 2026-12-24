@@ -1438,7 +1438,9 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     // throw while reading must not lose what was billed. A request that fails on the wire has no
     // record, as on the single-shot path. Issue #899: `facts` is what that request records about
     // itself — a main turn what it asked to cache, the final extraction no ask. Caching 3-M (piece
-    // B1): every request pushed here also records its answer's checked id.
+    // B1): every request pushed here also records its answer's checked id. Watcher W1b: a request's
+    // start is its first send, which a re-send after a refusal keeps.
+    let firstSendStart: string | undefined;
     const bounded = async (
       body: Rec,
       facts: (response: unknown, client: unknown) => Partial<UsageRecord>,
@@ -1446,7 +1448,10 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       resend?: ModelResend,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ): Promise<any> => {
-      const requestStart = new Date().toISOString();
+      if (resend === undefined || firstSendStart === undefined) {
+        firstSendStart = new Date().toISOString();
+      }
+      const requestStart = firstSendStart;
       // Gap 1, unit A2b: while this send has no answer, it is the call's unanswered request.
       const response = await trackSend(
         callTexts,

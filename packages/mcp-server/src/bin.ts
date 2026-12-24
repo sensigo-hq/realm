@@ -7,6 +7,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { describeThrown, setClockErrorSink } from '@sensigo/realm';
+import { closeEveryStore } from '@sensigo/realm-store-sqlite';
 import { composeBinIdentity } from './bin-identity.js';
 import {
   failureTextStartLine,
@@ -20,6 +21,30 @@ import { warnDeprecated } from './deprecations.js';
 import { createRealmMcpServerOnHome } from './home-server.js';
 import { logMasked } from './render-reply.js';
 import { REALM_MCP_TAKES_NO_FLAGS } from './server.js';
+
+// Store-close: this program's copy of the `realm` CLI's stop fallback (cli lib/stop-fallback.ts), here
+// and nowhere in the library. Neither this program nor the MCP SDK listens for a stop signal, and Node
+// emits no `exit` on a death by signal, so the store would stay with its two side files. Prepended
+// first, it acts only when every listener on the signal is itself or signal-exit's (version 3, loaded
+// through proper-lockfile and counted on `process.__signal_exit_emitter__`; version 4, which a project
+// module may load, counted on the global `Symbol.for('signal-exit emitter')`; each acts only when
+// signal-exit's are alone): it closes every store, removes itself and sends the same signal again, so
+// the process dies by the signal as it does today.
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+const stopFallback = (signal: NodeJS.Signals): void => {
+  const v3 = (process as { __signal_exit_emitter__?: { count?: unknown } }).__signal_exit_emitter__;
+  const v4 = (globalThis as { [key: symbol]: { count?: unknown } | undefined })[
+    Symbol.for('signal-exit emitter')
+  ];
+  let signalExitCopies = 0;
+  for (const emitter of [v3, v4])
+    if (typeof emitter?.count === 'number') signalExitCopies += emitter.count;
+  if (process.listenerCount(signal) - 1 - signalExitCopies > 0) return;
+  closeEveryStore();
+  for (const each of STOP_SIGNALS) process.removeListener(each, stopFallback);
+  process.kill(process.pid, signal);
+};
+for (const each of STOP_SIGNALS) process.prependListener(each, stopFallback);
 
 if (process.argv.length > 2) {
   console.error(REALM_MCP_TAKES_NO_FLAGS);

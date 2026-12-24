@@ -145,6 +145,8 @@ const EXPECTED = {
     'execute_step',
     'get_run_state',
     'get_workflow_protocol',
+    // CP-3a-ii: one tool more than at fcbcad3f, a reading tool.
+    'get_workflow_schema',
     'list_workflows',
     'start_run',
     'start_run_batch',

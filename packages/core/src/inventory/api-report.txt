@@ -440,6 +440,17 @@ CLOCK_READ_CLASSES · value · public
   };
 
 CLOCK_SKEW_EPSILON_MS · value · internal
+CODE_FROM_ABSENCES · value · internal
+CODE_FROM_SOURCES · value · internal
+CODE_SOURCE_ABSENT_CAUSES · value · beta
+  const CODE_SOURCE_ABSENT_CAUSES: readonly [
+      "unreadable",
+      "not_a_code_entry",
+      "definition_unavailable",
+      "not_a_code_step",
+      "predates_code_source"
+  ];
+
 CODE_TAGS · value · internal
 COND_TAGS · value · public
   const COND_TAGS: readonly [
@@ -893,6 +904,9 @@ CodeSource · type · beta
       readonly absent: 'code_text_unavailable';
   };
 
+CodeSourceAbsentCause · type · beta
+  type CodeSourceAbsentCause = (typeof CODE_SOURCE_ABSENT_CAUSES)[number];
+
 CodeTag · type · internal
 ComposedWays · type · internal
 Cond · type · public
@@ -1237,7 +1251,7 @@ EnactorBasis · type · public
       error_code: LoadErrorCode;
   };
 
-EngineReply · type · public (beta: own_act)
+EngineReply · type · public (beta: own_act, replaced_built_ins)
   interface EngineReply {
       command: string;
       run_id: string;
@@ -1270,6 +1284,11 @@ EngineReply · type · public (beta: own_act)
           step: string;
           run_phase: string;
           branched_via?: string;
+      }>;
+      replaced_built_ins?: Array<{
+          step: string;
+          kind: 'handler' | 'adapter';
+          name: string;
       }>;
       adopted_own?: number;
       adopted_anonymous?: number;
@@ -2371,10 +2390,38 @@ McpServerConfig · type · public
 MemberKind · type · public
   type MemberKind = typeof KIND.environment | typeof KIND.declared;
 
+MemoryForgetMarker · type · internal
+MemoryHorizon · type · internal
+MemoryRow · type · beta
+  interface MemoryRow {
+      readonly run_id: string;
+      readonly seq: number;
+      readonly workflow_id: string;
+      readonly workflow_version: number;
+      readonly step: string;
+      readonly memory: string;
+      readonly key: Readonly<Record<string, string>>;
+      readonly key_hash: string;
+      readonly at: string;
+      readonly expires_at: string;
+      readonly choice?: string;
+      readonly supplied_by?: string;
+      readonly value: Readonly<Record<string, unknown>>;
+  }
+
+MemoryRowSkipReason · type · internal
+MemoryRowsInput · type · internal
+MemoryRowsResult · type · internal
+MemoryStore · type · beta
+  interface MemoryStore {
+      rowsOfRun(runId: string): Promise<MemoryRow[]>;
+  }
+
 MockAdapter · both · internal
 ModelAttempt · type · public
   interface ModelAttempt {
       request: number;
+      sent_at?: string;
       kind: ModelFailureKind | null;
       error_class: DriveFailureRecord['error_class'] | null;
       status: number | null;
@@ -2443,6 +2490,7 @@ MoneySourceTotal · type · internal
 NAMES_SHOWN · value · internal
 NAME_CAP_MARKER · value · internal
 NAME_MAX_LENGTH · value · internal
+NAME_PATTERN · value · internal
 NAME_REFUSAL_REASONS · value · internal
 NEW_RUN_SENTENCE · value · internal
 NEXT_ACTIONS_STATUS · value · internal
@@ -2470,6 +2518,7 @@ NOT_REMEMBERED_REASONS · value · public
       "key_empty",
       "key_not_text",
       "key_masked",
+      "key_too_large",
       "value_too_large"
   ];
 
@@ -2533,6 +2582,7 @@ NotRemembered · type · public
 NotRememberedReason · type · public
   type NotRememberedReason = (typeof NOT_REMEMBERED_REASONS)[number];
 
+NotRememberedView · type · internal
 NotionAdapter · both · internal
 NotionAdapterConfig · type · internal
 OUTBOUND_LEASE_MAX · value · internal
@@ -2714,6 +2764,7 @@ PRINCIPAL_ABSENCES · value · public
 PROBE_FAILURE_CLASSES · value · internal
 PROGRAM_FITS · value · internal
 PROGRESS_VERBS · value · internal
+PROJECT_SOURCE_VIAS · value · internal
 PROMPT_CACHE_SETTINGS · value · internal
 PROVIDER_MISS_REASONS · value · internal
 ParcelPanelAdapter · both · internal
@@ -2975,6 +3026,7 @@ RECORDED_BY_SOURCE_WORDS · value · internal
 REDACTED_EMAIL_MARKER · value · internal
 REDACTED_MARKER · value · internal
 RELEASE_LINE_KEY · value · internal
+REMEMBERED_ABSENT_CAUSES · value · internal
 REMINDER_BASIS_CLAUSE · value · internal
 REPLY_KINDS · value · public
   const REPLY_KINDS: readonly [
@@ -3164,6 +3216,8 @@ RememberConfig · type · public
       keep_days: number;
   }
 
+RememberedAbsentCause · type · internal
+RememberedFacts · type · internal
 RememberedItem · type · public
   interface RememberedItem {
       as: string;
@@ -3173,14 +3227,18 @@ RememberedItem · type · public
       expires_at: string;
   }
 
+RememberedItemView · type · internal
+RememberedNothing · type · internal
 RememberedStamp · type · public
   type RememberedStamp = RememberedItem | NotRemembered;
 
+RememberedView · type · internal
 ReminderItem · type · internal
 ReminderOccurrence · type · internal
 ReminderSchedule · type · internal
 ReminderSettings · type · internal
 RenderedList · type · internal
+ReplacedBuiltIn · type · internal
 ReplayRecord · type · public
   interface ReplayRecord {
       id: string;
@@ -3363,7 +3421,7 @@ RunStepWay · type · public
       brief: StepBrief;
   };
 
-RunStore · type · public (beta: callbacks, claimStep.hold, leases, outbound)
+RunStore · type · public (beta: callbacks, claimStep.hold, leases, memory, outbound)
   interface RunStore {
       readonly clock: Clock;
       persistsClaims: boolean;
@@ -3371,6 +3429,7 @@ RunStore · type · public (beta: callbacks, claimStep.hold, leases, outbound)
       readonly leases?: LeasePort | null;
       readonly outbound?: OutboundLedger | null;
       readonly callbacks?: CallbackStore | null;
+      readonly memory?: MemoryStore | null;
       readonly persistedRunRecordFields?: ReadonlySet<LoadBearingRunRecordField>;
       create(options: CreateRunOptions): Promise<CreateResult>;
       get(runId: string): Promise<Snapshot>;
@@ -3434,6 +3493,9 @@ SIDE_FILE_KINDS · value · public
   ];
 
 SKIP_KINDS · value · internal
+STARTED_AT_ABSENT_CAUSES · value · internal
+STEP_CODE_ABSENCES · value · internal
+STEP_CODE_KINDS · value · internal
 STEP_DIAGNOSTICS_TABLE · value · internal
 STEP_KEY_REGISTRY · value · internal
 STOP_KINDS · value · public
@@ -3788,6 +3850,7 @@ StampSealResult · type · public
       run: RunRecord;
   };
 
+StartedAtAbsentCause · type · internal
 StepBrief · type · public
   interface StepBrief {
       execution: 'agent' | 'auto';
@@ -4556,11 +4619,12 @@ WAY_VERBS · value · public
       "reclaim"
   ];
 
+WITHHELD_CAUSES · value · internal
 WITHHELD_WORDS · value · internal
 WRITE_ONCE_RUN_FIELDS · value · internal
 WalkOptions · type · internal
 WarningCode · type · public
-  type WarningCode = 'UNKNOWN_WORKFLOW_KEY' | 'UNKNOWN_STEP_KEY' | 'UNKNOWN_CREATE_WORKFLOW_KEY' | 'IDEMPOTENT_INERT_IN_FINALIZER' | 'DUAL_SCHEMA_DECLARED' | 'RETRY_NO_TIMEOUT' | 'EXTENSION_SENTINEL' | 'UNKNOWN_RETRY_KEY' | 'ON_TIMEOUT_SINGLE_ATTEMPT' | 'TOTAL_TIMEOUT_BELOW_ATTEMPT' | 'TOTAL_TIMEOUT_NON_AUTO' | 'RETRY_INERT_NON_AUTO' | 'UNKNOWN_VALIDATION_EXHAUSTION_KEY' | 'DEAD_VALIDATION_EXHAUSTION_CONFIG' | 'UNKNOWN_GATE_KEY' | 'DEAD_GATE_CONFIG' | 'SCHEMA_STRICT_ADVISORY' | 'REALM_RELEASE_LINE_MISMATCH' | 'AUTHOR_TEXT_NAMES_ANSWER_TOOL' | 'INPUT_MAP_PATH_UNRESOLVABLE' | 'INPUT_MAP_PATH_UNCERTAIN' | 'WHEN_PATH_UNRESOLVABLE' | 'WHEN_CHOICE_NOT_OFFERED' | 'WHEN_PATH_UNCERTAIN' | 'PARAMS_MAP_UNKNOWN_PARAM' | 'PARAMS_MAP_REQUIRED_UNMAPPED' | 'PARAMS_MAP_UNDECLARED_PARAM' | 'HANDLER_NOT_PROVIDED' | 'ADAPTER_NOT_PROVIDED' | 'TEMPLATE_FILTER_UNKNOWN' | 'TEMPLATE_FILTER_ARGUMENT' | 'TEMPLATED_FIELD_NOT_TEXT' | 'GATE_ANSWERER_NOT_SLACK_ID' | 'TEMPLATE_PATH_UNRESOLVABLE' | 'TEMPLATE_PATH_NO_DEFAULT' | 'TEMPLATE_PATH_UNCERTAIN' | 'REMEMBER_PATH_UNRESOLVABLE' | 'REMEMBER_PATH_UNCERTAIN';
+  type WarningCode = 'UNKNOWN_WORKFLOW_KEY' | 'UNKNOWN_STEP_KEY' | 'UNKNOWN_CREATE_WORKFLOW_KEY' | 'IDEMPOTENT_INERT_IN_FINALIZER' | 'DUAL_SCHEMA_DECLARED' | 'RETRY_NO_TIMEOUT' | 'EXTENSION_SENTINEL' | 'UNKNOWN_RETRY_KEY' | 'ON_TIMEOUT_SINGLE_ATTEMPT' | 'TOTAL_TIMEOUT_BELOW_ATTEMPT' | 'TOTAL_TIMEOUT_NON_AUTO' | 'RETRY_INERT_NON_AUTO' | 'UNKNOWN_VALIDATION_EXHAUSTION_KEY' | 'DEAD_VALIDATION_EXHAUSTION_CONFIG' | 'UNKNOWN_GATE_KEY' | 'DEAD_GATE_CONFIG' | 'SCHEMA_STRICT_ADVISORY' | 'REALM_RELEASE_LINE_MISMATCH' | 'AUTHOR_TEXT_NAMES_ANSWER_TOOL' | 'INPUT_MAP_PATH_UNRESOLVABLE' | 'INPUT_MAP_PATH_UNCERTAIN' | 'WHEN_PATH_UNRESOLVABLE' | 'WHEN_CHOICE_NOT_OFFERED' | 'WHEN_PATH_UNCERTAIN' | 'PARAMS_MAP_UNKNOWN_PARAM' | 'PARAMS_MAP_REQUIRED_UNMAPPED' | 'PARAMS_MAP_UNDECLARED_PARAM' | 'HANDLER_NOT_PROVIDED' | 'ADAPTER_NOT_PROVIDED' | 'TEMPLATE_FILTER_UNKNOWN' | 'TEMPLATE_FILTER_ARGUMENT' | 'TEMPLATED_FIELD_NOT_TEXT' | 'GATE_ANSWERER_NOT_SLACK_ID' | 'TEMPLATE_PATH_UNRESOLVABLE' | 'TEMPLATE_PATH_NO_DEFAULT' | 'TEMPLATE_PATH_UNCERTAIN' | 'REMEMBER_PATH_UNRESOLVABLE' | 'REMEMBER_PATH_UNCERTAIN' | 'FIELD_TYPE_MISMATCH';
 
 WayInput · type · internal
 WayOf · type · public
@@ -4831,7 +4895,16 @@ clockErrorSink · value · public
   function clockErrorSink(): ((err: unknown) => void) | undefined;
 
 closeModelAttempts · value · internal
+codeDefinitionFor · value · internal
 codeRequirementForStep · value · internal
+codeSourceOf · value · beta
+  function codeSourceOf(entry: Pick<EvidenceSnapshot, 'step_id' | 'kind' | 'output_summary' | 'diagnostics' | 'code_source'>, definition: Pick<WorkflowDefinition, 'steps' | 'services'> | undefined): {
+      source: StepCodeSource;
+  } | {
+      absent_cause: CodeSourceAbsentCause;
+  };
+
+codeSourcePhrase · value · internal
 codeTextOf · value · internal
 collectManifestSecretRefs · value · internal
 compareCanonical · value · internal
@@ -4896,6 +4969,7 @@ decideIdempotencyPolicy · value · public
 declareReleaseLine · value · public
   function declareReleaseLine(target: object | (abstract new (...args: never[]) => object)): void;
 
+declaredRememberAs · value · internal
 definitionAbsenceOf · value · internal
 deleteIfExists · value · internal
 deprecationLine · value · internal
@@ -4954,6 +5028,11 @@ drainFinalizers · value · public
       warnings: string[];
       leftPending: string[];
       attempted: string[];
+      replaced_built_ins?: Array<{
+          step: string;
+          kind: 'handler' | 'adapter';
+          name: string;
+      }>;
   }>;
 
 driveFailureTextLoss · value · internal
@@ -5075,11 +5154,13 @@ isRunRecordShape · value · public
 isSizeBlock · value · internal
 isStepScopedFence · value · internal
 isStepSettledOrInFlight · value · internal
+isStoredInstant · value · internal
 isStrictModeRefusal · value · internal
 isTerminalPhase · value · internal
 isTerminalState · value · internal
 isTestLocationClock · value · internal
 isWorkflowComplete · value · internal
+joinReplacedBuiltIns · value · internal
 judgeAnswerer · value · internal
 judgeFailureText · value · internal
 judgeFormWait · value · internal
@@ -5092,6 +5173,7 @@ judgedSnapshotOf · value · public
 keptCacheGaps · value · internal
 knownSchemaKeywords · value · internal
 lastExecutionIdentity · value · internal
+lastFailedEntries · value · internal
 lateAnswerOutcome · value · internal
 leaseCheckCondition · value · internal
 leaseCheckPhrase · value · internal
@@ -5144,6 +5226,8 @@ markSaid · value · internal
 markTestClock · value · internal
 markersIn · value · internal
 matchModel · value · internal
+memoryKeyHashOf · value · internal
+memoryRowsOf · value · internal
 minCacheableTokensFor · value · internal
 mintQuestionView · value · internal
 modelRetryScheduleMs · value · internal
@@ -5183,6 +5267,7 @@ overdueOf · value · internal
 owedList · value · internal
 owedNames · value · internal
 owedWords · value · internal
+ownWordsRow · value · internal
 parseCacheEconomics · value · internal
 parseDeploymentManifest · value · internal
 parseFailureError · value · internal
@@ -5250,6 +5335,10 @@ releaseLineError · value · internal
 releaseLineOf · value · public
   function releaseLineOf(value: unknown): RealmBrand | undefined;
 
+rememberedFactsOf · value · internal
+rememberedNothingLineOf · value · internal
+rememberedNothingSentence · value · internal
+rememberedNothingWords · value · internal
 reminderAnchorOf · value · internal
 reminderEligibility · value · internal
 reminderScheduleOf · value · internal
@@ -5273,6 +5362,9 @@ renderUnreadableStoredFile · value · public
   function renderUnreadableStoredFile(facts: UnreadableFileFacts): string;
 
 repairActFor · value · internal
+replacedBuiltInLines · value · internal
+replacedBuiltInLinesIn · value · internal
+replacedBuiltInsOf · value · internal
 replacesBuiltIn · value · internal
 requirementForStep · value · internal
 resolveAgentProfiles · value · internal
@@ -5363,6 +5455,7 @@ unreadableRunFilesError · value · public
 unreadableRunFilesOf · value · public
   function unreadableRunFilesOf(err: unknown): UnreadableRunFilesFacts | undefined;
 
+unwatchedSet · value · internal
 validateAgentSubmission · value · internal
 validateDeploymentManifest · value · internal
 validateDeprecations · value · internal
@@ -5379,6 +5472,7 @@ waitingOnAnswer · value · internal
 walkField · value · public
   function walkField(data: unknown, fieldName: string): Record<string, unknown>[];
 
+watchedSet · value · internal
 waysStoreOf · value · internal
 weakestDeclared · value · internal
 whitelistValidationRow · value · internal
@@ -5393,6 +5487,8 @@ withTestClockNotice · value · internal
 withheldCauseOf · value · internal
 withheldQuestion · value · internal
 workflowNotFoundError · value · internal
+workflowSchemaFile · value · internal
+workflowSchemaText · value · internal
 worstCaseScheduleSeconds · value · internal
 writeTestClockFile · value · internal
 writtenSnapshot · value · public
