@@ -42,22 +42,18 @@ async function twoFoldersOf(
 ): Promise<TwoFolders | undefined> {
   const now = definition.source_dir;
   if (now === undefined) return undefined;
-  let copy: WorkflowDefinition;
   try {
-    copy = await registry.get(definition.id);
+    const copy = await registry.get(definition.id);
+    const registered = copy.source_dir;
+    if (registered === undefined) return undefined;
+    const was = realFolder(registered);
+    if (was === undefined || was === realFolder(now)) return undefined;
+    const memory = usesMemory(copy) || usesMemory(definition);
+    return { workflowId: definition.id, registered, now, memory };
   } catch {
+    // Whatever the store holds or answers, a comparison never stops the registration or the run.
     return undefined;
   }
-  const registered = copy.source_dir;
-  if (registered === undefined) return undefined;
-  const was = realFolder(registered);
-  if (was === undefined || was === realFolder(now)) return undefined;
-  return {
-    workflowId: definition.id,
-    registered,
-    now,
-    memory: usesMemory(copy) || usesMemory(definition),
-  };
 }
 
 const SHARED = 'Both share the memory saved under this name. ';
