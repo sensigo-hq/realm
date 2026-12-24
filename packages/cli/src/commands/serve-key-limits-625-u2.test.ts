@@ -250,3 +250,211 @@ describe('correction 1 — key list never states a limit a key does not have', (
     BUDGET,
   );
 });
+
+// ---- Watcher W3 (prompt watcher-w3-watch-key.md rev 1): `--watch`, a key that only watches runs ----
+
+const READING = 'list_workflows, get_workflow_protocol, get_run_state, get_workflow_schema';
+const W3_NOTHING = 'No key was changed.';
+const W3_HELP =
+  "the key only watches runs: it may call only the reading tools, and sees each run's shape, never its data";
+const R1 = `Error: --watch and --read-only cannot be used together: --watch already allows only the reading tools. ${W3_NOTHING}`;
+const R2 = (tool: string): string =>
+  `Error: --allow names ${tool}, which a key with --watch cannot use: it may call only the reading tools (${READING}). ${W3_NOTHING}`;
+
+describe('W3 check 1 — --watch reaches the key file, through the real command', () => {
+  it(
+    '--watch alone, with --workflows and with --allow: stored as limits, format 2; --help lists --watch',
+    () => {
+      const exits: Record<string, number | null> = {};
+      for (const [name, ...options] of [
+        ['w', '--watch'],
+        ['w-inv', '--watch', '--workflows', 'a,b'],
+        ['w-two', '--watch', '--allow', 'get_run_state,list_workflows'],
+      ] as const) {
+        exits[name] = realm('serve', 'key', 'add', name, ...options).status;
+      }
+      const help = realm('serve', 'key', 'add', '--help');
+      // Commander wraps a long description: the help's text with its whitespace collapsed.
+      const helpText = help.stdout.replace(/\s+/g, ' ');
+      // (1) red when the option is not registered (commander refuses it: exit 1, nothing stored),
+      //     when the flag is not mapped into `limits`, or when the help words change; (2) prints
+      //     each exit, the file and whether the help holds the --watch line.
+      expect({
+        exits,
+        file: file(),
+        help: help.status,
+        helpLine: helpText.includes(`--watch ${W3_HELP}`),
+      }).toStrictEqual({
+        exits: { w: 0, 'w-inv': 0, 'w-two': 0 },
+        file: {
+          format: 2,
+          keys: [
+            ['w', { watch: true }],
+            ['w-inv', { watch: true, workflows: ['a', 'b'] }],
+            ['w-two', { watch: true, tools: ['get_run_state', 'list_workflows'] }],
+          ],
+        },
+        help: 0,
+        helpLine: true,
+      });
+    },
+    BUDGET,
+  );
+
+  it(
+    'removing another key rewrites a watch entry byte for byte (add and the reader put watch in one place)',
+    () => {
+      expect(
+        realm(
+          'serve',
+          'key',
+          'add',
+          'w',
+          '--watch',
+          '--allow',
+          'get_run_state',
+          '--workflows',
+          'inv',
+        ).status,
+      ).toBe(0);
+      const before = readFileSync(serveKeysPath(home), 'utf8');
+      expect(realm('serve', 'key', 'add', 'other').status).toBe(0);
+      const removed = realm('serve', 'key', 'remove', 'other').status;
+      // (1) red when the reader rebuilds the entry with `watch` in another place than add put it;
+      //     (2) prints the exit and whether the text is the same.
+      expect({ removed, same: readFileSync(serveKeysPath(home), 'utf8') === before }).toStrictEqual(
+        { removed: 0, same: true },
+      );
+    },
+    BUDGET,
+  );
+});
+
+describe('W3 checks 3, 4 and 5 — the two refusals, and where they stand in the order', () => {
+  for (const [label, options, line] of [
+    ['check 3, R1: --watch with --read-only', ['--watch', '--read-only'], R1],
+    [
+      'check 4, R2: --watch with a tool that is not a reading tool, named first as typed',
+      ['--watch', '--allow', 'get_run_state,start_run'],
+      R2('start_run'),
+    ],
+    [
+      'check 5: --watch --read-only --allow → (a) before R1',
+      ['--watch', '--read-only', '--allow', 'get_run_state'],
+      `Error: --read-only and --allow cannot be used together. ${W3_NOTHING}`,
+    ],
+    [
+      'check 5: --watch --read-only with an empty --workflows → R1 before (d)',
+      ['--watch', '--read-only', '--workflows', ''],
+      R1,
+    ],
+    [
+      'check 5: --watch --allow nosuchtool → (e) before R2',
+      ['--watch', '--allow', 'nosuchtool'],
+      `Error: --allow names 'nosuchtool', which is not a tool realm serve offers. ${W3_NOTHING} Its tools: ${TOOLS_LINE}.`,
+    ],
+    [
+      'check 5: --watch --allow create_workflow --workflows x → R2 before (g)',
+      ['--watch', '--allow', 'create_workflow', '--workflows', 'x'],
+      R2('create_workflow'),
+    ],
+  ] as const) {
+    it(
+      `${label}: refused with its line, exit 1, the file unchanged`,
+      () => {
+        expect(realm('serve', 'key', 'add', 'seed').status).toBe(0);
+        const before = fileState();
+        const r = realm('serve', 'key', 'add', 'new', ...options);
+        // (1) red when this refusal is dropped (another refusal prints, or the key is made) or moved
+        //     in the order; (2) prints the exit, both streams and whether the file changed.
+        expect({ ...r, unchanged: fileState() === before }).toStrictEqual({
+          status: 1,
+          stdout: '',
+          stderr: `${line}\n`,
+          unchanged: true,
+        });
+      },
+      BUDGET,
+    );
+  }
+});
+
+describe("W3 check 7 — key list's watch words", () => {
+  it(
+    'a watch key alone, and one with tools and workflows: watch-only first',
+    () => {
+      for (const [name, ...options] of [
+        ['w-alone', '--watch'],
+        ['w-all', '--watch', '--allow', 'get_run_state', '--workflows', 'invoices'],
+      ] as const) {
+        expect(realm('serve', 'key', 'add', name, ...options).status).toBe(0);
+      }
+      const r = realm('serve', 'key', 'list');
+      // (1) red when the part is missing, reworded or not first; (2) prints the exit and each
+      //     line's limits.
+      expect({
+        status: r.status,
+        limits: r.stdout
+          .trimEnd()
+          .split('\n')
+          .map((l) => l.slice(l.indexOf('limits: '))),
+      }).toStrictEqual({
+        status: 0,
+        limits: [
+          'limits: watch-only (run values hidden); tools get_run_state; workflows invoices',
+          'limits: watch-only (run values hidden)',
+        ],
+      });
+    },
+    BUDGET,
+  );
+});
+
+describe('W3 — the words, where each is shown (D1–D4, D3b, C1)', () => {
+  const ROOT = join(HERE, '..', '..', '..', '..');
+  const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+  const PAGE = 'docs/reference/cli/realm-mcp-and-serve.md';
+  const SENTENCES: Array<[string, string, string]> = [
+    [
+      'D1, the synopsis',
+      PAGE,
+      '`realm serve key add <name> [--expires <when>] [--watch] [--read-only \\| --allow <tools>] [--workflows <ids>]`',
+    ],
+    [
+      'D1, the last sentence',
+      PAGE,
+      "`--watch`, `--read-only`, `--allow` and `--workflows` limit what the key may do: see [A key's limits](#a-keys-limits).",
+    ],
+    [
+      'D2',
+      PAGE,
+      '`limits: read-only`, `limits: watch-only (run values hidden)`, `limits: tools <a>, <b>`, `limits: workflows <x>, <y>`, or several of these joined by `; ` (`limits: tools start_run, get_run_state; workflows invoices`).',
+    ],
+    [
+      'D3',
+      PAGE,
+      "- `--watch`: the key only watches runs, for a dashboard or a teammate who checks progress. It may call only the reading tools. Every reply it gets shows each run's shape and none of its data: the run's ids, status and times, each step's attempts, times and costs, and each failure's kind and code stay readable. The run's parameters, a gate's preview of a step's output, a failure's words and the prompt fingerprints show only as their type and size (a list or an object as one shape), the approval question reads `withheld (this key only watches runs)`, and the reply's receipt says `values_cause: watch_key`. The workflows themselves, as `list_workflows` and `get_workflow_protocol` show them, stay readable. With `--allow`, it takes reading tools only; with `--workflows`, it watches only those workflows' runs.",
+    ],
+    [
+      'D3b',
+      PAGE,
+      '`--read-only` and `--allow` cannot be used together, nor can `--watch` and `--read-only`; beside `--watch`, `--allow` takes reading tools only; and `--allow create_workflow` cannot be used with `--workflows`.',
+    ],
+    [
+      'D4',
+      PAGE,
+      "- `Key '<name>' may not call <tool>: it only watches runs, so it may call only the reading tools (list_workflows, get_workflow_protocol, get_run_state, get_workflow_schema). Ask the server's operator for a key that allows it.`",
+    ],
+    [
+      'C1',
+      'CHANGELOG.md',
+      "- **`realm serve key add` takes `--watch`: a key for a dashboard or a teammate that only watches runs.** It may call only the reading tools, and each reply shows the run's shape (ids, status, times, each step's attempts, times and costs, each failure's kind and code), never its data. Beside it, `--allow` takes reading tools only and `--workflows` narrows it to those workflows' runs; `realm serve key list` shows it as `watch-only (run values hidden)`. See [A key's limits](docs/reference/cli/realm-mcp-and-serve.md#a-keys-limits).",
+    ],
+  ];
+  for (const [label, path, sentence] of SENTENCES) {
+    it(`${label}: ${path}`, () => {
+      // (1) red when the sentence is changed or dropped; (2) prints the label and a boolean.
+      expect({ [label]: read(path).includes(sentence) }).toStrictEqual({ [label]: true });
+    });
+  }
+});

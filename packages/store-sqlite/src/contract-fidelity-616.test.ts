@@ -45,11 +45,21 @@ describe('#616 unit 16b — SqliteRunStore runs the run-store fidelity contract'
         purge: async (id) => {
           await store.deleteAllForRun(id);
         },
+        // Gap 3 unit 2c: the store's own import verb, given the importer's reading, so the memory
+        // laws' expiry case runs here.
+        save: (record, now) => store.save(record, now),
       }).filter((c) => c.law === law);
       // (1) red when the contract stops registering a case for a law this file runs, or when the
       //     store declares no field a law reads (it would then run zero cases and pass); (2) prints
       //     the law.
       expect(cases.length, `no case registered for law ${law}`).toBeGreaterThan(0);
+      // (1) red when Realm's own store gets one of the law's cases skipped (a dropped `save` above,
+      //     a missing memory port, a capability it stops declaring), which would pass it unrun;
+      //     (2) prints the skipped cases' names.
+      expect(
+        cases.filter((c) => c.skipped === true).map((c) => c.name),
+        `cases skipped for law ${law}`,
+      ).toEqual([]);
       // (1) red when the store breaks the law (each law's own break: see the contract; the
       //     shipped red-first records name one per law); (2) prints the contract's own sentence for
       //     the law that failed.

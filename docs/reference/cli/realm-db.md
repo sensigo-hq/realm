@@ -149,7 +149,7 @@ To undo the last migrate without naming the version, run [`realm rollback`](#rea
 
 `realm db check [--json] [--project <dir>]`
 
-Reports on the store file without changing it: it opens the file read-only. `db check` writes nothing to the store file; SQLite may create or update its two side files beside it (`realm.db-wal`, `realm.db-shm`), as any open of the store does.
+Reports on the store file without changing it: it opens the file read-only. `db check` writes nothing to the store file. SQLite may create or update its two side files beside it (`realm.db-wal`, `realm.db-shm`) while it reads; when it ends, it removes them if the log is empty, it can write them and no other Realm has the store open; otherwise it leaves them in place.
 
 It runs SQLite's integrity check and reads the file's settings, schema version and schema, and whether Realm can write to it. It reads every run's stored record once, checking its evidence hashes, its phase stamp, its key hash, its filter columns and its stored placeholders, and it compares the tables with each other: the purge counter, rows whose run is gone, each workflow's pointer, and each stored workflow version's hash. A problem is reported with its reason, and every check it stops is listed as not run, or as run in part. When a read meets a damaged page, or a run whose record cannot be read, that is reported and the rest of the report is kept.
 
@@ -206,7 +206,7 @@ With `--project`, two more:
 | `workflow_version_hash_mismatch` | workflow_version_hashes | `1 stored workflow version does not match its hash.` / `<n> stored workflow versions do not match their hash.`                                                                            | nothing                                                                        |
 | `changed_form_of_declared_value` | declared_forms          | `run <id>: <path> holds the <kind> form of a declared value — rotate it and purge the run`                                                                                                | nothing                                                                        |
 
-Never delete, move or replace `realm.db` or its side files while a Realm process is running.
+Never delete, move or separate `realm.db-wal` and `realm.db-shm` from `realm.db`, whether or not a Realm is running, and never replace `realm.db` while one is.
 
 ## `restore`
 

@@ -56,7 +56,7 @@ const NOT_CHECKED = [
 ];
 const NOT_CHECKED_LINES = NOT_CHECKED.map((why) => `Not checked in this version: ${why}`);
 const RULE =
-  'Never delete, move or replace realm.db or its side files while a Realm process is running.';
+  'Never delete, move or separate realm.db-wal and realm.db-shm from realm.db, whether or not a Realm is running, and never replace realm.db while one is.';
 
 let root = '';
 let base = '';
@@ -481,7 +481,7 @@ describe('#616 c8a2 — check 6: the page says what the command does', { timeout
     ['the usage', '`realm db check [--json] [--project <dir>]`', `${THIS}, check 1`],
     [
       'it writes nothing',
-      'Reports on the store file without changing it: it opens the file read-only. `db check` writes nothing to the store file; SQLite may create or update its two side files beside it (`realm.db-wal`, `realm.db-shm`), as any open of the store does.',
+      'Reports on the store file without changing it: it opens the file read-only. `db check` writes nothing to the store file. SQLite may create or update its two side files beside it (`realm.db-wal`, `realm.db-shm`) while it reads; when it ends, it removes them if the log is empty, it can write them and no other Realm has the store open; otherwise it leaves them in place.',
       `${STORE}, c8a1 check 3`,
     ],
     [
@@ -516,7 +516,7 @@ describe('#616 c8a2 — check 6: the page says what the command does', { timeout
     ],
     [
       'the operator rule',
-      'Never delete, move or replace `realm.db` or its side files while a Realm process is running.',
+      'Never delete, move or separate `realm.db-wal` and `realm.db-shm` from `realm.db`, whether or not a Realm is running, and never replace `realm.db` while one is.',
       `${THIS}, check 1 (the line the command prints)`,
     ],
     // #616 R1b: four, with `restore` (db-restore-r1b.test.ts runs it).

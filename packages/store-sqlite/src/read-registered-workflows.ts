@@ -85,7 +85,8 @@ export async function readRegisteredWorkflows(
   }
   const db = file.db;
   if (!file.usable || db === undefined) {
-    db?.close();
+    // Store-close: the check's close, which also lets an empty log's side files go.
+    file.close();
     // The open's own code for what made it unusable; SQLite's number copied from its outcome.
     const blocking = file.outcomes.find((o) => o.kind === file.blockedBy);
     const errcode = blocking?.kind === 'open_failed' ? blocking.errcode : undefined;
@@ -106,7 +107,7 @@ export async function readRegisteredWorkflows(
   } catch (err) {
     return unreadable(err);
   } finally {
-    db.close();
+    file.close();
   }
 }
 

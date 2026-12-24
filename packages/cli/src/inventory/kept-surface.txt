@@ -220,6 +220,7 @@ realm serve key add --allow — option, takes a value
 realm serve key add --expires — option, takes a value
 realm serve key add --help — option, short -h, no value
 realm serve key add --read-only — option, no value
+realm serve key add --watch — option, no value
 realm serve key add --workflows — option, takes a value
 realm serve key help — command, Commander's help
 realm serve key help <command> — argument 1, optional

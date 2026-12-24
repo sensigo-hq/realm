@@ -299,9 +299,18 @@ describe('#616 PR-2c c10a-3b-i — readRegisteredWorkflows', () => {
       } finally {
         c.close();
       }
-      await readRegisteredWorkflows({ home }); // a read in the writable folder leaves the side files
-      const withSides = sides(home);
-      const read = await withMode(home, 0o555, 0o755, () => readRegisteredWorkflows({ home }));
+      // Store-close: a check's read now lets an empty log's side files go, so a second connection that
+      // has read stays open through the read below and keeps them.
+      const holder = await openForeignConnection(home);
+      let withSides: boolean;
+      let read: Awaited<ReturnType<typeof readRegisteredWorkflows>>;
+      try {
+        holder.prepare('SELECT count(*) FROM sqlite_master').get();
+        withSides = sides(home);
+        read = await withMode(home, 0o555, 0o755, () => readRegisteredWorkflows({ home }));
+      } finally {
+        holder.close();
+      }
       // (1) red when the code is the first outcome's (`not_writable` comes first for this login)
       //     instead of the open's `blockedBy`; (2) prints whether the side files were there and the
       //     answer.

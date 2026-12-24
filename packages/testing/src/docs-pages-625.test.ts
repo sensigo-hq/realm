@@ -610,7 +610,7 @@ describe('#616 PR-2c c4-i — testing-package.md: the scan laws, and the in-memo
       '| `PURGE_CAPABILITY_WIRED` | `purgesRuns` is `true` or `false` and agrees with the adapter: `true` with a `purge` supplied, `false` without one. A disagreement fails with a message beginning `ADAPTER_WIRING:`; it never skips. |',
       "| `purge` | A function that deletes one ended run by id and leaves its tombstone, for a store with `purgesRuns: true`; the contract ends the run before it calls it. Leave it out for a store that never deletes a run: the purge laws' cases are then registered as skipped, and `PURGE_CAPABILITY_WIRED` fails a store whose `purgesRuns` disagrees with this field. |",
       'reports as skipped for `InMemoryStore` (it keeps claims, so the no-claims case does not apply)',
-      "reports as skipped for `InMemoryStore` (it never deletes a run, so the purge laws' cases are skipped).",
+      "reports as skipped for `InMemoryStore` (it never deletes a run, so the purge laws' cases are skipped, and it keeps no memory, so the memory laws' cases are skipped).",
     ])
       claim(PAGE, sentence);
   });
