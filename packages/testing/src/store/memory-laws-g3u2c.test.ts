@@ -1,7 +1,7 @@
 // memory-laws-g3u2c.test.ts — gap 3 (memory across runs), unit 2c, check 8: the store kit's memory
 // laws pass a store that keeps memory rows as core derives them, and fail one that keeps them wrong.
 // The store is a test-only double over InMemoryStore: a `memory` port whose rows come from core's
-// `memoryRowsOf` on update, settle and import. It is not the in-memory store's port (unit 7). Six
+// `memoryRowsOf` on update, settle and import. It replaces the in-memory store's own port (unit 3). Six
 // wrong doubles each break one law: rows derived from 0 again at every write (a doubled row), a row
 // for an entry that remembered nothing, an import that ignores the importer's `now`, one row per
 // memory and key kept newest or kept first (correction 1), and an import that fills a missing `now`

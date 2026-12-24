@@ -67,7 +67,7 @@ describe('gap 3 (2b), check 10 — the words', () => {
   it("core-library.md: the run store's memory member names the store that keeps one", () => {
     claim(
       'docs/reference/core-library.md',
-      "the memory rows Realm derived from that run's `remembered` stamps, in entry order. Realm's SQLite store keeps one. Added after version 0.50.0.",
+      "Realm's SQLite store keeps one, and so does `InMemoryStore` unless it is built with `memory: null`. Added after version 0.50.0.",
     );
   });
 
@@ -78,7 +78,7 @@ describe('gap 3 (2b), check 10 — the words', () => {
     );
     claim(
       'packages/core/src/store/store-interface.ts',
-      "The SQLite store keeps one; the store kit's memory laws check it, and nothing in the engine reads it yet.",
+      "The SQLite store keeps one, and so does `InMemoryStore` unless it is built with `memory: null`; the store kit's memory laws check it, and nothing in the engine reads it yet.",
     );
     claim(
       'packages/core/src/store/memory-store.ts',
