@@ -1248,6 +1248,11 @@ async function assertMemoryRows(
 /** The memory the read law's cases save in and read, unless a case names another. */
 const READ_MEMORY = 'offers';
 
+/** When a read law's case starts: the store's own reading, `daysAgo` whole days before it. */
+function memoryReadStart(adapter: RunStoreFidelityContractAdapter, daysAgo = 0): Date {
+  return new Date(adapter.store.clock.now().getTime() - daysAgo * MEMORY_DAY_MS);
+}
+
 /**
  * Writes `entries` to `run` as remembered entries, in order, and gives the rows core's rule derives
  * for them. Each entry is dated `daysAfter` days after `start`, and kept `keptDays` from then.
@@ -3501,7 +3506,7 @@ export function runStoreFidelityContract(
       "rowsForKey leaves out a row written before the window's start: kept 365 days, it is read 89 days later with a 90-day window and not 91 days later",
       async () => {
         const run = await memoryRun(adapter, 'window');
-        const start = adapter.store.clock.now();
+        const start = memoryReadStart(adapter);
         const want = await rememberEntries(adapter, run, start, [
           { customer: 'maria@example.test' },
         ]);
@@ -3525,7 +3530,7 @@ export function runStoreFidelityContract(
         const run = await memoryRun(adapter, 'keep');
         // Written 40 days ago and kept 30: past its time by the store's clock, so a store that
         // judges by its own clock, not the caller's now, fails the read 29 days after the write.
-        const start = new Date(adapter.store.clock.now().getTime() - 40 * MEMORY_DAY_MS);
+        const start = memoryReadStart(adapter, 40);
         const want = await rememberEntries(adapter, run, start, [
           { customer: 'maria@example.test', keptDays: 30 },
         ]);
@@ -3548,7 +3553,7 @@ export function runStoreFidelityContract(
           workflowVersion: 1,
           params: {},
         });
-        const start = adapter.store.clock.now();
+        const start = memoryReadStart(adapter);
         const marias = await rememberEntries(adapter, first, start, [
           { customer: 'maria@example.test' },
           { customer: 'dan@example.test' },
@@ -3587,7 +3592,7 @@ export function runStoreFidelityContract(
           params: {},
         });
         const [low, high] = one.id < two.id ? [one, two] : [two, one];
-        const start = adapter.store.clock.now();
+        const start = memoryReadStart(adapter);
         const maria = { customer: 'maria@example.test' };
         // Written in the opposite of the order they must come back in: the higher run id first, and
         // in the lower run the older entry before the two newer ones.
