@@ -21,6 +21,8 @@ import {
   WorkflowError,
   SCAN_MAX_PAGE_SIZE,
   memoryRowsOf,
+  memoryKeyHashOf,
+  type MemoryKeyRequest,
   readAttributed,
   type Attributed,
   type ClaimRecord,
@@ -118,6 +120,9 @@ import {
  * Gap 3, unit 2c, adds three laws for a store that keeps memory (`RunStore.memory`):
  * `MEMORY_ROW_PER_STAMP`, `MEMORY_OUTLIVES_PURGE` and `MEMORY_IMPORT_SKIPS_EXPIRED`. Their cases are
  * skipped for a store with no `memory`.
+ * Gap 3, unit 3, adds `MEMORY_READ_BY_KEY`: `rowsForKey` returns the rows of one workflow, memory and
+ * key hash that are inside the window and not past their time, from every run but the one left out,
+ * newest first and at most as many as asked. Skipped for a store with no `memory`.
  */
 export const RUN_STORE_FIDELITY_LAWS = [
   'FIDELITY_HONESTY',
@@ -151,6 +156,7 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'MEMORY_ROW_PER_STAMP',
   'MEMORY_OUTLIVES_PURGE',
   'MEMORY_IMPORT_SKIPS_EXPIRED',
+  'MEMORY_READ_BY_KEY',
 ] as const;
 
 export type RunStoreFidelityLaw = (typeof RUN_STORE_FIDELITY_LAWS)[number];
@@ -1236,6 +1242,86 @@ async function assertMemoryRows(
   }
   throw new Error(
     `${law}: run ${runId}: rowsOfRun must return the run's rows in seq order; it returned entries ${JSON.stringify(got.map(seqOfRow))}, core derives ${JSON.stringify(want.map((row) => row.seq))}`,
+  );
+}
+
+/** The memory the read law's cases save in and read, unless a case names another. */
+const READ_MEMORY = 'offers';
+
+/** When a read law's case starts: the store's own reading, `daysAgo` whole days before it. */
+function memoryReadStart(adapter: RunStoreFidelityContractAdapter, daysAgo = 0): Date {
+  return new Date(adapter.store.clock.now().getTime() - daysAgo * MEMORY_DAY_MS);
+}
+
+/**
+ * Writes `entries` to `run` as remembered entries, in order, and gives the rows core's rule derives
+ * for them. Each entry is dated `daysAfter` days after `start`, and kept `keptDays` from then.
+ */
+async function rememberEntries(
+  adapter: RunStoreFidelityContractAdapter,
+  run: RunRecord,
+  start: Date,
+  entries: readonly { customer: string; daysAfter?: number; keptDays?: number; as?: string }[],
+): Promise<MemoryRow[]> {
+  const evidence = entries.map(({ customer, daysAfter = 0, keptDays = 365, as = READ_MEMORY }) => {
+    const at = start.getTime() + daysAfter * MEMORY_DAY_MS;
+    const written = new Date(at).toISOString();
+    return memoryEntry(
+      adapter.stepName,
+      { started_at: written, completed_at: written },
+      {
+        remembered: {
+          as,
+          key: { customer_email: customer },
+          expires_at: new Date(at + keptDays * MEMORY_DAY_MS).toISOString(),
+        },
+      },
+    );
+  });
+  const rows = memoryRowsWanted('MEMORY_READ_BY_KEY', run, evidence, 0);
+  await adapter.store.update({ ...run, evidence });
+  return rows;
+}
+
+/** A read of `customer`'s offers in `run`'s workflow, `days` days after `start`, looking `window` back. */
+function readAfter(
+  run: RunRecord,
+  customer: string,
+  start: Date,
+  days: number,
+  window = 90,
+): MemoryKeyRequest {
+  const now = new Date(start.getTime() + days * MEMORY_DAY_MS);
+  return {
+    workflow_id: run.workflow_id,
+    memory: READ_MEMORY,
+    key_hash: memoryKeyHashOf({ customer_email: customer }),
+    since: new Date(now.getTime() - window * MEMORY_DAY_MS),
+    now,
+    exclude_run_id: 'memory-run-that-is-asking',
+    limit: 20,
+  };
+}
+
+/** Throws, in the read law's words, unless `rowsForKey(request)` is `want`, in that order. */
+async function assertRowsForKey(
+  adapter: RunStoreFidelityContractAdapter,
+  law: RunStoreFidelityLaw,
+  what: string,
+  request: MemoryKeyRequest,
+  want: readonly MemoryRow[],
+): Promise<void> {
+  const got: unknown = await adapter.store.memory!.rowsForKey(request);
+  if (isDeepStrictEqual(got, want)) return;
+  const named = (rows: readonly unknown[]): string =>
+    JSON.stringify(
+      rows.map((row) => {
+        const { run_id, seq, at } = (row ?? {}) as Partial<MemoryRow>;
+        return { run_id, seq, at };
+      }),
+    );
+  throw new Error(
+    `${law}: ${what}: rowsForKey must return ${named(want)}; it returned ${Array.isArray(got) ? named(got) : got === undefined ? 'undefined' : JSON.stringify(got)}`,
   );
 }
 
@@ -3360,6 +3446,13 @@ export function runStoreFidelityContract(
         const { record: written } = await adapter.store.update({ ...run, evidence });
         await endRun(adapter.store, written);
         await adapter.purge!(run.id);
+        await assertRowsForKey(
+          adapter,
+          'MEMORY_OUTLIVES_PURGE',
+          `run ${run.id}: after the run's purge its row must still be read by key`,
+          readAfter(run, 'h@example.test', new Date(times.completed_at), 1),
+          want,
+        );
         await assertMemoryRows(adapter, 'MEMORY_OUTLIVES_PURGE', run.id, want, MEMORY_PURGE_RULE);
       },
     ),
@@ -3399,6 +3492,125 @@ export function runStoreFidelityContract(
           record.id,
           want,
           MEMORY_IMPORT_RULE,
+        );
+      },
+    ),
+  );
+
+  // Gap 3, unit 3 — the read by key. The reading `now` is each case's own, so no case waits.
+  const READ = 'MEMORY_READ_BY_KEY';
+  cases.push(
+    memoryCase(
+      adapter,
+      READ,
+      "rowsForKey leaves out a row written before the window's start: kept 365 days, it is read 89 days later with a 90-day window and not 91 days later",
+      async () => {
+        const run = await memoryRun(adapter, 'window');
+        const start = memoryReadStart(adapter);
+        const want = await rememberEntries(adapter, run, start, [
+          { customer: 'maria@example.test' },
+        ]);
+        const read = (days: number) => readAfter(run, 'maria@example.test', start, days);
+        await assertRowsForKey(adapter, READ, 'read 89 days later, 90-day window', read(89), want);
+        await assertRowsForKey(
+          adapter,
+          READ,
+          "read with the window starting at the row's at",
+          read(90),
+          want,
+        );
+        await assertRowsForKey(adapter, READ, 'read 91 days later, 90-day window', read(91), []);
+      },
+    ),
+    memoryCase(
+      adapter,
+      READ,
+      "rowsForKey leaves out a row whose expires_at is not after the caller's now, and the row stays stored",
+      async () => {
+        const run = await memoryRun(adapter, 'keep');
+        // Written 40 days ago and kept 30: past its time by the store's clock, so a store that
+        // judges by its own clock, not the caller's now, fails the read 29 days after the write.
+        const start = memoryReadStart(adapter, 40);
+        const want = await rememberEntries(adapter, run, start, [
+          { customer: 'maria@example.test', keptDays: 30 },
+        ]);
+        const read = (days: number) => readAfter(run, 'maria@example.test', start, days);
+        await assertRowsForKey(adapter, READ, 'read 29 days later, kept 30', read(29), want);
+        await assertRowsForKey(adapter, READ, 'read at the moment its time ends', read(30), []);
+        await assertRowsForKey(adapter, READ, 'read 31 days later, kept 30', read(31), []);
+        await assertMemoryRows(adapter, READ, run.id, want, MEMORY_ROW_RULE);
+      },
+    ),
+    memoryCase(
+      adapter,
+      READ,
+      "rowsForKey returns only the asked workflow's, memory's and key's rows, and none of the run left out",
+      async () => {
+        const first = await memoryRun(adapter, 'scope');
+        const elsewhere = await memoryRun(adapter, 'scope-other-workflow');
+        const { record: asking } = await adapter.store.create({
+          workflowId: first.workflow_id,
+          workflowVersion: 1,
+          params: {},
+        });
+        const start = memoryReadStart(adapter);
+        const marias = await rememberEntries(adapter, first, start, [
+          { customer: 'maria@example.test' },
+          { customer: 'dan@example.test' },
+          { customer: 'maria@example.test', as: 'refunds' },
+        ]);
+        await rememberEntries(adapter, elsewhere, start, [{ customer: 'maria@example.test' }]);
+        await rememberEntries(adapter, asking, start, [{ customer: 'maria@example.test' }]);
+        const read = (customer: string) => ({
+          ...readAfter(first, customer, start, 1),
+          exclude_run_id: asking.id,
+        });
+        await assertRowsForKey(adapter, READ, "Maria's offers", read('maria@example.test'), [
+          marias[0]!,
+        ]);
+        await assertRowsForKey(adapter, READ, "Dan's offers", read('dan@example.test'), [
+          marias[1]!,
+        ]);
+        await assertRowsForKey(
+          adapter,
+          READ,
+          'a key nothing was saved under',
+          read('eve@example.test'),
+          [],
+        );
+      },
+    ),
+    memoryCase(
+      adapter,
+      READ,
+      'rowsForKey returns rows newest first, equal times by run id then seq, and at most limit',
+      async () => {
+        const one = await memoryRun(adapter, 'order');
+        const { record: two } = await adapter.store.create({
+          workflowId: one.workflow_id,
+          workflowVersion: 1,
+          params: {},
+        });
+        const [low, high] = one.id < two.id ? [one, two] : [two, one];
+        const start = memoryReadStart(adapter);
+        const maria = { customer: 'maria@example.test' };
+        // Written in the opposite of the order they must come back in: the higher run id first, and
+        // in the lower run the older entry before the two newer ones.
+        const highRows = await rememberEntries(adapter, high, start, [{ ...maria, daysAfter: 2 }]);
+        const lowRows = await rememberEntries(adapter, low, start, [
+          maria,
+          { ...maria, daysAfter: 2 },
+          { ...maria, daysAfter: 2 },
+        ]);
+        const want = [lowRows[1]!, lowRows[2]!, highRows[0]!, lowRows[0]!];
+        const read = readAfter(one, 'maria@example.test', start, 3);
+        await assertRowsForKey(adapter, READ, 'all of the offers', read, want);
+        await assertRowsForKey(
+          adapter,
+          READ,
+          'a limit of 1',
+          { ...read, limit: 1 },
+          want.slice(0, 1),
         );
       },
     ),

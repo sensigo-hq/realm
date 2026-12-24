@@ -587,7 +587,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
   /**
    * Gap 3 unit 2b: the home's memory (core's `MemoryStore`): the `memory` table beside the runs, over
    * the same primitive. Every write that adds evidence entries writes their rows in its own
-   * transaction; a run's purge leaves them. Nothing reads them yet but `rowsOfRun`.
+   * transaction; a run's purge leaves them. Only `rowsOfRun` and `rowsForKey` read them yet.
    */
   readonly memory: SqliteMemoryStore;
 
