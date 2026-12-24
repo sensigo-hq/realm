@@ -183,14 +183,14 @@ describe('#729 PR-4 — the budget (the mint)', () => {
   it('(b) counts a filtered placeholder: `{{ x | truncate: 5 }}` is a substitution, so the fixed text is 0 and `y` takes the room less `x`’s rendering', () => {
     const template = '{{ run.params.x | truncate: 5 }}{{ run.params.y }}';
     const preview = { summary: 's' };
-    const m = mint(template, { x: 'xxxxxxxx', y: 'y'.repeat(5000) }, preview);
+    const m = mint(template, { x: 'xxxxxxxx', y: 'y'.repeat(15_000) }, preview);
     const shown = Number(
-      /…\[cut at mint: (\d+) of 5000 characters\]/.exec(m.resolved_message!)![1],
+      /…\[cut at mint: (\d+) of 15000 characters\]/.exec(m.resolved_message!)![1],
     );
     const x = 'xxxxx…'.length; // truncate keeps 5 and appends its ellipsis
-    const total = x + 5000 + JSON.stringify(preview, null, 2).length;
+    const total = x + 15_000 + JSON.stringify(preview, null, 2).length;
     const room = VIEW_BUDGET - (2 + CUT_SENTENCE(total, total).length);
-    const expected = room - x - '…[cut at mint: 5000 of 5000 characters]'.length;
+    const expected = room - x - '…[cut at mint: 15000 of 15000 characters]'.length;
     // (a) red when the fixed text is counted with a regex that misses the filtered placeholder (its
     //     32 characters counted as fixed: y's cap 32 smaller); (b) prints the two counts.
     expect({ shown, expected }).toEqual({ shown: expected, expected });
@@ -299,29 +299,29 @@ describe('#729 PR-4 — the budget (the mint)', () => {
       return VIEW_BUDGET - (2 + CUT_SENTENCE(total, total).length) - 200;
     };
 
-    it('300 + 40 + 200 fixed = 540 fits: nothing cut, no marker, no sentence (a flat share of 200 would cut the 300)', () => {
-      const m = mint(template, { a: 'a'.repeat(300), b: 'b'.repeat(40) }, {});
+    it('6,000 + 40 + 200 fixed fits: nothing cut, no marker, no sentence (a flat share would cut the 6,000)', () => {
+      const m = mint(template, { a: 'a'.repeat(6000), b: 'b'.repeat(40) }, {});
       // (a) red when (b) cuts a message that fits (the flat share restored); (b) prints booleans
       //     and the cut.
       expect({
         whole:
           m.resolved_message ===
-          'F'.repeat(100) + 'a'.repeat(300) + 'G'.repeat(100) + 'b'.repeat(40),
+          'F'.repeat(100) + 'a'.repeat(6000) + 'G'.repeat(100) + 'b'.repeat(40),
         cut: m.view.cut,
       }).toEqual({ whole: true, cut: undefined });
     });
 
-    it('500 + 40 + 200 fixed = 740 overflows: the 40 kept whole, the 500 cut to the water-filled cap; the sentence appended whole, nothing chopped', () => {
-      const m = mint(template, { a: 'a'.repeat(500), b: 'b'.repeat(40) }, {});
+    it('12,000 + 40 + 200 fixed overflows: the 40 kept whole, the 12,000 cut to the water-filled cap; the sentence appended whole, nothing chopped', () => {
+      const m = mint(template, { a: 'a'.repeat(12_000), b: 'b'.repeat(40) }, {});
       const q = m.resolved_message!;
-      // The cap: (600 − the reserved sentence − 200 fixed) − 40. The reservation is the blank line
-      // and the sentence at this view's total (751): 2 + 184 = 186, so the cap is 174.
-      const cap = capFor([500, 40]) - 40;
-      const shown = cap - marker(500).length;
+      // The cap: (10,000 − the reserved sentence − 200 fixed) − 40. The reservation is the blank
+      // line and the sentence at this view's total (12,251): 2 + 188 = 190, so the cap is 9,570.
+      const cap = capFor([12_000, 40]) - 40;
+      const shown = cap - marker(12_000).length;
       const head =
         'F'.repeat(100) +
         'a'.repeat(shown) +
-        `…[cut at mint: ${shown} of 500 characters]` +
+        `…[cut at mint: ${shown} of 12000 characters]` +
         'G'.repeat(100) +
         'b'.repeat(40) +
         '\n\n';
@@ -331,30 +331,30 @@ describe('#729 PR-4 — the budget (the mint)', () => {
       expect({
         head: q.startsWith(head),
         sentence: q.slice(head.length).startsWith('[Cut when') && endsWithCutSentence(q),
-        sentenceLength: CUT_SENTENCE(751, 751).length,
+        sentenceLength: CUT_SENTENCE(12_251, 12_251).length,
         cap,
-      }).toEqual({ head: true, sentence: true, sentenceLength: 184, cap: 174 });
+      }).toEqual({ head: true, sentence: true, sentenceLength: 188, cap: 9570 });
     });
 
-    it('two values of 500: each cut to the even share (the flat case)', () => {
-      const m = mint(template, { a: 'a'.repeat(500), b: 'b'.repeat(500) }, {});
-      const even = Math.floor(capFor([500, 500]) / 2);
+    it('two values of 8,000: each cut to the even share (the flat case)', () => {
+      const m = mint(template, { a: 'a'.repeat(8000), b: 'b'.repeat(8000) }, {});
+      const even = Math.floor(capFor([8000, 8000]) / 2);
       const shown = [
-        ...m.resolved_message!.matchAll(/…\[cut at mint: (\d+) of 500 characters\]/g),
+        ...m.resolved_message!.matchAll(/…\[cut at mint: (\d+) of 8000 characters\]/g),
       ].map((x) => Number(x[1]));
       // (a) red when the shares are not even for two equal values; (b) prints the shown counts.
-      expect(shown).toEqual([even - marker(500).length, even - marker(500).length]);
+      expect(shown).toEqual([even - marker(8000).length, even - marker(8000).length]);
     });
   });
 
   describe('no fragment survives a cut: the uncut assembly is checked first (rev 8, item 18)', () => {
-    const pad = '.'.repeat(400);
+    const pad = '.'.repeat(6000);
     const fragmentFree = (q: string) =>
       [FAKE.slice(0, 8), FAKE.slice(-8), FAKE.slice(10, 18), FAKE.slice(18, 26)].every(
         (part) => !q.includes(part),
       );
 
-    it('(i) a member split between a value’s TAIL and the fixed text: (b) skipped, `[REDACTED]` at 400, no fragment, no mint marker', () => {
+    it('(i) a member split between a value’s TAIL and the fixed text: (b) skipped, `[REDACTED]` at 6,000, no fragment, no mint marker', () => {
       const m = mint(
         `{{ run.params.x }}${FAKE.slice(-8)}{{ run.params.y }}`,
         { x: pad + FAKE.slice(0, -8), y: pad },
@@ -368,7 +368,7 @@ describe('#729 PR-4 — the budget (the mint)', () => {
         fragmentFree: fragmentFree(q),
         mintMarker: q.includes('…[cut at mint:'),
         sentence: endsWithCutSentence(q),
-      }).toEqual({ at: 400, fragmentFree: true, mintMarker: false, sentence: true });
+      }).toEqual({ at: 6000, fragmentFree: true, mintMarker: false, sentence: true });
     });
 
     it('(ii) a member split across two adjacent substitutions: the same', () => {
@@ -385,14 +385,14 @@ describe('#729 PR-4 — the budget (the mint)', () => {
         fragmentFree: fragmentFree(q),
         mintMarker: q.includes('…[cut at mint:'),
         sentence: endsWithCutSentence(q),
-      }).toEqual({ at: 400, fragmentFree: true, mintMarker: false, sentence: true });
+      }).toEqual({ at: 6000, fragmentFree: true, mintMarker: false, sentence: true });
     });
 
     it('(iii) control: no member anywhere and two long substitutions — (b) cuts as before, with its markers', () => {
       const m = mint('{{ run.params.a }} and {{ run.params.b }}', { a: pad, b: pad }, {});
       // (a) red when the comparison is inverted (always (a): no mint markers); (b) prints the count.
       expect(
-        [...m.resolved_message!.matchAll(/…\[cut at mint: \d+ of 400 characters\]/g)].length,
+        [...m.resolved_message!.matchAll(/…\[cut at mint: \d+ of 6000 characters\]/g)].length,
       ).toBe(2);
     });
   });
@@ -404,7 +404,7 @@ describe('#729 PR-4 — the budget (the mint)', () => {
   // for a character beside its marker (0 of the value shown, no marker), or is skipped where it
   // fits; (b) prints the stored length, the value's characters shown, a boolean and the sentence's
   // two counts.
-  it('(b) needs room for one character beside its marker: 380 fixed characters and a 5,000-character value are cut as a whole; at 300 the value is cut with its marker', () => {
+  it('(b) needs room for one whole character of any kind beside its marker: 9,767 fixed characters and a 5,000-character value are cut as a whole; at 9,766 the value is cut with its marker', () => {
     const at = (fixed: number) => {
       const q = mint(
         'p'.repeat(fixed) + '{{ run.params.v }}',
@@ -419,9 +419,9 @@ describe('#729 PR-4 — the budget (the mint)', () => {
         first: sentence !== null ? [Number(sentence[1]), Number(sentence[2])] : undefined,
       };
     };
-    expect([at(380), at(300)]).toEqual([
-      { stored: 599, shown: 32, marker: false, first: [412, 5396] },
-      { stored: 597, shown: 73, marker: true, first: [373, 5316] },
+    expect([at(9767), at(9766)]).toEqual([
+      { stored: 9999, shown: 43, marker: false, first: [9810, 14_783] },
+      { stored: 9996, shown: 5, marker: true, first: [9771, 14_782] },
     ]);
   });
 });

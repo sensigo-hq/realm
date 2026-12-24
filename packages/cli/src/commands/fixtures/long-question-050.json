@@ -1,0 +1,17 @@
+{
+  "captured_from": "@sensigo/realm-cli 0.50.0 (published), `realm agent`: a filesystem read with a gate on it, over a 2,000-character file",
+  "pending_gate": {
+    "gate_id": "9a31270b-5cc2-42ad-b01e-ebaf1c1f23e6",
+    "step_name": "load",
+    "preview": {
+      "content": "Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. ",
+      "path": "/tmp/claude-1001/s/983758075383/scratchpad/lq050/report.txt",
+      "line_count": 1,
+      "size_bytes": 2000
+    },
+    "choices": ["approve", "reject"],
+    "resolved_message": "Approve the report?\n\n[Cut when this question opened: the first 379 of 2152 characters are shown. Your answer is checked against what is shown here only, but approving lets the step's whole output go ahead.]",
+    "opened_at": "2026-12-24T23:36:40.366Z"
+  },
+  "terminal_question": "   Approve the report?\n   \n   [Cut when this question opened: the first 379 of 2152 characters are shown. Your answer is checked against what is shown here only, but approving lets the step's whole output go ahead.]\n\n   {\n     \"content\": \"Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line of the report. Line…[cut: 360 of 2133 characters]\n\n"
+}
