@@ -890,6 +890,9 @@ Clock · type · public
   }
 
 ClockReadClass · type · internal
+CodeComparison · type · internal
+CodeNotComparedReason · type · internal
+CodeRead · type · internal
 CodeSource · type · beta
   type CodeSource = {
       readonly source: 'built_in';
@@ -4908,6 +4911,7 @@ codeSourcePhrase · value · internal
 codeTextOf · value · internal
 collectManifestSecretRefs · value · internal
 compareCanonical · value · internal
+compareCodeSources · value · internal
 compareStrings · value · public
   function compareStrings(a: string, b: string, mode: 'exact' | 'prefix' | 'regex'): boolean;
 

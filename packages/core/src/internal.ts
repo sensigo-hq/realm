@@ -254,6 +254,9 @@ export { CODE_SOURCE_ABSENT_CAUSES, codeSourceOf } from './engine/code-source.js
 export type { CodeSourceAbsentCause } from './engine/code-source.js';
 // #828 unit 3a-i: the one composer of the phrase that says which code ran an attempt.
 export { codeSourcePhrase } from './engine/code-source-words.js';
+// #828 unit 3c: whether two entries of one step were made by the same code, for `realm run diff`.
+export { compareCodeSources } from './engine/code-compare.js';
+export type { CodeComparison, CodeNotComparedReason, CodeRead } from './engine/code-compare.js';
 // #828 unit 3b: the steps whose code replaced a built-in during one call, and their one line each.
 export {
   replacedBuiltInsOf,
