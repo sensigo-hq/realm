@@ -48,6 +48,7 @@ import {
   openQuestionOf,
   markOutbound,
   memoryRowsOf,
+  refuseUnsharedMemory,
   type MemoryKeyRequest,
   type MemoryRow,
   type MemoryStore,
@@ -538,6 +539,7 @@ export class InMemoryMemoryStore implements MemoryStore {
   }
 
   async rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]> {
+    refuseUnsharedMemory(request);
     const since = request.since.toISOString();
     const now = request.now.toISOString();
     return [...this.rows.values()]

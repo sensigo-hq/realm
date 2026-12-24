@@ -1425,7 +1425,8 @@ export interface EvidenceSnapshot {
    * success entry; a gated step's answer entry), what it remembered for later runs, or why it
    * remembered nothing. Written by the engine before the write, never by a store; never in
    * `evidence_hash`. Absent on every entry of a step without `remember:`, on every other entry, and
-   * on entries written before the field. Nothing reads it back yet.
+   * on entries written before the field. A later run's step with `recall` reads it
+   * back, from the store's memory rows.
    */
   remembered?: RememberedStamp;
 }

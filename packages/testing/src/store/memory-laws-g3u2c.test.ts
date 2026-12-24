@@ -11,7 +11,7 @@
 //
 // Every assertion carries (a) the change that turns it red and (b) what it prints on failure.
 import { describe, expect, it } from 'vitest';
-import { memoryRowsOf } from '@sensigo/realm';
+import { memoryRowsOf, refuseUnsharedMemory } from '@sensigo/realm';
 import type {
   Clock,
   MemoryRow,
@@ -70,8 +70,9 @@ class MemoryDouble extends InMemoryStore {
     super(clock !== undefined ? { clock } : undefined);
     this.memory = {
       rowsOfRun: async (runId) => [...(this.kept.get(runId) ?? [])],
-      rowsForKey: async (request) =>
-        [...this.kept.values()]
+      rowsForKey: async (request) => {
+        refuseUnsharedMemory(request);
+        return [...this.kept.values()]
           .flat()
           .filter(
             (row) =>
@@ -85,7 +86,8 @@ class MemoryDouble extends InMemoryStore {
           .sort(
             (a, b) => b.at.localeCompare(a.at) || a.run_id.localeCompare(b.run_id) || a.seq - b.seq,
           )
-          .slice(0, request.limit),
+          .slice(0, request.limit);
+      },
     };
   }
 
