@@ -13,6 +13,7 @@ import {
   expiryCarriedOutLine,
   expiryReceiptLine,
   expiryReceiptOf,
+  replacedBuiltInLines,
   unreadableFactsOf,
   WorkflowError,
 } from '@sensigo/realm';
@@ -117,6 +118,13 @@ export function scheduleGateExpiryTimer(
             deps.driver,
           );
           for (const w of drainOutcome.warnings) console.warn(`⚠ ${w}`);
+          // #828 unit 3b: a cleanup step this drain ran in place of a built-in, by core's one composer.
+          for (const line of replacedBuiltInLines(
+            drainOutcome.run,
+            drainOutcome.replaced_built_ins ?? [],
+          )) {
+            console.warn(`⚠ ${line}`);
+          }
         }
         deps.onApplied?.();
       }
