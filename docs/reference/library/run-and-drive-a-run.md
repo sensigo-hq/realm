@@ -491,6 +491,11 @@ function drainFinalizers(store: RunStore, definition: WorkflowDefinition, regist
     warnings: string[];
     leftPending: string[];
     attempted: string[];
+    replaced_built_ins?: Array<{
+        step: string;
+        kind: 'handler' | 'adapter';
+        name: string;
+    }>;
 }>;
 ```
 
@@ -991,7 +996,7 @@ interface DisclosedSplitSize {
 
 ### EngineReply
 
-interface · public (beta: own_act): those members may change in a minor release until they settle
+interface · public (beta: own_act, replaced_built_ins): those members may change in a minor release until they settle
 
 The reply of every engine entry: its status and data, the ways as data, and the typed receipts.
 It is the envelope without the door's words (`next_actions`, `agent_action`,
@@ -1034,6 +1039,11 @@ interface EngineReply {
         step: string;
         run_phase: string;
         branched_via?: string;
+    }>;
+    replaced_built_ins?: Array<{
+        step: string;
+        kind: 'handler' | 'adapter';
+        name: string;
     }>;
     adopted_own?: number;
     adopted_anonymous?: number;
