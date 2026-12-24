@@ -82,7 +82,7 @@ describe('gap 3 (2b), check 10 — the words', () => {
     );
     claim(
       'packages/core/src/store/memory-store.ts',
-      "The SQLite store implements the port (gap 3 unit 2b), and the store kit's memory laws check it (unit 2c); nothing in the engine reads a row yet.",
+      "The SQLite store implements the port (gap 3 unit 2b), as does the testing package's `InMemoryStore` (unit 3), and the store kit's memory laws check it (units 2c and 3); nothing in the engine reads a row yet.",
     );
     claim(
       'packages/cli/src/commands/run-import-core.ts',
