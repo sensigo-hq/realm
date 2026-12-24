@@ -294,7 +294,7 @@ describe('fix 1, piece 3a-ii-a — the words the docs and the changelog carry (c
       lists: true,
       count: true,
       list: true,
-      rows: 39,
+      rows: 40,
       errors: 13,
       three: [
         [

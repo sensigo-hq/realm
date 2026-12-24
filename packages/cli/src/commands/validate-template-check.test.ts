@@ -336,7 +336,7 @@ describe('fix 1, piece 3a-i — the words the docs and the changelog carry (chec
       list: true,
       // #603 A3a: GATE_ANSWERER_NOT_SLACK_ID, a warning, after the three rows; piece 3a-ii-a's three
       // template path rows (two errors) between them.
-      rows: 39,
+      rows: 40,
       errors: 13,
       three: [
         [
