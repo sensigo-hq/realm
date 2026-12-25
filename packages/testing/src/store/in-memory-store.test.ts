@@ -135,7 +135,7 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
       ...(purge !== undefined ? { purge: purge as (runId: string) => Promise<void> } : {}),
     });
 
-  it('InMemoryStore built with memory: null registers the three purge cases and the twelve memory cases as skipped, by name', () => {
+  it('InMemoryStore built with memory: null registers the three purge cases and the fourteen memory cases as skipped, by name', () => {
     const skipped = casesOf(new InMemoryStore({ memory: null }))
       .filter((c) => c.skipped === true)
       .map((c) => ({ law: c.law, name: c.name, skipped: c.skipped }));
@@ -182,6 +182,10 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
         [
           'MEMORY_ROW_PER_STAMP',
           "a step claimed and settled through settleStep gets its remembered entry's row, after the rows the run already held",
+        ],
+        [
+          'MEMORY_ROW_PER_STAMP',
+          'a row names, in saved_by, the workflow whose run saved it: a run written by update, and an imported run when the adapter gives save',
         ],
         [
           'MEMORY_OUTLIVES_PURGE',
