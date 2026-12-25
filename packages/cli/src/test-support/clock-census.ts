@@ -354,6 +354,12 @@ export const CENSUS: Record<string, Entry> = {
     'event',
     "the read law's start: its entries and the now it gives rowsForKey are whole days from it, so a store that judges a row's time by its own clock, not the caller's now, fails whatever that clock reads",
   ],
+  // Gap 3, the reservation: its law counts its days from the store's own reading.
+  'testing/src/store/run-store-fidelity-contract.ts#offerRuns#clock.now()': [
+    1,
+    'event',
+    "the reservation law's start: the now, since and until it gives reserve are whole days from it, so a store that judges a reservation by its own clock, not the caller's now, fails whatever that clock reads",
+  ],
   'testing/src/store/settlement-contract.ts#run#clock.now()': [
     1,
     'read',

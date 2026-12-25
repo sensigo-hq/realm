@@ -178,7 +178,10 @@ const adapterOf = (store: MemoryDouble, withSave = true): RunStoreFidelityContra
 
 /** Runs every memory case; returns the skipped cases' names and each failing case's message. */
 async function memoryRun(adapter: RunStoreFidelityContractAdapter) {
-  const cases = runStoreFidelityContract(adapter).filter((c) => c.law.startsWith('MEMORY_'));
+  const cases = runStoreFidelityContract(adapter).filter(
+    // The reservation law is skipped for this double: its memory has no `reserve`.
+    (c) => c.law.startsWith('MEMORY_') && c.law !== 'MEMORY_RESERVED_BY_ONE_RUN',
+  );
   // (a) red when the contract registers no memory case; (b) prints the count.
   expect(cases.length, 'fixture: the contract registers the memory cases').toBe(14);
   const failed: string[] = [];
