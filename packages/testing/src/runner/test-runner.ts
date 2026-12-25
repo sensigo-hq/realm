@@ -230,6 +230,15 @@ async function runSingleFixture(
     const run = made.record;
     const runId = run.id;
     for (const saved of earlier.at(made.at)) store.seedMemory(saved);
+    // A run that reserved a memory and isn't finished: an open run of the workflow that did as much.
+    for (const asks of earlier.waiting) {
+      const other = await store.create({
+        workflowId: definition.id,
+        workflowVersion: definition.version,
+        params: {},
+      });
+      await store.memory!.reserve!(asks(other.record, made.at));
+    }
 
     const maxIterations = Object.keys(definition.steps).length * 2 + 10;
     let iterations = 0;

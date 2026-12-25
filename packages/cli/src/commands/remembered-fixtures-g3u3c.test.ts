@@ -256,7 +256,7 @@ describe("a test file's `remembered` list (gap 3, unit 3c)", { timeout: 60_000 }
     [
       'a field an entry does not take',
       { when: 'last week' },
-      "has no field 'when'. It takes memory, key, value, choice, days_ago.",
+      "has no field 'when'. It takes memory, key, value, choice, days_ago, waiting.",
     ],
   ])('check 5: an entry with %s is refused', (_what, over, words) => {
     const text = maria('returning customer', remembered(entry(over)), []);

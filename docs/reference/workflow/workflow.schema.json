@@ -544,6 +544,39 @@
                           "fail",
                           "empty"
                         ]
+                      },
+                      "reserve": {
+                        "description": "Makes this run the only one that may save under the key, until it is done with it or `for_days` have passed. The output then says which run may.",
+                        "type": "object",
+                        "required": [
+                          "for_days"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "for_days": {
+                            "description": "How many days one run may hold the key, from 1 to 30.",
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 30
+                          }
+                        }
+                      }
+                    },
+                    "if": {
+                      "properties": {
+                        "reserve": true
+                      },
+                      "required": [
+                        "reserve"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "on_missing_key": {
+                          "not": {
+                            "const": "empty"
+                          }
+                        }
                       }
                     }
                   }
