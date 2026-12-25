@@ -2,7 +2,7 @@
 
 <!-- description: Reference for @sensigo/realm-testing, the package for testing workflows, handlers, adapters and stores: every value and type it exports. -->
 
-`@sensigo/realm-testing` is the package for testing workflows, handlers, adapters and stores from your own test files. It exports 50 values and 57 types. This page lists every one, with its signature and what it returns. The lists come from the package's built `index.js` and `index.d.ts`, and every output shown came from a call to the built package.
+`@sensigo/realm-testing` is the package for testing workflows, handlers, adapters and stores from your own test files. It exports 50 values and 59 types. This page lists every one, with its signature and what it returns. The lists come from the package's built `index.js` and `index.d.ts`, and every output shown came from a call to the built package.
 
 ```bash
 npm install --save-dev @sensigo/realm-testing
@@ -29,7 +29,7 @@ To test a workflow from the command line, with no test file, see [Test a workflo
 | [Store contracts](#store-contracts): the callback store  | `callbackStoreContract`, `CALLBACK_STORE_LAWS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Version                                                  | `VERSION`, the package's version as a string, for example `"0.46.0"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-The 57 types are named in the group that uses them.
+The 59 types are named in the group that uses them.
 
 ## Fixtures
 
@@ -54,19 +54,56 @@ expected:
     - { step_id: decide }
 ```
 
-| Field                    | Required | Default     | Holds                                                                                                          |
-| ------------------------ | -------- | ----------- | -------------------------------------------------------------------------------------------------------------- |
-| `name`                   | Yes      |             | The test's name. A non-empty string.                                                                           |
-| `params`                 | No       | `{}`        | The run's parameters.                                                                                          |
-| `mocks`                  | No       | `{}`        | Replies by service name, then by operation. Each reply is `{ status, data }`. The type is `MockOperations`.    |
-| `agent_responses`        | No       | `{}`        | The answer each agent step gives, by step name.                                                                |
-| `agent_errors`           | No       | None        | By step name, a list of error messages. The step fails with each in turn before it gives its answer.           |
-| `gate_responses`         | No       | `approve`   | The choice given at each gate, by step name.                                                                   |
-| `expected.final_state`   | Yes      |             | The phase the run must end in.                                                                                 |
-| `expected.skipped_steps` | No       | Not checked | The exact set of skipped steps.                                                                                |
-| `expected.evidence`      | No       | Not checked | Entries the run's record must have: a `step_id`, and optionally a `status` of `success`, `error` or `skipped`. |
+| Field                    | Required | Default     | Holds                                                                                                                                            |
+| ------------------------ | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`                   | Yes      |             | The test's name. A non-empty string.                                                                                                             |
+| `params`                 | No       | `{}`        | The run's parameters.                                                                                                                            |
+| `mocks`                  | No       | `{}`        | Replies by service name, then by operation. Each reply is `{ status, data }`. The type is `MockOperations`.                                      |
+| `agent_responses`        | No       | `{}`        | The answer each agent step gives, by step name.                                                                                                  |
+| `agent_errors`           | No       | None        | By step name, a list of error messages. The step fails with each in turn before it gives its answer.                                             |
+| `gate_responses`         | No       | `approve`   | The choice given at each gate, by step name.                                                                                                     |
+| `remembered`             | No       | None        | What earlier runs of the workflow saved, in the test's store before its run starts: see [`remembered`](#remembered). Added after version 0.50.0. |
+| `expected.final_state`   | Yes      |             | The phase the run must end in.                                                                                                                   |
+| `expected.skipped_steps` | No       | Not checked | The exact set of skipped steps.                                                                                                                  |
+| `expected.evidence`      | No       | Not checked | Entries the run's record must have: a `step_id`, and optionally a `status` of `success`, `error` or `skipped`.                                   |
 
 `mocks` is keyed by the name of the service in the workflow's `services` block, not by the adapter's name.
+
+### `remembered`
+
+A list of what earlier runs saved with `remember`, for a workflow that looks it up with `recall`. The type of an entry is `RememberedEntry`:
+
+```yaml
+remembered:
+  - memory: offers
+    key: { customer_email: maria@shop.com }
+    value: { percent: 20 }
+    choice: send
+    days_ago: 7
+```
+
+| Field      | Required | Holds                                                                                                         |
+| ---------- | -------- | ------------------------------------------------------------------------------------------------------------- |
+| `memory`   | Yes      | The memory's name: the saving step's `remember.as`.                                                           |
+| `key`      | Yes      | The saving step's key names, each with its value: text or a number.                                           |
+| `value`    | Yes      | What was saved.                                                                                               |
+| `choice`   | No       | The answer a person chose. Needed when the step that saves it asks a person, and refused when it asks no one. |
+| `days_ago` | Yes      | How many days before the test began it was saved: a whole number from 0 to 3650.                              |
+
+Each entry is an earlier run of its own. It counts as saved by the first step in the file that could have saved it, and that step gives it its keep time and, for an agent step, `supplied_by: agent`. An entry past its keep time does not come back.
+
+An entry that no step could have saved fails its test before the run starts, with one of these as the `error`:
+
+| The entry                                                   | `error`, after `'remembered' entry 1: `                                                            |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Names a memory no step saves                                | `no step in this workflow saves a memory called 'offer'. Saved here: 'offers'.`                    |
+| Has other key names                                         | `its key uses 'email', but 'offers' is saved under 'customer_email'.`                              |
+| Has a key that is blank, over 1 KB, or not text or a number | `its key 'customer_email' was empty.`                                                              |
+| Has a value over 32 KB                                      | `its value is over 32 KB, the most a step can save.`                                               |
+| Has a value the step's `remember.value` does not name       | `step 'decide' saves no 'discount'; it saves 'percent'.`                                           |
+| Has a choice, and the step asks no one                      | `step 'decide' asks no person, so what it saves has no 'choice'.`                                  |
+| Has no choice, and every step that saves it asks a person   | `step 'decide' saves when a person has answered, so the entry needs the 'choice': 'send', 'drop'.` |
+| Has a choice the question does not offer                    | `step 'decide' offers no choice 'sent'; it offers 'send', 'drop'.`                                 |
 
 ### `loadFixtureFromFile(filePath)`, `loadFixtureFromString(content)`
 
@@ -86,12 +123,14 @@ loadFixtureFromString('name: x\nexpected: { final_state: completed }');
 }
 ```
 
-| The fixture                    | Throws                                                     |
-| ------------------------------ | ---------------------------------------------------------- |
-| Has no `name`, or an empty one | `Fixture must have a non-empty string "name" field`        |
-| Has no `expected.final_state`  | `Fixture must have an "expected.final_state" string field` |
+| The fixture                                                                                                                                  | Throws                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Has no `name`, or an empty one                                                                                                               | `Fixture must have a non-empty string "name" field`                               |
+| Has no `expected.final_state`                                                                                                                | `Fixture must have an "expected.final_state" string field`                        |
+| Has a `remembered` that is not a list, or an entry with a missing, unknown or wrong field                                                    | `Test 'x': 'remembered' entry 1 needs 'days_ago': a whole number from 0 to 3650.` |
+| Has a list under a name that looks like a misspelling of `remembered`: `memory`, `memories`, `remember`, `recall`, `recalled` or a close one | `Test 'x': unknown list 'memories'. Did you mean 'remembered'?`                   |
 
-No other field is checked.
+The last two were added after version 0.50.0. No other field is checked, and any other unknown name is ignored.
 
 ### `loadFixturesFromDir(dirPath)`
 
@@ -219,7 +258,7 @@ new InMemoryStore();
 new InMemoryStore({ clock });
 ```
 
-A run store that keeps runs in memory. It has the 10 functions of a run store: `create`, `get`, `update`, `claimStep`, `settleStep`, `stampSeal`, `scan`, `scanListed`, `resolveKey` and `tombstonesSince`, and it purges nothing: `purgesRuns` is `false`, so `resolveKey` answers `held` or `unseen`, never `purged`. It keeps every field of a run's record. It keeps no claim leases unless it is given a lease port, `new InMemoryStore({ leases })` (the lease double, for example); then a run it returns carries `lease_facts` for each in-progress claim that names a lease. It keeps an outbound ledger, `store.outbound`, unless it is built with `new InMemoryStore({ outbound: null })` (added after version 0.49.0). It keeps a callback store, `store.callbacks`, unless it is built with `new InMemoryStore({ callbacks: null })` (added after version 0.50.0). It keeps memory, `store.memory`, unless it is built with `new InMemoryStore({ memory: null })` (added after version 0.50.0); it keeps no record of anything forgotten. See [Core library](core-library.md) for what each function does.
+A run store that keeps runs in memory. It has the 10 functions of a run store: `create`, `get`, `update`, `claimStep`, `settleStep`, `stampSeal`, `scan`, `scanListed`, `resolveKey` and `tombstonesSince`, and it purges nothing: `purgesRuns` is `false`, so `resolveKey` answers `held` or `unseen`, never `purged`. It keeps every field of a run's record. It keeps no claim leases unless it is given a lease port, `new InMemoryStore({ leases })` (the lease double, for example); then a run it returns carries `lease_facts` for each in-progress claim that names a lease. It keeps an outbound ledger, `store.outbound`, unless it is built with `new InMemoryStore({ outbound: null })` (added after version 0.49.0). It keeps a callback store, `store.callbacks`, unless it is built with `new InMemoryStore({ callbacks: null })` (added after version 0.50.0). It keeps memory, `store.memory`, unless it is built with `new InMemoryStore({ memory: null })` (added after version 0.50.0); it keeps no record of anything forgotten. `store.seedMemory(earlier)` puts in it what an earlier run saved, without storing that run: `earlier` is an `EarlierRun`, the run's `id`, `workflow_id`, `workflow_version` and `evidence`. A fixture's [`remembered`](#remembered) list does this for you. See [Core library](core-library.md) for what each function does.
 
 Given a `clock`, it stamps its writes with that clock; without one, with this computer's (added after version 0.48.0). See [A store's clock](core-library.md#a-stores-clock).
 
