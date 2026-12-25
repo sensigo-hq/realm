@@ -42,6 +42,7 @@ import { SqliteDedupStore } from './dedup-store.js';
 import { SqliteFailedAttemptStore } from './failed-attempt-store.js';
 import { DATABASE_FILE } from './home.js';
 import {
+  countMemoryOfRuns,
   listMemory,
   previewMemoryPurge,
   purgeMemory,
@@ -126,6 +127,8 @@ export interface RealmHome {
    * home's clock. Never a key's text, a key's hash or a saved value. After `close()`, it rejects.
    */
   listMemory(): Promise<MemorySummary[]>;
+  /** How many saved entries these runs saved are still there. No key, no value. After `close()`, it rejects. */
+  countMemoryOfRuns(runIds: readonly string[]): Promise<number>;
   /** What `purgeMemory` with this rule would delete now. It writes nothing. After `close()`, it rejects. */
   previewMemoryPurge(rule: MemoryPurgeRule): Promise<MemoryPurgeCount[]>;
   /**
@@ -259,6 +262,7 @@ async function lookUp(
         return whileOpen(() => purgeHome(db, join(home, DATABASE_FILE), selection));
       },
       listMemory: () => whileOpen(() => listMemory(db)),
+      countMemoryOfRuns: (runIds) => whileOpen(() => countMemoryOfRuns(db, runIds)),
       previewMemoryPurge: (rule) => whileOpen(() => previewMemoryPurge(db, rule)),
       purgeMemory: (rule) => whileOpen(() => purgeMemory(db, rule)),
       previewMemoryForget: (request) => whileOpen(() => previewMemoryForget(db, request)),

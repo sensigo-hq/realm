@@ -44,6 +44,7 @@ export interface CliHome {
   purge(selection: readonly PurgeSelection[]): Promise<PurgeReport>;
   /** The home's saved memory: its counts, a purge of it and the forgetting of one key, each with its preview. */
   readonly listMemory: RealmHome['listMemory'];
+  readonly countMemoryOfRuns: RealmHome['countMemoryOfRuns'];
   readonly previewMemoryPurge: RealmHome['previewMemoryPurge'];
   readonly purgeMemory: RealmHome['purgeMemory'];
   readonly previewMemoryForget: RealmHome['previewMemoryForget'];
@@ -99,6 +100,7 @@ export async function openCliHome(
     dedupStoreFor: (workflowId) => realmHome.dedupStoreFor(workflowId),
     purge: (selection) => realmHome.purge(selection),
     listMemory: () => realmHome.listMemory(),
+    countMemoryOfRuns: (runIds) => realmHome.countMemoryOfRuns(runIds),
     previewMemoryPurge: (rule) => realmHome.previewMemoryPurge(rule),
     purgeMemory: (rule) => realmHome.purgeMemory(rule),
     previewMemoryForget: (request) => realmHome.previewMemoryForget(request),

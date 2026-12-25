@@ -81,8 +81,10 @@ const CHECK_JSON_TABLE = {
       count_is_lower_bound: 'fact',
       examples: 'bounded',
       examples_of: 'fact',
-      // The filter-mask fix, PR 2: a script purges by `run_id`; none of the three holds a value.
+      // The filter-mask fix, PR 2: a script purges by `run_id`; none of these holds a value.
       run_id: 'fact',
+      workflow_id: 'fact',
+      memory: 'fact',
       path: 'fact',
       kind: 'fact',
     } satisfies Record<keyof CheckFinding, DisclosureClass>,
