@@ -69,7 +69,7 @@ import {
   besideRecallProblems,
   isRecallBlock,
   recallBlockProblems,
-  recallNamesProblem,
+  recallNamesProblems,
   reserveProblems,
 } from './recall-block.js';
 import type { MemoryBlockAt } from './remember-paths.js';
@@ -3875,8 +3875,9 @@ function parseWorkflowString(
       kind === 'recall' && isRecallBlock(block) ? [{ step, block }] : [],
     );
     for (const { step, block } of recalls) {
-      const problem = recallNamesProblem(step, block, savedMemories, rememberWriters);
-      if (problem !== undefined) errors.push(withKeyLine(step, 'recall', problem));
+      for (const problem of recallNamesProblems(step, block, savedMemories, rememberWriters)) {
+        errors.push(withKeyLine(step, 'recall', problem));
+      }
     }
     // And a memory one step reserves is saved only by steps Realm can check just before they send.
     for (const { step, key, message } of reserveProblems(recalls, rememberWriters, stepsRaw)) {

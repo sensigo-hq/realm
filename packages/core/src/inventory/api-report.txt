@@ -3184,8 +3184,9 @@ RealmWorkflowRegistrar · type · public
 RecallConfig · type · public
   interface RecallConfig {
       memory: string;
-      key: Record<string, string>;
+      key: Record<string, string> | Record<string, string>[];
       within_days: number;
+      newest_per?: string;
       limit?: number;
       on_missing_key?: 'fail' | 'empty';
       reserve?: {

@@ -21,7 +21,10 @@ import { rememberedNothingWords } from './remember-words.js';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A `recall:` block that reserves. */
-export type ReservingRecall = RecallConfig & { reserve: { for_days: number } };
+export type ReservingRecall = RecallConfig & {
+  key: Record<string, string>;
+  reserve: { for_days: number };
+};
 
 type Steps = Pick<WorkflowDefinition, 'steps'>;
 
