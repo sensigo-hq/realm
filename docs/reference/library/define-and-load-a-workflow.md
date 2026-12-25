@@ -25,7 +25,7 @@ Where the docs teach it: [Workflow file: top-level fields](../workflow/top-level
 | [`JsonSchema`](#jsonschema) | interface | The JSON Schema object a workflow gives for a step's input and for a run's params (`StepDefinition.input_schema`, `WorkflowDefinition.params_schema`). |
 | [`LoaderNote`](#loadernote) | interface | A placeholder or an `input_map` leaf that puts a step's failure message (`$settlement.<step>.message`, or a path that holds it) into a `prompt`, a gated step's `instructions` or a step's `input_map`. |
 | [`McpServerConfig`](#mcpserverconfig) | interface | An MCP server a workflow's tool-enabled steps may call: its id and the command that starts it (`WorkflowDefinition.mcp_servers`). |
-| [`NotCheckedPath`](#notcheckedpath) | interface | An `input_map` path, a `when` condition, a template placeholder or a `remember` path that reads data the workflow declares no shape for (`validate --json`'s `not_checked`). |
+| [`NotCheckedPath`](#notcheckedpath) | interface | An `input_map` path, a `when` condition, a template placeholder, or a `remember` or `recall` path that reads data the workflow declares no shape for (`validate --json`'s `not_checked`). |
 | [`ProtocolConfig`](#protocolconfig) | interface | A workflow's own words for the agent protocol: a quick-start paragraph that replaces the generated one, and rules added as they are written (`WorkflowDefinition.protocol`). |
 | [`RecallConfig`](#recallconfig) | interface | What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`). |
 | [`RememberConfig`](#rememberconfig) | interface | What a step keeps for later runs of its workflow (`StepDefinition.remember`). |
@@ -313,12 +313,12 @@ interface McpServerConfig {
 
 interface · public
 
-An `input_map` path, a `when` condition, a template placeholder or a `remember` path that reads
-data the workflow declares no shape for (`validate --json`'s `not_checked`).
+An `input_map` path, a `when` condition, a template placeholder, or a `remember` or `recall` path that
+reads data the workflow declares no shape for (`validate --json`'s `not_checked`).
 
 ```ts
 interface NotCheckedPath {
-    surface: 'input_map' | 'when' | 'template' | 'remember';
+    surface: 'input_map' | 'when' | 'template' | 'remember' | 'recall';
     step: string;
     key: string;
     path: string;

@@ -59,17 +59,20 @@ describe('gap 3 (1b-i), check 9 — the words', () => {
     const types = 'packages/core/dist/workflow/input-map-paths.d.ts';
     claim(
       types,
-      'Where the path is read: an `input_map` leaf, a `when` condition (piece 2a), a template placeholder in `gate.message`, `display`, a prompt or instructions (pieces 3a-ii-a and 3a-ii-b), or a `remember` key or value path (gap 3).',
+      'Where the path is read: an `input_map` leaf, a `when` condition (piece 2a), a template placeholder in `gate.message`, `display`, a prompt or instructions (pieces 3a-ii-a and 3a-ii-b), a `remember` key or value path, or a `recall` key path (gap 3).',
     );
-    claim(types, 'The step whose `input_map`, `when`, template or `remember` holds the path.');
     claim(
       types,
-      "The map's dotted key chain; `when` for a condition; the field's name for a template; `key.<name>` or `value.<key>` for `remember`.",
+      'The step whose `input_map`, `when`, template, `remember` or `recall` holds the path.',
+    );
+    claim(
+      types,
+      "The map's dotted key chain; `when` for a condition; the field's name for a template; `key.<name>` or `value.<key>` for `remember`, `key.<name>` for `recall`.",
     );
     // The interface's own line, which the library page prints.
     claim(
       'docs/reference/library/define-and-load-a-workflow.md',
-      "An `input_map` path, a `when` condition, a template placeholder or a `remember` path that reads data the workflow declares no shape for (`validate --json`'s `not_checked`).",
+      "An `input_map` path, a `when` condition, a template placeholder, or a `remember` or `recall` path that reads data the workflow declares no shape for (`validate --json`'s `not_checked`).",
     );
   });
 });

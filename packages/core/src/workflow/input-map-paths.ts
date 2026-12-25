@@ -28,10 +28,11 @@ import { absentWhy, neverWords } from './path-reasons.js';
 import { judgeWhenLeaf, whenLeafPath, type WhenLeaf } from './when-paths.js';
 import { judgeTemplateLeaf, type TemplateLeaf } from './template-paths.js';
 import {
-  judgeRememberLeaf,
-  rememberLeafKey,
-  type RememberBlockAt,
-  type RememberLeaf,
+  judgeMemoryLeaf,
+  memoryKeyFromAgent,
+  memoryLeafKey,
+  type MemoryBlockAt,
+  type MemoryLeaf,
 } from './remember-paths.js';
 import {
   INPUT_MAP_SURFACE,
@@ -44,22 +45,22 @@ import {
 import type { SourcePosition } from './source-positions.js';
 
 /**
- * An `input_map` path, a `when` condition, a template placeholder or a `remember` path that reads
- * data the workflow declares no shape for (`validate --json`'s `not_checked`).
+ * An `input_map` path, a `when` condition, a template placeholder, or a `remember` or `recall` path that
+ * reads data the workflow declares no shape for (`validate --json`'s `not_checked`).
  * @public
  */
 export interface NotCheckedPath {
   /**
    * Where the path is read: an `input_map` leaf, a `when` condition (piece 2a), a template
    * placeholder in `gate.message`, `display`, a prompt or instructions (pieces 3a-ii-a and 3a-ii-b),
-   * or a `remember` key or value path (gap 3).
+   * a `remember` key or value path, or a `recall` key path (gap 3).
    */
-  surface: 'input_map' | 'when' | 'template' | 'remember';
-  /** The step whose `input_map`, `when`, template or `remember` holds the path. */
+  surface: 'input_map' | 'when' | 'template' | 'remember' | 'recall';
+  /** The step whose `input_map`, `when`, template, `remember` or `recall` holds the path. */
   step: string;
   /**
    * The map's dotted key chain; `when` for a condition; the field's name for a template;
-   * `key.<name>` or `value.<key>` for `remember`.
+   * `key.<name>` or `value.<key>` for `remember`, `key.<name>` for `recall`.
    */
   key: string;
   /** The path as written, trimmed: for a condition, its left-hand path. */
@@ -119,8 +120,8 @@ export function checkInputMapPaths(
   },
   /** Piece 3a-ii-a: the `gate.message` and `display` placeholders to judge (`templateLeaves`). */
   templates: readonly TemplateLeaf[] = [],
-  /** Gap 3, unit 1b-i: the `remember:` blocks of the steps `remember` goes on, to judge. */
-  remember: readonly RememberBlockAt[] = [],
+  /** Gap 3: the `remember:` and `recall:` blocks of the steps they go on, to judge. */
+  memory: readonly MemoryBlockAt[] = [],
 ): InputMapPathFindings {
   const findings: InputMapPathFindings = { warnings: [], notChecked: [], notes: [] };
   const leaves: Leaf[] = [];
@@ -136,12 +137,12 @@ export function checkInputMapPaths(
     );
   }
   const whenLeaves = when?.leaves ?? [];
-  const rememberLeaves = remember.flatMap(rememberLeavesOf);
+  const memoryLeaves = memory.flatMap(memoryLeavesOf);
   if (
     leaves.length === 0 &&
     whenLeaves.length === 0 &&
     templates.length === 0 &&
-    rememberLeaves.length === 0
+    memoryLeaves.length === 0
   ) {
     return findings;
   }
@@ -228,21 +229,21 @@ export function checkInputMapPaths(
     if (judged.warning !== undefined) findings.warnings.push(judged.warning);
     if (judged.note !== undefined) findings.notes.push(judged.note);
   }
-  // Gap 3, unit 1b-i: every `remember:` path, over the same index and under the same catch.
-  for (const leaf of rememberLeaves) {
+  // Gap 3: every `remember:` and `recall:` path, over the same index and under the same catch.
+  for (const leaf of memoryLeaves) {
     let judged: LeafFindings | undefined;
     if (index !== undefined) {
       try {
-        judged = judgeRememberLeaf(index, leaf, positionOf);
+        judged = judgeMemoryLeaf(index, leaf, positionOf);
       } catch {
         judged = undefined;
       }
     }
     if (judged === undefined) {
       findings.notChecked.push({
-        surface: 'remember',
+        surface: leaf.kind,
         step: leaf.step,
-        key: rememberLeafKey(leaf),
+        key: memoryLeafKey(leaf),
         path: leaf.rawPath.trim(),
         why: 'check_failed',
       });
@@ -250,29 +251,39 @@ export function checkInputMapPaths(
     }
     if (judged.notChecked !== undefined) findings.notChecked.push(judged.notChecked);
     if (judged.warning !== undefined) findings.warnings.push(judged.warning);
+    const fromAgent = memoryKeyFromAgent(steps, leaf, positionOf);
+    if (fromAgent !== undefined) findings.warnings.push(fromAgent);
   }
   return findings;
 }
 
 /**
- * Gap 3, unit 1b-i: a `remember:` block's paths in the order written: each `key` part that is text,
- * then each `value` leaf, walked as an `input_map` is (`walkMap`). A part that is not a map gives no
- * leaf: the loader's own check refuses it.
+ * Gap 3: a `remember:` or `recall:` block's paths in the order written: each `key` part that is text,
+ * then each of `remember:`'s `value` leaves, walked as an `input_map` is (`walkMap`). A part that is
+ * not a map gives no leaf: the loader's own check refuses it.
  */
-function rememberLeavesOf({ step, block }: RememberBlockAt): RememberLeaf[] {
-  const out: RememberLeaf[] = [];
+function memoryLeavesOf({ step, kind, block }: MemoryBlockAt): MemoryLeaf[] {
+  const out: MemoryLeaf[] = [];
   if (typeof block !== 'object' || block === null || Array.isArray(block)) return out;
-  const { as, key, value } = block as Record<string, unknown>;
+  const fields = block as Record<string, unknown>;
+  const { key } = fields;
+  const value = kind === 'remember' ? fields['value'] : undefined;
+  const base = {
+    step,
+    kind,
+    as: kind === 'remember' ? fields['as'] : fields['memory'],
+    emptyWhenMissing: fields['on_missing_key'] === 'empty',
+  };
   if (typeof key === 'object' && key !== null && !Array.isArray(key)) {
     for (const [name, rawPath] of Object.entries(key)) {
       if (typeof rawPath === 'string' && rawPath.trim() !== '') {
-        out.push({ step, as, part: 'key', keys: [name], rawPath });
+        out.push({ ...base, part: 'key', keys: [name], rawPath });
       }
     }
   }
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     walkMap(value as Record<string, unknown>, [], 0, (keys, rawPath) =>
-      out.push({ step, as, part: 'value', keys, rawPath }),
+      out.push({ ...base, part: 'value', keys, rawPath }),
     );
   }
   return out;

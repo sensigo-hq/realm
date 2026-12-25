@@ -8,7 +8,10 @@
 //     and goes on;
 //   REMEMBER_PATH_UNCERTAIN (policy 'warn') — a path that may be absent when the step remembers.
 // A path into data the workflow declares no shape for is listed as not checked (`surface:
-// 'remember'`). `checkInputMapPaths` walks the blocks the loader passes (the steps `remember` goes
+// 'remember'`). Unit 3c: a `recall:` block's key parts are judged the same way, with codes and words of
+// their own (RECALL_PATH_UNRESOLVABLE, RECALL_PATH_UNCERTAIN); it reads them before it runs, so its
+// surface is `input_map`'s. And a key part of either block that reads an AI step's output directly
+// loads with MEMORY_KEY_FROM_AGENT (policy 'warn'). `checkInputMapPaths` walks the blocks the loader passes (the steps `remember` goes
 // on, a block its own checks refuse included) and judges each leaf here, over the workflow's one
 // index and under its one catch.
 import { capText } from '../utils/redaction.js';
@@ -16,6 +19,7 @@ import { resolveSeverity, type LoaderWarning, type WarningCode } from './diagnos
 import type { LeafFindings } from './input-map-paths.js';
 import { absentWhy, neverWords } from './path-reasons.js';
 import {
+  INPUT_MAP_SURFACE,
   REMEMBER_SURFACE,
   resolveReference,
   type AbsentCause,
@@ -24,17 +28,21 @@ import {
 } from './path-resolver.js';
 import type { SourcePosition } from './source-positions.js';
 
-/** One step's `remember:` block, as written, for the path check. */
-export interface RememberBlockAt {
+/** One step's `remember:` or `recall:` block, as written, for the path check. */
+export interface MemoryBlockAt {
   step: string;
+  kind: 'remember' | 'recall';
   block: unknown;
 }
 
-/** One path a `remember:` block reads: a `key` part, or a `value` leaf with its key chain. */
-export interface RememberLeaf {
+/** One path a block reads: a `key` part, or a `remember:` `value` leaf with its key chain. */
+export interface MemoryLeaf {
   step: string;
-  /** The block's `as`, as written: a block the loader refuses is judged too. */
+  kind: 'remember' | 'recall';
+  /** The memory's name (`as`, or `recall`'s `memory`), as written: a refused block is judged too. */
   as: unknown;
+  /** `recall` with `on_missing_key: empty`: a missing key gives an empty list, not a stop. */
+  emptyWhenMissing: boolean;
   part: 'key' | 'value';
   /** The key part's name, or the value leaf's key chain. */
   keys: readonly string[];
@@ -42,43 +50,78 @@ export interface RememberLeaf {
 }
 
 /** A leaf's `key` in `not_checked` and in its finding: `key.<name>` or `value.<chain>`. */
-export function rememberLeafKey(leaf: RememberLeaf): string {
+export function memoryLeafKey(leaf: MemoryLeaf): string {
   return `${leaf.part}.${leaf.keys.join('.')}`;
 }
 
 /**
- * Judges one `remember:` path over the workflow's shared index; `positionOf` resolves a key's place
- * in the source.
+ * Judges one path of a `remember:` or `recall:` block over the workflow's shared index; `positionOf`
+ * resolves a key's place in the source.
  */
-export function judgeRememberLeaf(
+export function judgeMemoryLeaf(
   index: PathIndex,
-  leaf: RememberLeaf,
+  leaf: MemoryLeaf,
   positionOf: (segments: readonly string[]) => SourcePosition | undefined,
 ): LeafFindings {
-  const judgement = resolveReference(leaf.rawPath, REMEMBER_SURFACE, leaf.step, index);
+  const recalls = leaf.kind === 'recall';
+  const surface = recalls ? INPUT_MAP_SURFACE : REMEMBER_SURFACE;
+  const UNRESOLVABLE = recalls ? 'RECALL_PATH_UNRESOLVABLE' : 'REMEMBER_PATH_UNRESOLVABLE';
+  const UNCERTAIN = recalls ? 'RECALL_PATH_UNCERTAIN' : 'REMEMBER_PATH_UNCERTAIN';
+  const judgement = resolveReference(leaf.rawPath, surface, leaf.step, index);
   const path = leaf.rawPath.trim();
-  const key = rememberLeafKey(leaf);
+  const key = memoryLeafKey(leaf);
   const findings: LeafFindings = {};
 
   let cause: { code: WarningCode; text: string; didYouMean?: string } | undefined;
   if (judgement.verdict === 'never') {
-    cause = { code: 'REMEMBER_PATH_UNRESOLVABLE', ...neverText(leaf, path, judgement.cause) };
+    cause = { code: UNRESOLVABLE, ...neverText(leaf, path, judgement.cause) };
   } else if (judgement.verdict === 'may_be_absent') {
-    cause = { code: 'REMEMBER_PATH_UNCERTAIN', text: absentText(leaf, path, judgement.cause) };
+    cause = { code: UNCERTAIN, text: absentText(leaf, path, judgement.cause) };
   } else if (judgement.verdict === 'not_checked') {
-    findings.notChecked = { surface: 'remember', step: leaf.step, key, path, why: judgement.why };
+    findings.notChecked = { surface: leaf.kind, step: leaf.step, key, path, why: judgement.why };
     // The step read may not have run: its words, beside the entry (as `input_map` does).
     if (judgement.stepCause !== undefined) {
-      cause = {
-        code: 'REMEMBER_PATH_UNCERTAIN',
-        text: absentText(leaf, path, judgement.stepCause),
-      };
+      cause = { code: UNCERTAIN, text: absentText(leaf, path, judgement.stepCause) };
     }
   }
   if (cause === undefined) return findings;
+  findings.warning = warningAt(leaf, key, cause, positionOf);
+  return findings;
+}
 
+/**
+ * Unit 3c: the warning for a key part that reads an `execution: agent` step's output directly (the
+ * saving step's own included): the AI may have taken it from words the sender wrote.
+ */
+export function memoryKeyFromAgent(
+  steps: Readonly<Record<string, unknown>>,
+  leaf: MemoryLeaf,
+  positionOf: (segments: readonly string[]) => SourcePosition | undefined,
+): LoaderWarning | undefined {
+  const [root, resources, producer] = leaf.rawPath.trim().split('.');
+  if (leaf.part !== 'key' || root !== 'context' || resources !== 'resources') return undefined;
+  if (producer === undefined || !Object.hasOwn(steps, producer)) return undefined;
+  if ((steps[producer] as { execution?: unknown } | null)?.execution !== 'agent') return undefined;
+  const then =
+    leaf.kind === 'recall'
+      ? "this run would then find that person's entries"
+      : 'this entry would then be saved under that person';
+  const text =
+    `Step '${leaf.step}': the key '${capText(leaf.keys.join('.'))}' comes from the AI step ` +
+    `'${producer}'. A customer can write someone else's address in a message, and ${then}. Take ` +
+    `the key from a field the sender can't write, such as the mail's sender address.`;
+  return warningAt(leaf, memoryLeafKey(leaf), { code: 'MEMORY_KEY_FROM_AGENT', text }, positionOf);
+}
+
+/** A leaf's warning: its words with the key's line, and its place. */
+function warningAt(
+  leaf: MemoryLeaf,
+  key: string,
+  cause: { code: WarningCode; text: string; didYouMean?: string },
+  positionOf: (segments: readonly string[]) => SourcePosition | undefined,
+): LoaderWarning {
   // The key's own line, else the step's: the loader's two-rung cite (#420).
-  const keyPos = positionOf(['steps', leaf.step, 'remember', leaf.part, ...leaf.keys]);
+  const keyPos = positionOf(['steps', leaf.step, leaf.kind, leaf.part, ...leaf.keys]);
   const stepLine = positionOf(['steps', leaf.step])?.line;
   const at =
     keyPos !== undefined
@@ -101,19 +144,19 @@ export function judgeRememberLeaf(
     warning.endLine = keyPos.endLine;
     warning.endColumn = keyPos.endColumn;
   }
-  findings.warning = warning;
-  return findings;
+  return warning;
 }
 
-/** Words 1: `Step '<s>': remember '<as>' key '<name>'`, or `… value '<key>'` for a value leaf. */
-function opening(leaf: RememberLeaf): string {
+/** Words 1: `Step '<s>': remember '<as>' key '<name>'`, or `… value '<key>'` for a value leaf; a
+ *  lookup's starts `recall '<memory>'`. */
+function opening(leaf: MemoryLeaf): string {
   const as = typeof leaf.as === 'string' ? ` '${capText(leaf.as)}'` : '';
-  return `Step '${leaf.step}': remember${as} ${leaf.part} '${capText(leaf.keys.join('.'))}'`;
+  return `Step '${leaf.step}': ${leaf.kind}${as} ${leaf.part} '${capText(leaf.keys.join('.'))}'`;
 }
 
 /** Words 2: `input_map`'s sentence, with this opening; the two own-output causes have their own. */
 function neverText(
-  leaf: RememberLeaf,
+  leaf: MemoryLeaf,
   path: string,
   cause: NeverCause,
 ): { text: string; didYouMean?: string } {
@@ -132,16 +175,21 @@ function neverText(
           `declares no 'choice'.`,
       };
     default:
-      return neverWords(opening(leaf), path, cause, 'remember');
+      return neverWords(opening(leaf), path, cause, leaf.kind);
   }
 }
 
-/** Words 3: why the path may be absent, and what the step then remembers. */
-function absentText(leaf: RememberLeaf, path: string, cause: AbsentCause): string {
+/** Words 3: why the path may be absent, and what the step then remembers, or the lookup does. */
+function absentText(leaf: MemoryLeaf, path: string, cause: AbsentCause): string {
   const o = opening(leaf);
   const p = capText(path);
-  const then =
-    leaf.part === 'key'
+  const recalls = leaf.kind === 'recall';
+  const when = recalls ? 'runs' : 'remembers';
+  const then = recalls
+    ? leaf.emptyWhenMissing
+      ? 'the lookup gives an empty list'
+      : 'the step stops'
+    : leaf.part === 'key'
       ? 'the step remembers nothing'
       : `the remembered value has no '${capText(leaf.keys.join('.'))}'`;
   switch (cause.rule) {
@@ -158,7 +206,7 @@ function absentText(leaf: RememberLeaf, path: string, cause: AbsentCause): strin
     case 'runs_after':
       return (
         `${o} reads step '${cause.step}', which runs after this step, so it may have no output ` +
-        `when this step remembers: ${then}.`
+        `when this step ${when}: ${then}.`
       );
     case 'trigger_rule':
     case 'optional':
@@ -167,7 +215,7 @@ function absentText(leaf: RememberLeaf, path: string, cause: AbsentCause): strin
     case 'model_failure_only':
     case 'failure_only':
       return (
-        `${o} reads '${p}', which may be absent when this step remembers (${absentWhy(cause)}); ` +
+        `${o} reads '${p}', which may be absent when this step ${when} (${absentWhy(cause)}); ` +
         `when it is absent, ${then}.`
       );
   }

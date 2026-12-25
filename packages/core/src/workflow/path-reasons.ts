@@ -14,7 +14,7 @@ export function neverWords(
   opening: string,
   path: string,
   cause: NeverCause,
-  field: 'input_map' | 'remember',
+  field: 'input_map' | 'remember' | 'recall',
 ): { text: string; didYouMean?: string } {
   const p = capText(path);
   switch (cause.rule) {

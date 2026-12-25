@@ -93,6 +93,11 @@ export type WarningCode =
   // absent when the step remembers (`remember-paths.ts`).
   | 'REMEMBER_PATH_UNRESOLVABLE'
   | 'REMEMBER_PATH_UNCERTAIN'
+  // gap 3, unit 3c: the same two for a `recall:` key path; and a key of either block that reads an AI
+  // step's output directly, so a sender's words can name someone else.
+  | 'RECALL_PATH_UNRESOLVABLE'
+  | 'RECALL_PATH_UNCERTAIN'
+  | 'MEMORY_KEY_FROM_AGENT'
   // #651, unit 651-L: a value whose type is not the one its reference page gives it, or a tool
   // server without `command` or with a `transport` other than `stdio` (`field-types.ts`). A warning
   // in this release; refused by validate, register and watch from 0.52.0.
@@ -218,6 +223,10 @@ export const DEFAULT_POLICY: Record<WarningCode, 'warn' | 'error'> = {
   // INPUT_MAP_PATH_UNRESOLVABLE; printed elsewhere.
   REMEMBER_PATH_UNRESOLVABLE: 'error',
   REMEMBER_PATH_UNCERTAIN: 'warn',
+  // gap 3, unit 3c — as the two above; and advice about where a key comes from.
+  RECALL_PATH_UNRESOLVABLE: 'error',
+  RECALL_PATH_UNCERTAIN: 'warn',
+  MEMORY_KEY_FROM_AGENT: 'warn',
   // #651, unit 651-L — a warning in this release; `--strict` fails on it as on any warning. The
   // 0.52.0 release makes it 'error'.
   FIELD_TYPE_MISMATCH: 'warn',
