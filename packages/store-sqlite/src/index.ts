@@ -73,6 +73,12 @@ export type {
   MemoryPurgeRule,
   MemorySummary,
 } from './home-memory.js';
+export type {
+  MemoryForgetFound,
+  MemoryForgetMatch,
+  MemoryForgetReport,
+  MemoryForgetRequest,
+} from './home-forget.js';
 // #616 PR-2c c10a-3b-i (DELTAS 56): the separation check's read-only look at the registered workflows.
 export {
   readRegisteredWorkflows,

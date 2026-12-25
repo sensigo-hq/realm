@@ -6,25 +6,36 @@
 // `purge` is a dry run unless `--force`, as `realm run purge` is. `--older-than` needs `--workflow`: it
 // overrides the keep time a workflow's author chose, so it never reaches another workflow's entries.
 import { Command } from 'commander';
-import type { MemoryPurgeCount, MemoryPurgeRule, MemorySummary } from '@sensigo/realm-store-sqlite';
+import type {
+  MemoryPurgeCount,
+  MemoryPurgeReport,
+  MemoryPurgeRule,
+  MemorySummary,
+} from '@sensigo/realm-store-sqlite';
 import { openCliHome, type CliHome } from '../lib/home.js';
 import { parseDuration } from '../lib/parse-duration.js';
 import { vacuumReason } from './purge.js';
 
-const entriesOf = (n: number): string => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+export const entriesOf = (n: number): string => `${n} ${n === 1 ? 'entry' : 'entries'}`;
 const nameOf = (m: { workflow_id: string; memory: string }): string =>
   `${m.workflow_id} · ${m.memory}`;
 
+/** A memory's key part names: `customer_email, or customer_email + order_id`. */
+export const keyNames = (m: MemorySummary): string =>
+  m.key_parts.map((names) => names.join(' + ')).join(', or ');
+
 /** The lines `realm memory list` prints for one memory. */
 export function memoryLines(m: MemorySummary): string[] {
-  const key = m.key_parts.map((names) => names.join(' + ')).join(', or ');
+  const held = m.held === 0 ? '' : `, ${m.held} held for ${m.held === 1 ? 'a run' : 'runs'}`;
+  // A held key with nothing saved yet: a reservation keeps no key part names, and there are no times.
+  if (m.oldest === undefined || m.newest === undefined) return [nameOf(m), `  no entries${held}`];
   const past =
     m.expired === 0
       ? 'none past their keep time'
       : `${m.expired} past ${m.expired === 1 ? 'its' : 'their'} keep time`;
   return [
-    `${nameOf(m)} (key: ${key})`,
-    `  ${entriesOf(m.entries)} under ${m.keys} ${m.keys === 1 ? 'key' : 'different keys'}, ${past}` +
+    `${nameOf(m)} (key: ${keyNames(m)})`,
+    `  ${entriesOf(m.entries)} under ${m.keys} ${m.keys === 1 ? 'key' : 'different keys'}, ${past}${held}` +
       ` · oldest ${m.oldest.slice(0, 10)}, newest ${m.newest.slice(0, 10)}`,
   ];
 }
@@ -71,10 +82,24 @@ const logNotResetLine = (reason = 'another process was using it'): string =>
   `realm.db's log was not reset: ${reason}. ` +
   'Deleted text may stay readable in realm.db-wal. Run the same command again to clear it.';
 
+/** What a forced purge or forget says when the free pages or the log could not be put right. */
+export function printStoreFile({
+  vacuum,
+  checkpoint,
+}: Pick<MemoryPurgeReport, 'vacuum' | 'checkpoint'>): void {
+  if (vacuum?.error !== undefined) console.log(pagesNotReturnedLine(vacuumReason(vacuum.error)));
+  if (checkpoint === undefined) return;
+  if ('error' in checkpoint) console.log(logNotResetLine(vacuumReason(checkpoint.error)));
+  else if (checkpoint.busy !== 0) console.log(logNotResetLine());
+}
+
 /** Why there is nothing to delete: the named workflow saved nothing, or nothing it saved is selected. */
 async function nothingLine(home: CliHome, rule: MemoryPurgeRule, age?: string): Promise<string> {
   const { workflow_id: id } = rule;
-  if (id !== undefined && !(await home.listMemory()).some((m) => m.workflow_id === id)) {
+  if (
+    id !== undefined &&
+    !(await home.listMemory()).some((m) => m.workflow_id === id && m.entries > 0)
+  ) {
     return `Workflow '${id}' has no saved memory. Nothing to delete.`;
   }
   const whose = id === undefined ? 'No saved entry' : `No entry workflow '${id}' saved`;
@@ -123,15 +148,12 @@ async function memoryPurge(flags: PurgeFlags): Promise<0 | 1> {
     );
     return 0;
   }
-  const { deleted, vacuum, checkpoint, stopped } = await home.purgeMemory(rule);
+  const report = await home.purgeMemory(rule);
+  const { deleted, stopped } = report;
   const n = total(deleted);
   if (n > 0) console.log(`Deleted ${selectionWords(n, age)}: ${countWords(deleted)}.`);
   else if (stopped === undefined) console.log(await nothingLine(home, rule, age));
-  if (vacuum?.error !== undefined) console.log(pagesNotReturnedLine(vacuumReason(vacuum.error)));
-  if (checkpoint !== undefined) {
-    if ('error' in checkpoint) console.log(logNotResetLine(vacuumReason(checkpoint.error)));
-    else if (checkpoint.busy !== 0) console.log(logNotResetLine());
-  }
+  printStoreFile(report);
   if (stopped === undefined) return 0;
   // The store's message says that nothing was written: true of the rest, not of the batches before it.
   const why = stopped.error instanceof Error ? stopped.error.message : String(stopped.error);
@@ -140,7 +162,7 @@ async function memoryPurge(flags: PurgeFlags): Promise<0 | 1> {
 }
 
 /** Runs a command's work: a failure is its message and exit code 1. */
-async function run(work: () => Promise<0 | 1>): Promise<void> {
+export async function run(work: () => Promise<0 | 1>): Promise<void> {
   let code: 0 | 1;
   try {
     code = await work();

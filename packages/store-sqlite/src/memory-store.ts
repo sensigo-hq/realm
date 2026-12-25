@@ -10,7 +10,7 @@
 // derives every row, and this module writes what it returns with a plain INSERT (the table's
 // triggers refuse a second row at a run's `seq` and any change). A run's purge leaves its rows:
 // memory outlives runs. The forget markers and horizons are read here; `realm memory purge` writes horizons
-// (`home-memory.ts`), and the forget command, not built yet, will write markers.
+// (`home-memory.ts`) and `realm memory forget` writes markers (`home-forget.ts`).
 // `reserve` keeps which run may save under a key (`memory_reservations`), by core's one rule.
 import {
   brandClass,
@@ -66,7 +66,9 @@ const SELECT_HORIZONS = 'SELECT memory, through FROM memory_horizons WHERE workf
 /** A reservation's place: the table's primary key. */
 const HERE = 'workflow_id = ? AND memory = ? AND key_hash = ?';
 
-const SELECT_RESERVATION = `SELECT run_id, saving_steps, started_step, starts, since, until FROM memory_reservations WHERE ${HERE}`;
+const RESERVATION = 'run_id, saving_steps, started_step, starts, since, until';
+
+const SELECT_RESERVATION = `SELECT ${RESERVATION} FROM memory_reservations WHERE ${HERE}`;
 
 /** One row per key: a new holder's row takes the place of one that no longer holds it. */
 const PUT_RESERVATION =
@@ -174,7 +176,11 @@ function reservationAt(
   key: Pick<MemoryReserveRequest, 'workflow_id' | 'memory' | 'key_hash'>,
 ): MemoryReservation | undefined {
   const row = db.prepare(SELECT_RESERVATION).get(key.workflow_id, key.memory, key.key_hash);
-  if (row === undefined) return undefined;
+  return row === undefined ? undefined : reservationOf(row);
+}
+
+/** A stored row as core's `MemoryReservation`. */
+function reservationOf(row: Readonly<Record<string, unknown>>): MemoryReservation {
   const started = row['started_step'];
   return {
     run_id: String(row['run_id']),
@@ -184,6 +190,45 @@ function reservationAt(
     since: String(row['since']),
     until: String(row['until']),
   };
+}
+
+/** The run that holds a reservation, as stored, or `undefined` when no run has its id. */
+function holderOf(db: DatabaseLike, held: MemoryReservation): RunRecord | undefined {
+  const row = db.prepare('SELECT record FROM runs WHERE id = ?').get(held.run_id);
+  return row === undefined ? undefined : (JSON.parse(String(row['record'])) as RunRecord);
+}
+
+/**
+ * The stored reservations a condition selects (all of them without one), each with its run and whether
+ * it still holds at `now`: whether another run that asked would be told `waiting`. Core's
+ * `reservationDecision` is asked exactly that, with no saved entry in the question: an entry under the
+ * key would answer `made` and hide the run that holds it. Reads only.
+ */
+export function reservationsOf(
+  db: DatabaseLike,
+  now: Date,
+  only: { readonly where: string; readonly values: readonly string[] } = { where: '1', values: [] },
+): { workflow_id: string; memory: string; run_id: string; holds: boolean }[] {
+  return db
+    .prepare(
+      `SELECT workflow_id, memory, ${RESERVATION} FROM memory_reservations WHERE ${only.where}`,
+    )
+    .all(...only.values)
+    .map((row) => {
+      const workflow_id = String(row['workflow_id']);
+      const memory = String(row['memory']);
+      const held = reservationOf(row);
+      const holder = holderOf(db, held);
+      const { answer } = reservationDecision(
+        {
+          ...{ workflow_id, asked_by: workflow_id, memory, key_hash: '' },
+          // No run has this id, so the question is another run's.
+          ...{ run_id: '', saving_steps: [], since: now, now, until: now },
+        },
+        { held, ...(holder === undefined ? {} : { holder }) },
+      );
+      return { workflow_id, memory, run_id: held.run_id, holds: answer.outcome === 'waiting' };
+    });
 }
 
 /** Core's memory store on a SQLite home (see the module comment): the run store's `memory`. */
@@ -241,16 +286,11 @@ export class SqliteMemoryStore implements MemoryStore {
           .prepare(SELECT_KEY)
           .get(workflow_id, memory, key_hash, request.since.toISOString(), now, run_id, 1);
         const held = reservationAt(db, request);
-        const holder =
-          held === undefined
-            ? undefined
-            : db.prepare('SELECT record FROM runs WHERE id = ?').get(held.run_id);
+        const holder = held === undefined ? undefined : holderOf(db, held);
         const decision = reservationDecision(request, {
           ...(made !== undefined ? { made: rowOf(made) } : {}),
           ...(held !== undefined ? { held } : {}),
-          ...(holder !== undefined
-            ? { holder: JSON.parse(String(holder['record'])) as RunRecord }
-            : {}),
+          ...(holder !== undefined ? { holder } : {}),
         });
         const { write } = decision;
         if (write !== undefined) {

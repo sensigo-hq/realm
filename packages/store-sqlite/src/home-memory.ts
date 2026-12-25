@@ -17,6 +17,7 @@
 import type { RealmDb } from './connection.js';
 import type { DatabaseLike } from './driver.js';
 import { resetLog, returnFreePages, type PurgeCheckpoint, type PurgeVacuum } from './home-purge.js';
+import { reservationsOf } from './memory-store.js';
 
 /** How many entries one batch deletes, in one write transaction. */
 export const MEMORY_BATCH_ROWS = 500;
@@ -25,16 +26,21 @@ export const MEMORY_BATCH_ROWS = 500;
 export interface MemorySummary {
   readonly workflow_id: string;
   readonly memory: string;
-  /** The names of the key's parts, sorted; more than one set when the workflow's key changed. */
+  /**
+   * The names of the key's parts, sorted; more than one set when the workflow's key changed. Empty for
+   * a memory with a reservation and no entry: a reservation keeps only the key's hash.
+   */
   readonly key_parts: readonly (readonly string[])[];
   readonly entries: number;
   /** How many different keys the entries are saved under. */
   readonly keys: number;
   /** The entries whose keep time had ended at the list's one reading of the clock. */
   readonly expired: number;
-  /** The oldest and the newest entry's time (ISO 8601, UTC). */
-  readonly oldest: string;
-  readonly newest: string;
+  /** How many keys a run's reservation still holds: another run that asked would be told `waiting`. */
+  readonly held: number;
+  /** The oldest and the newest entry's time (ISO 8601, UTC); absent when there is no entry. */
+  readonly oldest?: string;
+  readonly newest?: string;
 }
 
 /**
@@ -80,11 +86,14 @@ const LIST = `SELECT workflow_id, memory, COUNT(*) AS entries, COUNT(DISTINCT ke
 /** Each memory's sets of key part names, as a JSON array: a stored key's names are in sorted order. */
 const KEY_PARTS = `SELECT DISTINCT workflow_id, memory, (SELECT json_group_array(part.key) FROM json_each(memory.key) AS part) AS parts FROM memory ORDER BY 1, 2, json_array_length(parts), 3`;
 
-/** Every memory of the home, counted at one reading of its clock. */
+/** Every memory of the home with an entry or a held key, counted at one reading of its clock. */
 export function listMemory(db: RealmDb): Promise<MemorySummary[]> {
   return db.snapshot((tx, reading) => {
     const parts = tx.prepare(KEY_PARTS).all();
-    return tx
+    const holds = reservationsOf(tx, reading).filter((r) => r.holds);
+    const heldIn = (workflow_id: string, memory: string): number =>
+      holds.filter((r) => r.workflow_id === workflow_id && r.memory === memory).length;
+    const saved = tx
       .prepare(LIST)
       .all(reading.toISOString())
       .map((row) => ({
@@ -96,9 +105,18 @@ export function listMemory(db: RealmDb): Promise<MemorySummary[]> {
         entries: Number(row['entries']),
         keys: Number(row['keys']),
         expired: Number(row['expired']),
+        held: heldIn(String(row['workflow_id']), String(row['memory'])),
         oldest: String(row['oldest']),
         newest: String(row['newest']),
       }));
+    const all: MemorySummary[] = [...saved];
+    for (const { workflow_id, memory } of holds) {
+      if (all.some((m) => m.workflow_id === workflow_id && m.memory === memory)) continue;
+      const held = heldIn(workflow_id, memory);
+      all.push({ workflow_id, memory, key_parts: [], entries: 0, keys: 0, expired: 0, held });
+    }
+    const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+    return all.sort((a, b) => order(a.workflow_id, b.workflow_id) || order(a.memory, b.memory));
   });
 }
 

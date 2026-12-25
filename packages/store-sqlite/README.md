@@ -4,7 +4,7 @@ SQLite-backed stores for Realm: runs, duplicate-webhook ids, workflow definition
 
 ## Opening a home
 
-`openRealmHome({ home, clock })` opens a Realm home and resolves to a handle with `runStore`, `dedupStoreFor`, `workflowStore`, `failedAttemptStore`, `replayStore`, `traceBufferStore`, `purge`, `listMemory`, `previewMemoryPurge`, `purgeMemory` and `close()`. Callers in one process that open the same home share one handle and one connection, so a `close()` by any of them ends it for all. A home that cannot be opened — the old JSON folders still there, a folder Realm cannot write to, a Node below the floor — rejects the promise with the store's typed error (`WorkflowError`): catch it; the `realm-mcp` command prints one masked line for it.
+`openRealmHome({ home, clock })` opens a Realm home and resolves to a handle with `runStore`, `dedupStoreFor`, `workflowStore`, `failedAttemptStore`, `replayStore`, `traceBufferStore`, `purge`, `listMemory`, `previewMemoryPurge`, `purgeMemory`, `previewMemoryForget`, `forgetMemory` and `close()`. Callers in one process that open the same home share one handle and one connection, so a `close()` by any of them ends it for all. A home that cannot be opened — the old JSON folders still there, a folder Realm cannot write to, a Node below the floor — rejects the promise with the store's typed error (`WorkflowError`): catch it; the `realm-mcp` command prints one masked line for it.
 
 ## The store file
 
