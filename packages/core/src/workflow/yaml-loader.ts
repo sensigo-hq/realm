@@ -65,8 +65,13 @@ import {
   rememberReadPaths,
   type RememberWriter,
 } from './remember-block.js';
-import { recallBlockProblems } from './recall-block.js';
-import type { RememberBlockAt } from './remember-paths.js';
+import {
+  besideRecallProblems,
+  isRecallBlock,
+  recallBlockProblems,
+  recallNamesProblem,
+} from './recall-block.js';
+import type { MemoryBlockAt } from './remember-paths.js';
 import {
   compileCapturing,
   validateOutputSchema,
@@ -1899,10 +1904,12 @@ function parseWorkflowString(
     // Fix 1, piece 2a: the `when` leaves every check below accepted, judged against what the
     // workflow declares at the end (`when-paths.ts`), so a leaf gets at most one finding.
     const admittedWhen: WhenLeaf[] = [];
-    // Gap 3, unit 1b-i: the `remember:` blocks of the steps it goes on, their paths judged at the
-    // end; and each block the checks below accept, for the one-set-of-key-names rule.
-    const rememberBlocks: RememberBlockAt[] = [];
+    // Gap 3, units 1b-i and 3c: the `remember:` and `recall:` blocks of the steps they go on, their
+    // paths judged at the end; each block the checks below accept, for the rules on key names; and
+    // every memory name a step says it saves, its block refused or not.
+    const memoryBlocks: MemoryBlockAt[] = [];
     const rememberWriters: RememberWriter[] = [];
+    const savedMemories = new Set<string>();
     for (const [stepName, stepRaw] of Object.entries(stepsRaw)) {
       if (typeof stepRaw !== 'object' || stepRaw === null || Array.isArray(stepRaw)) {
         errors.push(withStepLine(stepName, `Step '${stepName}' must be an object`));
@@ -2279,7 +2286,7 @@ function parseWorkflowString(
         }
         // Gap 3, unit 1b-i: its paths are judged even when it is refused (every problem in one
         // pass); only a block nothing above refused counts toward the key-names rule.
-        rememberBlocks.push({ step: stepName, block });
+        memoryBlocks.push({ step: stepName, kind: 'remember', block });
         if (errors.length === before && isRememberBlock(block)) {
           rememberWriters.push({ step: stepName, as: block.as, names: Object.keys(block.key) });
         }
@@ -2299,7 +2306,13 @@ function parseWorkflowString(
             ),
           );
         }
+        for (const [key, message] of besideRecallProblems(stepName, step)) {
+          errors.push(withKeyLine(stepName, key, message));
+        }
+        memoryBlocks.push({ step: stepName, kind: 'recall', block: step['recall'] });
       }
+      const savedAs = (step['remember'] as { as?: unknown } | null | undefined)?.as;
+      if (typeof savedAs === 'string') savedMemories.add(savedAs);
       if (step['remember'] !== undefined && step['execution'] === 'auto' && !recalls) {
         if (step['handler'] === undefined && step['uses_service'] === undefined) {
           errors.push(
@@ -3856,6 +3869,12 @@ function parseWorkflowString(
 
     // Gap 3, unit 1b-i: steps that remember one memory use one set of key names (Words 4).
     errors.push(...keyNamesProblems(rememberWriters));
+    // Unit 3c: and each `recall` asks for a memory a step saves, under the names it is saved under.
+    for (const { step, kind, block } of memoryBlocks) {
+      if (kind !== 'recall' || !isRecallBlock(block)) continue;
+      const problem = recallNamesProblem(step, block, savedMemories, rememberWriters);
+      if (problem !== undefined) errors.push(withKeyLine(step, 'recall', problem));
+    }
 
     // Validate mcp_servers: ids must be unique (workflow-level check).
     if (Array.isArray(doc['mcp_servers'])) {
@@ -4076,7 +4095,7 @@ function parseWorkflowString(
           gateChoicesOf(stepsRaw[name] as Pick<StepDefinition, 'gate' | 'input_schema'>),
       },
       templateLeaves(stepsRaw),
-      rememberBlocks,
+      memoryBlocks,
     );
     warnings.push(...inputMapPaths.warnings);
 

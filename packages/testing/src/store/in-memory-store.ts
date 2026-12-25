@@ -505,6 +505,14 @@ function byNewestThenRun(a: MemoryRow, b: MemoryRow): number {
   return a.seq - b.seq;
 }
 
+/** An earlier run, as far as its memory goes: its id, its workflow, and its evidence. */
+export interface EarlierRun {
+  readonly id: string;
+  readonly workflow_id: string;
+  readonly workflow_version: number;
+  readonly evidence: readonly unknown[];
+}
+
 /**
  * Gap 3: the in-memory memory store (an `InMemoryStore`'s `memory` member). The rows are core's
  * `memoryRowsOf`'s, written by `add` in the same synchronous stretch as the evidence, once per run and
@@ -515,7 +523,7 @@ export class InMemoryMemoryStore implements MemoryStore {
   private readonly rows = new Map<string, MemoryRow>();
 
   /** Writes the rows of the entries `run` holds past those of `before`, the run as it was stored. */
-  add(run: RunRecord, before: RunRecord): void {
+  add(run: EarlierRun, before: Pick<EarlierRun, 'evidence'>): void {
     const { rows } = memoryRowsOf({
       workflowId: run.workflow_id,
       workflowVersion: run.workflow_version,
@@ -1110,6 +1118,15 @@ export class InMemoryStore implements RunStore {
     if (planted.idempotency_key !== undefined) {
       this.keyIndex.set(`${planted.workflow_id}\0${planted.idempotency_key}`, planted.id);
     }
+  }
+
+  /**
+   * A test fixture (gap 3, unit 3c): puts in memory what an earlier run saved, its rows derived from
+   * `earlier`'s evidence as a real write derives them. The run itself is not stored, as after a purge.
+   * A store built with `memory: null` keeps none.
+   */
+  seedMemory(earlier: EarlierRun): void {
+    this.remembering?.add(earlier, { evidence: [] });
   }
 
   /**

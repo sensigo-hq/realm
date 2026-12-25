@@ -27,7 +27,7 @@ import {
 } from '../types/workflow-definition.js';
 import { EXTENSION_KEY_PREFIX, RESERVED_EXTENSION_PREFIX } from './diagnostics.js';
 import { REMEMBER_JSON_SCHEMA } from './remember-block.js';
-import { RECALL_JSON_SCHEMA } from './recall-block.js';
+import { NEVER_BESIDE_RECALL, RECALL_JSON_SCHEMA } from './recall-block.js';
 import { prohibitedKeysFor } from './step-key-registry.js';
 import { TRIGGER_JSON_SCHEMA } from './trigger-schema.js';
 import {
@@ -197,7 +197,8 @@ const ROWS = {
     keep_days: 'How many days to keep each entry, from 1 to 3650.',
   },
   recall: {
-    memory: "The memory's name: the saving step's `remember.as`.",
+    memory:
+      "The memory's name: the saving step's `remember.as`. A step in this workflow must save it.",
     key: "The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it.",
     within_days: 'How many days to look back, from 1 to 3650.',
     limit: 'The most entries returned, from 1 to 500. 20 unless set.',
@@ -525,8 +526,14 @@ const RULES: Record<ExecutionMode, { required?: string[]; trust?: Schema; rules:
         tool_timeout: TOOL_TIMEOUT,
         // `remember` needs `handler` or `uses_service`.
         remember: { anyOf: [needs('handler'), needs('uses_service')] },
-        // `recall` only without `handler`, `uses_service` and `remember`.
-        recall: { properties: { handler: false, uses_service: false, remember: false } },
+        // `recall` only without what else would run and what it has no use for; `instructions` only
+        // when the step asks a person.
+        recall: {
+          properties: Object.fromEntries(
+            ['handler', 'uses_service', 'remember', ...NEVER_BESIDE_RECALL].map((k) => [k, false]),
+          ),
+          anyOf: [{ properties: { instructions: false } }, GATE],
+        },
       },
       allOf: [ON_TIMEOUT],
     },

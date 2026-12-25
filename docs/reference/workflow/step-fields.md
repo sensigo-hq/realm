@@ -59,7 +59,7 @@ Six fields have a further condition:
 - `structured_output` needs an `input_schema` or `output_schema` that the model provider can enforce.
 - `gate` needs `trust: human_confirmed` or `trust: human_reviewed` on the same step.
 - `remember` on an `auto` step needs `handler` or `uses_service` on the same step.
-- `recall` needs a step with no `handler`, `uses_service` or `remember`.
+- `recall` needs a step with no `handler`, `uses_service` or `remember`, and with none of the settings [a lookup has no use for](#what-a-step-looks-up-from-earlier-runs).
 
 ## What the step is
 
@@ -148,9 +148,9 @@ remember:
 | `remember.value`     | map, in `input_map`'s form | None     | What to keep, in `input_map`'s form. Without it, the step's output is kept.                                                                                                |
 | `remember.keep_days` | whole number               | Required | How many days to keep each entry, from 1 to 3650.                                                                                                                          |
 
-`remember` goes on an agent step, or an auto step with `handler` or `uses_service`; the step's own output is `context.resources.<this step>`. A gated step remembers when its question is answered, with the choice. A step that failed, took its default answer or whose question expired remembers nothing. When a key part is missing, empty, null, masked, over 1 KB, or not text or a number, or what it would keep is over 32 KB, the step remembers nothing: its entry says why, and an assistant's `execute_step` reply and `realm run advance` warn. A path that reads a step's failure message is refused, because a memory outlives the run. When the workflow loads, each `key` and `value` path is checked as an `input_map` path is: one that can never be found makes `validate`, `register` and `watch` refuse the file (running it prints a warning), one that may be absent gets a warning, and one into data the workflow declares no shape for is listed as not checked. Steps that remember one memory must use the same key names. The step's entry records what it remembered (`remembered`), with `expires_at`: when it was written plus `keep_days`. A later run reads it back with [`recall`](#what-a-step-looks-up-from-earlier-runs).
+`remember` goes on an agent step, or an auto step with `handler` or `uses_service`; the step's own output is `context.resources.<this step>`. A gated step remembers when its question is answered, with the choice. A step that failed, took its default answer or whose question expired remembers nothing. When a key part is missing, empty, null, masked, over 1 KB, or not text or a number, or what it would keep is over 32 KB, the step remembers nothing: its entry says why, and an assistant's `execute_step` reply and `realm run advance` warn. A path that reads a step's failure message is refused, because a memory outlives the run. When the workflow loads, each `key` and `value` path is checked as an `input_map` path is: one that can never be found makes `validate`, `register` and `watch` refuse the file (running it prints a warning), one that may be absent gets a warning, and one into data the workflow declares no shape for is listed as not checked. Steps that remember one memory must use the same key names. A key read straight from an agent step's output gets a warning: see [Take the key from a field the customer can't write](#take-the-key-from-a-field-the-customer-cant-write). The step's entry records what it remembered (`remembered`), with `expires_at`: when it was written plus `keep_days`. A later run reads it back with [`recall`](#what-a-step-looks-up-from-earlier-runs).
 
-A memory belongs to the workflow's `id`. Two projects whose workflows have the same `id` share it in one Realm home, so each can hold the other's customers. Realm warns when a workflow is registered from another folder than the copy it replaces, and when `realm workflow run` or `realm agent --workflow` runs a file with `remember` or `recall` whose `id` is registered from another folder. Give one of the two another `id`. Added after version 0.50.0.
+A memory belongs to the workflow's `id`. Two projects whose workflows have the same `id` share it in one Realm home, so each can hold the other's customers. Realm warns when a workflow is registered from another folder than the copy it replaces, and when `realm workflow run` or `realm agent --workflow` runs a file with `remember` whose `id` is registered from another folder. Give one of the two another `id`. Added after version 0.50.0.
 
 A name (`as`, and each part of `key`) is letters, digits and underscores, starts with a letter, and is at most 64 characters. See [The run record](../run-record-and-export.md) for the entry's `remembered`.
 
@@ -204,7 +204,7 @@ steps:
 | Field                   | Type                  | Default  | What it does                                                                                                              |
 | ----------------------- | --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `recall`                | map                   | None     | What the step looks up of what earlier runs of its workflow saved.                                                        |
-| `recall.memory`         | name                  | Required | The memory's name: the saving step's `remember.as`.                                                                       |
+| `recall.memory`         | name                  | Required | The memory's name: the saving step's `remember.as`. A step in this workflow must save it.                                 |
 | `recall.key`            | map of names to paths | Required | The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it.                |
 | `recall.within_days`    | whole number          | Required | How many days to look back, from 1 to 3650.                                                                               |
 | `recall.limit`          | whole number          | `20`     | The most entries returned, from 1 to 500. 20 unless set.                                                                  |
@@ -222,6 +222,22 @@ The step's output is what later steps and prompts read:
 An entry saved before the window, past its keep time, or by this same run is left out. An entry whose run was deleted still comes back. When nothing matches, `items` is `[]` and the step succeeds. A key part that is masked, over 1 KB, or not text or a number always stops the step. So does a lookup that fails, or a run store that keeps no memory: neither ever gives an empty list.
 
 `supplied_by: agent` says who the writing step was, not where its words came from: a handler step that saves an AI's text is not marked. Recalled text goes into a prompt like any step's result. A memory is private to its workflow: no other workflow can look it up.
+
+When the workflow loads, the lookup is checked against the rest of the file:
+
+- A step in this workflow must save the memory, and the key names must be the ones it is saved under, in any order. Otherwise the file is refused, and the message gives the names that are used.
+- Each `key` path is checked as an `input_map` path is. One that can never be found makes `validate`, `register` and `watch` refuse the file; running it prints a warning. One that may be absent gets a warning, which says whether the step then stops or gives an empty list.
+- A setting the lookup has no use for is refused: `input_map`, `config`, `service_method`, `operation`, `prompt`, `max_tool_calls`, `max_fan_out` and `input_schema`. `instructions` is refused too, unless the step asks a person (`trust: human_confirmed` or `human_reviewed`): there it tells the assistant how to put the question.
+
+To test a workflow that looks something up, give the test what earlier runs saved: see [Test a returning customer](../../guides/test-a-workflow.md#test-a-returning-customer).
+
+### Take the key from a field the customer can't write
+
+A customer can write someone else's address in a message. If an agent step reads the address from that message, the lookup finds the other person's entries, and `remember` saves this customer's under the other person. So a key read from an agent step's output gets a warning, `MEMORY_KEY_FROM_AGENT`, on a step with `recall` and on one with `remember`. Take the key from a field of the mail itself, such as its sender address.
+
+The warning looks at the key's own path only. An address that an agent step read and another step passed on is not traced. And Realm can't tell whether a sender address was faked: that is for your mail system to check.
+
+Save only small facts, such as a discount, and never private details. Whatever is saved can come back in the next reply to anyone who writes under that key.
 
 `recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm warns that `recall` is an unknown key and runs the step without looking anything up; its `validate` and `register` refuse the file.
 
