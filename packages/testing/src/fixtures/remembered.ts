@@ -5,28 +5,41 @@
 // step could have saved fails its own test before its run starts, so a test never passes on a memory
 // no real run could leave.
 import { randomUUID } from 'node:crypto';
-import { isGateTrust, type StepDefinition, type WorkflowDefinition } from '@sensigo/realm';
+import {
+  isGateTrust,
+  type MemoryReserveRequest,
+  type RunRecord,
+  type StepDefinition,
+  type WorkflowDefinition,
+} from '@sensigo/realm';
 import {
   closestKey,
   gateChoicesOf,
   keyPartOf,
   REMEMBER_VALUE_MAX_BYTES,
   rememberedNothingWords,
+  reserveRequestOf,
+  reservingRecallOf,
 } from '@sensigo/realm/internal';
 import type { EarlierRun } from '../store/in-memory-store.js';
 
-/** One entry of a fixture's `remembered` list: what an earlier run of the workflow saved. */
+/**
+ * One entry of a fixture's `remembered` list: what an earlier run of the workflow saved, or, with
+ * `waiting`, what another run has reserved and not saved yet.
+ */
 export interface RememberedEntry {
   /** The memory's name: the saving step's `remember.as`. */
   memory: string;
   /** The key it was saved under: the saving step's key names, each with its value. */
   key: Record<string, unknown>;
-  /** What was saved. */
-  value: Record<string, unknown>;
+  /** What was saved. Every entry without `waiting` has it. */
+  value?: Record<string, unknown>;
   /** The answer a person chose, for a step that asks one. */
   choice?: string;
-  /** How many days before the test began it was saved, 0 to 3650. */
-  days_ago: number;
+  /** How many days before the test began it was saved, 0 to 3650. Every entry without `waiting` has it. */
+  days_ago?: number;
+  /** Another run has reserved the memory under the key and isn't finished. */
+  waiting?: true;
 }
 
 const LIST = 'remembered';
@@ -42,17 +55,18 @@ const names = (list: Iterable<string>): string => [...list].map((n) => `'${n}'`)
 /** Each field an entry takes: whether it must be there, and what it must be. */
 const FIELDS: Record<
   keyof RememberedEntry,
-  [required: boolean, is: string, ok: (v: unknown) => boolean]
+  [required: boolean | 'unless waiting', is: string, ok: (v: unknown) => boolean]
 > = {
   memory: [true, 'text', (v) => typeof v === 'string'],
   key: [true, 'a map of names to values', isMap],
-  value: [true, 'a map of names to values', isMap],
+  value: ['unless waiting', 'a map of names to values', isMap],
   choice: [false, 'text', (v) => typeof v === 'string'],
   days_ago: [
-    true,
+    'unless waiting',
     `a whole number from 0 to ${DAYS_AGO_MAX}`,
     (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= DAYS_AGO_MAX,
   ],
+  waiting: [false, 'true', (v) => v === true],
 };
 
 function entryProblem(entry: unknown): string | undefined {
@@ -62,7 +76,8 @@ function entryProblem(entry: unknown): string | undefined {
     return `has no field '${unknown}'. It takes ${Object.keys(FIELDS).join(', ')}.`;
   }
   for (const [field, [required, is, ok]] of Object.entries(FIELDS)) {
-    if (entry[field] === undefined && required) return `needs '${field}': ${is}.`;
+    const needed = required === true || (required !== false && entry['waiting'] === undefined);
+    if (entry[field] === undefined && needed) return `needs '${field}': ${is}.`;
     if (entry[field] !== undefined && !ok(entry[field])) return `'${field}' must be ${is}.`;
   }
   return undefined;
@@ -109,7 +124,7 @@ function whyNotSavedBy(
   const extra =
     declared === undefined
       ? undefined
-      : Object.keys(entry.value).find((k) => !Object.hasOwn(declared, k));
+      : Object.keys(entry.value!).find((k) => !Object.hasOwn(declared, k));
   if (extra !== undefined) {
     return `step '${name}' saves no '${extra}'; it saves ${names(Object.keys(declared!))}.`;
   }
@@ -127,11 +142,22 @@ function whyNotSavedBy(
     : `step '${name}' offers no choice '${entry.choice}'; it offers ${names(choices)}.`;
 }
 
-/** The step that saved `entry`, the first in the file that could have; or why none could. */
+/** Why no other run could be holding `entry`'s memory, or `undefined` when one could. */
+function whyNotWaiting(definition: WorkflowDefinition, entry: RememberedEntry): string | undefined {
+  const beside = (['value', 'choice', 'days_ago'] as const).filter((f) => entry[f] !== undefined);
+  if (beside.length > 0) {
+    return `'waiting' says that another run hasn't saved '${entry.memory}' yet, so the entry takes no ${names(beside)}.`;
+  }
+  return reservingRecallOf(definition, entry.memory) !== undefined
+    ? undefined
+    : `no step in this workflow reserves '${entry.memory}', so no run can be waiting. Add 'reserve' to the step that looks it up, or take the entry out.`;
+}
+
+/** The step that saved `entry`, the first in the file that could have; that it waits; or why neither. */
 function savedBy(
   definition: WorkflowDefinition,
   entry: RememberedEntry,
-): { step: string } | string {
+): { step: string } | { waiting: true } | string {
   const { memory } = entry;
   const saving = Object.entries(definition.steps).filter(([, s]) => s.remember !== undefined);
   const writers = saving.filter(([, s]) => s.remember!.as === memory);
@@ -154,6 +180,7 @@ function savedBy(
       return `${rememberedNothingWords({ not_remembered: part.reason, key_name: name })}.`;
     }
   }
+  if (entry.waiting === true) return whyNotWaiting(definition, entry) ?? { waiting: true };
   if (Buffer.byteLength(JSON.stringify(entry.value), 'utf8') > REMEMBER_VALUE_MAX_BYTES) {
     return 'its value is over 32 KB, the most a step can save.';
   }
@@ -166,45 +193,57 @@ function savedBy(
   return reasons.join(' ');
 }
 
+/** An entry's key as the lookup reads it. */
+const keyTextOf = (entry: RememberedEntry): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(entry.key).map(([name, v]) => [name, (keyPartOf(v) as { text: string }).text]),
+  );
+
 /**
- * The earlier runs a fixture's entries stand for, one run each, as `InMemoryStore.seedMemory` takes
- * them; `at` gives them their times once the test's run has its own. Or the words of the first entry
- * that no step could have saved.
+ * The runs a fixture's entries stand for, one run each: `at` gives the earlier ones that saved, as
+ * `InMemoryStore.seedMemory` takes them, their times once the test's run has its own; `waiting`, what
+ * each run that hasn't saved yet asked the store for, once it is there. Or the words of the first
+ * entry that no run could have left.
  */
 export function rememberedRunsOf(
   definition: WorkflowDefinition,
   entries: readonly RememberedEntry[],
-): { problem: string } | { at: (now: Date) => EarlierRun[] } {
-  const steps: string[] = [];
+):
+  | { problem: string }
+  | {
+      at: (now: Date) => EarlierRun[];
+      waiting: ((run: RunRecord, at: Date) => MemoryReserveRequest)[];
+    } {
+  const saved: { entry: RememberedEntry; step_id: string }[] = [];
+  const waiting: ((run: RunRecord, at: Date) => MemoryReserveRequest)[] = [];
   for (const [i, entry] of entries.entries()) {
     const found = savedBy(definition, entry);
     if (typeof found === 'string') return { problem: `'${LIST}' entry ${i + 1}: ${found}` };
-    steps.push(found.step);
+    if ('step' in found) saved.push({ entry, step_id: found.step });
+    else {
+      const block = reservingRecallOf(definition, entry.memory)!;
+      waiting.push((run, at) => reserveRequestOf(definition, block, keyTextOf(entry), { run, at }));
+    }
   }
   return {
+    waiting,
     at: (now) =>
-      entries.map((entry, i) => {
-        const step_id = steps[i]!;
+      saved.map(({ entry, step_id }) => {
         const step = definition.steps[step_id]!;
         // One millisecond more than `days_ago` days: an entry exactly as old as the window or the keep
         // time is then always past it, however soon after `now` the lookup runs.
-        const saved = now.getTime() - entry.days_ago * DAY_MS - 1;
+        const savedAt = now.getTime() - entry.days_ago! * DAY_MS - 1;
         const own = {
           step_id,
-          completed_at: new Date(saved).toISOString(),
+          completed_at: new Date(savedAt).toISOString(),
           ...(step.execution === 'agent' ? { supplied_by: 'agent' } : {}),
         };
         const remembered = {
           as: entry.memory,
-          key: Object.fromEntries(
-            Object.entries(entry.key).map(([name, v]) => [
-              name,
-              (keyPartOf(v) as { text: string }).text,
-            ]),
-          ),
+          key: keyTextOf(entry),
           value: entry.value,
           ...(entry.choice !== undefined ? { choice: entry.choice } : {}),
-          expires_at: new Date(saved + step.remember!.keep_days * DAY_MS).toISOString(),
+          expires_at: new Date(savedAt + step.remember!.keep_days * DAY_MS).toISOString(),
         };
         return {
           id: randomUUID(),

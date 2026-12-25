@@ -6,7 +6,7 @@
 // saves the other finds. It never answers a failed lookup with an empty list: that would read as
 // "nothing was saved".
 import type { NotRememberedReason, RunRecord } from '../types/run-record.js';
-import type { RecallConfig } from '../types/workflow-definition.js';
+import type { RecallConfig, WorkflowDefinition } from '../types/workflow-definition.js';
 import { WorkflowError } from '../types/workflow-error.js';
 import { memoryKeyHashOf, type MemoryRow, type MemoryStore } from '../store/memory-store.js';
 import { describeThrown } from '../release-line.js';
@@ -18,6 +18,13 @@ import {
 import { resolveInputMap } from './input-map.js';
 import { keyPartOf, REMEMBER_VALUE_MAX_BYTES } from './remember-stamp.js';
 import { rememberedNothingWords } from './remember-words.js';
+import {
+  askToReserve,
+  memoryError,
+  memoryOf,
+  reserveRequestOf,
+  type ReservingRecall,
+} from './reserve.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,20 +37,7 @@ export interface RecallKey {
   problem?: { reason: NotRememberedReason; name: string };
 }
 
-function lookupError(
-  step: string,
-  memory: string,
-  why: string,
-  code: 'VALIDATION_EMPTY_VALUE' | 'ENGINE_MEMORY_UNAVAILABLE' | 'ENGINE_STORE_FAILED',
-): WorkflowError {
-  return new WorkflowError(`Step '${step}' could not look up '${memory}': ${why}`, {
-    code,
-    category: code === 'VALIDATION_EMPTY_VALUE' ? 'VALIDATION' : 'ENGINE',
-    agentAction: 'stop',
-    retryable: false,
-    stepId: step,
-  });
-}
+const notLookedUp = (memory: string): string => `could not look up '${memory}'`;
 
 /**
  * The block's key, read from `run`. A part that always stops the step is reported before one that is
@@ -104,34 +98,47 @@ function withinCap<T>(items: T[]): T[] {
  * What the step returns: the entries earlier runs of this workflow saved under `key` within the
  * window, newest first, this run's own left out. `now` is the attempt's one clock reading: it bounds
  * the window and judges each entry's keep time. Throws when the key cannot be used, when `memory` is
- * absent (the store keeps none), and when the store's read fails (the store's own error).
+ * absent (the store keeps none), and when the store's read fails (the store's own error). With
+ * `reserve`, it asks for the key first and adds what it was told: `reserved`, `state` and, while another
+ * run holds the key, `holder`.
  */
 export async function recalledEntries(
   step: string,
   block: RecallConfig,
   key: RecallKey,
   run: RunRecord,
-  memory: MemoryStore | null | undefined,
+  definition: Pick<WorkflowDefinition, 'steps'>,
+  store: MemoryStore | null | undefined,
   now: Date,
 ): Promise<Record<string, unknown>> {
+  const lead = notLookedUp(block.memory);
   if (key.problem !== undefined) {
     const { reason, name } = key.problem;
     const missing = MISSING.has(reason);
     if (!missing || block.on_missing_key !== 'empty') {
       const why = `${rememberedNothingWords({ not_remembered: reason, key_name: name })}.`;
-      const remedy = missing
-        ? " To go on with an empty list instead, set 'recall.on_missing_key: empty'."
-        : '';
-      throw lookupError(step, block.memory, why + remedy, 'VALIDATION_EMPTY_VALUE');
+      const remedy =
+        missing && block.reserve === undefined
+          ? " To go on with an empty list instead, set 'recall.on_missing_key: empty'."
+          : '';
+      throw memoryError(step, lead, why + remedy, 'VALIDATION_EMPTY_VALUE');
     }
   }
-  if (memory === null || memory === undefined) {
-    throw lookupError(
-      step,
-      block.memory,
-      "this run store keeps no memory. Run the workflow on a store that does, such as Realm's SQLite store.",
-      'ENGINE_MEMORY_UNAVAILABLE',
-    );
+  const memory = memoryOf(store, step, lead);
+  let reservation: Record<string, unknown> = {};
+  if (block.reserve !== undefined) {
+    const request = reserveRequestOf(definition, block as ReservingRecall, key.parts, {
+      run,
+      at: now,
+    });
+    const answer = await askToReserve(memory, request, step, lead);
+    reservation = {
+      reserved: answer.outcome === 'reserved',
+      state: answer.outcome,
+      ...(answer.outcome === 'waiting'
+        ? { holder: { run_id: answer.run_id, since: answer.since, until: answer.until } }
+        : {}),
+    };
   }
   const limit = block.limit ?? RECALL_LIMIT_DEFAULT;
   let rows: MemoryRow[] = [];
@@ -150,11 +157,13 @@ export async function recalledEntries(
     } catch (err) {
       if (err instanceof WorkflowError) throw err;
       const why = `the memory could not be read: ${describeThrown(err)}`;
-      throw lookupError(step, block.memory, why, 'ENGINE_STORE_FAILED');
+      throw memoryError(step, lead, why, 'ENGINE_STORE_FAILED');
     }
   }
   const items = withinCap(rows.slice(0, limit).map(itemOf));
   return {
+    // First, so that `realm run inspect`, which cuts a long output, shows who holds the key.
+    ...reservation,
     memory: block.memory,
     key: key.parts,
     read_at: now.toISOString(),

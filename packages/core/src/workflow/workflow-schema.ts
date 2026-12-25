@@ -204,6 +204,11 @@ const ROWS = {
     limit: 'The most entries returned, from 1 to 500. 20 unless set.',
     on_missing_key:
       'What happens when a key part is not there, null or blank. `fail`, unless set, stops the step. `empty` returns no entries.',
+    reserve:
+      'Makes this run the only one that may save under the key, until it is done with it or `for_days` have passed. The output then says which run may.',
+  },
+  reserve: {
+    for_days: 'How many days one run may hold the key, from 1 to 30.',
   },
   trigger: {
     type: 'The only kind of trigger.',
@@ -360,7 +365,14 @@ const STEP_SHAPES: Record<string, Schema> = {
   },
   recall: {
     ...RECALL_JSON_SCHEMA,
-    properties: described(RECALL_JSON_SCHEMA.properties, ROWS.recall),
+    properties: {
+      ...described(RECALL_JSON_SCHEMA.properties, ROWS.recall),
+      reserve: {
+        description: ROWS.recall.reserve,
+        ...RECALL_JSON_SCHEMA.properties.reserve,
+        properties: described(RECALL_JSON_SCHEMA.properties.reserve.properties, ROWS.reserve),
+      },
+    },
   },
   tools: texts,
   max_tool_calls: wholeAbove0,

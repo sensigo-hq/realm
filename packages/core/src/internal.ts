@@ -242,6 +242,10 @@ export type {
 export { bareStepOutput, executeEngineStep, guardEndingOfRun } from './engine/execution-loop.js';
 // Gap 3, unit 3b: whether Realm's own memory lookup runs a step (`realm run` asks no mock output for it).
 export { isRecallStep } from './workflow/recall-block.js';
+// Which step of a workflow reserves a memory, and what a run asks a store for under it (a workflow's test
+// puts a waiting run in its store with them).
+export { reserveRequestOf, reservingRecallOf } from './engine/reserve.js';
+export type { ReservingRecall } from './engine/reserve.js';
 // F4: where an evidence entry's output came from — the source, or why it has none (`OUTPUT_SOURCES`, the
 // vocabulary, is exported with the run record's types).
 export {

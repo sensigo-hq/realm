@@ -173,6 +173,8 @@ export type ErrorCode =
   | 'STATE_RUN_IDENTITY'
   // gap 3 unit 3b: a workflow asked for a memory another workflow owns.
   | 'STATE_MEMORY_NOT_SHARED'
+  // Another run holds the memory's key, or has already saved under it, so this step was not started.
+  | 'STATE_MEMORY_HELD'
   | 'RUN_ABORTING'
   // VALIDATION
   | 'VALIDATION_INPUT_SCHEMA'
@@ -380,6 +382,7 @@ export const ERROR_CODES = [
   'STATE_EVIDENCE_REWRITTEN',
   'STATE_RUN_IDENTITY',
   'STATE_MEMORY_NOT_SHARED',
+  'STATE_MEMORY_HELD',
   'RUN_ABORTING',
   'VALIDATION_INPUT_SCHEMA',
   'VALIDATION_OUTPUT_SCHEMA',
