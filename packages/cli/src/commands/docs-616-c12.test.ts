@@ -368,7 +368,7 @@ describe(
     it('top-level-fields.md: an ID with a `/` validates, registers and lists like any other, on the built CLI', () => {
       claim(
         'docs/reference/workflow/top-level-fields.md',
-        'The loader does not check which characters the ID contains: the store keeps the copy under the `id` as written, so an ID with a `/` passes `realm workflow validate` and registers and lists like any other.',
+        'An ID with a `/` still registers and runs, with the warning [`ID_RESERVED_CHARACTER`](loader-diagnostics.md#warning-codes), and a later release will refuse it.',
       );
       const home = freshHome('slash-id');
       const source = join(scratch, 'slash-id.yaml');

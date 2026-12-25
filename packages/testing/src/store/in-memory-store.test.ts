@@ -135,14 +135,15 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
       ...(purge !== undefined ? { purge: purge as (runId: string) => Promise<void> } : {}),
     });
 
-  it('InMemoryStore registers the three purge cases and the eight memory cases as skipped, by name', () => {
-    const skipped = casesOf(new InMemoryStore())
+  it('InMemoryStore built with memory: null registers the three purge cases and the twelve memory cases as skipped, by name', () => {
+    const skipped = casesOf(new InMemoryStore({ memory: null }))
       .filter((c) => c.skipped === true)
       .map((c) => ({ law: c.law, name: c.name, skipped: c.skipped }));
     // (1) red when a purge case is registered without `skipped: true` (a wiring then runs it, and it
     //     fails on a store with nothing to purge) or loses its name, or another case is skipped;
     //     gap 3 unit 2c: or when a memory case is not skipped for this store, which keeps no memory,
-    //     or is skipped under another reason than the memory check, which comes first;
+    //     or is skipped under another reason than the memory check, which comes first; unit 3: or
+    //     `memory: null` still builds a store with memory;
     //     (2) prints each skipped case's law, name and field.
     const MEMORY = 'SKIPPED — store keeps no memory (memory is null or absent): ';
     expect(skipped).toEqual([
@@ -194,7 +195,40 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
           'MEMORY_IMPORT_SKIPS_EXPIRED',
           'an import without now writes a row for every remembered entry',
         ],
+        [
+          'MEMORY_READ_BY_KEY',
+          "rowsForKey leaves out a row written before the window's start: kept 365 days, it is read 89 days later with a 90-day window and not 91 days later",
+        ],
+        [
+          'MEMORY_READ_BY_KEY',
+          "rowsForKey leaves out a row whose expires_at is not after the caller's now, and the row stays stored",
+        ],
+        [
+          'MEMORY_READ_BY_KEY',
+          "rowsForKey returns only the asked workflow's, memory's and key's rows, and none of the run left out",
+        ],
+        [
+          'MEMORY_READ_BY_KEY',
+          'rowsForKey returns rows newest first, equal times by run id then seq, and at most limit',
+        ],
+        [
+          'MEMORY_PRIVATE_TO_WORKFLOW',
+          "a read of one workflow's memory asked by another is refused, naming both; asked by its owner it returns the row",
+        ],
       ].map(([law, name]) => ({ law, name: `${MEMORY}${name}`, skipped: true })),
+    ]);
+  });
+
+  it('InMemoryStore keeps memory by default: of the memory cases only the purge and import ones are skipped', () => {
+    // (a) red when the default store is built without memory; (b) prints the skipped cases' laws.
+    expect(
+      casesOf(new InMemoryStore())
+        .filter((c) => c.law.startsWith('MEMORY_') && c.skipped === true)
+        .map((c) => c.law),
+    ).toEqual([
+      'MEMORY_OUTLIVES_PURGE',
+      'MEMORY_IMPORT_SKIPS_EXPIRED',
+      'MEMORY_IMPORT_SKIPS_EXPIRED',
     ]);
   });
 
@@ -236,6 +270,8 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
           'PURGED_RUNS_SCAN_AS_TOMBSTONES',
           'HORIZON_BELOW_TOMBSTONES',
           'PURGE_CAPABILITY_WIRED',
+          // Unit 3: this store keeps memory, so the memory purge case is a purge case here too.
+          'MEMORY_OUTLIVES_PURGE',
         ].map((law) => ({ law, skipped: false, threw: 'Error: ADAPTER_WIRING' })),
       );
     },

@@ -43,6 +43,7 @@ import type { WhenLeaf } from './when-paths.js';
 import { checkProvidedNames, type DeclaredNames } from './name-check.js';
 import { checkTemplates } from './template-check.js';
 import { checkStepFieldTypes, checkWorkflowFieldTypes } from './field-types.js';
+import { checkWorkflowId } from './workflow-id.js';
 import { templateLeaves } from './template-paths.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import { normalizeTriggerFilter, validateTriggerStructure } from './trigger-schema.js';
@@ -64,6 +65,7 @@ import {
   rememberReadPaths,
   type RememberWriter,
 } from './remember-block.js';
+import { recallBlockProblems } from './recall-block.js';
 import type { RememberBlockAt } from './remember-paths.js';
 import {
   compileCapturing,
@@ -1450,6 +1452,8 @@ function parseWorkflowString(
     // #651 (651-L): the top-level values and tool-server entries whose type is not the documented
     // one, minted here, before any structural refusal below, so they ride its `err.warnings`.
     warnings.push(...checkWorkflowFieldTypes(doc, sourceMap));
+    // The character Realm keeps in an `id`, beside it for the same reason.
+    warnings.push(...checkWorkflowId(doc['id'], sourceMap));
 
     // Project extensions: hard error for string-based loading (fires before any other
     // processing); shape validation (string | string[], relative-only) for file-based loading.
@@ -2280,7 +2284,23 @@ function parseWorkflowString(
           rememberWriters.push({ step: stepName, as: block.as, names: Object.keys(block.key) });
         }
       };
-      if (step['remember'] !== undefined && step['execution'] === 'auto') {
+      // Gap 3, unit 3b: `recall:` on an auto step — its block's schema, and nothing beside it that
+      // would run in its place or that it could not honour. On any other kind the minted refusal is
+      // the whole verdict.
+      const recalls = step['execution'] === 'auto' && step['recall'] !== undefined;
+      if (recalls) {
+        const at = (message: string): string => withKeyLine(stepName, 'recall', message);
+        errors.push(...recallBlockProblems(stepName, step['recall']).map(at));
+        for (const key of ['handler', 'uses_service', 'remember']) {
+          if (step[key] === undefined) continue;
+          errors.push(
+            at(
+              `Step '${stepName}': 'recall' is run by Realm itself, so the step takes no '${key}'. Remove '${key}', or move 'recall' to its own auto step.`,
+            ),
+          );
+        }
+      }
+      if (step['remember'] !== undefined && step['execution'] === 'auto' && !recalls) {
         if (step['handler'] === undefined && step['uses_service'] === undefined) {
           errors.push(
             withKeyLine(

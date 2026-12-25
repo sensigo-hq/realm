@@ -14,8 +14,10 @@ import {
   brandClass,
   canonicalJson,
   memoryRowsOf,
+  refuseUnsharedMemory,
   type MemoryForgetMarker,
   type MemoryHorizon,
+  type MemoryKeyRequest,
   type MemoryRow,
   type MemoryStore,
 } from '@sensigo/realm';
@@ -44,6 +46,9 @@ const COLUMNS = [
 const INSERT_ROW = `INSERT INTO memory (${COLUMNS.join(', ')}) VALUES (?${', ?'.repeat(COLUMNS.length - 1)})`;
 
 const SELECT_RUN = `SELECT ${COLUMNS.join(', ')} FROM memory WHERE run_id = ? ORDER BY seq`;
+
+/** `MemoryStore.rowsForKey`'s read, which `memory_by_key` serves. Times compare as their stored text. */
+const SELECT_KEY = `SELECT ${COLUMNS.join(', ')} FROM memory WHERE workflow_id = ? AND memory = ? AND key_hash = ? AND at >= ? AND expires_at > ? AND run_id <> ? ORDER BY at DESC, run_id, seq LIMIT ?`;
 
 const SELECT_FORGOTTEN =
   'SELECT memory, key_hash, forgotten_at FROM memory_forgotten WHERE workflow_id = ?';
@@ -154,6 +159,27 @@ export class SqliteMemoryStore implements MemoryStore {
     return this.#db.snapshot((db) => db.prepare(SELECT_RUN).all(runId).map(rowOf), {
       takesReading: false,
     });
+  }
+
+  /** `MemoryStore.rowsForKey`, in one read snapshot; the store takes no reading of its own. */
+  async rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]> {
+    refuseUnsharedMemory(request);
+    return this.#db.snapshot(
+      (db) =>
+        db
+          .prepare(SELECT_KEY)
+          .all(
+            request.workflow_id,
+            request.memory,
+            request.key_hash,
+            request.since.toISOString(),
+            request.now.toISOString(),
+            request.exclude_run_id,
+            request.limit,
+          )
+          .map(rowOf),
+      { takesReading: false },
+    );
   }
 }
 

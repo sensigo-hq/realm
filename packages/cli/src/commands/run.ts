@@ -37,6 +37,7 @@ import {
   persistsField,
   startIdentityEntry,
   type EvidenceSnapshot,
+  isRecallStep,
 } from '@sensigo/realm';
 import { renderOutcome } from '@sensigo/realm-mcp';
 import {
@@ -62,6 +63,7 @@ import {
 import { IN_FLIGHT_WATCH_MS } from '../agent/run-agent.js';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { rememberedNothingLines } from '../lib/remembered-lines.js';
+import { fileRunSharesMemoryLine } from '../lib/two-projects.js';
 import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { beforeResume, cutLines, registerFirstLine } from '../lib/stop-lines.js';
@@ -878,6 +880,8 @@ export const runCommand = new Command('run')
       for (const req of unmetCapabilities(definition, registry)) {
         console.warn(`⚠ ${capabilityWarning(req)}`);
       }
+      const shared = await fileRunSharesMemoryLine((await home()).workflowStore, definition);
+      if (shared !== undefined) console.warn(shared);
 
       // 4. Set up readline
       //
@@ -1460,6 +1464,9 @@ export const runCommand = new Command('run')
                 '  Agent output JSON (Enter for {}): ',
                 stepGone.signal,
               );
+            } else if (isRecallStep(stepDef)) {
+              // Gap 3, unit 3b: Realm looks the memory up itself; an answer typed here would be ignored.
+              userOutput = {};
             } else {
               // auto step
               const hint =

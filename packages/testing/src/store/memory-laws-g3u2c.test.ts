@@ -1,7 +1,7 @@
 // memory-laws-g3u2c.test.ts — gap 3 (memory across runs), unit 2c, check 8: the store kit's memory
 // laws pass a store that keeps memory rows as core derives them, and fail one that keeps them wrong.
 // The store is a test-only double over InMemoryStore: a `memory` port whose rows come from core's
-// `memoryRowsOf` on update, settle and import. It is not the in-memory store's port (unit 7). Six
+// `memoryRowsOf` on update, settle and import. It replaces the in-memory store's own port (unit 3). Six
 // wrong doubles each break one law: rows derived from 0 again at every write (a doubled row), a row
 // for an entry that remembered nothing, an import that ignores the importer's `now`, one row per
 // memory and key kept newest or kept first (correction 1), and an import that fills a missing `now`
@@ -11,7 +11,7 @@
 //
 // Every assertion carries (a) the change that turns it red and (b) what it prints on failure.
 import { describe, expect, it } from 'vitest';
-import { memoryRowsOf } from '@sensigo/realm';
+import { memoryRowsOf, refuseUnsharedMemory } from '@sensigo/realm';
 import type {
   Clock,
   MemoryRow,
@@ -68,7 +68,27 @@ class MemoryDouble extends InMemoryStore {
     clock?: Clock,
   ) {
     super(clock !== undefined ? { clock } : undefined);
-    this.memory = { rowsOfRun: async (runId) => [...(this.kept.get(runId) ?? [])] };
+    this.memory = {
+      rowsOfRun: async (runId) => [...(this.kept.get(runId) ?? [])],
+      rowsForKey: async (request) => {
+        refuseUnsharedMemory(request);
+        return [...this.kept.values()]
+          .flat()
+          .filter(
+            (row) =>
+              row.workflow_id === request.workflow_id &&
+              row.memory === request.memory &&
+              row.key_hash === request.key_hash &&
+              row.at >= request.since.toISOString() &&
+              row.expires_at > request.now.toISOString() &&
+              row.run_id !== request.exclude_run_id,
+          )
+          .sort(
+            (a, b) => b.at.localeCompare(a.at) || a.run_id.localeCompare(b.run_id) || a.seq - b.seq,
+          )
+          .slice(0, request.limit);
+      },
+    };
   }
 
   private keep(record: RunRecord, fromSeq: number, now?: Date): void {
@@ -159,7 +179,7 @@ const adapterOf = (store: MemoryDouble, withSave = true): RunStoreFidelityContra
 async function memoryRun(adapter: RunStoreFidelityContractAdapter) {
   const cases = runStoreFidelityContract(adapter).filter((c) => c.law.startsWith('MEMORY_'));
   // (a) red when the contract registers no memory case; (b) prints the count.
-  expect(cases.length, 'fixture: the contract registers the memory cases').toBe(8);
+  expect(cases.length, 'fixture: the contract registers the memory cases').toBe(13);
   const failed: string[] = [];
   for (const c of cases.filter((c) => c.skipped !== true)) {
     try {
@@ -232,7 +252,9 @@ describe('gap 3, unit 2c — the store kit’s memory laws', () => {
     // (a) red when no case writes two entries with the same memory and key in one run (the
     //     second-write case's new entry given a key of its own again); (b) prints the message: the
     //     first write's row is gone.
-    expect(failed).toHaveLength(1);
+    // Unit 3: the read law's order case writes one key several times in a run, so it fails too.
+    expect(failed).toHaveLength(2);
+    expect(failed[1]).toMatch(/^MEMORY_READ_BY_KEY: all of the offers: rowsForKey must return /);
     expect(failed[0]).toMatch(
       /^MEMORY_ROW_PER_STAMP: run [^ ,]+, entry 0: rowsOfRun must return the one row core's memoryRowsOf derives for each remembered entry; it returned \[\], core derives \[\{"run_id".*\}\]$/,
     );
@@ -241,7 +263,9 @@ describe('gap 3, unit 2c — the store kit’s memory laws', () => {
   it('REJECT a store that keeps one row per memory and key in a run, the first (correction 1)', async () => {
     const { failed } = await memoryRun(adapterOf(new MemoryDouble('keeps_first_per_key')));
     // (a) red as the test above; (b) prints the message: the second write's row is missing.
-    expect(failed).toHaveLength(1);
+    // Unit 3: the read law's order case writes one key several times in a run, so it fails too.
+    expect(failed).toHaveLength(2);
+    expect(failed[1]).toMatch(/^MEMORY_READ_BY_KEY: all of the offers: rowsForKey must return /);
     expect(failed[0]).toMatch(
       /^MEMORY_ROW_PER_STAMP: run [^ ,]+, entry 1: rowsOfRun must return the one row core's memoryRowsOf derives for each remembered entry; it returned \[\], core derives \[\{"run_id".*\}\]$/,
     );

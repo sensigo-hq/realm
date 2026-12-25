@@ -664,7 +664,12 @@ function localShape(step: Obj, deps: readonly string[]): Shape {
     return { kind: 'schemas', schemas, defaultOutput, choice: gated };
   }
   if (kind === 'auto') {
-    if (step['handler'] !== undefined || step['uses_service'] !== undefined) {
+    // Gap 3, unit 3b: a `recall` step's output is its own too, never its dependency's.
+    if (
+      step['handler'] !== undefined ||
+      step['uses_service'] !== undefined ||
+      step['recall'] !== undefined
+    ) {
       return { kind: 'none', choice: gated };
     }
     // A bare step records its one dependency's output (run params with none, `{}` with several).

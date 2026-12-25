@@ -4,8 +4,9 @@
 // derives that table's rows the same way: core declares the row, the port a store implements, and
 // ONE pure function, `memoryRowsOf`, that each store calls inside its write transaction (the
 // callback store's pattern, `callbackRowOf`). A second write path kept in step by hand would leave a
-// store's memory silently empty. The SQLite store implements the port (gap 3 unit 2b), and the store
-// kit's memory laws check it (unit 2c); nothing in the engine reads a row yet.
+// store's memory silently empty. The SQLite store implements the port (gap 3 unit 2b), as does the
+// testing package's `InMemoryStore` (unit 3), and the store kit's memory laws check it (units 2c and
+// 3). A step with `recall:` reads the rows (`engine/recall.ts`).
 //
 // `memoryRowsOf` checks every stamp again, whatever wrote it: an imported run's entries are not
 // checked strictly at import, and a masked export keeps mask markers in a key, so a masked key would
@@ -13,6 +14,7 @@
 import { isStoredInstant, parseStamp } from '../engine/instants.js';
 import { REMEMBER_KEY_PART_MAX_BYTES, REMEMBER_VALUE_MAX_BYTES } from '../engine/remember-stamp.js';
 import { markersIn } from '../utils/redaction.js';
+import { WorkflowError } from '../types/workflow-error.js';
 import { NAME_PATTERN, REMEMBER_KEEP_DAYS_MAX } from '../workflow/remember-block.js';
 import { hashParams } from './params-hash.js';
 
@@ -31,7 +33,7 @@ export interface MemoryRow {
   readonly run_id: string;
   /** The entry's place in the run's evidence, from 0; with `run_id`, the row's identity. */
   readonly seq: number;
-  /** The run's workflow. */
+  /** The workflow that owns the memory: today always the run's own. */
   readonly workflow_id: string;
   /** The run's workflow version. */
   readonly workflow_version: number;
@@ -59,12 +61,72 @@ export interface MemoryRow {
 }
 
 /**
+ * What `MemoryStore.rowsForKey` is asked for: the rows earlier runs of a workflow saved in one memory
+ * under one key.
+ * @beta
+ */
+export interface MemoryKeyRequest {
+  /** The workflow whose memory is read: the rows' `workflow_id`. */
+  readonly workflow_id: string;
+  /** The workflow whose run is asking. A store refuses one that is not `workflow_id`. */
+  readonly asked_by: string;
+  /** The memory's name: a row's `memory`. */
+  readonly memory: string;
+  /** The key's hash, as a row holds it in `key_hash`. */
+  readonly key_hash: string;
+  /** The window's start: only rows with `at` at or after it. */
+  readonly since: Date;
+  /** The caller's reading of now: only rows with `expires_at` after it. */
+  readonly now: Date;
+  /** A run whose rows are left out: the run that is asking. */
+  readonly exclude_run_id: string;
+  /** The most rows to return. Ask for one more than you need to learn that there are more. */
+  readonly limit: number;
+}
+
+/**
+ * Refuses a request from a workflow that does not own the memory it asks for
+ * (`STATE_MEMORY_NOT_SHARED`). Every store's `rowsForKey` calls it before it reads.
+ * @beta
+ */
+export function refuseUnsharedMemory(
+  request: Pick<MemoryKeyRequest, 'workflow_id' | 'asked_by'>,
+): void {
+  const { workflow_id: owner, asked_by: asking } = request;
+  if (asking === owner) return;
+  throw new WorkflowError(
+    `Workflow '${asking}' may not read the memory of workflow '${owner}': a workflow's memory is private to it.`,
+    {
+      code: 'STATE_MEMORY_NOT_SHARED',
+      category: 'STATE',
+      agentAction: 'stop',
+      retryable: false,
+      details: { workflow_id: owner, asked_by: asking },
+    },
+  );
+}
+
+/**
  * A store's memory: the rows it derived from its runs' `remembered` stamps.
  * @beta
  */
 export interface MemoryStore {
   /** One run's memory rows, in `seq` order; `[]` for a run with none. It reads no clock. */
   rowsOfRun(runId: string): Promise<MemoryRow[]>;
+
+  /**
+   * The rows of one workflow, memory and key hash, newest first: `at` descending, and for equal `at`
+   * by `run_id`, then `seq`, both ascending. A row comes back only when its `workflow_id`, `memory`
+   * and `key_hash` are the request's, its `at` is at or after `since`, its `expires_at` is after
+   * `now`, and its run is not `exclude_run_id`. At most `limit` rows, and no count.
+   *
+   * @remarks
+   * A request whose `asked_by` is not its `workflow_id` is refused through `refuseUnsharedMemory`,
+   * never answered `[]`. `[]` when nothing matches. When the store cannot be read it rejects with its own error, never
+   * answers `[]`. It reads no clock: `now` is the caller's. A row past its time is left out, not
+   * deleted.
+   */
+  rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
 }
 
 /**

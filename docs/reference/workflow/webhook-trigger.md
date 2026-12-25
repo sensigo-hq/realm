@@ -169,7 +169,7 @@ steps:
 
 Each name becomes a key of the `result` in the reply. Each value is `context.resources.<step>.<field>`: a field of that step's recorded output. A field the run did not produce is left out; a field the run set to `null` is sent as `null`. `result_map: {}` hands out the run's phase only.
 
-A step with no handler and no service, and no `depends_on`, records the run's parameters as its output, so a path that names it hands those parameters out. The step `review` above is one: its output is the run's `approved` and `note`.
+A step with no handler, no service, no `recall` and no `depends_on`, records the run's parameters as its output, so a path that names it hands those parameters out. The step `review` above is one: its output is the run's `approved` and `note`.
 
 For a workflow with `result_map`, the `202` carries `status_path` and `token`. Send `GET` or `HEAD` to `status_path`, with your own base address in front, and `Authorization: Bearer <token>`. With the block above, this request:
 
