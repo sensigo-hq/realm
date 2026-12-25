@@ -199,13 +199,15 @@ const ROWS = {
   recall: {
     memory:
       "The memory's name: the saving step's `remember.as`. A step in this workflow must save it.",
-    key: "The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it.",
+    key: "The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it. Or a list of 2 to 5 such keys: what is saved under any of them comes back as one list, and a key that is missing is left out.",
     within_days: 'How many days to look back, from 1 to 3650.',
+    newest_per:
+      'The name of one saved field. Of the entries with the same value in it, only the newest comes back. Goes through the newest 500 entries, before `limit`.',
     limit: 'The most entries returned, from 1 to 500. 20 unless set.',
     on_missing_key:
-      'What happens when a key part is not there, null or blank. `fail`, unless set, stops the step. `empty` returns no entries.',
+      'What happens when a key part is not there, null or blank; with a list, when every key is missing. `fail`, unless set, stops the step. `empty` returns no entries.',
     reserve:
-      'Makes this run the only one that may save under the key, until it is done with it or `for_days` have passed. The output then says which run may.',
+      'Goes with one key, not a list. Makes this run the only one that may save under it, until it is done with it or `for_days` have passed. The output then says which run may.',
   },
   reserve: {
     for_days: 'How many days one run may hold the key, from 1 to 30.',

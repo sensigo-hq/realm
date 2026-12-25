@@ -203,25 +203,28 @@ steps:
       keep_days: 365
 ```
 
-| Field                     | Type                  | Default  | What it does                                                                                                                                     |
-| ------------------------- | --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `recall`                  | map                   | None     | What the step looks up of what earlier runs of its workflow saved.                                                                               |
-| `recall.memory`           | name                  | Required | The memory's name: the saving step's `remember.as`. A step in this workflow must save it.                                                        |
-| `recall.key`              | map of names to paths | Required | The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it.                                       |
-| `recall.within_days`      | whole number          | Required | How many days to look back, from 1 to 3650.                                                                                                      |
-| `recall.limit`            | whole number          | `20`     | The most entries returned, from 1 to 500. 20 unless set.                                                                                         |
-| `recall.on_missing_key`   | `fail` or `empty`     | `fail`   | What happens when a key part is not there, null or blank. `fail`, unless set, stops the step. `empty` returns no entries.                        |
-| `recall.reserve`          | map                   | None     | Makes this run the only one that may save under the key, until it is done with it or `for_days` have passed. The output then says which run may. |
-| `recall.reserve.for_days` | whole number          | Required | How many days one run may hold the key, from 1 to 30.                                                                                            |
+| Field                     | Type                                       | Default  | What it does                                                                                                                                                                                                                             |
+| ------------------------- | ------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recall`                  | map                                        | None     | What the step looks up of what earlier runs of its workflow saved.                                                                                                                                                                       |
+| `recall.memory`           | name                                       | Required | The memory's name: the saving step's `remember.as`. A step in this workflow must save it.                                                                                                                                                |
+| `recall.key`              | map of names to paths, or a list of 2 to 5 | Required | The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it. Or a list of 2 to 5 such keys: what is saved under any of them comes back as one list, and a key that is missing is left out. |
+| `recall.within_days`      | whole number                               | Required | How many days to look back, from 1 to 3650.                                                                                                                                                                                              |
+| `recall.newest_per`       | name of a saved field                      | None     | The name of one saved field. Of the entries with the same value in it, only the newest comes back. Goes through the newest 500 entries, before `limit`.                                                                                  |
+| `recall.limit`            | whole number                               | `20`     | The most entries returned, from 1 to 500. 20 unless set.                                                                                                                                                                                 |
+| `recall.on_missing_key`   | `fail` or `empty`                          | `fail`   | What happens when a key part is not there, null or blank; with a list, when every key is missing. `fail`, unless set, stops the step. `empty` returns no entries.                                                                        |
+| `recall.reserve`          | map                                        | None     | Goes with one key, not a list. Makes this run the only one that may save under it, until it is done with it or `for_days` have passed. The output then says which run may.                                                               |
+| `recall.reserve.for_days` | whole number                               | Required | How many days one run may hold the key, from 1 to 30.                                                                                                                                                                                    |
+
+For a list of keys and `newest_per`, see [Look under two addresses](#look-under-two-addresses-and-only-the-newest-per-ticket).
 
 The step's output is what later steps and prompts read:
 
 | Field           | What it holds                                                                                                                                                                                                                                             |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory`, `key` | What was looked up.                                                                                                                                                                                                                                       |
+| `memory`, `key` | What was looked up. With a list of keys, `key` is the list of those that were there, each once.                                                                                                                                                           |
 | `read_at`       | When it was looked up.                                                                                                                                                                                                                                    |
 | `items`         | The entries, newest first. Each has the `run_id`, `workflow_version` and `step` that saved it, `at` (when) and its `value`; `choice`, the answer chosen, when a person was asked; and `supplied_by: agent` when the step that saved it was an agent step. |
-| `truncated`     | `true` when more entries matched than `items` holds: past `limit`, or past 32 KB. The newest entry always comes back.                                                                                                                                     |
+| `truncated`     | `true` when more entries matched than `items` holds: past `limit`, past 32 KB, or past the 500 that `newest_per` goes through. An entry left out because `newest_per` found a newer one doesn't count. The newest entry always comes back.                |
 
 An entry saved before the window, past its keep time, or by this same run is left out. An entry whose run was deleted still comes back. When nothing matches, `items` is `[]` and the step succeeds. A key part that is masked, over 1 KB, or not text or a number always stops the step. So does a lookup that fails, or a run store that keeps no memory: neither ever gives an empty list.
 
@@ -230,7 +233,7 @@ An entry saved before the window, past its keep time, or by this same run is lef
 When the workflow loads, the lookup is checked against the rest of the file:
 
 - A step in this workflow must save the memory, and the key names must be the ones it is saved under, in any order. Otherwise the file is refused, and the message gives the names that are used.
-- Each `key` path is checked as an `input_map` path is. One that can never be found makes `validate`, `register` and `watch` refuse the file; running it prints a warning. One that may be absent gets a warning, which says whether the step then stops or gives an empty list.
+- Each `key` path is checked as an `input_map` path is. One that can never be found makes `validate`, `register` and `watch` refuse the file; running it prints a warning. One that may be absent gets a warning, which says whether the step then stops or gives an empty list. In a list of keys, a key that may be absent is normal: it gets no warning when another key is sure to be there.
 - A setting the lookup has no use for is refused: `input_map`, `config`, `service_method`, `operation`, `prompt`, `max_tool_calls`, `max_fan_out` and `input_schema`. `instructions` is refused too, unless the step asks a person (`trust: human_confirmed` or `human_reviewed`): there it tells the assistant how to put the question.
 
 To test a workflow that looks something up, give the test what earlier runs saved: see [Test a returning customer](../../guides/test-a-workflow.md#test-a-returning-customer).
@@ -244,6 +247,103 @@ The warning looks at the key's own path only. An address that an agent step read
 Save only small facts, such as a discount, and never private details. Whatever is saved can come back in the next reply to anyone who writes under that key.
 
 `recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm warns that `recall` is an unknown key and runs the step without looking anything up; its `validate` and `register` refuse the file.
+
+### Look under two addresses, and only the newest per ticket
+
+Maria's order is under maria@home.com, and she writes from maria@work.com. A lookup by the sender's address misses what is saved under the other. And her last ticket went back and forth six times, so six offers from one ticket push her other tickets out of the list.
+
+This workflow looks under both addresses, and shows the assistant only the latest offer of each ticket:
+
+```yaml
+id: support-by-order
+name: Answer a customer who may write from another address
+version: 1
+
+params_schema:
+  type: object
+  required: [sender, ticket_id, order_number]
+  properties:
+    sender: { type: string }
+    ticket_id: { type: string }
+    order_number: { type: string }
+
+services:
+  shop:
+    adapter: http
+
+steps:
+  find_order:
+    description: Find the order, and the address it is under.
+    execution: auto
+    uses_service: shop
+    service_method: fetch
+    operation: orders
+    input_map:
+      number: run.params.order_number
+
+  check_offers:
+    description: Look up what this customer was offered before.
+    execution: auto
+    depends_on: [find_order]
+    recall:
+      memory: offers
+      key:
+        - { customer_email: run.params.sender }
+        - { customer_email: context.resources.find_order.owner_email }
+      within_days: 90
+      newest_per: ticket_id
+
+  decide:
+    description: Decide the discount.
+    execution: agent
+    depends_on: [check_offers]
+    prompt: |
+      Decide a discount for this customer. The latest offer of each earlier ticket, newest first:
+
+      {{ context.resources.check_offers.items }}
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [percent]
+      properties:
+        percent: { type: number }
+    remember:
+      as: offers
+      key: { customer_email: run.params.sender }
+      value:
+        percent: context.resources.decide.percent
+        ticket_id: run.params.ticket_id
+      keep_days: 365
+```
+
+**The keys.** Every key uses the names the memory is saved under. The entries of all of them come back as one list, newest first. When she writes from the address her order is under, both keys are the same one, and each entry comes back once.
+
+- A key that is missing is left out: when the shop finds no order, the lookup uses the sender's address alone, and `key` in the output shows only that one. A missing key never matches anything. `on_missing_key` decides only when every key is missing.
+- A key that can't be used (masked, over 1 KB, or not text or a number) stops the step, even when another key is good.
+
+**The newest per ticket.** `newest_per` names one field of what was saved, without a dot. The values `7` and `"7"` are the same ticket. An entry without the field, or whose field is empty or not text or a number, is always kept.
+
+Realm first takes the newest 500 entries under all the keys, then keeps the newest of each ticket, then applies `limit`. So `limit: 2` gives two tickets, not two rounds of one.
+
+A list of keys doesn't go with `reserve`, which holds one key. Reserve the key the memory is saved under, and look up the others in a second step without `reserve`.
+
+### Show the AI only the approved offers
+
+When the step that saves the offer asks a person first, it saves a "no" as well as a yes, and each entry has the answer in `choice`. A loop in the prompt shows only the approved ones:
+
+```yaml
+prompt: |
+  Offers this customer was approved for, newest first:
+  {% for o in context.resources.check_offers.items | where: "choice", "approve" %}
+  - {{ o.value.percent }}% on {{ o.at }}
+  {% endfor %}
+```
+
+- It chooses among what the lookup returned. When a customer has many entries, raise `limit`.
+- An entry nobody was asked about has no `choice`, so it is left out too. If some offers go out without asking, filter on a field you save yourself: `where: "value.status", "sent"`.
+- With `newest_per`, it sees only the latest entry of each ticket. A ticket whose last answer was "no" is then not shown, even when an earlier offer on it was approved.
+
+You often don't need the filter: let the step that sends the offer save it. A "no" is then never saved.
 
 ### Make one offer when two runs overlap
 

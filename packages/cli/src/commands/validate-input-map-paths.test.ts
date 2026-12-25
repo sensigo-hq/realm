@@ -476,7 +476,7 @@ describe('fix 1, unit 1 — the words the docs and the changelog carry (check 20
     );
     claim(
       'docs/reference/workflow/loader-diagnostics.md',
-      "| `not_checked` | The `input_map` paths, `when` conditions, template references (in `gate.message`, `display`, `prompt` and `instructions`), `remember` paths and `recall` paths that read data the workflow declares no shape for, or a context entry only a file adds: `surface` (`input_map`, `when`, `template`, `remember` or `recall`), `step`, `key` (`when` for a condition, the field's name for a template, `key.<name>` or `value.<key>` for `remember`, `key.<name>` for `recall`), `path`, `why` (`producer_declares_no_shape`, `no_params_schema`, `added_from_file`, or `check_failed` when the check itself failed on that path). Empty when the file could not be loaded. Added after version 0.49.0. |",
+      "| `not_checked` | The `input_map` paths, `when` conditions, template references (in `gate.message`, `display`, `prompt` and `instructions`), `remember` paths and `recall` paths that read data the workflow declares no shape for, or a context entry only a file adds: `surface` (`input_map`, `when`, `template`, `remember` or `recall`), `step`, `key` (`when` for a condition, the field's name for a template, `key.<name>` or `value.<key>` for `remember`, `key.<name>` for `recall`), `path`, `why` (`producer_declares_no_shape`, `no_params_schema`, `added_from_file`, or `check_failed` when the check itself failed on that path). Empty when the file could not be loaded. Added after version 0.49.0. In a `recall` list of keys, `key` is `key.<n>.<name>`, `n` counted from 1. |",
     );
   });
 
