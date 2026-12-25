@@ -162,7 +162,7 @@ describe('a workflow id held by a named project', { timeout: 180_000 }, () => {
     const a = shop('shop-a');
     const b = shop('shop-b');
     const file = join(b, 'workflow.yaml');
-    const made = realm('callback', 'key', a, '--host', 'n8n.example.com');
+    realm('callback', 'key', a, '--host', 'n8n.example.com');
     await plant(a, { ...c.more, project: HOLDER });
     if (c.removed) rmSync(join(base, 'shop-a'), { recursive: true });
     const before = await stored();
@@ -199,7 +199,7 @@ describe('a workflow id held by a named project', { timeout: 180_000 }, () => {
         runs: await runCount(h.home.runStore),
         after: await stored(),
       },
-      made.all,
+      Object.values(said).join('\n'),
     ).toEqual({
       watch: expect.stringMatching(/^\[[^\]]+\] Error: /),
       register: `Error: ${REFUSED()}`,
