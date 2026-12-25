@@ -537,7 +537,7 @@ steps:
     });
   });
 
-  it("not judged: a gateless auto step's display, a step without gate trust's question, and `{% %}` tags; a `{{ }}` between them is judged", () => {
+  it("not judged: a gateless auto step's display, a step without gate trust's question, and a right loop's `{% %}` tags; a `{{ }}` between them is judged", () => {
     const yaml = `id: nj
 name: NJ
 version: 1
@@ -552,6 +552,7 @@ steps:
     input_schema:
       type: object
       additionalProperties: false
+      required: [items]
       properties:
         items: { type: array, items: { type: string } }
     display: '{% for i in items %}{{ itemz }}{% endfor %}'

@@ -72,6 +72,45 @@ export function conditionNames(condition: Condition): string[] {
   return right !== undefined && 'name' in right ? [name, right.name] : [name];
 }
 
+/** The names on the right of a comparison: where a text written without quotes lands. */
+export function rightNames(condition: Condition): string[] {
+  if ('join' in condition) return condition.of.flatMap(rightNames);
+  if ('not' in condition) return rightNames(condition.not);
+  const { right } = condition;
+  return right !== undefined && 'name' in right ? [right.name] : [];
+}
+
+/** The names that are there wherever the condition holds: not under `not` or `or`, nor `== null`. */
+export function testedNames(condition: Condition): string[] {
+  if ('join' in condition) {
+    return condition.join === 'and' ? condition.of.flatMap(testedNames) : [];
+  }
+  if ('not' in condition) return [];
+  const { op, right } = condition;
+  return op === '==' && right !== undefined && 'isBareNull' in right && right.isBareNull
+    ? []
+    : conditionNames(condition);
+}
+
+/** What to write in place of a condition {@link parseCondition} cannot read. */
+export function conditionFix(text: string): string {
+  const tokens = [...text.matchAll(TOKEN)];
+  const has = (...words: string[]): boolean => tokens.some((m) => words.includes(m[0]));
+  if (has('in')) return "Write 'or' for 'in', as in: x == 'a' or x == 'b'";
+  if (has('is')) return "Write '== null' or '!= null' for 'is'";
+  if (has('(', ')', '[', ']')) {
+    return "Brackets are not read: write each comparison out and join them with 'and' or 'or' ('and' binds first)";
+  }
+  if (text.includes('&&')) return "Write 'and' for '&&'";
+  if (text.includes('||')) return "Write 'or' for '||'";
+  if (has('|')) return 'A condition takes no filters';
+  if (has('=')) return "Write '==' to compare";
+  if (has('!')) return "Write 'not' for '!'";
+  if (tokens[0]?.[1] !== undefined)
+    return 'A comparison starts with a name: put the text on the right';
+  return "Write a name, or a name, one of == != > >= < <=, and a value or a name, with a text in quotes; join them with 'not', 'and', 'or'";
+}
+
 /** One name's value: as it is, and (asked only when it matters) as the reader is shown it. */
 export interface NameRead {
   value: unknown;

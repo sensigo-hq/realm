@@ -51,6 +51,8 @@ Invalid workflow: Step 'c': 'when' uses unsupported 'and' — write it as a list
 
 For "or", use two steps, or a step with `trigger_rule: one_success`. See [Order and routing](../../concepts/order-and-routing.md).
 
+A condition inside a text (`{% if %}`) is different: it writes paths as templates do (`context.resources.classify.category`), it takes `not`, `and` and `or`, and a name alone that is an empty list or an empty map counts as false there, while `when` counts it as true. See [Loops and conditions](input-map-and-templates.md#loops-and-conditions).
+
 ## What each comparison gives
 
 These results are from one run. A step named `data` produced this output:

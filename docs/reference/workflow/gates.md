@@ -91,7 +91,7 @@ A value that is not a list is ignored without a warning, and the gate uses `appr
 
 ### `message`
 
-The question shown to the person. It can contain template expressions, and is the strictest place for them: a value that is missing, or a filter that does not exist, stops the step before the gate opens. See [Template expressions](input-map-and-templates.md#template-expressions).
+The question shown to the person. It can contain template expressions, and is the strictest place for them: a value that is missing, or a filter that does not exist, stops the step before the gate opens. See [Template expressions](input-map-and-templates.md#template-expressions). It can also hold [loops and conditions](input-map-and-templates.md#loops-and-conditions).
 
 An assistant receives the rendered message as `gate.display`. Without `message`, `gate.display` is absent: no question is made from the step's `prompt`, and every surface shows the step's output as the gate's body.
 

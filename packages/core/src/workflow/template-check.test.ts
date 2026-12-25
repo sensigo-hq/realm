@@ -253,7 +253,7 @@ steps:
     const prompt = [...examples, ...named].map((e) => `{{ ${e} }}`).join('\n');
     // (1) red when a legal argument is refused; (2) prints the examples read and the findings.
     expect({ rows: examples.length, findings: messages(agentPrompt(prompt)) }).toEqual({
-      rows: 34,
+      rows: 35,
       findings: [],
     });
   });

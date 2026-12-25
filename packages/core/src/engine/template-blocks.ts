@@ -21,7 +21,7 @@ import {
 } from './template-condition.js';
 
 /** One `{% … %}` tag. `from`/`to` take in its whole line when the line holds nothing else. */
-interface Tag {
+export interface Tag {
   from: number;
   to: number;
   words: string[];
@@ -39,13 +39,20 @@ interface Part {
   children: Block[];
 }
 
+/** Why the reader cannot run a block: what is wrong, and the tag it is in. */
+export type Fault =
+  | { is: 'form' | 'reserved' | 'source' | 'condition' | 'unknown' | 'too_many'; tag: Tag }
+  | { is: 'filter'; tag: Tag; filter: string };
+
 /** One `{% for %}` or `{% if %}`. */
 export interface Block {
   kind: 'for' | 'if';
   parts: Part[];
   close?: Tag;
-  /** False: something in its own tags Realm cannot read. */
-  readable: boolean;
+  /** What in its own tags Realm cannot read. */
+  faults: Fault[];
+  /** Set by {@link realmBlocks}: the names of its conditions that no root or item gives. */
+  unknown: string[];
   /** Set by {@link realmBlocks}: readable, closed, and so is every block of Realm's inside it. */
   runnable: boolean;
   /** A loop's: the item's name, the list's path and its filters, as written. */
@@ -100,7 +107,8 @@ function openBlock(tag: Tag, kind: 'for' | 'if'): Block {
   const block: Block = {
     kind,
     parts: [{ tag, children: [] }],
-    readable: true,
+    faults: [],
+    unknown: [],
     runnable: false,
     item: '',
     source: '',
@@ -108,7 +116,7 @@ function openBlock(tag: Tag, kind: 'for' | 'if'): Block {
   };
   if (kind === 'if') {
     block.parts[0]!.condition = parseCondition(tag.body.slice(2));
-    block.readable = block.parts[0]!.condition !== undefined;
+    if (block.parts[0]!.condition === undefined) block.faults.push({ is: 'condition', tag });
     return block;
   }
   const at = tag.words.indexOf('in');
@@ -116,22 +124,24 @@ function openBlock(tag: Tag, kind: 'for' | 'if'): Block {
   const header = at === -1 ? '' : tag.body.replace(/^for\s[\s\S]*?\sin\s+/, '');
   block.source = splitOnUnquotedDelimiter(header, '|')[0]!.trim();
   block.filters = parseFilters(header);
-  block.readable =
-    ITEM_NAME.test(block.item) &&
-    !RESERVED_NAMES.includes(block.item) &&
-    SOURCE_PATH.test(block.source) &&
-    loopFiltersRun(block.filters);
+  if (!ITEM_NAME.test(block.item)) block.faults.push({ is: 'form', tag });
+  else if (RESERVED_NAMES.includes(block.item)) block.faults.push({ is: 'reserved', tag });
+  else if (!SOURCE_PATH.test(block.source)) block.faults.push({ is: 'source', tag });
+  const filter = block.filters.find((f) => !loopFiltersRun([f]));
+  if (filter !== undefined) block.faults.push({ is: 'filter', tag, filter: filter.name });
   return block;
 }
 
-/** Every `for` and `if` of a text, nested as written. */
-function parseBlocks(template: string): Block[] {
+/** Every `for` and `if` of a text, nested as written, and the other tags written outside them. */
+export function parseBlocks(template: string): { blocks: Block[]; stray: Tag[] } {
   const top: Block[] = [];
+  const stray: Tag[] = [];
   const open: Block[] = [];
   // What cannot be read belongs to the block it is written in.
-  const spoil = (): void => {
+  const spoil = (is: 'unknown' | 'too_many', tag: Tag): void => {
     const inner = open.at(-1);
-    if (inner !== undefined) inner.readable = false;
+    if (inner === undefined) stray.push(tag);
+    else inner.faults.push({ is, tag });
   };
   for (const tag of readTags(template)) {
     const word = tag.words[0];
@@ -142,7 +152,7 @@ function parseBlocks(template: string): Block[] {
     } else if (word === 'endfor' || word === 'endif') {
       const at = open.map((b) => b.kind).lastIndexOf(word === 'endfor' ? 'for' : 'if');
       if (at === -1) {
-        spoil();
+        spoil('too_many', tag);
         continue;
       }
       // What was opened inside and not closed stays without an end.
@@ -150,21 +160,24 @@ function parseBlocks(template: string): Block[] {
       open.pop()!.close = tag;
     } else if (word === 'else' || word === 'elif') {
       const block = open.at(-1);
-      if (block === undefined) continue;
+      if (block === undefined) {
+        stray.push(tag);
+        continue;
+      }
       const last = block.parts.at(-1)!;
       const closedByElse = block.parts.length > 1 && last.condition === undefined;
       if (closedByElse || (word === 'elif' && block.kind === 'for')) {
-        block.readable = false;
+        block.faults.push({ is: 'too_many', tag });
         continue;
       }
       const condition = word === 'elif' ? parseCondition(tag.body.slice(4)) : undefined;
-      if (word === 'elif' && condition === undefined) block.readable = false;
+      if (word === 'elif' && condition === undefined) block.faults.push({ is: 'condition', tag });
       block.parts.push({ tag, condition, children: [] });
     } else {
-      spoil();
+      spoil('unknown', tag);
     }
   }
-  return top;
+  return { blocks: top, stray };
 }
 
 const isRealmPath = (path: string): boolean => REALM_ROOTS.includes(path.split('.')[0]!);
@@ -195,7 +208,7 @@ export function realmBlocks(template: string, everyBlock: boolean, anyName = fal
       }
       const known = (name: string): boolean =>
         anyName || isRealmPath(name) || ['loop', ...items].includes(name.split('.')[0]!);
-      let runnable = block.readable && block.close !== undefined;
+      let runnable = block.faults.length === 0 && block.close !== undefined;
       block.parts.forEach((part, i) => {
         const inBody = block.kind === 'for' && i === 0;
         part.children = own(
@@ -204,18 +217,20 @@ export function realmBlocks(template: string, everyBlock: boolean, anyName = fal
           inBody ? [...items, block.item] : items,
         );
         if (part.children.some((child) => !child.runnable)) runnable = false;
-        if (part.condition !== undefined && !conditionNames(part.condition).every(known)) {
-          runnable = false;
+        if (part.condition !== undefined) {
+          const unknown = conditionNames(part.condition).filter((name) => !known(name));
+          block.unknown.push(...unknown);
+          if (unknown.length > 0) runnable = false;
         }
       });
       block.runnable = runnable;
       return [block];
     });
-  return own(parseBlocks(template), false, []);
+  return own(parseBlocks(template).blocks, false, []);
 }
 
 /** Where the text of a block's part ends: at the next part's tag, or at its end tag. */
-const partEnd = (block: Block, i: number, template: string): number =>
+export const partEnd = (block: Block, i: number, template: string): number =>
   block.parts[i + 1]?.tag.from ?? block.close?.from ?? template.length;
 
 /** What `loop.` reads. */
@@ -226,7 +241,7 @@ interface Counters {
   length: number;
 }
 
-interface Scope {
+export interface Scope {
   item: string;
   path: string;
   counters: Counters;
@@ -241,7 +256,7 @@ export interface LoopBinding {
 /** `undefined`: the path is read as written. */
 export type Bind = (path: string) => LoopBinding | undefined;
 
-const bindIn =
+export const bindIn =
   (scopes: readonly Scope[]): Bind =>
   (path) => {
     const [head, ...rest] = path.split('.');
