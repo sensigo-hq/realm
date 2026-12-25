@@ -17,15 +17,30 @@ const AT_ONCE_MS = 4000;
 
 /**
  * The terminal: runs `cmd` in a pseudo-terminal and follows `actions` — `wait` for text after the
- * last one waited for, `send` keys, `spawn` another command beside it. Prints the screen, the exit
- * code (negative: the signal) and the time from the last keys to the end, as JSON.
+ * last one waited for, `send` keys, `spawn` another command beside it. As under a shell, the command
+ * is a job of its own and the terminal's leader stays: were the command the leader, its end would
+ * hang the terminal up and kill what it started, whatever it signalled. Prints the screen, the exit
+ * code (negative: the signal), the time from the last keys to the end, and whether a program a step
+ * said it started is still running, as JSON.
  */
 const TERMINAL = `import json, os, pty, re, select, signal, subprocess, sys, time
 spec = json.loads(sys.argv[1])
+ended, report = os.pipe()
 pid, fd = pty.fork()
 if pid == 0:
-    os.chdir(spec['cwd'])
-    os.execvp(spec['cmd'][0], spec['cmd'])
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    job = os.fork()
+    if job == 0:
+        os.setpgid(0, 0)
+        os.tcsetpgrp(0, os.getpid())
+        signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+        os.chdir(spec['cwd'])
+        os.execvp(spec['cmd'][0], spec['cmd'])
+    _, st = os.waitpid(job, 0)
+    os.write(report, str(st).encode())
+    time.sleep(120)
+    os._exit(0)
+os.close(report)
 buf = b''
 seen = 0
 sent = None
@@ -39,10 +54,8 @@ def pump():
         try: data = os.read(fd, 65536)
         except OSError: data = b''
         buf += data
-        if data: return
-    if status is None:
-        got, st = os.waitpid(pid, os.WNOHANG)
-        if got: status = (st, time.monotonic())
+    if status is None and select.select([ended], [], [], 0)[0]:
+        status = (int(os.read(ended, 64)), time.monotonic())
 missed = None
 for kind, value in spec['actions']:
     if kind == 'send':
@@ -59,14 +72,25 @@ for kind, value in spec['actions']:
 while status is None and time.monotonic() < end:
     pump()
 for _ in range(10): pump()
-if status is None:
-    os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0)
+def running(program):
+    try: return open('/proc/%s/stat' % program).read().rsplit(') ', 1)[1][0] != 'Z'
+    except OSError: return False
+program = re.search(rb'program (\\d+) running', buf)
+alive = None
+if program:
+    number = int(program.group(1))
+    until = time.monotonic() + 2
+    while running(number) and time.monotonic() < until: time.sleep(0.02)
+    alive = running(number)
+    if alive: os.kill(number, signal.SIGKILL)
+os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0)
 for other in others: other.kill(); other.wait()
 print(json.dumps({
     'screen': buf.decode('utf-8', 'replace').replace('\\r', ''),
     'code': os.waitstatus_to_exitcode(status[0]) if status else None,
     'ms': int((status[1] - sent) * 1000) if status and sent else None,
     'missed': missed,
+    'alive': alive,
 }))
 `;
 
@@ -176,6 +200,7 @@ interface Seen {
   code: number | null;
   ms: number | null;
   missed: string | null;
+  alive: boolean | null;
   run: string;
 }
 type Action = ['wait', string] | ['send', string] | ['spawn', string[]];
@@ -209,14 +234,6 @@ function printed(screen: string, label: string): string {
   return line.slice(line.indexOf('realm '));
 }
 const stopBlock = (screen: string): string => screen.slice(screen.indexOf('Stopped —')).trimEnd();
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 const STAMP = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z`;
 
 beforeAll(() => {
@@ -315,10 +332,8 @@ describe.skipIf(process.platform === 'win32')('a stop with no question open', ()
           ].join('\n'),
         ),
       );
-      const program = Number(/program (\d+) running/.exec(seen.screen)![1]);
-      // The signal is delivered; give the system a moment to reap the program.
-      for (let i = 0; i < 100 && alive(program); i++) await new Promise((r) => setTimeout(r, 20));
-      expect(alive(program), 'the program the step started is still running').toBe(false);
+      // Break: the program the step started is left running.
+      expect(seen.alive, 'the program the step started is still running').toBe(false);
       for (const label of ['First', 'Free it', 'Then']) {
         const done = realm(p, printed(seen.screen, label));
         expect(done.code, `${label}: ${done.out}`).toBe(0);
