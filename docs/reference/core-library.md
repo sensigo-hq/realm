@@ -406,7 +406,7 @@ The 3 fenced functions of a trace buffer take a condition on the run, and must c
 | ---------------------------------------------------------------- | ----- | ------ |
 | `InMemoryStore`                                                  | 79    | 0      |
 | A copy that lists `capability_blocks` and drops it on `update`   | 79    | 1      |
-| A copy that lists no fields and does not keep the identity entry | 69    | 0      |
+| A copy that lists no fields and does not keep the identity entry | 70    | 0      |
 
 The failure:
 
