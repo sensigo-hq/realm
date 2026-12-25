@@ -10,6 +10,7 @@
 // statements that move a file to it from the version before. #597 D1c-1 adds version 2: the
 // `outbound` table. Callback B1a and gap 3 unit 2b add version 3: the `callbacks` and `callback_keys`
 // tables, and the memory tables (`memory`, `memory_forgotten`, `memory_horizons`).
+// Gap 3's reservation folds the table `memory_reservations` into version 3 too.
 import { REALM_STORE_SCHEMA } from './store-schema.js';
 
 /** One schema version: what a file at it holds, and how a file reaches it from the version before. */
@@ -174,9 +175,27 @@ const MEMORY_HORIZONS_TABLE = `CREATE TABLE memory_horizons (
   PRIMARY KEY (workflow_id, memory, through)
 ) WITHOUT ROWID`;
 
+// ---- memory_reservations (gap 3, the reservation): which run holds a memory's key while it is about
+// to save there, core's `MemoryReservation`, one row per workflow, memory and key hash; it never holds
+// the key's text. `saving_steps` is a JSON list. It names a run and points to none: a purge leaves it,
+// and a holder that is gone is judged by core's `reservationDecision` ----
+const MEMORY_RESERVATIONS_TABLE = `CREATE TABLE memory_reservations (
+  workflow_id TEXT NOT NULL,
+  memory TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  saving_steps TEXT NOT NULL,
+  started_step TEXT,
+  starts INTEGER NOT NULL,
+  since TEXT NOT NULL,
+  until TEXT NOT NULL,
+  PRIMARY KEY (workflow_id, memory, key_hash)
+) WITHOUT ROWID`;
+
 /**
  * Version 3's statements on top of version 2's: the two callback tables and the index `due` reads,
- * then the memory tables, the index a recall reads and the memory table's two triggers.
+ * then the memory tables, the index a recall reads, the memory table's two triggers and the
+ * reservations.
  */
 const V3_STATEMENTS: readonly string[] = [
   CALLBACKS_TABLE,
@@ -188,6 +207,7 @@ const V3_STATEMENTS: readonly string[] = [
   MEMORY_NO_UPDATE,
   MEMORY_FORGOTTEN_TABLE,
   MEMORY_HORIZONS_TABLE,
+  MEMORY_RESERVATIONS_TABLE,
 ];
 
 /**
@@ -232,6 +252,7 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
       schema: REALM_STORE_SCHEMA_V3,
       upgrade: V3_STATEMENTS,
       downgrade: [
+        'DROP TABLE memory_reservations',
         'DROP TABLE memory_horizons',
         'DROP TABLE memory_forgotten',
         'DROP TABLE memory',
@@ -258,6 +279,12 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
           count:
             'SELECT (SELECT COUNT(*) FROM memory_forgotten) + (SELECT COUNT(*) FROM memory_horizons)',
           none: 'They held no record of what was forgotten.',
+        },
+        {
+          words:
+            'The memory_reservations table was dropped: {count} reservation(s) held by runs are no longer in the file.',
+          count: 'SELECT COUNT(*) FROM memory_reservations',
+          none: 'The memory_reservations table was dropped; no run held a reservation.',
         },
       ],
       writtenBy: '>=0.51.0',

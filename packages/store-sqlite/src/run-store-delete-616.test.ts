@@ -251,6 +251,13 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
       'wf',
       '{}',
     );
+    // Gap 3, the reservation: the run holds a key (raw, as above). The deletion keeps it: a send that
+    // started may have gone out, whatever became of its run.
+    c.prepare(
+      'INSERT INTO memory_reservations (workflow_id, memory, key_hash, run_id, saving_steps, ' +
+        "started_step, starts, since, until) VALUES ('wf', 'customer', 'h2', ?, '[\"a\"]', 'a', 1, " +
+        "'2030-01-01T00:00:00.000Z', '2030-01-08T00:00:00.000Z')",
+    ).run(run.id);
     // From the file's own schema, not typed by hand: every table with a `run_id` column.
     const runIdTables = c
       .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
@@ -267,7 +274,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
     });
     const before = rowsOf();
     await runStore.deleteAllForRun(run.id);
-    // (1) red when a table holding a run id is added and not classified here (an eighth name), when
+    // (1) red when a table holding a run id is added and not classified here (a tenth name), when
     //     the deletion skips one of the run store's tables (its evidence rows left behind, the
     //     Temporal #11233 class), or when it deletes another store's rows of the run (a DELETE over
     //     every `run_id` table); (2) prints the tables found and each table's rows before and after.
@@ -279,6 +286,8 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         'failed_attempts',
         // Gap 3 unit 2b: schema version 3's memory rows, kept by a run's deletion.
         'memory',
+        // Gap 3, the reservation: version 3's reservations, kept too.
+        'memory_reservations',
         'outbound',
         'run_blobs',
         'trace_buffer',
@@ -290,6 +299,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         run_blobs: 1,
         failed_attempts: 1,
         memory: 1,
+        memory_reservations: 1,
         outbound: 1,
         callbacks: 0,
         trace_buffer: 1,
@@ -301,6 +311,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         run_blobs: 0,
         failed_attempts: 1,
         memory: 1,
+        memory_reservations: 1,
         outbound: 1,
         callbacks: 0,
         trace_buffer: 1,

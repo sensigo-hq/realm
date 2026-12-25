@@ -23,6 +23,7 @@ import {
   memoryRowsOf,
   memoryKeyHashOf,
   type MemoryKeyRequest,
+  type MemoryReserveAnswer,
   readAttributed,
   type Attributed,
   type ClaimRecord,
@@ -125,6 +126,10 @@ import {
  * newest first and at most as many as asked. Skipped for a store with no `memory`.
  * Gap 3, unit 3b, adds `MEMORY_PRIVATE_TO_WORKFLOW`: a `rowsForKey` asked by a workflow that does not
  * own the memory is refused, naming both, never answered. Skipped for a store with no `memory`.
+ * Gap 3, the reservation, adds `MEMORY_RESERVED_BY_ONE_RUN`: of the runs that ask `reserve` for the
+ * same key, one holds it until it saves, its send is skipped, or its time ends. Its cases make their
+ * own workflow and settle its steps through the store. Skipped for a store with no `memory`, or one
+ * whose `memory` has no `reserve`.
  */
 export const RUN_STORE_FIDELITY_LAWS = [
   'FIDELITY_HONESTY',
@@ -160,6 +165,7 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'MEMORY_IMPORT_SKIPS_EXPIRED',
   'MEMORY_READ_BY_KEY',
   'MEMORY_PRIVATE_TO_WORKFLOW',
+  'MEMORY_RESERVED_BY_ONE_RUN',
 ] as const;
 
 export type RunStoreFidelityLaw = (typeof RUN_STORE_FIDELITY_LAWS)[number];
@@ -1089,8 +1095,8 @@ const MEMORY_IMPORT_RULE =
 /**
  * A memory law's case (gap 3, unit 2c). The memory check comes first: a store whose `memory` is
  * undefined or `null` gets the case skipped, by name, whatever else it supports. Only a store with
- * `memory` meets the purge law's skip (no run deleted, {@link purgeCase}) or the import law's (no
- * `save` in the adapter).
+ * `memory` meets the purge law's skip (no run deleted, {@link purgeCase}), the import law's (no
+ * `save` in the adapter) or the reservation law's (no `reserve`).
  */
 function memoryCase(
   adapter: RunStoreFidelityContractAdapter,
@@ -1112,6 +1118,9 @@ function memoryCase(
   if (law === 'MEMORY_OUTLIVES_PURGE') return purgeCase(adapter, law, name, run);
   if (law === 'MEMORY_IMPORT_SKIPS_EXPIRED' && adapter.save === undefined) {
     return skipped('the adapter gives no save');
+  }
+  if (law === 'MEMORY_RESERVED_BY_ONE_RUN' && adapter.store.memory.reserve === undefined) {
+    return skipped("the store's memory keeps no reservations (reserve is absent)");
   }
   return { law, name, run };
 }
@@ -1327,6 +1336,167 @@ async function assertRowsForKey(
   throw new Error(
     `${law}: ${what}: rowsForKey must return ${named(want)}; it returned ${Array.isArray(got) ? named(got) : got === undefined ? 'undefined' : JSON.stringify(got)}`,
   );
+}
+
+/**
+ * The reservation law's workflow: a person is asked, a yes sends the offer and saves it, and a reply
+ * follows the answer, so a no skips the send while the run goes on.
+ */
+function offerWorkflow(): WorkflowDefinition {
+  const step = (depends_on: string[]) => ({
+    description: 'Tck.',
+    execution: 'agent' as const,
+    depends_on,
+  });
+  return {
+    id: mintTag('memory-reserve'),
+    name: 'Reservation TCK',
+    version: 1,
+    steps: {
+      ask: step([]),
+      send: { ...step(['ask']), when: "ask.choice == 'yes'" },
+      reply: step(['ask']),
+    },
+  };
+}
+
+/** One case of the reservation law: runs of one {@link offerWorkflow}, driven through the store. */
+function offerRuns(adapter: RunStoreFidelityContractAdapter) {
+  const law = 'MEMORY_RESERVED_BY_ONE_RUN';
+  const { store } = adapter;
+  const def = offerWorkflow();
+  const start = store.clock.now().getTime();
+  const at = (days: number) => new Date(start + days * MEMORY_DAY_MS);
+  const settle = async (runId: string, delta: SettlementDelta): Promise<RunRecord> => {
+    const result = await (delta.kind === 'seal_run'
+      ? store.settleStep(runId, delta)
+      : store.settleStep(runId, delta, def));
+    if (result.applied) return result.run;
+    throw new Error(
+      `${law}: run ${runId}: the case's own ${delta.kind} must apply; it was refused (${result.reason})`,
+    );
+  };
+  const claim = async (runId: string, step: string) => {
+    const claimToken = (await store.claimStep(runId, step, def)).record.claims?.[step]?.token;
+    return claimToken !== undefined ? { claimToken } : {};
+  };
+  return {
+    at,
+    newRun: async (): Promise<string> =>
+      (await store.create({ workflowId: def.id, workflowVersion: 1, params: {} })).record.id,
+    /** Opens the question in `runId`; the answer it returns settles it. */
+    ask: async (runId: string) => {
+      const gateId = randomUUID();
+      const token = await claim(runId, 'ask');
+      const pendingGate = {
+        gate_id: gateId,
+        step_name: 'ask',
+        preview: {},
+        choices: ['yes', 'no'],
+      };
+      await settle(runId, { kind: 'open_gate', step: 'ask', ...token, pendingGate, evidence: [] });
+      return async (choice: 'yes' | 'no') => {
+        const evidence = [
+          memoryEntry('ask', memoryEntryTimes(store, 1), {
+            kind: 'gate_response',
+            output_summary: { choice },
+          }),
+        ];
+        return settle(runId, { kind: 'settle_gate', gateId, choice, evidence });
+      };
+    },
+    /** Claims `step` of `runId`; what it returns settles it, with `keptDays` as a saved offer. */
+    begin: async (runId: string, step: 'send' | 'reply') => {
+      const token = await claim(runId, step);
+      return async (
+        outcome: 'complete' | 'fail' | 'abort',
+        saves?: { customer: string; keptDays: number },
+      ) => {
+        const times = memoryEntryTimes(store, saves?.keptDays ?? 1);
+        const { expires_at } = times;
+        const remembered =
+          saves !== undefined
+            ? {
+                remembered: {
+                  as: READ_MEMORY,
+                  key: { customer_email: saves.customer },
+                  expires_at,
+                },
+              }
+            : {};
+        return settle(runId, {
+          kind: 'settle_step',
+          step,
+          outcome,
+          ...token,
+          ...(outcome === 'abort' ? { abort: { stepId: step, abortMessage: 'Not sent.' } } : {}),
+          evidence: outcome === 'abort' ? [] : [memoryEntry(step, times, remembered)],
+        });
+      };
+    },
+    /** Ends `runId` as `realm run abandon` does, its steps left as they are. */
+    abandon: async (runId: string) => {
+      const { record } = await store.get(runId);
+      return settle(runId, {
+        kind: 'seal_run',
+        arm: 'abandon_requested',
+        reason: 'Tck.',
+        expected_version: record.version,
+        release_claims: true,
+      });
+    },
+    /** Asks for Maria's offers (or `customer`'s) on day `day`, until day `until`. */
+    reserve: async (
+      run_id: string,
+      day: number,
+      until: number,
+      more: { customer?: string; starting_step?: string } = {},
+    ): Promise<MemoryReserveAnswer> => {
+      const { customer = 'maria@example.test', ...starting } = more;
+      return store.memory!.reserve!({
+        workflow_id: def.id,
+        asked_by: def.id,
+        memory: READ_MEMORY,
+        key_hash: memoryKeyHashOf({ customer_email: customer }),
+        run_id,
+        saving_steps: ['send'],
+        since: at(day - 90),
+        now: at(day),
+        until: at(until),
+        ...starting,
+      });
+    },
+    /** Throws, in the law's words, unless `got` is `want`. */
+    expectAnswer: (what: string, got: MemoryReserveAnswer, want: MemoryReserveAnswer): void => {
+      if (isDeepStrictEqual(got, want)) return;
+      throw new Error(
+        `${law}: ${what}: reserve must answer ${JSON.stringify(want)}; it answered ${JSON.stringify(got)}`,
+      );
+    },
+    /** Throws unless the case's own run is as the case needs it: `send`'s place, and open or ended. */
+    expectRun: (run: RunRecord, send: 'skipped' | 'failed' | 'to come', ended: boolean): void => {
+      const is = run.skipped_steps.includes('send')
+        ? 'skipped'
+        : run.failed_steps.includes('send')
+          ? 'failed'
+          : 'to come';
+      if (is === send && run.terminal_state === ended) return;
+      throw new Error(
+        `${law}: run ${run.id}: the case needs its send ${send} and the run ${ended ? 'ended' : 'open'}; the send is ${is} and the run ${run.terminal_state ? 'ended' : 'open'}`,
+      );
+    },
+    waiting: (run_id: string, since: number, until: number): MemoryReserveAnswer => ({
+      outcome: 'waiting',
+      run_id,
+      since: at(since).toISOString(),
+      until: at(until).toISOString(),
+    }),
+    reserved: (since: number, until: number): MemoryReserveAnswer => ({
+      outcome: 'reserved',
+      since: at(since).toISOString(),
+      until: at(until).toISOString(),
+    }),
+  };
 }
 
 /**
@@ -3672,6 +3842,135 @@ export function runStoreFidelityContract(
         throw new Error(
           `${law}: asked by '${asking}' for the memory of '${run.workflow_id}', rowsForKey must reject with STATE_MEMORY_NOT_SHARED and name both; ${typeof answer === 'string' ? answer : `it rejected with ${String(code)}: ${String(message)}`}`,
         );
+      },
+    ),
+  );
+
+  // Gap 3, the reservation. Each case's days are its own, passed as `now`, so no case waits. The runs
+  // are real ones: their steps are claimed and settled through the store.
+  const RESERVED = 'MEMORY_RESERVED_BY_ONE_RUN';
+  cases.push(
+    memoryCase(
+      adapter,
+      RESERVED,
+      'two runs that ask for one customer at the same moment: one holds the key, the other is told to wait and for which run; another customer is not held',
+      async () => {
+        const t = offerRuns(adapter);
+        const ids = [await t.newRun(), await t.newRun()];
+        const answers = await Promise.all(ids.map((id) => t.reserve(id, 0, 7)));
+        const first = answers[0]!.outcome === 'reserved' ? 0 : 1;
+        t.expectAnswer('the run that got it', answers[first]!, t.reserved(0, 7));
+        t.expectAnswer('the other run', answers[1 - first]!, t.waiting(ids[first]!, 0, 7));
+        const dan = await t.reserve(await t.newRun(), 0, 7, { customer: 'dan@example.test' });
+        t.expectAnswer("Dan's run", dan, t.reserved(0, 7));
+      },
+    ),
+    memoryCase(
+      adapter,
+      RESERVED,
+      'a question still open holds the key; a no, which skips the send, frees it while the run goes on',
+      async () => {
+        const t = offerRuns(adapter);
+        const [first, next] = [await t.newRun(), await t.newRun()];
+        const answer = await t.ask(first);
+        t.expectAnswer('the first run', await t.reserve(first, 0, 7), t.reserved(0, 7));
+        const asked = await t.reserve(next, 1, 8);
+        t.expectAnswer('while the question is open', asked, t.waiting(first, 0, 7));
+        t.expectRun(await answer('no'), 'skipped', false);
+        t.expectAnswer('after the no', await t.reserve(next, 1, 8), t.reserved(1, 8));
+      },
+    ),
+    memoryCase(
+      adapter,
+      RESERVED,
+      'a run that ended before its send started holds nothing',
+      async () => {
+        const t = offerRuns(adapter);
+        const [first, next] = [await t.newRun(), await t.newRun()];
+        t.expectAnswer('the first run', await t.reserve(first, 0, 7), t.reserved(0, 7));
+        t.expectRun(await t.abandon(first), 'to come', true);
+        t.expectAnswer('after its end', await t.reserve(next, 1, 8), t.reserved(1, 8));
+      },
+    ),
+    memoryCase(
+      adapter,
+      RESERVED,
+      'the saved offer takes the place of the reservation: made while the offer counts, free once its keep time is over, though the time asked for is not',
+      async () => {
+        const t = offerRuns(adapter);
+        const [first, next] = [await t.newRun(), await t.newRun()];
+        await (
+          await t.ask(first)
+        )('yes');
+        const settleSend = await t.begin(first, 'send');
+        const started = await t.reserve(first, 0, 7, { starting_step: 'send' });
+        t.expectAnswer('the first run', started, t.reserved(0, 7));
+        await settleSend('complete', { customer: 'maria@example.test', keptDays: 2 });
+        const at = (await adapter.store.memory!.rowsOfRun(first))[0]!.at;
+        const made = { outcome: 'made', run_id: first, at } as const;
+        t.expectAnswer('after the save', await t.reserve(next, 1, 8), made);
+        t.expectAnswer('past the keep time', await t.reserve(next, 3, 10), t.reserved(3, 10));
+      },
+    ),
+    memoryCase(
+      adapter,
+      RESERVED,
+      'at its limit a reservation has ended: another run gets the key, and the first, about to send, is told to wait',
+      async () => {
+        const t = offerRuns(adapter);
+        const [first, next] = [await t.newRun(), await t.newRun()];
+        await (
+          await t.ask(first)
+        )('yes');
+        t.expectAnswer('the first run', await t.reserve(first, 0, 7), t.reserved(0, 7));
+        t.expectAnswer('at the limit', await t.reserve(next, 7, 14), t.reserved(7, 14));
+        const late = await t.reserve(first, 8, 15, { starting_step: 'send' });
+        t.expectAnswer('the first run, about to send', late, t.waiting(next, 7, 14));
+      },
+    ),
+    memoryCase(
+      adapter,
+      RESERVED,
+      'a send that started and failed holds the key after its run has ended, until the limit',
+      async () => {
+        const t = offerRuns(adapter);
+        const [first, next] = [await t.newRun(), await t.newRun()];
+        await (
+          await t.ask(first)
+        )('yes');
+        await (
+          await t.begin(first, 'reply')
+        )('complete');
+        const settleSend = await t.begin(first, 'send');
+        await t.reserve(first, 0, 7, { starting_step: 'send' });
+        t.expectRun(await settleSend('fail'), 'failed', true);
+        t.expectAnswer('after its end', await t.reserve(next, 6, 13), t.waiting(first, 0, 7));
+        t.expectAnswer('at the limit', await t.reserve(next, 7, 14), t.reserved(7, 14));
+      },
+    ),
+    memoryCase(
+      adapter,
+      RESERVED,
+      'a send whose handler answered abort frees the key at its only start, and not after a second one',
+      async () => {
+        const t = offerRuns(adapter);
+        // What the next run is told after the first one's send started `starts` times, then aborted.
+        const afterAbort = async (starts: number, customer: string) => {
+          const [first, next] = [await t.newRun(), await t.newRun()];
+          await (
+            await t.ask(first)
+          )('yes');
+          const settleSend = await t.begin(first, 'send');
+          for (let day = 0; day < starts; day += 1) {
+            await t.reserve(first, day, day + 7, { customer, starting_step: 'send' });
+          }
+          t.expectRun(await settleSend('abort'), 'skipped', true);
+          return { first, answer: await t.reserve(next, 3, 10, { customer }) };
+        };
+        const once = await afterAbort(1, 'maria@example.test');
+        t.expectAnswer('one start, then abort', once.answer, t.reserved(3, 10));
+        const twice = await afterAbort(2, 'dan@example.test');
+        t.expectAnswer('two starts, then abort', twice.answer, t.waiting(twice.first, 0, 8));
       },
     ),
   );

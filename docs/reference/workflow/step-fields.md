@@ -231,6 +231,8 @@ When the workflow loads, the lookup is checked against the rest of the file:
 - Each `key` path is checked as an `input_map` path is. One that can never be found makes `validate`, `register` and `watch` refuse the file; running it prints a warning. One that may be absent gets a warning, which says whether the step then stops or gives an empty list.
 - A setting the lookup has no use for is refused: `input_map`, `config`, `service_method`, `operation`, `prompt`, `max_tool_calls`, `max_fan_out` and `input_schema`. `instructions` is refused too, unless the step asks a person (`trust: human_confirmed` or `human_reviewed`): there it tells the assistant how to put the question.
 
+To test a workflow that looks something up, give the test what earlier runs saved: see [Test a returning customer](../../guides/test-a-workflow.md#test-a-returning-customer).
+
 ### Take the key from a field the customer can't write
 
 A customer can write someone else's address in a message. If an agent step reads the address from that message, the lookup finds the other person's entries, and `remember` saves this customer's under the other person. So a key read from an agent step's output gets a warning, `MEMORY_KEY_FROM_AGENT`, on a step with `recall` and on one with `remember`. Take the key from a field of the mail itself, such as its sender address.
