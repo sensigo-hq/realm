@@ -3438,6 +3438,36 @@ export function runStoreFidelityContract(
     ),
     memoryCase(
       adapter,
+      ROW,
+      'a row names, in saved_by, the workflow whose run saved it: a run written by update, and an imported run when the adapter gives save',
+      async () => {
+        const run = await memoryRun(adapter, 'saved-by');
+        const times = memoryEntryTimes(adapter.store, 30);
+        const evidence = [
+          memoryEntry(adapter.stepName, times, {
+            remembered: offer('i@example.test', times.expires_at),
+          }),
+        ];
+        await adapter.store.update({ ...run, evidence });
+        const saved = [run];
+        if (adapter.save !== undefined) {
+          const { record, now } = await memoryImportRecord(adapter, 'saved-by-import');
+          await adapter.save(record, now);
+          saved.push(record);
+        }
+        for (const { id, workflow_id } of saved) {
+          // The workflow is the case's own, not core's word for it: rowsOfRun is compared with it.
+          const by = (await adapter.store.memory!.rowsOfRun(id)).map((row) => row.saved_by);
+          if (by.length === 0 || by.some((saver) => saver !== workflow_id)) {
+            throw new Error(
+              `${ROW}: run ${id}: its row must name the workflow whose run saved it, '${workflow_id}', in saved_by; rowsOfRun returned ${JSON.stringify(by)}`,
+            );
+          }
+        }
+      },
+    ),
+    memoryCase(
+      adapter,
       'MEMORY_OUTLIVES_PURGE',
       "an ended run's memory rows still read back after the adapter's purge deleted the run",
       async () => {

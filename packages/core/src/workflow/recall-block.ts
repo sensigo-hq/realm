@@ -6,13 +6,19 @@
 // asks a store for more than it may.
 import { Ajv } from 'ajv';
 import type { ErrorObject } from 'ajv';
-import type { RecallConfig, StepDefinition } from '../types/workflow-definition.js';
+import {
+  isGateTrust,
+  type RecallConfig,
+  type StepDefinition,
+} from '../types/workflow-definition.js';
+import { capText } from '../utils/redaction.js';
 import {
   FIELD_NAME_RULE,
   KEY_PARTS_JSON_SCHEMA,
   keyPartsRule,
   NAME_PATTERN,
   printed,
+  type RememberWriter,
 } from './remember-block.js';
 
 /** The longest `within_days`: `keep_days`'s own maximum, past which no entry is kept. */
@@ -103,4 +109,107 @@ export function recallBlockProblems(stepName: string, block: unknown): string[] 
     .map((err) => wordsOf(err, block))
     .filter((tail): tail is string => tail !== undefined);
   return [...new Set(words)].map((tail) => `Step '${stepName}': ${tail}`);
+}
+
+/** Unit 3c: what each setting is for, and where it goes, for one a `recall` step has no use for. */
+const NOT_BESIDE_RECALL: Readonly<Record<string, readonly [why: string, instead: string]>> = {
+  input_map: [
+    "does nothing beside 'recall', which reads only its own 'key'",
+    "move it to a step with 'handler' or 'uses_service'",
+  ],
+  config: [
+    "does nothing beside 'recall': it is handed to a handler or a service, and this step calls neither",
+    "move it to a step with 'handler' or 'uses_service'",
+  ],
+  service_method: [
+    "does nothing beside 'recall': it says how to call a service, and this step calls none",
+    "move it to a step with 'uses_service'",
+  ],
+  operation: [
+    "does nothing beside 'recall': it says what to ask of a service, and this step calls none",
+    "move it to a step with 'uses_service'",
+  ],
+  prompt: [
+    "is what an AI step sends its model, and Realm runs 'recall' itself",
+    'move it to the agent step it is for',
+  ],
+  max_tool_calls: [
+    "does nothing beside 'recall': it limits an AI step's tool calls, and this step makes none",
+    'move it to the agent step it is for',
+  ],
+  max_fan_out: [
+    "does nothing beside 'recall': it limits an AI step's tool calls, and this step makes none",
+    'move it to the agent step it is for',
+  ],
+  input_schema: [
+    "checks an input that 'recall' doesn't read, so it could only stop the lookup",
+    'move it to the step whose input it describes',
+  ],
+  // Used on a step that asks a person: the question's reply carries it to the assistant.
+  instructions: [
+    'tells an assistant how to put a question to a person, and this step asks no one',
+    "add 'trust: human_confirmed' if someone should confirm the lookup",
+  ],
+};
+
+/** The settings a `recall` step never takes; `instructions` only when it asks a person. */
+export const NEVER_BESIDE_RECALL: readonly string[] = Object.keys(NOT_BESIDE_RECALL).filter(
+  (key) => key !== 'instructions',
+);
+
+/**
+ * The refusals for the settings of a `recall` step that it has no use for, each the setting's key and
+ * its words, `Step '<step>': …`.
+ */
+export function besideRecallProblems(
+  stepName: string,
+  step: Readonly<Record<string, unknown>>,
+): [key: string, message: string][] {
+  return Object.entries(NOT_BESIDE_RECALL)
+    .filter(
+      ([key]) => step[key] !== undefined && (key !== 'instructions' || !isGateTrust(step['trust'])),
+    )
+    .map(([key, [why, instead]]) => [
+      key,
+      `Step '${stepName}': '${key}' ${why}. Remove it, or ${instead}.`,
+    ]);
+}
+
+const quoted = (names: Iterable<string>): string =>
+  [...names].map((name) => `'${capText(name)}'`).join(', ');
+
+/**
+ * What is wrong with what a `recall` step asks for, held against the steps that save: no step saves
+ * the memory, or they save it under other key names (order ignored). `undefined` when nothing is.
+ *
+ * @param saved Every memory name a step's `remember.as` gives, a refused block's included: its own
+ *   refusal is the error to fix, not a second one here.
+ * @param writers The accepted `remember:` blocks. Key names are judged only when the memory's
+ *   writers agree with each other; when they don't, that is already refused.
+ */
+export function recallNamesProblem(
+  stepName: string,
+  block: RecallConfig,
+  saved: ReadonlySet<string>,
+  writers: readonly RememberWriter[],
+): string | undefined {
+  const { memory } = block;
+  if (!saved.has(memory)) {
+    return (
+      `Step '${stepName}': no step in this workflow saves a memory called '${memory}'. ` +
+      (saved.size === 0
+        ? "Add 'remember' to the step that should save it."
+        : `Saved here: ${quoted(saved)}. Correct 'recall.memory', or add 'remember' to the step that should save it.`)
+    );
+  }
+  const setOf = (names: readonly string[]): string => JSON.stringify([...names].sort());
+  const [first, ...others] = writers.filter((w) => w.as === memory);
+  if (first === undefined || others.some((w) => setOf(w.names) !== setOf(first.names)))
+    return undefined;
+  const asked = Object.keys(block.key);
+  if (setOf(asked) === setOf(first.names)) return undefined;
+  return (
+    `Step '${stepName}': 'recall.key' uses ${quoted(asked)}, but '${memory}' is saved under ` +
+    `${quoted(first.names)}. Use the same names, or the lookup never finds anything.`
+  );
 }

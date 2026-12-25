@@ -33,6 +33,7 @@ import {
 import { REALM_STORE_SQLITE_BRAND } from './brand.js';
 import type { RealmDb } from './connection.js';
 import type { DatabaseLike } from './driver.js';
+import { holderKept, textToStore } from './workflow-holder.js';
 
 /** The pointer of one workflow with the version it names, matched on hash AND id. */
 const CURRENT_COPY = `SELECT w.id AS id, v.definition AS definition
@@ -56,13 +57,15 @@ const INSERT_POINTER = 'INSERT INTO workflows (id, current_hash, registered_at) 
 const MOVE_POINTER = 'UPDATE workflows SET current_hash = ?, registered_at = ? WHERE id = ?';
 
 /**
- * What a register's body did: nothing, or a write: whether it added the version, and the history row
- * it appended (its number and time), if any.
+ * What a register's body did: nothing, or a write: the text and its hash, whether it added the version,
+ * and the history row it appended (its number and time), if any.
  */
 type Registered =
   | { readonly wrote: false }
   | {
       readonly wrote: true;
+      readonly hash: string;
+      readonly text: string;
       readonly versionAdded: boolean;
       readonly appended: { readonly seq: number; readonly at: string } | undefined;
     };
@@ -136,6 +139,13 @@ export function workflowVersionHash(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+/** The stored text of the workflow's current copy, or `undefined` when nothing is registered. */
+function currentText(db: DatabaseLike, id: string): unknown {
+  const row = db.prepare(`${CURRENT_COPY} WHERE w.id = ?`).get(id) as
+    { definition: unknown } | undefined;
+  return row?.definition;
+}
+
 /** Core's registrar on a Realm home's database (see the module comment). */
 export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
   readonly #db: RealmDb;
@@ -150,13 +160,17 @@ export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
    * the other two): the version, when this text is new; a history row, when the workflow's newest
    * one names another text; the pointer, inserted or moved. A version stored under this text's hash
    * whose text differs is refused (only a writer that removed the file's guards can leave one).
+   *
+   * An id a named project holds is refused (`STATE_WORKFLOW_HELD`) to any folder but the one its
+   * current copy came from, whose registration keeps the holder (`workflow-holder.ts`). The text and
+   * its hash are worked out in the write, so nothing can change between that read and this write.
    */
   async register(definition: WorkflowDefinition): Promise<void> {
     const id = definition.id;
-    const text = JSON.stringify(definition);
-    const hash = workflowVersionHash(text);
     await this.#db.immediate(
       (db, reading): Registered => {
+        const text = textToStore(definition, currentText(db, id));
+        const hash = workflowVersionHash(text);
         const pointer = db.prepare(POINTER).get(id) as { current_hash: unknown } | undefined;
         const stored = db.prepare(VERSION_TEXT).get(hash) as { definition: unknown } | undefined;
         if (stored !== undefined && stored.definition !== text) throw damagedPointerError(id);
@@ -174,10 +188,15 @@ export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
         const since = appended?.at ?? (newest as Registration).registered_at;
         if (pointer === undefined) db.prepare(INSERT_POINTER).run(id, hash, since);
         else db.prepare(MOVE_POINTER).run(hash, since, id);
-        return { wrote: true, versionAdded, appended };
+        return { wrote: true, hash, text, versionAdded, appended };
       },
-      (db, registered) => landed(db, id, hash, text, registered),
+      (db, registered) => landed(db, id, registered),
     );
+  }
+
+  /** Core's `WorkflowRegistrar.checkHolder`: the same rule `register` applies, asked on its own. */
+  async checkHolder(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void> {
+    holderKept(await this.#db.snapshot((db) => currentText(db, definition.id)), definition);
   }
 
   /** The workflow's current definition, read in one snapshot. */
@@ -286,14 +305,9 @@ export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
  *       newest history row already named `hash`): the pointer is all it wrote;
  *   (3) a register that wrote nothing answers true without reading.
  */
-function landed(
-  db: DatabaseLike,
-  id: string,
-  hash: string,
-  text: string,
-  registered: Registered,
-): boolean {
+function landed(db: DatabaseLike, id: string, registered: Registered): boolean {
   if (!registered.wrote) return true;
+  const { hash, text } = registered;
   const version = (): boolean => {
     const stored = db.prepare(VERSION_OF).get(hash, id) as { definition: unknown } | undefined;
     return stored?.definition === text;

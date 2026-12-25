@@ -22,6 +22,7 @@ import {
   realmHomePath,
   type CallbackKeySlot,
   type CallbackKeyStore,
+  type WorkflowDefinition,
 } from '@sensigo/realm';
 import { createCallbackKeySealer, masterKeyFingerprint } from '@sensigo/realm-store-sqlite';
 import { Command, InvalidArgumentError } from 'commander';
@@ -147,8 +148,9 @@ export async function callbackKey(
   const filePath = resolveWorkflowFile(args.workflow ?? '.');
   let W: string;
   let takesCallbacks: boolean;
+  let definition: WorkflowDefinition;
   try {
-    const definition = loadWorkflowFromFile(filePath);
+    definition = loadWorkflowFromFile(filePath);
     W = definition.id;
     takesCallbacks = definition.trigger?.result_map !== undefined;
   } catch (err) {
@@ -176,6 +178,8 @@ export async function callbackKey(
   if (dropOnly) {
     const home = await deps.openHome({});
     try {
+      // Another project's workflow: its keys are that project's (here and below).
+      await home.workflowStore.checkHolder?.(definition);
       const keys = keysOf(home);
       if (keys === undefined) return fail(noKeys);
       if (args.delete === true) {
@@ -260,6 +264,7 @@ export async function callbackKey(
 
   let home = await deps.openHome(sealer !== undefined ? { sealer } : {});
   try {
+    await home.workflowStore.checkHolder?.(definition);
     let keys = keysOf(home);
     if (keys === undefined) return fail(noKeys);
     /** Takes the master key just found, and reopens the home with its sealer (one per home). */

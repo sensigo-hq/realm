@@ -184,6 +184,7 @@ describe('gap 3 (2b), check 1 — a step that remembers: its entry and its one r
         key_hash: memoryKeyHashOf({ customer_email: 'jane@example.com' }),
         at: T,
         expires_at: plusDays(T, 90),
+        saved_by: 'offers-g3u2b',
         value: { rung: 2 },
       },
     ]);
@@ -271,6 +272,7 @@ describe('gap 3 (2b), check 3 — update with a stamped entry, as the store kit 
         at: '2026-01-01T00:00:01.000Z',
         expires_at: '2026-04-01T00:00:01.000Z',
         choice: 'approve',
+        saved_by: 'kit-g3u2b',
         value: { rung: 2 },
       },
     ]);
@@ -379,8 +381,8 @@ describe('gap 3 (2b), check 9 — a memory row is written once and never changed
       attempt('UPDATE memory SET value = \'{"rung":9}\' WHERE run_id = ?', runId),
       attempt(
         'INSERT OR REPLACE INTO memory (run_id, seq, workflow_id, workflow_version, step, memory, ' +
-          'key, key_hash, at, expires_at, choice, supplied_by, value) ' +
-          'VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)',
+          'key, key_hash, at, expires_at, choice, supplied_by, saved_by, value) ' +
+          'VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)',
         runId,
         row!.seq,
         row!.workflow_id,
@@ -390,6 +392,7 @@ describe('gap 3 (2b), check 9 — a memory row is written once and never changed
         row!.key_hash,
         row!.at,
         row!.expires_at,
+        row!.saved_by,
         '{"rung":9}',
       ),
     ];

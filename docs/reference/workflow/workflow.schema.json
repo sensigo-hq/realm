@@ -508,7 +508,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "memory": {
-                        "description": "The memory's name: the saving step's `remember.as`.",
+                        "description": "The memory's name: the saving step's `remember.as`. A step in this workflow must save it.",
                         "type": "string",
                         "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
                       },
@@ -602,8 +602,36 @@
                     "properties": {
                       "handler": false,
                       "uses_service": false,
-                      "remember": false
-                    }
+                      "remember": false,
+                      "input_map": false,
+                      "config": false,
+                      "service_method": false,
+                      "operation": false,
+                      "prompt": false,
+                      "max_tool_calls": false,
+                      "max_fan_out": false,
+                      "input_schema": false
+                    },
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "instructions": false
+                        }
+                      },
+                      {
+                        "properties": {
+                          "trust": {
+                            "enum": [
+                              "human_confirmed",
+                              "human_reviewed"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "trust"
+                        ]
+                      }
+                    ]
                   }
                 },
                 "allOf": [

@@ -56,6 +56,8 @@ export interface MemoryRow {
    * the entry its question opened on. A later Realm may write another word.
    */
   readonly supplied_by?: string;
+  /** The workflow whose run saved it. Today it is always `workflow_id`. */
+  readonly saved_by: string;
   /** What is remembered: the stamp's `value`, or the entry's own output when the stamp has none. */
   readonly value: Readonly<Record<string, unknown>>;
 }
@@ -281,6 +283,7 @@ function readableRow(
     expires_at: expiresAt,
     ...(choice !== undefined ? { choice } : {}),
     ...(supplier !== undefined ? { supplied_by: supplier } : {}),
+    saved_by: input.workflowId,
     value,
   };
 }

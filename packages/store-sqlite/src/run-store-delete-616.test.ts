@@ -238,7 +238,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
     // entry; a raw insert here). Memory outlives runs: the deletion keeps it.
     c.prepare(
       'INSERT INTO memory (run_id, seq, workflow_id, workflow_version, step, memory, key, key_hash, ' +
-        'at, expires_at, choice, supplied_by, value) VALUES (?, 1, ?, 1, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)',
+        'at, expires_at, choice, supplied_by, saved_by, value) VALUES (?, 1, ?, 1, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)',
     ).run(
       run.id,
       'wf',
@@ -248,6 +248,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
       'h',
       '2030-01-01T00:00:00.000Z',
       '2030-01-31T00:00:00.000Z',
+      'wf',
       '{}',
     );
     // From the file's own schema, not typed by hand: every table with a `run_id` column.

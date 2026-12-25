@@ -171,8 +171,10 @@ function printValidationOutcome(
   const when = notChecked.filter((n) => n.surface === 'when');
   // Fix 1, piece 3a-ii-a: the template references' lines after them, by the same counting rule.
   const template = notChecked.filter((n) => n.surface === 'template');
-  // Gap 3, unit 1b-i: the `remember` paths' lines after them, by the same counting rule.
-  const remember = notChecked.filter((n) => n.surface === 'remember');
+  // Gap 3: the `remember` paths' lines after them, then the `recall` keys', by the same counting rule.
+  const memory = (['remember', 'recall'] as const).map(
+    (kind) => [kind, notChecked.filter((n) => n.surface === kind)] as const,
+  );
   for (const line of [
     renderNotCheckedLine(inputMap),
     renderCheckFailedLine(inputMap),
@@ -180,8 +182,10 @@ function printValidationOutcome(
     renderWhenCheckFailedLine(when),
     renderTemplateNotCheckedLine(template),
     renderTemplateCheckFailedLine(template),
-    renderRememberNotCheckedLine(remember),
-    renderRememberCheckFailedLine(remember),
+    ...memory.flatMap(([kind, paths]) => [
+      renderMemoryNotCheckedLine(kind, paths),
+      renderMemoryCheckFailedLine(kind, paths),
+    ]),
   ]) {
     if (line !== undefined) console.log(line);
   }
@@ -273,15 +277,18 @@ function renderTemplateCheckFailedLine(notChecked: readonly NotCheckedPath[]): s
 }
 
 /**
- * Gap 3, unit 1b-i — the `remember` key and value paths on data the workflow declares no shape for,
+ * Gap 3 — the `remember` or the `recall` paths on data the workflow declares no shape for,
  * named as the template line names its references: the first ten, then how many more.
  */
-function renderRememberNotCheckedLine(notChecked: readonly NotCheckedPath[]): string | undefined {
+function renderMemoryNotCheckedLine(
+  kind: 'remember' | 'recall',
+  notChecked: readonly NotCheckedPath[],
+): string | undefined {
   const paths = notChecked.filter((n) => n.why !== 'check_failed');
   if (paths.length === 0) return undefined;
   const more = paths.length - TEMPLATE_REFS_SHOWN;
   return (
-    `Not checked: ${paths.length} remember path(s) on data the workflow declares no shape for: ` +
+    `Not checked: ${paths.length} ${kind} path(s) on data the workflow declares no shape for: ` +
     paths
       .slice(0, TEMPLATE_REFS_SHOWN)
       .map((n) => `${n.step}.${n.key}: ${n.path}`)
@@ -290,12 +297,15 @@ function renderRememberNotCheckedLine(notChecked: readonly NotCheckedPath[]): st
   );
 }
 
-/** Gap 3, unit 1b-i — the `remember` paths Realm's own check failed on (#123's exception). */
-function renderRememberCheckFailedLine(notChecked: readonly NotCheckedPath[]): string | undefined {
+/** Gap 3 — the `remember` or the `recall` paths Realm's own check failed on (#123's exception). */
+function renderMemoryCheckFailedLine(
+  kind: 'remember' | 'recall',
+  notChecked: readonly NotCheckedPath[],
+): string | undefined {
   const paths = notChecked.filter((n) => n.why === 'check_failed');
   if (paths.length === 0) return undefined;
   return (
-    `Not checked: ${paths.length} remember path(s), because Realm's own check failed on them: ` +
+    `Not checked: ${paths.length} ${kind} path(s), because Realm's own check failed on them: ` +
     paths.map((n) => `${n.step}.${n.key}: ${n.path}`).join(', ')
   );
 }
