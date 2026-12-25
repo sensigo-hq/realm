@@ -235,8 +235,27 @@ When the workflow loads, the lookup is checked against the rest of the file:
 - A step in this workflow must save the memory, and the key names must be the ones it is saved under, in any order. Otherwise the file is refused, and the message gives the names that are used.
 - Each `key` path is checked as an `input_map` path is. One that can never be found makes `validate`, `register` and `watch` refuse the file; running it prints a warning. One that may be absent gets a warning, which says whether the step then stops or gives an empty list. In a list of keys, a key that may be absent is normal: it gets no warning when another key is sure to be there.
 - A setting the lookup has no use for is refused: `input_map`, `config`, `service_method`, `operation`, `prompt`, `max_tool_calls`, `max_fan_out` and `input_schema`. `instructions` is refused too, unless the step asks a person (`trust: human_confirmed` or `human_reviewed`): there it tells the assistant how to put the question.
+- What later steps read from the lookup is checked. A name it doesn't have, such as `itms`, or `reserved` without `reserve`, makes `validate`, `register` and `watch` refuse the file, with the name you probably meant.
+- A saved field that no step saves gets a warning, or is refused in an approval question that needs it: see [A misspelled saved field](#a-misspelled-saved-field).
+- Looking back further than the memory is kept gets a note: with `within_days: 90` and `keep_days: 30`, nothing older than 30 days is ever found.
 
 To test a workflow that looks something up, give the test what earlier runs saved: see [Test a returning customer](../../guides/test-a-workflow.md#test-a-returning-customer).
+
+### A misspelled saved field
+
+A step saves Maria's `discount`, and the prompt that drafts her next reply reads `discnt`. The AI would never see her offer. `realm workflow validate` names the mistake:
+
+```text
+⚠ Step 'draft_reply': prompt reads 'discnt' of 'offers', and no step saves that. Saved here: 'discount', 'ticket_id'. Did you mean 'discount'? When an entry has no 'discnt', the model is sent the placeholder as written. (line 26)
+```
+
+The warning, `MEMORY_FIELD_NOT_SAVED`, comes wherever a path reads the field: a prompt, a loop in it, an approval question, `display`, `when`, `input_map`, and the paths of `remember` and `recall`. It comes also when a `| default` follows. It doesn't refuse the file, because an entry saved by an older version of the workflow may still have the field. Two things are refused: a misspelled `newest_per`, and an approval question that needs the field and has no `| default`, since the question would not open.
+
+Realm can say this only when it knows what is saved. It knows when each step that saves the memory either has a `value` map, or is an agent step that saves its whole answer and whose schema takes no other fields (`additionalProperties: false`). When one of them saves a handler's or a service's whole output, or an answer that may hold more, `validate` lists the field as not checked. A field that one of several steps saves counts as saved.
+
+An entry saved before you added a field doesn't have it, and Realm doesn't warn about that. In an approval question, give such a field a `| default`, or the question doesn't open for that customer.
+
+Only the field's own name is checked. What is inside it (`value.order.id`) is listed as not checked, and a field read in a handler's code is not looked at. Added after version 0.50.0.
 
 ### Take the key from a field the customer can't write
 
@@ -678,7 +697,7 @@ steps:
 
 ```text
 Valid: every-step-field v1 (7 steps)
-Not checked: 2 template reference(s) on data the workflow declares no shape for, or a context entry only a file adds: summarise.prompt: context.resources.read_note.content, summarise.prompt: context.resources.earlier.items
+Not checked: 1 template reference(s) on data the workflow declares no shape for, or a context entry only a file adds: summarise.prompt: context.resources.read_note.content
 Extensions: ./registry.mjs (adapters: 0, handlers: 2, processors: 0)
 ℹ Step 'summarise': structured_output caveat — this step declares tools — strict applies to tool-call arguments here, not to the step output; tool schemas are third-party and are assessed per tool at runtime (a tool whose schema is not strict-compatible simply rides unconstrained), and this step output stays post-hoc validated by realm
 cache: summarise — uses tools: each tool's definition comes from its MCP server at run time, so the request cannot be measured before a run: not judged

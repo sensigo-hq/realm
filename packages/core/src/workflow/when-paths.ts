@@ -24,7 +24,7 @@ import {
   type WarningCode,
 } from './diagnostics.js';
 import type { LeafFindings } from './input-map-paths.js';
-import { absentWhy } from './path-reasons.js';
+import { absentWhy, noOtherFields, notSavedWords } from './path-reasons.js';
 import {
   WHEN_SURFACE,
   resolveReference,
@@ -80,7 +80,8 @@ export function judgeWhenLeaf(
 
   const judgement = resolveReference(path, WHEN_SURFACE, step, index);
   const findings: LeafFindings = {};
-  let warning: { code: WarningCode; text: string; didYouMean?: string } | undefined;
+  // `said`: the text has its did-you-mean already.
+  let warning: { code: WarningCode; text: string; didYouMean?: string; said?: true } | undefined;
 
   if (judgement.verdict === 'never') {
     const reason = neverReason(judgement.cause, noGate);
@@ -110,6 +111,12 @@ export function judgeWhenLeaf(
           (op === '==' ? NEVER_TRUE : NOT_A_CHOICE_TEST),
         ...(didYouMean !== undefined ? { didYouMean } : {}),
       };
+    } else if (judgement.verdict === 'may_be_absent' && judgement.cause.rule === 'not_saved') {
+      const then =
+        op === '==' && presence
+          ? "the condition is true, so it doesn't skip the step"
+          : 'the condition is false, and the step is skipped';
+      warning = { ...notSavedWords(opening(step, leaf), judgement.cause, then), said: true };
     } else if (judgement.verdict === 'may_be_absent') {
       const why = absentReason(judgement.cause, noGate, presence, settlement);
       if (why !== undefined)
@@ -150,7 +157,9 @@ export function judgeWhenLeaf(
     severity: resolveSeverity(warning.code),
     message:
       warning.text +
-      (didYouMean !== undefined ? ` Did you mean '${capText(didYouMean)}'?` : '') +
+      (didYouMean !== undefined && warning.said !== true
+        ? ` Did you mean '${capText(didYouMean)}'?`
+        : '') +
       at,
     scope: 'step',
     step,
@@ -185,13 +194,13 @@ function neverReason(
         ? {
             text:
               `only a gate's answer carries 'choice', step '${capText(cause.step)}' opens no gate, ` +
-              `and its schema allows no other fields`,
+              noOtherFields(cause),
             ...dym,
           }
         : {
             text:
-              `step '${capText(cause.step)}' has no field '${capText(cause.field)}' there, and its ` +
-              `schema allows no other fields`,
+              `step '${capText(cause.step)}' has no field '${capText(cause.field)}' there, ` +
+              noOtherFields(cause),
             ...dym,
           };
     case 'no_settlement_field':
@@ -247,6 +256,9 @@ function absentReason(
     case 'default_only':
     case 'list_position':
       return absentWhy(cause);
+    // Worded on its own.
+    case 'not_saved':
+      return undefined;
   }
 }
 

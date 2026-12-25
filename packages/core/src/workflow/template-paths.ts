@@ -28,7 +28,7 @@ import { isGateTrust } from '../types/workflow-definition.js';
 import { capText } from '../utils/redaction.js';
 import { resolveSeverity, type LoaderWarning, type WarningCode } from './diagnostics.js';
 import type { LeafFindings } from './input-map-paths.js';
-import { absentWhy } from './path-reasons.js';
+import { absentWhy, noOtherFields, notSavedWords } from './path-reasons.js';
 import {
   DISPLAY_SURFACE,
   GATE_MESSAGE_SURFACE,
@@ -265,7 +265,23 @@ export function judgeTemplateLeaf(
       return;
     }
     // Only a placeholder and a loop's list ask for a value; an `if` around either asked first.
-    if (filled || leaf.guarded === true || (use !== undefined && use.of !== 'list')) return;
+    const asks = !filled && leaf.guarded !== true && (use === undefined || use.of === 'list');
+    if (cause.rule === 'not_saved') {
+      const words = notSavedWords(
+        `Step '${capText(leaf.step)}': ${leaf.field}`,
+        cause,
+        leaf.guarded === true && !filled
+          ? "the part inside its '{% if %}' is left out"
+          : use?.of === 'filter'
+            ? `'${use.name}' finds nothing there`
+            : consequence.replace(' always', '').replace(' on every run', ''),
+      );
+      // The one refusal: a question that needs a value nothing saves would not open.
+      const refused = asks && leaf.field === 'gate.message';
+      finding = { ...words, ...(refused ? { code: 'TEMPLATE_PATH_NO_DEFAULT' } : {}), said: true };
+      return;
+    }
+    if (!asks) return;
     const words = absentWords(cause);
     let fix = leaf.filters[0]?.name === 'default' ? NOT_FILLED : words.fix;
     if (use !== undefined && fix !== undefined) {
@@ -290,8 +306,8 @@ export function judgeTemplateLeaf(
     finding = {
       code: 'TEMPLATE_BLOCK_INVALID',
       text:
-        `${opening(leaf)}, but the schema says it is ` +
-        `${listed.cause.types.map(typeName).join(' or ')}, so it can never be a list, and a loop ` +
+        `${opening(leaf)}, but ${listed.cause.lookup === true ? 'in a lookup' : 'the schema says'} ` +
+        `it is ${listed.cause.types.map(typeName).join(' or ')}, so it can never be a list, and a loop ` +
         `needs a list: the loop would run once, with the whole value as its item.`,
     };
   } else if (judgement.verdict === 'never') {
@@ -334,6 +350,8 @@ interface Finding {
   code: WarningCode;
   text: string;
   didYouMean?: string;
+  /** The text has its did-you-mean already. */
+  said?: true;
 }
 
 /** A finding as the loader's warning, placed at the field's key line, else the step's. */
@@ -360,7 +378,9 @@ function mint(
     severity: resolveSeverity(finding.code),
     message:
       finding.text +
-      (finding.didYouMean !== undefined ? ` Did you mean '${capText(finding.didYouMean)}'?` : '') +
+      (finding.didYouMean !== undefined && finding.said !== true
+        ? ` Did you mean '${capText(finding.didYouMean)}'?`
+        : '') +
       at,
     scope: 'step',
     step: leaf.step,
@@ -413,8 +433,8 @@ function neverReason(cause: NeverCause, field: TemplateField): Reason {
     case 'no_field':
       return {
         text:
-          `step '${capText(cause.step)}' has no field '${capText(cause.field)}' there, and its ` +
-          `schema allows no other fields`,
+          `step '${capText(cause.step)}' has no field '${capText(cause.field)}' there, ` +
+          noOtherFields(cause),
         ...dym,
       };
     case 'no_settlement_field':
@@ -450,7 +470,7 @@ function neverReason(cause: NeverCause, field: TemplateField): Reason {
 }
 
 /** Item 3's `<why>`, its fix where it has one, and its did-you-mean. */
-function absentWords(cause: Exclude<AbsentCause, { rule: 'runs_after' }>): {
+function absentWords(cause: Exclude<AbsentCause, { rule: 'runs_after' | 'not_saved' }>): {
   why: string;
   fix?: string;
   didYouMean?: string;
@@ -459,7 +479,10 @@ function absentWords(cause: Exclude<AbsentCause, { rule: 'runs_after' }>): {
     case 'optional':
       return {
         why: absentWhy(cause),
-        fix: `${DEFAULT_FIX}, or make '${capText(cause.field)}' required.`,
+        fix:
+          cause.has !== undefined
+            ? `${DEFAULT_FIX}.`
+            : `${DEFAULT_FIX}, or make '${capText(cause.field)}' required.`,
       };
     case 'trigger_rule':
       return { why: absentWhy(cause), fix: `${DEFAULT_FIX}, or change the trigger_rule.` };
