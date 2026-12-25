@@ -1,7 +1,7 @@
 // step-key-registry.ts — issue #417 PR-2 (the map) + #517 (the drive-flip: MINTS the
 // kind-prohibitions FROM these cells).
 //
-// Every member of KNOWN_STEP_KEYS crossed with every ExecutionMode (38 × 4 = 152 cells) is
+// Every member of KNOWN_STEP_KEYS crossed with every ExecutionMode (39 × 4 = 156 cells) is
 // classified here with evidence: where the engine actually reads it, where the loader refuses it
 // — since #517, the loader's per-step walk looks every declared key up here and MINTS exactly one
 // refusal per key × kind, with the message text carried as per-cell data; companion/value rules
