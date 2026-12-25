@@ -1045,8 +1045,12 @@ export const runCommand = new Command('run')
           exitProcess(1);
         }
         process.kill(0, 'SIGINT');
-        // Reached only if the signal did not end this process.
-        setTimeout(() => exitProcess(130), 1000);
+        // Reached only if something here listens for the signal, so that it did not end this process:
+        // without its listeners, the same signal does.
+        setTimeout(() => {
+          process.removeAllListeners('SIGINT');
+          process.kill(process.pid, 'SIGINT');
+        }, 1000);
       };
       const onKey = (_text: string | undefined, key?: { ctrl?: boolean; name?: string }): void => {
         if (stopping || key?.ctrl !== true) return;
