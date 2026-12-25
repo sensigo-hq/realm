@@ -264,12 +264,15 @@ export function judgeTemplateLeaf(
       });
       return;
     }
-    // Only a placeholder and a loop's list ask for a value; a test around a placeholder asked first.
+    // Only a placeholder and a loop's list ask for a value; an `if` around either asked first.
     if (filled || leaf.guarded === true || (use !== undefined && use.of !== 'list')) return;
     const words = absentWords(cause);
     let fix = leaf.filters[0]?.name === 'default' ? NOT_FILLED : words.fix;
     if (use !== undefined && fix !== undefined) {
-      fix = fix.replace(DEFAULT_FIX, "Add an '{% else %}' part to the loop");
+      fix = fix.replace(
+        DEFAULT_FIX,
+        `Add an '{% else %}' part to the loop, or put it inside '{% if ${capText(leaf.path)} %}'`,
+      );
     }
     finding = {
       code: leaf.field === 'gate.message' ? 'TEMPLATE_PATH_NO_DEFAULT' : 'TEMPLATE_PATH_UNCERTAIN',

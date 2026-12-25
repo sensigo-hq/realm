@@ -23,6 +23,7 @@ const REVIEW = {
   required: ['title', 'findings'],
   properties: {
     title: text('string'),
+    notes: { type: 'array', items: text('string') },
     findings: {
       type: 'array',
       items: {
@@ -35,6 +36,7 @@ const REVIEW = {
           severity: text('string'),
           score: text('number'),
           note: text('string'),
+          tags: { type: 'array', items: text('string') },
         },
       },
     },
@@ -136,7 +138,7 @@ describe('realm workflow validate — loops and conditions in a text', () => {
     });
   });
 
-  it("check 7: the right loop of check 2 gets no finding, in a prompt and in a question, an item's optional field under its own if included", () => {
+  it("check 7: the right loop of check 2 gets no finding, in a prompt and in a question, an item's optional field and an optional list under their own if included", () => {
     const loops = [
       `{% for f in ${LIST} %}`,
       "{% if f.severity == 'high' %}",
@@ -149,10 +151,17 @@ describe('realm workflow validate — loops and conditions in a text', () => {
       '- {{ f.location }}: {{ f.issue }} {{ loop.index }}',
       '{% if f.note %}({{ f.note }}){% endif %}',
       "{% if f.note != null and f.severity == 'high' %}{{ f.note }}{% endif %}",
+      '{% if f.tags %}{% for t in f.tags %}{{ t }}{% endfor %}{% endif %}',
       '{% endfor %}',
+      '{% if context.resources.review.notes %}',
+      'Notes:',
+      '{% for n in context.resources.review.notes %}',
+      '- {{ n }}',
+      '{% endfor %}',
+      '{% endif %}',
     ].join('\n');
     // (1) red when an item is judged as a place in its list that may be missing, `loop.index` as a
-    // path, or a field its own `if` tests as missing; (2) prints the findings.
+    // path, or a field or a loop's list its own `if` tests as missing; (2) prints the findings.
     expect({
       prompt: validate({ prompt: loops }),
       question: validate({ message: loops }),
@@ -175,6 +184,19 @@ describe('realm workflow validate — loops and conditions in a text', () => {
       or: named(under('{% if f.note or f.issue %}'), "'note' is optional"),
       isNull: named(under('{% if f.note == null %}'), "'note' is optional"),
       otherBranch: named(under('{% if f.note %}{% else %}'), "'note' is optional"),
-    }).toEqual({ not: refused, or: refused, isNull: refused, otherBranch: refused });
+      list: named(
+        validate({
+          message: `{% for f in ${LIST} %}{% if not f.tags %}{% for t in f.tags %}{{ t }}{% endfor %}{% endif %}{% endfor %}`,
+        }),
+        "'tags' is optional",
+        "put it inside '{% if f.tags %}'",
+      ),
+    }).toEqual({
+      not: refused,
+      or: refused,
+      isNull: refused,
+      otherBranch: refused,
+      list: { status: 1, findings: 1, names: [true, true] },
+    });
   });
 });

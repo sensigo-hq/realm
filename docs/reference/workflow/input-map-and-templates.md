@@ -279,7 +279,7 @@ Nothing to fix.
 - A text, a number or a map where a list is expected counts as one item.
 - A line that holds only a `{% … %}` tag is left out.
 
-**Empty and missing differ.** An empty list, or `null`, prints the `{% else %}` part, or nothing. A missing list prints the `{% else %}` part too; without one, an approval question does not open, a prompt and instructions keep the loop as written, and `display` shows nothing.
+**Empty and missing differ.** An empty list, or `null`, prints the `{% else %}` part, or nothing. A missing list prints the `{% else %}` part too; without one, and with no `{% if %}` around that tests the list, an approval question does not open, a prompt and instructions keep the loop as written, and `display` shows nothing.
 
 ### Conditions
 
@@ -309,7 +309,7 @@ A loop makes at most 1,000 items, one text 10,000 items, and loops write at most
 
 ### What `validate` checks
 
-`realm workflow validate`, `register` and `watch` judge loops and conditions by the rules of the other template expressions. A path in a loop's tag, in a condition, or in the field of `where` or `sort`, and an item's field such as `f.isue`, is refused when it can never be found. A loop's list and an item's field that may be missing are refused in an approval question and warned about elsewhere; an `{% else %}` on the loop stands for a missing list, and an `{% if %}` that tests a field, alone or compared with anything but `== null`, joined by `and` if at all, covers that field inside it. Also refused: a loop over a value whose schema can never be a list; a tag that is not closed or is one too many; a tag or a condition Realm cannot read; and, in `display`, a word without quotes that the step's schema declares no field for. A tag that is not Realm's in a prompt or instructions gets a warning, one for each field. With a `review` schema that allows no other fields in a finding, a misspelled `{{ f.isue }}` in the prompt above is refused:
+`realm workflow validate`, `register` and `watch` judge loops and conditions by the rules of the other template expressions. A path in a loop's tag, in a condition, or in the field of `where` or `sort`, and an item's field such as `f.isue`, is refused when it can never be found. A loop's list and an item's field that may be missing are refused in an approval question and warned about elsewhere; an `{% else %}` on the loop stands for a missing list, and an `{% if %}` that tests a field, alone or compared with anything but `== null`, joined by `and` if at all, covers that field inside it, printed or looped over. Also refused: a loop over a value whose schema can never be a list; a tag that is not closed or is one too many; a tag or a condition Realm cannot read; and, in `display`, a word without quotes that the step's schema declares no field for. A tag that is not Realm's in a prompt or instructions gets a warning, one for each field. With a `review` schema that allows no other fields in a finding, a misspelled `{{ f.isue }}` in the prompt above is refused:
 
 ```text
 ⚠ Step 'report': prompt reads 'f.isue' in '{{ f.isue }}', which can never be found: step 'review' has no field 'isue' there, and its schema allows no other fields, so the model is sent the placeholder as written. Did you mean 'issue'? (line 29)

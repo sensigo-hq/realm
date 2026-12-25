@@ -150,6 +150,10 @@ function counterFault(walk: Walk, tag: Pick<Tag, 'written'>, path: string, left:
   );
 }
 
+/** A value an `{% if %}` around has tested is there: nothing asks it to be, placeholder or list. */
+const guardedBy = (place: Place, read: string): { guarded?: true } =>
+  place.tested.has(read) ? { guarded: true } : {};
+
 function placeholders(walk: Walk, text: string, place: Place): void {
   const bind = bindIn(place.scopes);
   for (const match of text.matchAll(TEMPLATE_PLACEHOLDER)) {
@@ -179,7 +183,7 @@ function placeholders(walk: Walk, text: string, place: Place): void {
       path,
       filters,
       ...(bound !== undefined ? { read: bound.read } : {}),
-      ...(place.tested.has(bound?.read ?? path) ? { guarded: true } : {}),
+      ...guardedBy(place, bound?.read ?? path),
     });
   }
 }
@@ -250,9 +254,10 @@ function listTags(walk: Walk, block: Block, place: Place): Scope | undefined {
   const bound = bindIn(place.scopes)(block.source);
   if (bound?.counter !== undefined) return undefined;
   const read = bound?.read ?? block.source;
-  walk.leaves.push(
-    tagLeaf(walk, open, block.source, { of: 'list', orElse: block.parts.length > 1 }, read),
-  );
+  walk.leaves.push({
+    ...tagLeaf(walk, open, block.source, { of: 'list', orElse: block.parts.length > 1 }, read),
+    ...guardedBy(place, read),
+  });
   const item = `${read}.${LIST_ITEM}`;
   for (const { name, args } of block.filters) {
     const field = args[0];
