@@ -43,6 +43,7 @@ import type { WhenLeaf } from './when-paths.js';
 import { checkProvidedNames, type DeclaredNames } from './name-check.js';
 import { checkTemplates } from './template-check.js';
 import { checkStepFieldTypes, checkWorkflowFieldTypes } from './field-types.js';
+import { checkWorkflowId } from './workflow-id.js';
 import { templateLeaves } from './template-paths.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import { normalizeTriggerFilter, validateTriggerStructure } from './trigger-schema.js';
@@ -1451,6 +1452,8 @@ function parseWorkflowString(
     // #651 (651-L): the top-level values and tool-server entries whose type is not the documented
     // one, minted here, before any structural refusal below, so they ride its `err.warnings`.
     warnings.push(...checkWorkflowFieldTypes(doc, sourceMap));
+    // The character Realm keeps in an `id`, beside it for the same reason.
+    warnings.push(...checkWorkflowId(doc['id'], sourceMap));
 
     // Project extensions: hard error for string-based loading (fires before any other
     // processing); shape validation (string | string[], relative-only) for file-based loading.

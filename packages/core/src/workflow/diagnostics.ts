@@ -96,7 +96,10 @@ export type WarningCode =
   // #651, unit 651-L: a value whose type is not the one its reference page gives it, or a tool
   // server without `command` or with a `transport` other than `stdio` (`field-types.ts`). A warning
   // in this release; refused by validate, register and watch from 0.52.0.
-  | 'FIELD_TYPE_MISMATCH';
+  | 'FIELD_TYPE_MISMATCH'
+  // An `id` that contains `/`, the character Realm keeps for a project's name in front of a
+  // workflow's (`workflow-id.ts`). A warning; a later release refuses it.
+  | 'ID_RESERVED_CHARACTER';
 
 /**
  * A single structured diagnostic. `message` is the full human-readable text, minted once at the
@@ -218,6 +221,8 @@ export const DEFAULT_POLICY: Record<WarningCode, 'warn' | 'error'> = {
   // #651, unit 651-L — a warning in this release; `--strict` fails on it as on any warning. The
   // 0.52.0 release makes it 'error'.
   FIELD_TYPE_MISMATCH: 'warn',
+  // A warning until ids carry a project's name; `--strict` fails on it as on any warning.
+  ID_RESERVED_CHARACTER: 'warn',
 };
 
 /**

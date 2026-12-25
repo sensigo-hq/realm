@@ -63,6 +63,7 @@ import {
 import { IN_FLIGHT_WATCH_MS } from '../agent/run-agent.js';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { rememberedNothingLines } from '../lib/remembered-lines.js';
+import { fileRunSharesMemoryLine } from '../lib/two-projects.js';
 import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import type {
@@ -854,6 +855,8 @@ export const runCommand = new Command('run')
       for (const req of unmetCapabilities(definition, registry)) {
         console.warn(`⚠ ${capabilityWarning(req)}`);
       }
+      const shared = await fileRunSharesMemoryLine((await home()).workflowStore, definition);
+      if (shared !== undefined) console.warn(shared);
 
       // 4. Set up readline
       //

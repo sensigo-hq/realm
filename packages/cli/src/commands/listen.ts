@@ -135,6 +135,7 @@ import { RUN_PHASE_WORDS, cliDisclosureProvider, writerCtx } from '../output/wri
 import { DEPRECATIONS_SAID_ENV, addDeclaredValues } from '../output/writer.js';
 import { saidIds } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
+import { registerNamingTakeover } from '../lib/two-projects.js';
 import type { CallbackLists } from '../lib/callback/allow-list.js';
 import { declareMasterKey } from '../lib/callback/declare-master-key.js';
 import {
@@ -1373,7 +1374,8 @@ export async function prepareListenWorkflows(
   // listen's own logger (its children are silenced with --no-release-line-advisory).
   const onReleaseLineWarning = onceReleaseLineSink((w) => deps.logger.warn(renderLoaderWarning(w)));
   for (const entry of routes.values()) {
-    await deps.workflowStore.register(entry.definition);
+    const takeover = await registerNamingTakeover(deps.workflowStore, entry.definition);
+    if (takeover !== undefined) deps.logger.warn(takeover);
     const { manifest, registry, notifiers } = await loadExtensions(entry.definition, {
       onReleaseLineWarning,
     });

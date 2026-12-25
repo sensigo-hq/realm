@@ -169,6 +169,7 @@ import {
   resumeLine,
 } from '../lib/holder-render.js';
 import { rememberedNothingLines } from '../lib/remembered-lines.js';
+import { fileRunSharesMemoryLine, registerNamingTakeover } from '../lib/two-projects.js';
 import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 
 export type AgentRunResult = 'completed' | 'failed';
@@ -758,7 +759,8 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
   // Register only when explicitly requested (--register flag).
   // By default realm agent does not write to ~/.realm/workflows/ as a side effect.
   if (options.register === true) {
-    await deps.workflowStore.register(definition);
+    const takeover = await registerNamingTakeover(deps.workflowStore, definition);
+    if (takeover !== undefined) console.warn(takeover);
   }
 
   let runId: string;
@@ -826,6 +828,11 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
     // Gap 3, unit 1b-ii: the created record is this drive's first read.
     rememberedNothing(initialRecord);
     replacedBuiltIn(initialRecord);
+    // Said once the run exists, so it never comes before a refusal the start gives.
+    if (options.register !== true) {
+      const shared = await fileRunSharesMemoryLine(deps.workflowStore, definition);
+      if (shared !== undefined) console.warn(shared);
+    }
   }
 
   // ═══ issue #401, CHOKEPOINT (3) — the last-resort catch opens HERE ═══
