@@ -36,6 +36,8 @@ import {
   respondWayOfGate,
   CUT_SENTENCE,
   VIEW_BUDGET,
+  composeQuestionView,
+  discloseGate,
   type PersonNotice,
   type RunRecord,
   type Snapshot,
@@ -1468,31 +1470,28 @@ describe('#729 PR-4 — the asked person in Slack: the opening post', () => {
     });
   });
 
-  it('the derivation (the channel table lives here): the worst escape MEASURED over every character the table escapes; floor(3000 / worst) carries VIEW_BUDGET', () => {
-    // The channels Realm ships and their view limits, in Slack's unit (characters; every escape is
-    // in the Basic Multilingual Plane, so a JS string's length — UTF-16 code units — equals its
-    // character count here, measured below by code points).
-    const CHANNELS = [
-      { channel: 'Slack section text (mrkdwn)', limit: SLACK_SECTION_TEXT_LIMIT },
-      { channel: 'terminal', limit: undefined },
-      { channel: 'MCP form', limit: undefined },
-    ];
-    const chars = (text: string) => [...text].length;
-    const ratios = Object.keys(SLACK_ESCAPES).map(
-      (input) => chars(slackEscape(input)) / chars(input),
-    );
-    const worst = Math.max(...ratios);
-    const smallest = Math.min(...CHANNELS.flatMap((c) => (c.limit !== undefined ? [c.limit] : [])));
-    // (a) red when an escape grows past the budget's room (`&` → a 7-character entity: floor 428);
-    //     (b) prints the measured worst case, the floor and the budget.
-    expect({ worst, floor: Math.floor(smallest / worst), budget: VIEW_BUDGET }).toEqual({
-      worst: 5,
-      floor: 600,
-      budget: 600,
+  it('the measure: a text whose Slack escapes pass the room by one is cut, for every sequence the table writes longer', () => {
+    // Core does no Slack work: it holds only the lengths it counts with. For each entry, a preview
+    // that Slack would write one past the room. (a) red when an escape grows past what core counts
+    // (`&` to a 7-character entity, or a new entry), so a view passes its room once escaped; (b)
+    // prints each entry shown uncut.
+    const { set } = buildDisclosureSet({
+      env: {},
+      declared: {},
+      declaredState: 'resolved',
+      audience: 'private',
     });
+    const uncut = Object.keys(SLACK_ESCAPES).filter((input) => {
+      const s = input + 'a'.repeat(VIEW_BUDGET + 1 - slackEscape(input).length);
+      // No message: the preview alone is held to the room.
+      const { resolved_message: _m, ...noMessage } = pr4Gate({ preview: { s } });
+      const gate = discloseGate(noMessage, set, 'private');
+      return composeQuestionView(gate, '{{ s }}').cut === undefined;
+    });
+    expect(uncut).toEqual([]);
   });
 
-  it('(h) on the view block: a 3,000-character `<` substitution and a 50k parameter post within 3,000 after escaping, the view after its one transform; a `<` preview is a shape (control)', async () => {
+  it('(h) on the view blocks: a 3,000-character `<` substitution and a 50k parameter post within 3,000 a block after escaping, the view after its one transform; a `<` preview is a shape (control)', async () => {
     const set = buildDisclosureSet({
       env: {},
       declared: { X: PR4_DECLARED },
@@ -1538,6 +1537,8 @@ describe('#729 PR-4 — the asked person in Slack: the opening post', () => {
       const gate = await minted(x);
       const view = slackView(gate);
       const blocks = blockOf(gate);
+      // The view's blocks: all but the header, the route and the cut line's way.
+      const views = blocks.slice(1, -2);
       // Escaped independently of the renderer's table (the fixture holds no backtick or bidi).
       const esc = (t: string) =>
         t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1545,19 +1546,20 @@ describe('#729 PR-4 — the asked person in Slack: the opening post', () => {
         .filter((part) => part !== '')
         .join('\n\n');
       results.push({
-        within: blocks[1]!.length <= SLACK_SECTION_TEXT_LIMIT,
-        same: blocks[1] === expected,
+        within: views.every((b) => b.length <= SLACK_SECTION_TEXT_LIMIT),
+        same: views.join('') === expected,
         // the fixture renders the listener-attended bot post (`listens: true`, correction A1):
         // its route still opens with the thread sentence.
-        separate: blocks[0] === '*Gate:* `review`' && blocks[2]!.startsWith('Reply in this thread'),
+        separate:
+          blocks[0] === '*Gate:* `review`' && blocks.at(-2)!.startsWith('Reply in this thread'),
       });
     }
     const { resolved_message: _m, ...previewGate } = pr4Gate({
       preview: { blob: '<'.repeat(3000) },
     });
     const control = blockOf(previewGate)[1]!;
-    // (a) red when the renderer skips the mint's fit (past 3,000), leaves `<` unescaped (the
-    //     bytes differ), or folds the header into the view block; (b) prints booleans and the
+    // (a) red when a block passes 3,000, the renderer leaves `<` unescaped or loses text between
+    //     blocks (the bytes differ), or folds the header into the view; (b) prints booleans and the
     //     control's text.
     expect({ results, control }).toEqual({
       results: [

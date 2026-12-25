@@ -448,18 +448,18 @@ describe(`${SLACK} — the post, the thread, the transport`, () => {
 });
 
 describe(`${GATES}, ${GUIDE} — the question is minted once, masked, and cut to the budget`, () => {
-  it('the message is stored as shown: a declared value masked first; past 600 characters, cut with a sentence that names what is shown', async () => {
+  it('the message is stored as shown: a declared value masked first; past 10,000 characters, cut with a sentence that names what is shown', async () => {
     claim(
       GATES,
-      "The message is rendered once, when the gate opens, and stored as it is shown. A value the project declares secret is replaced by `[REDACTED]` first. Then, when the message and the step's output together are longer than the view budget of 600 characters, they are cut. When the message alone is longer, its long values are cut first, sharing the room so that short values stay whole, unless a declared value appears anywhere in the message, or the room beside the message's own words is too small to show any of a value: then the message is cut only as a whole, so no part of that value is left and no value disappears without a trace. After that the step's output is cut, then the message itself. The message then ends with a sentence that says what is shown: `[Cut when this question opened: the first N of M characters are shown. Your answer is checked against what is shown here only, but approving lets the step's whole output go ahead.]`",
+      "The message is rendered once, when the gate opens, and stored as it is shown. A value the project declares secret is replaced by `[REDACTED]` first. Then, when the message and the step's output together are longer than the view budget of 10,000 characters, they are cut. The characters are counted as Slack writes them: `&` counts as five, `<` and `>` as four each, and three backticks in a row as five. The two numbers in the sentence below are characters of the text. When the message alone is longer, its long values are cut first, sharing the room so that short values stay whole, unless a declared value appears anywhere in the message, or the room beside the message's own words is too small to show any of a value: then the message is cut only as a whole, so no part of that value is left and no value disappears without a trace. After that the step's output is cut, then the message itself. The message then ends with a sentence that says what is shown: `[Cut when this question opened: the first N of M characters are shown. Your answer is checked against what is shown here only, but approving lets the step's whole output go ahead.]`",
     );
     claim(
       GUIDE,
-      "The message is rendered once, when the gate opens. Every surface shows it with the step's output below it when the budget leaves room for it, through the step's `display` when it has one. When the two together pass 600 characters, they are cut to fit, and a sentence at the end of the message says so; approving still lets the step's whole output go ahead.",
+      "The message is rendered once, when the gate opens. Every surface shows it with the step's output below it when the budget leaves room for it, through the step's `display` when it has one. When the two together pass 10,000 characters (a character Slack writes longer, such as `&`, counts for more), they are cut to fit, and a sentence at the end of the message says so; approving still lets the step's whole output go ahead.",
     );
     const set = setOf({ X: FAKE });
     const masked = await opened('Send {{ run.params.x }}?', FAKE, set);
-    const long = await opened('Send {{ run.params.x }} now', 'y'.repeat(2000), set);
+    const long = await opened('Send {{ run.params.x }} now', 'y'.repeat(20_000), set);
     const sentence =
       /\[Cut when this question opened: the first \d+ of \d+ characters are shown\. Your answer is checked against what is shown here only, but approving lets the step's whole output go ahead\.\]$/;
     // (a) red when the value is stored raw, the cut or its sentence is lost, or the budget changes;
@@ -472,7 +472,7 @@ describe(`${GATES}, ${GUIDE} — the question is minted once, masked, and cut to
       mintMarker: long.resolved_message!.includes('…[cut at mint: '),
     }).toEqual({
       masked: 'Send [REDACTED]?',
-      budget: 600,
+      budget: 10_000,
       cut: true,
       within: true,
       mintMarker: true,
@@ -486,10 +486,10 @@ describe(`${GATES}, ${GUIDE} — the question is minted once, masked, and cut to
     const stored = (
       await opened(
         `{{ run.params.x }}${FAKE.slice(-6)} and more {{ run.params.y }}`,
-        '.'.repeat(390) + FAKE.slice(0, -6),
+        '.'.repeat(9000) + FAKE.slice(0, -6),
         set,
         undefined,
-        { y: 'z'.repeat(300) },
+        { y: 'z'.repeat(3000) },
       )
     ).resolved_message!;
     // (a) red when the per-value cut runs anyway (the fixed tail of the value stands in clear); (b)
@@ -537,16 +537,16 @@ describe('docs/reference/core-library.md — the engine’s `disclosure` input',
   it('with a set, the question is stored masked and cut; without one, stored as rendered and never cut', async () => {
     claim(
       'docs/reference/core-library.md',
-      'The values your program hides, as a set from `buildDisclosureSet`. A gate this call opens stores its question masked with it, and cut to the view budget of 600 characters when the set knows every declared value; without it the question is stored as rendered and never cut. `advanceRun` and `executeEngineStep` take it too.',
+      'The values your program hides, as a set from `buildDisclosureSet`. A gate this call opens stores its question masked with it, and cut to the view budget of 10,000 characters when the set knows every declared value; without it the question is stored as rendered and never cut. `advanceRun` and `executeEngineStep` take it too.',
     );
     const withSet = await opened(
       'Key {{ run.params.x }} {{ run.params.x }}',
-      FAKE + 'z'.repeat(400),
+      FAKE + 'z'.repeat(8000),
       setOf({ X: FAKE }),
     );
     const without = await opened(
       'Key {{ run.params.x }} {{ run.params.x }}',
-      FAKE + 'z'.repeat(400),
+      FAKE + 'z'.repeat(8000),
       undefined,
     );
     // (a) red when the set is dropped (raw stored) or a cut runs without one; (b) prints booleans.
@@ -554,7 +554,7 @@ describe('docs/reference/core-library.md — the engine’s `disclosure` input',
       withSetMasked: !withSet.resolved_message!.includes(FAKE),
       withSetCut: endsWithCutSentence(withSet.resolved_message!),
       withoutWhole:
-        without.resolved_message === `Key ${FAKE}${'z'.repeat(400)} ${FAKE}${'z'.repeat(400)}`,
+        without.resolved_message === `Key ${FAKE}${'z'.repeat(8000)} ${FAKE}${'z'.repeat(8000)}`,
     }).toEqual({ withSetMasked: true, withSetCut: true, withoutWhole: true });
   });
 });
@@ -579,7 +579,7 @@ describe('CHANGELOG.md — this unit’s entries (#871’s form: the section tha
     // CP-1 PR 3: core's export lines live in `internal.ts`; `index.ts` re-exports it whole.
     const index = readFileSync(join(ROOT, 'packages/core/src/internal.ts'), 'utf8');
     const { resolved_message: _none, ...noMessage } = gate();
-    const long = await opened('{{ run.params.x }}', 'q'.repeat(1000), setOf({}));
+    const long = await opened('{{ run.params.x }}', 'q'.repeat(20_000), setOf({}));
     // (a) red when an entry's behaviour is gone: the cut, the export, the composer's (f), the
     //     durations, the transport's line; (b) prints booleans and texts.
     expect({
@@ -616,7 +616,7 @@ describe('CHANGELOG.md — this unit’s entries (#871’s form: the section tha
         }).blocks[2] as { text: { text: string } }
       ).text.text;
     // A message whose fixed words leave a value no room beside its marker is cut as a whole.
-    const long = await opened(`${'p'.repeat(380)}{{ run.params.x }}`, 'V'.repeat(5000), setOf({}));
+    const long = await opened(`${'p'.repeat(9780)}{{ run.params.x }}`, 'V'.repeat(5000), setOf({}));
     // (a) red when the listened post does not say "Reply in this thread" first, a post carries
     //     other than one command, or the long fixed text erases the value (fe15d31d: none of it
     //     shown, no trace); (b) prints booleans and counts. (`display` with a message: the
@@ -626,7 +626,7 @@ describe('CHANGELOG.md — this unit’s entries (#871’s form: the section tha
       commands: [route(true), route(false)].map(
         (r) => (r.match(/realm run respond/g) ?? []).length,
       ),
-      valueShown: long.resolved_message!.startsWith(`${'p'.repeat(380)}V`),
+      valueShown: long.resolved_message!.startsWith(`${'p'.repeat(9780)}V`),
       cut: endsWithCutSentence(long.resolved_message!),
     }).toEqual({ listenedFirst: true, commands: [1, 1], valueShown: true, cut: true });
   });

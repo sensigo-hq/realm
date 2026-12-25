@@ -357,10 +357,9 @@ describe('the filter-mask fix (B2) — the gate question masks at the source, th
     const LONG = `fm-long-declared-${'k'.repeat(103)}`; // 120 characters
     expect(LONG.length).toBe(120);
     // The rerender runs only when the question is over the budget AND each value keeps room beside
-    // its marker once the cut sentence has its place (about 170 characters): 200 characters of fixed
-    // text and a 450-character plain field reach it; 450 of fixed text leave a cap of 0 (the whole
-    // question is cut instead, and the rerender never runs).
-    const PLAIN = 'p'.repeat(450);
+    // its marker once the cut sentence has its place: 200 characters of fixed text and a
+    // 12,000-character plain field reach it.
+    const PLAIN = 'p'.repeat(12_000);
     const FIXED = 'F'.repeat(200);
     const set = compileDisclosure([{ value: LONG, source: 'declared:FM_LONG' }], {
       declared: 'resolved',
@@ -413,7 +412,7 @@ describe('the filter-mask fix (B2) — the gate question masks at the source, th
         cutSentence: endsWithCutSentence(stored),
       },
     }).toEqual({
-      lengths: [10, 10, 450],
+      lengths: [10, 10, 12_000],
       composed: { markers: 2, fragment: false, plainWhole: false, cutSentence: true },
       engine: { markers: 2, fragment: false, plainWhole: false, cutSentence: true },
     });
