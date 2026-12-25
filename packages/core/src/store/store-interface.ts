@@ -246,7 +246,8 @@ export interface RunStore {
   /**
    * The memory rows a store derives from the runs' `remembered` stamps (gap 3), or `null` / absent
    * when it keeps none. The SQLite store keeps one, and so does `InMemoryStore` unless it is built with
-   * `memory: null`; the store kit's memory laws check it, and nothing in the engine reads it yet.
+   * `memory: null`; the store kit's memory laws check it. A step with `recall` reads it, and fails
+   * (`ENGINE_MEMORY_UNAVAILABLE`) on a store that keeps none.
    * @beta
    */
   readonly memory?: MemoryStore | null;

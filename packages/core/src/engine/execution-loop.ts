@@ -161,6 +161,8 @@ import { formatDuration, formatLagWords } from '../utils/duration.js';
 import { loadWorkflowContext } from './workflow-context-loader.js';
 import { gateChoicesOf } from '../workflow/yaml-loader.js';
 import { withRememberedStamp } from './remember-stamp.js';
+import { recalledEntries, recallKeyOf } from './recall.js';
+import { isRecallStep } from '../workflow/recall-block.js';
 import {
   findEligibleSteps,
   findEligibleGuardSteps,
@@ -265,8 +267,8 @@ export interface ExecuteStepOptions {
   input: Record<string, unknown>;
   /**
    * issue #719: the host's dispatcher. Required when `command` names a step Realm calls it for (see
-   * `callsHostDispatcher`): an agent step, an `auto` step with no handler and no service, or a step
-   * whose `execution` is missing or unknown. Without it such a call rejects
+   * `callsHostDispatcher`): an agent step, an `auto` step with no handler, no service and no
+   * `recall`, or a step whose `execution` is missing or unknown. Without it such a call rejects
    * `VALIDATION_OPTION_INVALID` before anything is read or written.
    */
   dispatcher?: StepDispatcher;
@@ -3897,6 +3899,24 @@ async function executeStepBody(
               };
             }
             return { output: result.output, resolvedParams: result.resolvedParams };
+          } else if (isRecallStep(stepDef)) {
+            // Gap 3, unit 3b: Realm's own lookup. The entry's input is the key looked up; the
+            // attempt's start is its one clock reading.
+            const { recall } = stepDef;
+            const key = recallKeyOf(options.command, recall, pendingRun);
+            effectiveInput = key.parts;
+            inputTokenEstimate = Math.ceil(JSON.stringify(key.parts).length / 4);
+            return {
+              output: await recalledEntries(
+                options.command,
+                recall,
+                key,
+                pendingRun,
+                store.memory,
+                startedAt,
+              ),
+              resolvedParams: undefined,
+            };
           } else {
             // issue #719: this branch serves exactly the steps `callsHostDispatcher` is true for, and
             // admission's `required_parts` row guarantees the dispatcher for them.

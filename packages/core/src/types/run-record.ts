@@ -1109,7 +1109,7 @@ export type SupplierAbsentCause = (typeof SUPPLIER_ABSENT_CAUSES)[number];
 
 /**
  * Where a bare `auto` step's recorded output came from (`EvidenceSnapshot.output_source`).
- * A bare `auto` step has no handler and no service.
+ * A bare `auto` step has no handler, no service and no `recall`.
  *  - `driven_step`: what the caller that named the step returned through its dispatcher;
  *  - `dependency`: its single `depends_on` step's recorded output (the engine ran it);
  *  - `run_params`: the run's params (the step has no `depends_on`);
@@ -1425,7 +1425,8 @@ export interface EvidenceSnapshot {
    * success entry; a gated step's answer entry), what it remembered for later runs, or why it
    * remembered nothing. Written by the engine before the write, never by a store; never in
    * `evidence_hash`. Absent on every entry of a step without `remember:`, on every other entry, and
-   * on entries written before the field. Nothing reads it back yet.
+   * on entries written before the field. A later run's step with `recall` reads it
+   * back, from the store's memory rows.
    */
   remembered?: RememberedStamp;
 }

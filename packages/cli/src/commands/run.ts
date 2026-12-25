@@ -37,6 +37,7 @@ import {
   persistsField,
   startIdentityEntry,
   type EvidenceSnapshot,
+  isRecallStep,
 } from '@sensigo/realm';
 import { renderOutcome } from '@sensigo/realm-mcp';
 import {
@@ -1331,6 +1332,9 @@ export const runCommand = new Command('run')
                 '  Agent output JSON (Enter for {}): ',
                 stepGone.signal,
               );
+            } else if (isRecallStep(stepDef)) {
+              // Gap 3, unit 3b: Realm looks the memory up itself; an answer typed here would be ignored.
+              userOutput = {};
             } else {
               // auto step
               const hint =

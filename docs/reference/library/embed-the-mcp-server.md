@@ -817,6 +817,7 @@ const LOAD_ERROR_CODES: readonly [
     "STATE_WRITE_ONCE_REWRITTEN",
     "STATE_EVIDENCE_REWRITTEN",
     "STATE_RUN_IDENTITY",
+    "STATE_MEMORY_NOT_SHARED",
     "RUN_ABORTING",
     "VALIDATION_INPUT_SCHEMA",
     "VALIDATION_OUTPUT_SCHEMA",
@@ -839,6 +840,7 @@ const LOAD_ERROR_CODES: readonly [
     "STEP_HANDLER_ERROR",
     "ENGINE_INTERNAL",
     "ENGINE_STORE_FAILED",
+    "ENGINE_MEMORY_UNAVAILABLE",
     "ENGINE_ARTIFACT_DELETE_FAILED",
     "ENGINE_ADAPTER_FAILED",
     "ENGINE_ADAPTER_NOT_REGISTERED",
@@ -1136,6 +1138,7 @@ Names this job reaches whose entry is on another page.
 - [`RateLimitConfig`](write-a-handler.md#ratelimitconfig): How fast Realm calls a service: requests per second, the burst it allows, and how long it waits after a 429 (`ServiceDefinition.rate_limit`).
 - [`RateLimiter`](write-a-handler.md#ratelimiter): Controls the rate at which requests are sent to an external service.
 - [`RealmWorkflowRegistrar`](implement-a-store.md#realmworkflowregistrar): A registrar with every optional member, `listWithDiagnostics` and `getCapped`, as Realm's own JSON and SQLite registries are.
+- [`RecallConfig`](define-and-load-a-workflow.md#recallconfig): What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`).
 - [`ReclaimWay`](run-and-drive-a-run.md#reclaimway): Free a held step so it can run again: a person's act, never an agent's.
 - [`RegisterWay`](run-and-drive-a-run.md#registerway): Register the run's workflow again.
 - [`RegistryListing`](implement-a-store.md#registrylisting): What a registrar's diagnostic listing returns (`WorkflowRegistrar.listWithDiagnostics`).
