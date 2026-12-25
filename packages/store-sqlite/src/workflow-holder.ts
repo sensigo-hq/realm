@@ -1,8 +1,9 @@
 // workflow-holder.ts — a workflow id held by a named project. A later Realm (0.53.0) lets a project
 // name itself in realm.yaml, and stores that name on the registered copies of its workflows, as
-// `project: { name }` at the copy's top level. This version writes no such holder. It keeps one it
-// finds, and refuses the id to everyone but the folder the held copy came from, so a project still on
-// this version can't take over a named project's workflow, with its open runs and saved memory.
+// `project_holder: { name }` at the copy's top level. This version writes no such holder. It keeps one
+// it finds, and refuses the id to everyone but the folder the held copy came from, so a project still on
+// this version can't take over a named project's workflow, with its open runs and saved memory. The key
+// is not `project`: Realm 0.50.0 stored a block of that name typed in a workflow file.
 import { realpathSync } from 'node:fs';
 import { WorkflowError, type WorkflowDefinition } from '@sensigo/realm';
 
@@ -29,18 +30,18 @@ function fieldsOf(stored: unknown): Readonly<Record<string, unknown>> {
 
 /**
  * The rule, for the text of the id's current copy (`undefined` when nothing is registered): returns the
- * stored `project` when a named project holds the id and `definition` comes from the folder that copy
- * came from, `undefined` when nobody holds it, and otherwise throws `STATE_WORKFLOW_HELD`. A `project`
- * that is plain text, or has no text `name`, holds nothing.
+ * stored `project_holder` when a named project holds the id and `definition` comes from the folder that
+ * copy came from, `undefined` when nobody holds it, and otherwise throws `STATE_WORKFLOW_HELD`. A
+ * `project_holder` that is plain text, or has no text `name`, holds nothing.
  */
 export function holderKept(stored: unknown, definition: AtHand): object | undefined {
   const copy = fieldsOf(stored);
-  const project = copy['project'] as { readonly name?: unknown } | null | undefined;
-  const name = project?.name;
+  const holder = copy['project_holder'] as { readonly name?: unknown } | null | undefined;
+  const name = holder?.name;
   if (typeof name !== 'string') return undefined;
   const registered = realFolder(copy['source_dir']);
   if (registered !== undefined && registered === realFolder(definition.source_dir)) {
-    return project as object;
+    return holder as object;
   }
   // The project's folder, not the workflow's own subfolder of it: that is where its files belong.
   const folder = String(copy['trust_root'] ?? copy['source_dir']);
@@ -60,11 +61,13 @@ export function holderKept(stored: unknown, definition: AtHand): object | undefi
 
 /**
  * The text `register` stores: the definition, with the holder the current copy already has. A
- * `project` that comes with the definition is never stored: written by hand in a workflow file, it
- * would make the workflow look held.
+ * `project_holder` that comes with the definition is never stored: typed in a workflow file, it would
+ * make the workflow look held.
  */
 export function textToStore(definition: WorkflowDefinition, stored: unknown): string {
-  const project = holderKept(stored, definition);
-  const { project: _byHand, ...own } = definition as WorkflowDefinition & { project?: unknown };
-  return JSON.stringify(project === undefined ? own : { ...own, project });
+  const holder = holderKept(stored, definition);
+  const { project_holder: _typed, ...own } = definition as WorkflowDefinition & {
+    project_holder?: unknown;
+  };
+  return JSON.stringify(holder === undefined ? own : { ...own, project_holder: holder });
 }

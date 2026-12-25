@@ -104,7 +104,7 @@ export type ErrorCode =
   // what this version reads) — refused at read, since this version would ignore requirements it
   // cannot read. Its facts are typed (`NewerDefinitionFacts`); `details` is empty.
   | 'STATE_NEWER_FORMAT'
-  // the workflow's id is held by a project that a later Realm lets have a name (`project` on the
+  // the workflow's id is held by a project that a later Realm lets have a name (`project_holder` on the
   // registered copy), and the definition at hand comes from another folder. Nothing is registered.
   | 'STATE_WORKFLOW_HELD'
   | 'STATE_STEP_ALREADY_CLAIMED'

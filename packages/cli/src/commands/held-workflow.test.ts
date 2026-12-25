@@ -163,7 +163,7 @@ describe('a workflow id held by a named project', { timeout: 180_000 }, () => {
     const b = shop('shop-b');
     const file = join(b, 'workflow.yaml');
     realm('callback', 'key', a, '--host', 'n8n.example.com');
-    await plant(a, { ...c.more, project: HOLDER });
+    await plant(a, { ...c.more, project_holder: HOLDER });
     if (c.removed) rmSync(join(base, 'shop-a'), { recursive: true });
     const before = await stored();
     const agent = ['agent', '--workflow', b, '--params', '{}', '--model', 'm'];
@@ -220,7 +220,7 @@ describe('a workflow id held by a named project', { timeout: 180_000 }, () => {
   it("check 2: a listener that was already up stops making runs; shop-a's own goes on", async () => {
     const a = shop('shop-a');
     const other = await listener(shop('shop-b'));
-    await plant(a, { project: HOLDER });
+    await plant(a, { project_holder: HOLDER });
     const plain = await other.post();
     const withCallback = await other.post({ 'realm-callback-url': 'https://n8n.example.com/x' });
     const runsAfterB = await runCount(h.home.runStore);
@@ -252,49 +252,71 @@ describe('a workflow id held by a named project', { timeout: 180_000 }, () => {
   it('check 3: shop-a back on this version registers from its own folder and stays the holder', async () => {
     const a = shop('shop-a');
     const holder = { name: 'shop-a', since: { release: '0.53.0' } };
-    await plant(a, { project: holder });
-    writeFileSync(join(a, 'workflow.yaml'), yaml(2, 'project: { name: typed-by-hand }\n'));
+    await plant(a, { project_holder: holder });
+    writeFileSync(join(a, 'workflow.yaml'), yaml(2, 'project_holder: { name: typed-by-hand }\n'));
     // `listen` takes a file with an unknown key and warns; `register` refuses one.
     const up = await listener(a);
     up.stop();
     const kept = await copyOf();
     const other = realm('workflow', 'register', shop('shop-b'));
-    // (1) red when the holder is not kept, only its name is written back, or the file's own `project`
-    //     replaces it; (2) prints the copy's version and holder, and shop-b's exit code and words.
+    // (1) red when the holder is not kept, only its name is written back, or the file's own
+    //     `project_holder` replaces it; (2) prints the copy's version and holder, and shop-b's exit
+    //     code and words.
     expect({
       version: kept['version'],
-      project: kept['project'],
+      holder: kept['project_holder'],
       other: [other.code, other.all.includes(REFUSED())],
-      after: (await copyOf())['project'],
-    }).toEqual({ version: 2, project: holder, other: [1, true], after: holder });
+      after: (await copyOf())['project_holder'],
+    }).toEqual({ version: 2, holder, other: [1, true], after: holder });
   });
 
   it.each([
-    { what: 'a line of text', project: 'project: my-stuff\n', planted: false },
-    { what: 'a block with a name', project: 'project: { name: my-shop }\n', planted: false },
-    { what: 'a line of text an older Realm stored', project: 'my-stuff', planted: true },
-  ])('check 4: a hand-written `project` holds nothing: $what', async (c) => {
-    const a = shop('shop-a', 1, c.planted ? '' : c.project);
-    if (c.planted) await plant(a, { project: c.project });
+    {
+      what: 'a `project_holder` typed in the file',
+      typed: 'project_holder: { name: my-shop }\n',
+      planted: {},
+      kept: {},
+    },
+    {
+      what: 'a `project` block that Realm 0.50.0 stored',
+      typed: '',
+      planted: { project: { name: 'my-shop' } },
+      kept: { project: { name: 'my-shop' } },
+    },
+    {
+      what: 'a `project_holder` that is plain text',
+      typed: '',
+      planted: { project_holder: 'my-stuff' },
+      kept: { project_holder: 'my-stuff' },
+    },
+  ])('check 4: nobody holds the workflow: $what', async (c) => {
+    const a = shop('shop-a', 1, c.typed);
+    if (c.typed === '') await plant(a, c.planted);
+    // `listen` takes a file with an unknown key and warns; `register` refuses one.
     else (await listener(a)).stop();
     const first = await copyOf();
     const second = realm('workflow', 'register', shop('shop-b'));
     const last = await copyOf();
-    // (1) red when the `project` that comes with a definition is stored, or plain text counts as a
-    //     holder; (2) prints whose copy is stored after each registration, and what the second said.
+    const words = ({ project, project_holder }: Record<string, unknown>) => ({
+      ...(project === undefined ? {} : { project }),
+      ...(project_holder === undefined ? {} : { project_holder }),
+    });
+    // (1) red when the `project_holder` that comes with a definition is stored, when `project` is read
+    //     as the holder, or when plain text counts as one; (2) prints whose copy is stored after each
+    //     registration, and what the second said.
     expect(
       {
-        first: [first['source_dir'], first['project']],
+        first: [first['source_dir'], words(first)],
         code: second.code,
         warned: second.all.includes(`was registered from ${a}`),
-        last: [last['source_dir'], last['project']],
+        last: [last['source_dir'], words(last)],
       },
       second.all,
     ).toEqual({
-      first: [a, c.planted ? c.project : undefined],
+      first: [a, c.kept],
       code: 0,
       warned: true,
-      last: [join(base, 'shop-b', 'flows', 'support'), undefined],
+      last: [join(base, 'shop-b', 'flows', 'support'), {}],
     });
   });
 });
