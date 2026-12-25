@@ -17,6 +17,7 @@ import {
 import { withheldCauseOf } from '../utils/disclosure-walk.js';
 import { discloseGate, type ShownGate } from '../utils/disclosure-tables.js';
 import { TEMPLATE_PLACEHOLDER, applyFilter, placeholderParts } from './render-template.js';
+import { realmLoops, renderLoops, walkLoops, type Bind } from './template-blocks.js';
 
 /**
  * The view budget: what agent output feeds into a question's view — the question as shown, a blank
@@ -120,21 +121,34 @@ export function renderDisplay(template: string, vars: Record<string, unknown>): 
   // `\s*([^}]+?)\s*` let three quantifiers match the same spaces, and a `[^}]+` that admits `{`
   // rescans from every `{{` (CodeQL js/polynomial-redos). A display is author text, and an agent
   // can author a workflow.
-  return template.replace(TEMPLATE_PLACEHOLDER, (_, expr: string) => {
-    const { path, filters } = placeholderParts(expr);
-    const found = displayValueAt(path, vars);
-    if (filters.length === 0) {
-      return found === undefined ? '' : typeof found === 'string' ? found : JSON.stringify(found);
-    }
-    const chained = displayChain(found, filters);
-    if (!chained.ok) return found === undefined ? '' : `{{ ${expr.trim()} }}`;
-    const shown = chained.value;
-    return shown === undefined || shown === null
-      ? ''
-      : typeof shown === 'string'
-        ? shown
-        : JSON.stringify(shown);
-  });
+  const renderText = (part: string, bind?: Bind): string =>
+    part.replace(TEMPLATE_PLACEHOLDER, (_, expr: string) => {
+      const { path, filters } = placeholderParts(expr);
+      const bound = bind?.(path);
+      const found =
+        bound?.counter !== undefined
+          ? bound.counter.value
+          : displayValueAt(bound?.read ?? path, vars);
+      if (filters.length === 0) {
+        return found === undefined ? '' : typeof found === 'string' ? found : JSON.stringify(found);
+      }
+      const chained = displayChain(found, filters);
+      if (!chained.ok) return found === undefined ? '' : `{{ ${expr.trim()} }}`;
+      const shown = chained.value;
+      return shown === undefined || shown === null
+        ? ''
+        : typeof shown === 'string'
+          ? shown
+          : JSON.stringify(shown);
+    });
+  // Text loops: every loop in a `display` is Realm's, and its paths are the output's own fields.
+  const loops = realmLoops(template, true);
+  if (loops.length === 0) return renderText(template);
+  return renderLoops(template, loops, {
+    valueAt: (path) => displayValueAt(path, vars),
+    renderText: (part, bind) => ({ text: renderText(part, bind), events: [], missed: [] }),
+    keepNotRun: false,
+  }).text;
 }
 
 /**
@@ -142,9 +156,20 @@ export function renderDisplay(template: string, vars: Record<string, unknown>): 
  * found by `renderDisplay`'s own rule, so a filtered placeholder's path is its path.
  */
 export function displayPaths(template: string): string[][] {
-  return [...template.matchAll(TEMPLATE_PLACEHOLDER)].map((m) =>
-    placeholderParts(m[1]!).path.split('.'),
+  const paths: string[][] = [];
+  // Text loops: a loop's list is a field `display` reads; its items' paths are inside it.
+  walkLoops(
+    template,
+    realmLoops(template, true),
+    (part, bind) => {
+      for (const m of part.matchAll(TEMPLATE_PLACEHOLDER)) {
+        const { path } = placeholderParts(m[1]!);
+        if (bind(path) === undefined) paths.push(path.split('.'));
+      }
+    },
+    (source) => paths.push(source.split('.')),
   );
+  return paths;
 }
 
 /** A gate's question as one audience is shown it (PD-2). */
@@ -350,6 +375,8 @@ export interface MintSubstitutions {
   /** The fixed text's {@link viewLength}, stripped and masked — counted with renderTemplate's own placeholder
    *  rule, so a filtered `{{ x | f }}` is a substitution, not fixed text. */
   readonly fixed: number;
+  /** Text loops: the message runs a loop, so it is cut as a whole at its end, never value by value. */
+  readonly whole?: boolean;
 }
 
 /**
@@ -370,6 +397,7 @@ export function mintSubstitutions(
   return {
     lengths,
     fixed,
+    whole: realmLoops(template, true).length > 0,
     onSubstitution: (rendered) => {
       const masked = disclose(stripSpanMarks(rendered), set, 'declared').text;
       lengths.push(viewLength(masked));
@@ -474,6 +502,7 @@ export function mintQuestionView(input: {
       if (
         m1 === r1 &&
         subs !== undefined &&
+        subs.whole !== true &&
         input.rerender !== undefined &&
         subs.fixed + subs.lengths.reduce((sum, length) => sum + length, 0) > VIEW_BUDGET
       ) {
