@@ -59,8 +59,12 @@ const MISSPELT = '{ email: context.resources.rate.emial }';
 const never = (text: string): string =>
   "⚠ Step 'w': remember 'offers' key 'email' reads 'context.resources.rate.emial', but step 'rate' has no field 'emial' there, and its schema allows no other fields. " +
   `(line ${lineOf(text, 'key:')})`;
+/** Unit 3c: the key is read from an AI step, so the same line has this warning too. */
+const fromAgent = (text: string): string =>
+  "⚠ Step 'w': the key 'email' comes from the AI step 'rate'. A customer can write someone else's address in a message, and this entry would then be saved under that person. Take the key from a field the sender can't write, such as the mail's sender address. " +
+  `(line ${lineOf(text, 'key:')})`;
 const NEVER_REFUSAL =
-  "Invalid: 1 warning, 1 escalated to an error by policy: REMEMBER_PATH_UNRESOLVABLE 'key.email'";
+  "Invalid: 2 warnings, 1 escalated to an error by policy: REMEMBER_PATH_UNRESOLVABLE 'key.email'";
 
 describe('validate, register and run — gap 3 (1b-i): remember paths at the doors', () => {
   let h: TempHome & { readonly root: string };
@@ -118,7 +122,7 @@ describe('validate, register and run — gap 3 (1b-i): remember paths at the doo
     //     prints validate's output.
     expect({ code, warnings: lines(warnSpy), errors: lines(errSpy) }).toEqual({
       code: 1,
-      warnings: [never(text)],
+      warnings: [never(text), fromAgent(text)],
       errors: [NEVER_REFUSAL],
     });
   });

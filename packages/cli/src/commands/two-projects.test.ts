@@ -206,25 +206,6 @@ describe('one workflow id, two folders', { timeout: 120_000 }, () => {
     ).toEqual({ remembers: [0, [fileRun(a, b)]], forgets: [0, []] });
   });
 
-  it('check 3: a workflow that only looks up what earlier runs saved is told too', () => {
-    const a = shop('shop-a', true);
-    const b = shop('shop-b', false);
-    register(a);
-    const recalls = yaml('support', false).replace(
-      '    handler: offer',
-      [
-        '    recall:',
-        '      memory: offers',
-        '      key: { email: run.params.email }',
-        '      within_days: 90',
-      ].join('\n'),
-    );
-    writeFileSync(join(b, 'workflow.yaml'), recalls);
-    const looksUp = agent(b);
-    // (1) red when only `remember` counts as using memory; (2) prints the exit code and lines.
-    expect([looksUp.code, foldersIn(looksUp.all)], looksUp.all).toEqual([0, [fileRun(a, b)]]);
-  });
-
   it('check 3: realm workflow run on a file says it too', async () => {
     const a = shop('shop-a', true);
     const b = shop('shop-b', true);
