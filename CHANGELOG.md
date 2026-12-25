@@ -24,6 +24,8 @@ All notable changes to this project are documented here.
 
 **8. A value whose type is not the one its reference page gives it (`id: 5`, `idempotent: "yes"`), a tool server without `command` or with a `transport` other than `stdio`, now gets a warning that names the line and the release that will refuse it, 0.52.0.** Write the documented type — quote a number meant as text (`id: "5"`).
 
+**9. An `id` that contains `/` now gets a warning (`ID_RESERVED_CHARACTER`, new in the library's `WarningCode`), and a later release will refuse it.** Realm keeps `/` for a project's name in front of a workflow's. Use another character, such as `-`. Under the new id the workflow starts fresh: open runs and saved memory stay with the old one. A copy already registered keeps running.
+
 ### Added
 
 - **A memory store can be asked what earlier runs saved under a key.** `MemoryStore` gains `rowsForKey(request)` (`MemoryKeyRequest`): the rows of one workflow, memory and key hash inside a window and not past their time, leaving out one run, newest first. The SQLite store answers it, `InMemoryStore` now keeps memory (`new InMemoryStore({ memory: null })` for one that does not), and the store kit's `runStoreFidelityContract` gains the law `MEMORY_READ_BY_KEY`. No workflow reads memory yet.
@@ -81,6 +83,7 @@ All notable changes to this project are documented here.
 - `createRealmMcpServer`'s `limits` takes `watch: true` (beta): a caller that only watches runs. It may call only the reading tools, and every reply of theirs shows each run's shape (ids, status, times, each step's attempts, times and costs, each failure's kind and code) and none of its data: values as their type and size, a list or an object as one shape, the question withheld, no prompt fingerprints. The receipt says `values_cause: watch_key`.
 - The SQLite store keeps memory: a remembered entry gets one row when it is written, in the same transaction, and keeps it when its run is purged (an import skips an entry already past its keep time, or one forgotten). `realm db migrate --to 2` drops the memory tables with the callback tables and says what each loses.
 - The store kit's `runStoreFidelityContract` gains three laws for a store that keeps memory (`RunStore.memory`): `MEMORY_ROW_PER_STAMP` (one row per remembered entry, the row core derives), `MEMORY_OUTLIVES_PURGE` (a purged run's rows stay) and `MEMORY_IMPORT_SKIPS_EXPIRED` (an import given its reading writes no row for an entry whose keep time had ended by then). A store with no memory gets them as skipped cases. Its adapter takes `save`, the store's import, for the last law.
+- **Realm warns when one workflow id is used from two folders.** When `realm workflow register`, `realm workflow watch`, `realm listen` or `realm agent --register` replaces a copy registered from another folder that still exists, it prints a warning that names both folders; the new copy is registered as before. `realm workflow run` and `realm agent --workflow` on a file say it too, when the workflow has `remember` and its id is registered from another folder: the two share the memory saved under that name. See [`register`](docs/reference/cli/realm-workflow.md#register).
 
 ### Changed
 
