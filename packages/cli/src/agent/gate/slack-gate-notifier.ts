@@ -270,21 +270,85 @@ export function slackView(gate: PendingGate, display?: string): QuestionView {
   return composeQuestionView(discloseGate(withoutMarks(gate), slackSet(), 'broadcast'), display);
 }
 
-/** The view's own block: the question, a blank line, the preview (a code block when it is JSON),
- *  each escaped by the one table — the composer's view after this one transform. */
-function viewBlockText(view: QuestionView): string {
+/** One line of the view, escaped, its newline kept; `code` = inside the JSON preview's box. */
+interface ViewLine {
+  readonly text: string;
+  readonly code: boolean;
+}
+
+/** What a split may not part: an escape of {@link SLACK_ESCAPES}, else one whole character. */
+const SLACK_ATOM = /&amp;|&lt;|&gt;|` ` `|[\s\S]/gu;
+
+const FENCE_OPEN = '```\n';
+const FENCE_CLOSE = '```';
+
+/** The longest start of `text` of at most `room` that ends between two atoms. */
+function atomPrefix(text: string, room: number): string {
+  let end = 0;
+  for (const [atom] of text.matchAll(SLACK_ATOM)) {
+    if (end + atom.length > room) break;
+    end += atom.length;
+  }
+  return text.slice(0, end);
+}
+
+/**
+ * The view's own blocks' texts: the question, a blank line, the preview (in a code box when it is
+ * JSON), each escaped by the one table — the composer's view after this one transform — in as many
+ * texts as Slack's section limit asks for, each with its own code box. A text ends at the end of a
+ * line; only a line longer than a whole block is split. Nothing is lost but a part that would hold
+ * only blank space, which Slack shows as nothing.
+ */
+function viewBlockTexts(view: QuestionView): string[] {
   const question = slackEscape(view.question_text);
   const preview = slackEscape(view.preview_text);
-  const join = (body: string): string =>
-    question !== '' && body !== '' ? `${question}\n\n${body}` : question + body;
-  const fenced =
-    view.preview_format === 'json' && preview !== ''
-      ? join('```\n' + preview + '\n```')
-      : undefined;
-  // The fence is the renderer's own markup: dropped only where it alone would pass the limit.
-  const text =
-    fenced !== undefined && fenced.length <= SLACK_SECTION_TEXT_LIMIT ? fenced : join(preview);
-  return text !== '' ? text : '_(no output)_';
+  const linesOf = (text: string, code: boolean): ViewLine[] =>
+    (text.match(/[^\n]*\n|[^\n]+/g) ?? []).map((line) => ({ text: line, code }));
+  const lines = [
+    ...linesOf(question !== '' && preview !== '' ? `${question}\n\n` : question, false),
+    ...linesOf(preview, view.preview_format === 'json'),
+  ];
+
+  const blocks: string[] = [];
+  let block = '';
+  let boxed = false;
+  /** What `line` adds to the block, its box opened and room to close it included. */
+  const opening = (line: ViewLine): string => (line.code && !boxed ? FENCE_OPEN : '');
+  const closing = (text: string): string =>
+    text.endsWith('\n') ? FENCE_CLOSE : `\n${FENCE_CLOSE}`;
+  const room = (line: ViewLine): number =>
+    SLACK_SECTION_TEXT_LIMIT -
+    block.length -
+    opening(line).length -
+    (line.code ? FENCE_CLOSE.length + 1 : 0);
+  const add = (text: string, line: ViewLine): void => {
+    block += opening(line) + text;
+    boxed = line.code;
+  };
+  const flush = (): void => {
+    const done = boxed ? block + closing(block) : block;
+    if (done.trim() !== '') blocks.push(done);
+    block = '';
+    boxed = false;
+  };
+
+  for (const line of lines) {
+    let rest = line.text;
+    while (rest.length > room(line)) {
+      // The block so far ends at the end of a line. A block of blank space only is filled instead.
+      if (block.trim() !== '') {
+        flush();
+        continue;
+      }
+      const head = atomPrefix(rest, room(line));
+      add(head, line);
+      rest = rest.slice(head.length);
+      flush();
+    }
+    add(rest, line);
+  }
+  flush();
+  return blocks.length > 0 ? blocks : ['_(no output)_'];
 }
 
 /** What `on_expiry` does, in the person's words (`expiry_reminder`). */
@@ -317,8 +381,8 @@ function notRecordedWords(notice: Extract<PersonNotice, { kind: 'answer_late' }>
 }
 
 /**
- * #729 PR-4 (02): one notice as Slack shows it. The opening post is four blocks — the header, the
- * view in its own block, the choices and the person's route, and (when the view was cut) the way to
+ * #729 PR-4 (02): one notice as Slack shows it. The opening post is — the header, the
+ * view in its own block or blocks, the choices and the person's route, and (when the view was cut) the way to
  * the whole output; every other kind is one thread line, naming no operator command (G9) — except, on
  * a host that does not listen in the thread, a reminder's (#597 D3a): it says so and gives the
  * respond command, as the question post does there.
@@ -439,7 +503,7 @@ export function renderSlack(
 }
 
 /**
- * The question post's blocks: the gate (and owner), the view, `route` (how to answer, or — #729 PR-6b
+ * The question post's blocks: the gate (and owner), the view (one block or more), `route` (how to answer, or — #729 PR-6b
  * (A.1) — the closing line once the question closed), and the way to the whole output when the view
  * was cut.
  */
@@ -455,7 +519,8 @@ function questionBlocks(
   });
   return [
     section(`*Gate:* ${step}${owner}`),
-    section(viewBlockText(notice.view)),
+    // `expand`: Slack shows the question open, never folded behind "See more".
+    ...viewBlockTexts(notice.view).map((text) => ({ ...section(text), expand: true })),
     section(route),
     ...(notice.view.cut !== undefined
       ? [
