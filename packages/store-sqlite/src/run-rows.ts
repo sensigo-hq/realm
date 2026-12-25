@@ -31,6 +31,10 @@
 // insert and the lookup alike, and `findKeyHolder` derives which of a key's runs holds it from the
 // runs' own rows, in the caller's transaction (no key table, no pointer).
 //
+// Memory (gap 3 unit 2b): the insert and the update's writer are the one place evidence enters the
+// store, so each also writes the memory rows core derives from its new entries (`memory-store.ts`),
+// inside its own savepoint after the entries: an entry and its row land together or not at all.
+//
 // A run's deletion (unit 14): `storedBytesOfRun` measures what the store keeps of a run, for the
 // stat and the delete alike, and `deleteRunRows` deletes a run's rows in the caller's `BEGIN
 // IMMEDIATE`, all or nothing by its own savepoint, stamped with the caller's instant through
@@ -49,6 +53,7 @@ import {
 import { guardRefusalError } from './connection.js';
 import type { DatabaseLike } from './driver.js';
 import { evidenceEntrySha256 } from './evidence-hash.js';
+import { storeMemoryRows } from './memory-store.js';
 
 /** SQLite's JSON nesting limit: a document nested 1,000 deep is valid, 1,001 is "malformed JSON". */
 export const RUN_RECORD_MAX_DEPTH = 1000;
@@ -89,6 +94,11 @@ export interface SplitRunRecord {
   readonly entries: readonly StoredEntry[];
   /** Every write-once field the record holds a value for that JSON keeps. */
   readonly fields: readonly StoredField[];
+  /**
+   * Gap 3 unit 2b: the record's evidence as given, entry `seq` at `evidence[seq]`: the objects the
+   * write's memory rows are derived from (core's `memoryRowsOf` reads objects, never stored text).
+   */
+  readonly evidence: readonly unknown[];
 }
 
 /** Whether `value` is a placeholder: an object whose one key is `marker`, holding `expected`. */
@@ -275,7 +285,7 @@ const SAVEPOINT = 'realm_insert_run';
  */
 export function splitRunRecord(record: RunRecord): SplitRunRecord {
   const { core, fields, evidence } = splitCore(record);
-  return { core, entries: storedEntries(evidence, 0), fields };
+  return { core, entries: storedEntries(evidence, 0), fields, evidence };
 }
 
 /**
@@ -333,9 +343,11 @@ function storedEntries(evidence: readonly unknown[], from: number): StoredEntry[
  * Writes `record` in its stored form: the `runs` row (the core document, placeholders in place, with
  * the derived phase and the derivation's fingerprint in the index columns, and the key's hash), one
  * `evidence` row per entry with the sha256 of its stored text, and one `run_blobs` row per write-once
- * field, all as {@link splitRunRecord} makes them. Synchronous; every stamp is the record's own, and
- * it throws what SQLite and the file's guards throw, unmapped. The caller checks
- * {@link assertRunRecordWithinLimits} before its `BEGIN`.
+ * field, all as {@link splitRunRecord} makes them, then the memory rows core derives from its
+ * entries (gap 3 unit 2b, `storeMemoryRows`, from `seq` 0; `now` is `save`'s caller's reading, so an
+ * entry already past its keep time gives no row; a create has no entries and writes none).
+ * Synchronous; every stamp is the record's own, and it throws what SQLite and the file's guards
+ * throw, unmapped. The caller checks {@link assertRunRecordWithinLimits} before its `BEGIN`.
  *
  * All or nothing, by its own savepoint around the INSERTs: a throw leaves nothing of this call behind,
  * whether the caller then rolls back, swallows the throw or goes on, and the caller's earlier work in
@@ -346,8 +358,8 @@ function storedEntries(evidence: readonly unknown[], from: number): StoredEntry[
  * has nothing to do: the caller asks `isTransaction` first, or treats "no transaction is active" as
  * done, as `RealmDb` does.
  */
-export function insertRunRecord(db: DatabaseLike, record: RunRecord): void {
-  const { core, entries, fields } = splitRunRecord(record);
+export function insertRunRecord(db: DatabaseLike, record: RunRecord, now?: Date): void {
+  const { core, entries, fields, evidence } = splitRunRecord(record);
 
   // SQLite uses the most recent savepoint of a name, so a caller's own of the same name is no clash.
   db.exec(`SAVEPOINT ${SAVEPOINT}`);
@@ -365,6 +377,14 @@ export function insertRunRecord(db: DatabaseLike, record: RunRecord): void {
       const insertBlob = db.prepare(INSERT_BLOB);
       for (const field of fields) insertBlob.run(record.id, field.name, field.text);
     }
+    storeMemoryRows(db, {
+      runId: record.id,
+      workflowId: record.workflow_id,
+      workflowVersion: record.workflow_version,
+      evidence,
+      fromSeq: 0,
+      ...(now !== undefined ? { now } : {}),
+    });
     // Inside the guarded region: with no transaction open this RELEASE is the commit, and a failing
     // one is cleaned up like any other failure, so the connection is not left in a transaction.
     db.exec(`RELEASE ${SAVEPOINT}`);
@@ -387,11 +407,19 @@ export function insertRunRecord(db: DatabaseLike, record: RunRecord): void {
  *   - `appended`: only the entries from index `from` on, `from` being the stored count, and nothing
  *     of the stored ones or of the write-once fields (a settle whose transform kept them all:
  *     {@link prepareSettlementWrite}): the new entries are written and nothing stored is read.
+ * The two that write entries carry the run's whole evidence after the write as objects (gap 3 unit
+ * 2b): the memory rows of the new entries are derived from them.
  */
 export type EvidenceWrite =
   | { readonly unchanged: true }
-  | { readonly prepared: Pick<SplitRunRecord, 'entries' | 'fields'> }
-  | { readonly appended: { readonly from: number; readonly entries: readonly StoredEntry[] } };
+  | { readonly prepared: Pick<SplitRunRecord, 'entries' | 'fields' | 'evidence'> }
+  | {
+      readonly appended: {
+        readonly from: number;
+        readonly entries: readonly StoredEntry[];
+        readonly evidence: readonly unknown[];
+      };
+    };
 
 /** What a settle writes: the settled record's core document, and its evidence write. */
 export interface SettlementWrite {
@@ -430,11 +458,18 @@ export function prepareSettlementWrite(fresh: RunRecord, updated: RunRecord): Se
     return {
       core,
       evidence: {
-        appended: { from: stored.length, entries: storedEntries(evidence, stored.length) },
+        appended: {
+          from: stored.length,
+          entries: storedEntries(evidence, stored.length),
+          evidence,
+        },
       },
     };
   }
-  return { core, evidence: { prepared: { entries: storedEntries(evidence, 0), fields } } };
+  return {
+    core,
+    evidence: { prepared: { entries: storedEntries(evidence, 0), fields, evidence } },
+  };
 }
 
 const UPDATE_RUN = 'UPDATE runs SET record = ?, run_phase = ?, phase_version = ? WHERE id = ?';
@@ -458,7 +493,9 @@ const UPDATE_SAVEPOINT = 'realm_update_run';
  * (the core document, and the phase index re-stamped: {@link deriveRunPhase} of `nextCore`, whose
  * every input is a key of the core document, and the derivation's fingerprint), and for `prepared`
  * inserts the entries beyond the stored count and every write-once field not yet stored; for
- * `appended`, the entries it carries, from its `from` on. Returns the
+ * `appended`, the entries it carries, from its `from` on. Then (gap 3 unit 2b) the memory rows core
+ * derives from the new entries (`storeMemoryRows`: the run's evidence the write carries, from the
+ * stored count on; the workflow and its version from `nextCore`). Returns the
  * core document's text as it wrote it: the write's own check compares the stored text with it.
  * Synchronous; reads no clock; throws what SQLite and the file's guards throw, unmapped.
  */
@@ -471,8 +508,10 @@ export function writeRunUpdate(
   let newEntries: readonly StoredEntry[] = [];
   let firstNewSeq = 0;
   let newFields: readonly StoredField[] = [];
+  let objects: readonly unknown[] = [];
   if ('prepared' in evidence) {
     const { entries, fields } = evidence.prepared;
+    objects = evidence.prepared.evidence;
     const stored = db
       .prepare('SELECT entry_sha256 FROM evidence WHERE run_id = ? ORDER BY seq')
       .all(runId)
@@ -498,6 +537,7 @@ export function writeRunUpdate(
   } else if ('appended' in evidence) {
     newEntries = evidence.appended.entries;
     firstNewSeq = evidence.appended.from;
+    objects = evidence.appended.evidence;
   }
   const text = JSON.stringify(nextCore);
 
@@ -519,6 +559,15 @@ export function writeRunUpdate(
     if (newFields.length > 0) {
       const insertBlob = db.prepare(INSERT_BLOB);
       for (const field of newFields) insertBlob.run(runId, field.name, field.text);
+    }
+    if (newEntries.length > 0) {
+      storeMemoryRows(db, {
+        runId,
+        workflowId: nextCore['workflow_id'] as string,
+        workflowVersion: nextCore['workflow_version'] as number,
+        evidence: objects,
+        fromSeq: firstNewSeq,
+      });
     }
     db.exec(`RELEASE ${UPDATE_SAVEPOINT}`);
   } catch (err) {

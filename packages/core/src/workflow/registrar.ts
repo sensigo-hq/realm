@@ -612,6 +612,13 @@ export interface WorkflowRegistrar {
   recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
   /** CP-3b: each workflow's current copy's records, by workflow id, oldest first (none: absent). */
   listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
+  /**
+   * Rejects with `STATE_WORKFLOW_HELD` when a named project holds `definition.id` and `definition`
+   * does not come from the folder the registered copy came from; resolves otherwise. A registrar whose
+   * `register` refuses such an id implements it, for the callers that use a definition's id without
+   * registering it: a run straight from a file, and a server before each run it makes.
+   */
+  checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
 }
 
 /**

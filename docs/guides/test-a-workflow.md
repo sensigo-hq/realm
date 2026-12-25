@@ -71,13 +71,14 @@ steps:
 
 A test is a YAML file called a **fixture**. It supplies everything that would come from outside the workflow, and says how the run should end:
 
-| Key               | Supplies                                                  |
-| ----------------- | --------------------------------------------------------- |
-| `params`          | The run's parameters.                                     |
-| `mocks`           | What each service returns, by service name and operation. |
-| `agent_responses` | What the model answers, by step name.                     |
-| `gate_responses`  | What the person chooses, by step name.                    |
-| `expected`        | How the run should end.                                   |
+| Key               | Supplies                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `params`          | The run's parameters.                                                                                                |
+| `mocks`           | What each service returns, by service name and operation.                                                            |
+| `agent_responses` | What the model answers, by step name.                                                                                |
+| `gate_responses`  | What the person chooses, by step name.                                                                               |
+| `remembered`      | What earlier runs saved, when the workflow looks it up. See [Test a returning customer](#test-a-returning-customer). |
+| `expected`        | How the run should end.                                                                                              |
 
 Nothing real is called. The file adapter does not read a file, no model is asked, and nobody is prompted. The workflow's own rules, such as order, schemas and conditions, run exactly as they do in a real run.
 
@@ -179,6 +180,137 @@ Realm Test — ./
 ```
 
 Notice which test failed and why: without the condition, the summary would be published even when the person said to discard it. Put the line back.
+
+## Test a returning customer
+
+A workflow can save something with [`remember`](../reference/workflow/step-fields.md#what-a-step-remembers-for-later-runs) and look it up in a later run with `recall`. This one offers a customer a discount, unless she was offered one in the last 90 days:
+
+```yaml
+id: support
+name: Support
+version: 1
+
+params_schema:
+  type: object
+  required: [sender]
+  properties:
+    sender: { type: string }
+
+steps:
+  recall_offers:
+    description: Look up what this customer was offered before.
+    execution: auto
+    recall:
+      memory: offers
+      key: { customer_email: run.params.sender }
+      within_days: 90
+
+  offer:
+    description: Decide the discount.
+    execution: agent
+    depends_on: [recall_offers]
+    when: recall_offers.items.length == 0
+    prompt: Decide a discount for this customer.
+    input_schema:
+      type: object
+      required: [percent]
+      properties:
+        percent: { type: number }
+    remember:
+      as: offers
+      key: { customer_email: run.params.sender }
+      keep_days: 365
+```
+
+A test starts with nothing saved. To start from a customer who has been here before, list what an earlier run saved in `remembered`:
+
+```yaml
+name: a returning customer gets no second offer
+params:
+  sender: maria@shop.com
+remembered:
+  - memory: offers
+    key: { customer_email: maria@shop.com }
+    value: { percent: 20 }
+    days_ago: 7
+expected:
+  final_state: completed
+  skipped_steps:
+    - offer
+```
+
+It prints:
+
+```text
+Realm Test — ./
+  PASS a returning customer gets no second offer
+
+1/1 passed
+```
+
+Take the `remembered` list out, and the test fails with `Invalid input for step 'offer'`: the workflow goes on to make her an offer, and the test gives no answer for that step.
+
+Each entry counts as saved by an earlier run of its own, `days_ago` days before the test began, by the first step in the file that could have saved it. That step's `keep_days` applies: an entry past it does not come back. An entry exactly as old as `within_days` or `keep_days` does not come back either: to test one that still does, use one day less. When a person confirms what the step saves, the entry also needs the `choice` they made.
+
+An entry that no step could have saved fails its test, so a misspelled name can't hide:
+
+```text
+  FAIL a returning customer gets no second offer: 'remembered' entry 1: no step in this workflow saves a memory called 'offer'. Saved here: 'offers'.
+```
+
+When the lookup [reserves the offer](../reference/workflow/step-fields.md#make-one-offer-when-two-runs-overlap), a test can also start while another run has it. These three tests cover that page's workflow, one for each answer of its lookup. A customer nobody has made an offer to:
+
+```yaml
+name: a new customer is made an offer
+params: { sender: maria@shop.com, message: Do you have a discount? }
+mocks:
+  mail:
+    messages: { status: 200, data: { id: m1 } }
+agent_responses:
+  draft_offer: { percent: 20, reply: 'Yes: 20% off today.' }
+gate_responses:
+  draft_offer: approve
+expected:
+  final_state: completed
+  skipped_steps: [reply_without_offer]
+```
+
+One whose offer waits in another run. `waiting: true` stands in for `value`, `choice` and `days_ago`, as nothing is saved yet:
+
+```yaml
+name: a customer whose offer is waiting gets a reply without one
+params: { sender: maria@shop.com, message: Hello again! }
+remembered:
+  - memory: offers
+    key: { customer_email: maria@shop.com }
+    waiting: true
+agent_responses:
+  reply_without_offer: { reply: 'We will write to you soon.' }
+expected:
+  final_state: completed
+  skipped_steps: [draft_offer, send_offer]
+```
+
+And one who was made an offer a week ago:
+
+```yaml
+name: a customer who was made an offer last week gets no second one
+params: { sender: maria@shop.com, message: Another discount? }
+remembered:
+  - memory: offers
+    key: { customer_email: maria@shop.com }
+    value: { percent: 20 }
+    days_ago: 7
+agent_responses:
+  reply_without_offer: { reply: 'Your 20% still counts.' }
+expected:
+  final_state: completed
+  skipped_steps: [draft_offer, send_offer]
+```
+
+The other run holds the offer for the whole test. A test can't reach the `for_days` limit.
+
+`remembered` was added after version 0.50.0. An older Realm ignores the list.
 
 ## Test that bad answers are refused
 

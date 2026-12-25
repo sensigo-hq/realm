@@ -118,6 +118,8 @@ This file loads as four steps:
 
 The entry's own name, `spelling` above, is not kept. To refer to a step of the same template, write `{{ prefix }}_<step>`, as `fix` does.
 
+Blanks are filled when the file is loaded, before a [loop](input-map-and-templates.md#loops-and-conditions) is read: a blank with the same name as a loop's item replaces `{{ <name> }}` inside the loop. Give a loop's item a name no blank has.
+
 ### Rules
 
 - `prefix` is required: `Step 'spelling': use_template requires a non-empty 'prefix'`.

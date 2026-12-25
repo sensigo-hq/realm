@@ -122,7 +122,7 @@ describe(
     it('each bare step’s line, from its entry; no line for an agent step’s entry', async () => {
       claim(
         'docs/reference/cli/realm-run-reading.md',
-        "| `Output source` | The entry is a bare `auto` step's (no handler, no service) | Where its output came from: `Output source: driven_step — what the call that named the step returned`, `dependency — '<step>''s recorded output`, `run_params — the run's params` or `none — nothing to copy, so {} was recorded`; or, for an entry written before Realm recorded it, `Output source: not recorded — this entry was written before Realm recorded it`. Added after version 0.46.0. |",
+        "| `Output source` | The entry is a bare `auto` step's (no handler, no service, no `recall`) | Where its output came from: `Output source: driven_step — what the call that named the step returned`, `dependency — '<step>''s recorded output`, `run_params — the run's params` or `none — nothing to copy, so {} was recorded`; or, for an entry written before Realm recorded it, `Output source: not recorded — this entry was written before Realm recorded it`. Added after version 0.46.0. |",
       );
       claim(
         'CHANGELOG.md',

@@ -970,10 +970,11 @@ describe(
         code: 1,
         map: put(block(WF_PAGE, 'Prompt cancelled — detached from run'), {
           '00ac2e9c-6728-4fb4-8ba0-234617eff305': id,
+          './workflow.yaml': join(dir, 'workflow.yaml'),
         }),
       });
       // The same composer's words.
-      expect(map[at + 2]!.trim()).toBe(attendingLine(1));
+      expect(map[at + 3]!.trim()).toBe(attendingLine(1));
     });
 
     it('round 25, C196: wherever the map prints `Drive it:` (the stall route too) the line follows it; a map with no `Drive it:` line (a question open, the run ended) has none', async () => {
@@ -1154,7 +1155,7 @@ describe(
             const gate = (await readRecord(id)).pending_gate!.gate_id;
             realm(home, ['workflow', 'register', join(dir, 'workflow.yaml')]);
             const map = mapLines(id);
-            const line = map[0]!
+            const line = map[1]!
               .replace(/^ {2}Respond: {3}/, '')
               .split('<id>')
               .join(id);
@@ -1162,7 +1163,8 @@ describe(
             const after = await readRecord(id);
             seen[name] = {
               code,
-              respond: map[0]!.split(gate).join('<gate>'),
+              first: map[0],
+              respond: map[1]!.split(gate).join('<gate>'),
               bash: pasted.status,
               recorded: after.settled?.['approve']?.choice ?? null,
               open: after.pending_gate !== undefined,
@@ -1173,6 +1175,7 @@ describe(
           expect(seen).toEqual({
             'c206-two': {
               code: 1,
+              first: `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
               respond:
                 '  Respond:   realm run respond <id> --gate <gate> --choice <one of: ship, hold>',
               bash: 2,
@@ -1181,6 +1184,7 @@ describe(
             },
             'c206-one': {
               code: 1,
+              first: `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
               respond: '  Respond:   realm run respond <id> --gate <gate> --choice ack',
               bash: 0,
               recorded: 'ack',
@@ -1218,12 +1222,14 @@ describe(
         //     question; (b) prints them.
         expect({
           code,
-          advance: mapLines(id)[0],
+          first: mapLines(id)[0],
+          advance: mapLines(id)[1],
           ran: advanced.out.filter((l) => l.startsWith('→ ')),
           fetchRan: after.completed_steps.includes('fetch'),
           phase: after.run_phase,
         }).toEqual({
           code: 1,
+          first: `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
           advance:
             "  Advance:   realm run advance <id> — for what the engine owes ('approve', 'fetch'), with no model; it runs them until a step opens a question, fails or ends the run",
           ran: ['→ approve'],
@@ -1294,6 +1300,7 @@ describe(
           code: 1,
           map: put(block(WF_PAGE, '  Advance:   realm run advance'), {
             '5b0c2f4e-8d1a-4e7b-9c63-2a7f1e9d4b80': '<id>',
+            './workflow.yaml': join(dir, 'workflow.yaml'),
           }),
           before: [1, true],
           registered: 0,
@@ -1324,6 +1331,7 @@ describe(
           code: 1,
           map: [
             "Prompt cancelled — detached from run '<id>' at step 'ask' (phase: running). The run is saved.",
+            `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
             "  Advance:   realm run advance <id> — for what the engine owes ('b'), with no model",
             '  Drive it:  realm agent --run-id <id> --provider <provider> --model <model>',
             `             ${attendingLine(2)}`,
@@ -1363,6 +1371,7 @@ describe(
           code: 1,
           map: [
             "Prompt cancelled — detached from run '<id>' at step 'c' (phase: running). The run is saved.",
+            `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
             "  'c' cannot run (input_schema): Invalid input for step 'c': the input must have required property 'n'.",
             // #729 PR-0 (Amendment 14, Q12): `c` builds no input from an `input_map` — the lever's fact.
             "  'c' takes its input from an operator, checked against its input_schema; no realm command supplies it.",
@@ -1415,6 +1424,7 @@ describe(
           code: 1,
           map: [
             "Prompt cancelled — detached from run '<id>' at step 'g' (phase: running). The run is saved.",
+            `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
             "  Go on:     once 'g' is no longer in flight, realm run advance <id>",
             '  Inspect:   realm run inspect <id>',
           ],
@@ -1475,6 +1485,7 @@ describe(
             "Prompt cancelled — detached from run '<id>' at step 'g' (phase: failed). The run is saved.",
             // #625 A1b-2: another program failed the run, and nothing this command printed said so.
             "  Ended:     Step 's' failed.",
+            `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
             '  Resume:    realm run resume <id> --from s',
             '  Inspect:   realm run inspect <id>',
           ],

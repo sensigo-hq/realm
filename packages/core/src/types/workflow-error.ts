@@ -104,6 +104,9 @@ export type ErrorCode =
   // what this version reads) — refused at read, since this version would ignore requirements it
   // cannot read. Its facts are typed (`NewerDefinitionFacts`); `details` is empty.
   | 'STATE_NEWER_FORMAT'
+  // the workflow's id is held by a project that a later Realm lets have a name (`project_holder` on the
+  // registered copy), and the definition at hand comes from another folder. Nothing is registered.
+  | 'STATE_WORKFLOW_HELD'
   | 'STATE_STEP_ALREADY_CLAIMED'
   | 'STATE_STEP_NOT_ELIGIBLE'
   // issue #279 (increment 1, PR-B): a settle_step delta refused because the step's settled entry
@@ -168,6 +171,10 @@ export type ErrorCode =
   | 'STATE_WRITE_ONCE_REWRITTEN'
   | 'STATE_EVIDENCE_REWRITTEN'
   | 'STATE_RUN_IDENTITY'
+  // gap 3 unit 3b: a workflow asked for a memory another workflow owns.
+  | 'STATE_MEMORY_NOT_SHARED'
+  // Another run holds the memory's key, or has already saved under it, so this step was not started.
+  | 'STATE_MEMORY_HELD'
   | 'RUN_ABORTING'
   // VALIDATION
   | 'VALIDATION_INPUT_SCHEMA'
@@ -214,6 +221,8 @@ export type ErrorCode =
   // ENGINE
   | 'ENGINE_INTERNAL'
   | 'ENGINE_STORE_FAILED'
+  // gap 3 unit 3b: a `recall` step on a run store that keeps no memory.
+  | 'ENGINE_MEMORY_UNAVAILABLE'
   // a PerRunArtifactStore.deleteAllForRun implementation could not delete (or could not even
   // confirm the presence/absence of) an artifact it owns for a run — a genuine non-ENOENT I/O
   // failure, never used for a plain "already gone" (issue #183)
@@ -338,6 +347,7 @@ export const ERROR_CODES = [
   'STATE_TRANSITION_DENIED',
   'STATE_LEGACY_FORMAT',
   'STATE_NEWER_FORMAT',
+  'STATE_WORKFLOW_HELD',
   'STATE_STEP_ALREADY_CLAIMED',
   'STATE_STEP_NOT_ELIGIBLE',
   'STATE_STEP_ALREADY_SETTLED',
@@ -371,6 +381,8 @@ export const ERROR_CODES = [
   'STATE_WRITE_ONCE_REWRITTEN',
   'STATE_EVIDENCE_REWRITTEN',
   'STATE_RUN_IDENTITY',
+  'STATE_MEMORY_NOT_SHARED',
+  'STATE_MEMORY_HELD',
   'RUN_ABORTING',
   'VALIDATION_INPUT_SCHEMA',
   'VALIDATION_OUTPUT_SCHEMA',
@@ -393,6 +405,7 @@ export const ERROR_CODES = [
   'STEP_HANDLER_ERROR',
   'ENGINE_INTERNAL',
   'ENGINE_STORE_FAILED',
+  'ENGINE_MEMORY_UNAVAILABLE',
   'ENGINE_ARTIFACT_DELETE_FAILED',
   'ENGINE_ADAPTER_FAILED',
   'ENGINE_ADAPTER_NOT_REGISTERED',

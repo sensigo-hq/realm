@@ -19,6 +19,7 @@ import {
   type CacheMarkedPart,
   type CacheMissType,
   type AdmittedBy,
+  type EvidenceSnapshot,
   type RequestFactAbsentCause,
   type RunRecord,
 } from '../types/run-record.js';
@@ -63,6 +64,8 @@ import {
   type GateClaimVerdict,
 } from './holder.js';
 import { answerAccountOf } from './answer-facts.js';
+import { codeDefinitionFor, codeSourceOf, type CodeSourceAbsentCause } from './code-source.js';
+import type { StepCodeSource } from '../types/code-source.js';
 import { isModelFailureDefault } from './defaulted-steps.js';
 import { parseStamp } from './instants.js';
 import { normalizeRequestStart } from './request-facts.js';
@@ -447,6 +450,12 @@ export interface AttemptView {
    * (`REMEMBERED_ABSENT_CAUSES`).
    */
   remembered_absent?: RememberedAbsentCause;
+  /**
+   * #828 unit 3a-ii: which code Realm chose for the attempt, as `codeSourceOf` reads its entry: the
+   * recorded `{ source }`, or `{ absent_cause }` when the entry does not record it. The reader gets
+   * the view's definition only when it is the run's own version (`codeDefinitionFor`).
+   */
+  code_source: { source: StepCodeSource } | { absent_cause: CodeSourceAbsentCause };
 }
 
 /**
@@ -1303,6 +1312,8 @@ export function composeStepViews(
   const evidence: unknown = run.evidence;
   const list: readonly unknown[] = Array.isArray(evidence) ? evidence : [];
   const result: Record<string, StepView> = {};
+  // #828 unit 3a-ii: the code reader reads only the run's own version of its workflow.
+  const codeDefinition = codeDefinitionFor(run, deps?.definition);
   for (const raw of list) {
     if (typeof raw !== 'object' || raw === null) continue;
     const entry = raw as Record<string, unknown>;
@@ -1328,7 +1339,7 @@ export function composeStepViews(
     const view = (result[stepId] ??= { attempts: [] });
     const statusRaw = entry['status'];
     const status = typeof statusRaw === 'string' ? statusRaw : 'unknown';
-    const attempt: AttemptView = {
+    const attempt: Omit<AttemptView, 'code_source'> = {
       attempt: view.attempts.length + 1,
       status,
       ...attemptTimes(entry, stepId, deps?.definition),
@@ -1367,7 +1378,11 @@ export function composeStepViews(
     }
     // Gap 3, unit 1b-ii: what the attempt remembered, or why not, through the one reader.
     Object.assign(attempt, rememberedFactsOf(entry, deps?.definition));
-    view.attempts.push(attempt);
+    // #828 unit 3a-ii: which code the attempt chose, or why its entry does not say.
+    view.attempts.push({
+      ...attempt,
+      code_source: codeSourceOf(entry as unknown as EvidenceSnapshot, codeDefinition),
+    });
   }
   // issue #600 caching PR P: the money across each step's attempts, when a price source was given.
   if (deps?.priceSource !== undefined) {

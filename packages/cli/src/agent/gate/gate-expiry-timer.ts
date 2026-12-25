@@ -48,6 +48,8 @@ export interface GateExpiryTimerDeps {
    * cleanup steps run: a host that sees the question close during them must already know.
    */
   onEndingSaid?: () => void;
+  /** Called with the firing under way, so a host knows an engine call of its own is in flight. */
+  onFiring?: (firing: Promise<void>) => void;
 }
 
 /**
@@ -62,19 +64,21 @@ export interface GateExpiryTimerDeps {
  * --expired/the listen sweeper) is safe by construction via the [F1] arm matrix's NOOPs. The waiter
  * returns its enactment's promise, so a test clock's `advance` awaits it (D6-20). The returned cancel
  * function MUST be called on gate resolution or process exit — every call site wires it into its own
- * `finally`/cleanup.
+ * `finally`/cleanup. It returns a promise (#828 unit 3c): settled at once when the timer never fired,
+ * otherwise when the firing under way is over, its cleanup steps included. It never rejects. A host
+ * waits for it before its next read of the run.
  */
 export function scheduleGateExpiryTimer(
   runId: string,
   gate: PendingGate,
   deps: GateExpiryTimerDeps,
-): () => void {
-  if (gate.expires_at === undefined || gate.on_expiry === undefined) {
-    return (): void => {};
-  }
+): () => Promise<void> {
+  const never = (): Promise<void> => Promise.resolve();
+  if (gate.expires_at === undefined || gate.on_expiry === undefined) return never;
   const expiresAtMs = parseStamp(gate.expires_at);
-  if (expiresAtMs === undefined) return (): void => {};
+  if (expiresAtMs === undefined) return never;
   let cancelled = false;
+  let firing: Promise<void> | undefined;
 
   const fire = async (): Promise<void> => {
     if (cancelled) return;
@@ -116,6 +120,8 @@ export function scheduleGateExpiryTimer(
             runId,
             deps.driver,
           );
+          // #828 unit 3c: a cleanup step that ran in place of a built-in is said by the host's own
+          // reader of the run, which waits for this firing (the promise the cancel returns).
           for (const w of drainOutcome.warnings) console.warn(`⚠ ${w}`);
         }
         deps.onApplied?.();
@@ -143,10 +149,15 @@ export function scheduleGateExpiryTimer(
     }
   };
 
-  const cancelWaiter = deps.store.clock.at(new Date(expiresAtMs), () => fire());
+  const cancelWaiter = deps.store.clock.at(new Date(expiresAtMs), () => {
+    firing = fire();
+    deps.onFiring?.(firing);
+    return firing;
+  });
 
-  return (): void => {
+  return (): Promise<void> => {
     cancelled = true;
     cancelWaiter();
+    return firing ?? Promise.resolve();
   };
 }

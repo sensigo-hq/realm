@@ -214,6 +214,17 @@ Copies of the deleted runs in backups made before this purge are not touched.
 
 Purge never touches a run that is still open. To purge one run, give its ID in place of `--older-than`.
 
+### Clear what workflows have saved
+
+A run's deletion leaves what its steps saved with [`remember`](../reference/workflow/step-fields.md#what-a-step-remembers-for-later-runs). `realm memory list` counts it per workflow, and `realm memory purge` deletes it. Like `realm run purge`, it only says what it would delete, unless you add `--force`. Realm runs neither by itself. A nightly clean-up, as two lines of a crontab:
+
+```text
+0 3 * * *   realm run purge --older-than 30d --force
+30 3 * * *  realm memory purge --expired --force
+```
+
+The second line deletes only entries past the keep time their workflow asked for. See [`realm memory`](../reference/cli/realm-memory.md). Added after version 0.50.0.
+
 ## What the output hides
 
 A run's record keeps every value as it was given, except what `realm agent` records of what it sent the model (its drive failures and its tools' errors), which is kept as the model saw it, and the error of a project that failed to load, which is masked where it is caught. A message about the text of your own deployment manifest, such as a malformed `${secret:…}` reference, is masked wherever it is printed, so on your own terminal it shows as you typed it. What Realm prints hides secrets, depending on who reads it (added after version 0.47.1):

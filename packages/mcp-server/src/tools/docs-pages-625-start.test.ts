@@ -169,7 +169,7 @@ describe(
     it('step-kinds.md: a bare auto step records its one dependency’s output, the run’s params, `{}`, or what the caller’s dispatcher returned — and its evidence says which', async () => {
       claim(
         KINDS,
-        "A step with neither records an output it did not compute: when the engine runs it, the recorded output of its one `depends_on` step (with no `depends_on`, the run's params; with several, `{}`); when a caller names it, what the caller's dispatcher returned. Its evidence says which (`output_source`).",
+        "A step with none of these records an output it did not compute: when the engine runs it, the recorded output of its one `depends_on` step (with no `depends_on`, the run's params; with several, `{}`); when a caller names it, what the caller's dispatcher returned. Its evidence says which (`output_source`).",
       );
       const h = await home();
       const { call, workflowStore, runStore } = await connect(h);

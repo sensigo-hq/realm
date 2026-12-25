@@ -34,7 +34,8 @@ The examples below are parts of one file, shown whole in [A file that uses every
 
 - **Type:** string. **Required.**
 - The name the workflow is registered under. `start_run` takes it as `workflow_id`, and CLI commands take it wherever they ask for a workflow ID. The registered copy is stored in the Realm home's store under this `id`.
-- The loader does not check which characters the ID contains: the store keeps the copy under the `id` as written, so an ID with a `/` passes `realm workflow validate` and registers and lists like any other.
+- An ID should not contain `/`. Realm keeps that character for a project's name in front of a workflow's, as in `shop-b/support`. An ID with a `/` still registers and runs, with the warning [`ID_RESERVED_CHARACTER`](loader-diagnostics.md#warning-codes), and a later release will refuse it. The loader checks no other character. Added after version 0.50.0.
+- One ID is one workflow in a Realm home. When two projects use the same ID, the last one registered is the one that runs, and `register` [warns](../cli/realm-workflow.md#register).
 
 ```yaml
 id: review-note

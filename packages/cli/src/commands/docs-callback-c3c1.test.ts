@@ -392,10 +392,10 @@ describe('C3c-1 — cell 1: the words, each held to its page', () => {
     );
   });
   it("11. timestamp is when the run ended. data holds what a GET of the run's st", () => {
-    // Pinned by: cell 3 (the body's keys: a GET's without `callback`, plus `status_path`; no token); the example run (`timestamp` = the run's `Updated:`, CB-C3C1-IA-02); CB-C3C1-AU (a failed, aborted or abandoned run's body).
+    // Pinned by: cell 3 (the body's keys: a GET's without `callback`, plus `status_path`; no token); the example run (`timestamp` = the run's `Updated:`, CB-C3C1-IA-02); CB-C3C1-AU (a failed, aborted or abandoned run's body). `built_in_replaced`: replaced-screens-828.test.ts, check 7.
     claim(
       GUIDE,
-      "`timestamp` is when the run ended. `data` holds what a `GET` of the run's `status_path` answers, without its `callback` member (the run's id and phase and, once it has completed, `result`, `result_masked` or `result_error`: see [Getting the result back](#getting-the-result-back)), and `status_path`. A run that failed, was aborted or was abandoned sends its id, its phase and `status_path` only. The read token is never sent.",
+      "`timestamp` is when the run ended. `data` holds what a `GET` of the run's `status_path` answers, without its `callback` member (the run's id and phase and, once it has completed, `result`, `result_masked` or `result_error`, and `built_in_replaced` when a step ran code in place of one of Realm's built-ins: see [Getting the result back](#getting-the-result-back)), and `status_path`. A run that failed, was aborted or was abandoned sends its id, its phase and `status_path` only. The read token is never sent.",
     );
   });
   it('12. Header What it holds', () => {

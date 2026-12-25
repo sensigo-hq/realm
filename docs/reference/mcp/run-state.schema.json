@@ -1091,6 +1091,148 @@
                     "type": "string"
                   }
                 ]
+              },
+              "code_source": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "handler",
+                              "adapter"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "service": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "built_in",
+                                  "catalog",
+                                  "project",
+                                  "host_registered"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "use": {
+                            "type": "string"
+                          },
+                          "declared": {
+                            "type": "string"
+                          },
+                          "via": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "manifest",
+                                  "extensions_file",
+                                  "override_flag",
+                                  "host_stated"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "entry_hash": {
+                            "type": "string"
+                          },
+                          "folder_tree_hash": {
+                            "type": "string"
+                          },
+                          "absent": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "hashes_unavailable",
+                                  "code_text_unavailable"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "code_text_sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "source"
+                        ],
+                        "additionalProperties": {}
+                      },
+                      "realm_version": {
+                        "type": "string"
+                      },
+                      "replaces_built_in": {
+                        "type": "boolean"
+                      },
+                      "absent": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "not_registered",
+                              "not_looked_up"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": {}
+                  },
+                  "absent_cause": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "unreadable",
+                          "not_a_code_entry",
+                          "definition_unavailable",
+                          "not_a_code_step",
+                          "predates_code_source"
+                        ]
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": {}
               }
             },
             "required": [
@@ -1115,11 +1257,19 @@
               "type": "string"
             },
             "preview": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {}
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                },
+                {
+                  "type": "string",
+                  "description": "Its shape, under a key that only watches runs."
+                }
+              ]
             },
             "choices": {
               "type": "array",
@@ -1155,7 +1305,7 @@
                 },
                 {
                   "type": "string",
-                  "description": "One sentence, \"withheld (declared values could not be read)\" or \"withheld (declared values changed)\", in place of the messages when Realm withholds values."
+                  "description": "One sentence, \"withheld (declared values could not be read)\", \"withheld (declared values changed)\" or \"withheld (this key only watches runs)\", in place of the messages when Realm withholds values."
                 }
               ]
             },
@@ -1211,11 +1361,19 @@
           "type": "string"
         },
         "params": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {}
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "string",
+              "description": "Its shape, under a key that only watches runs."
+            }
+          ]
         },
         "abort_context": {
           "type": "object",
@@ -1691,6 +1849,7 @@
                         "STATE_TRANSITION_DENIED",
                         "STATE_LEGACY_FORMAT",
                         "STATE_NEWER_FORMAT",
+                        "STATE_WORKFLOW_HELD",
                         "STATE_STEP_ALREADY_CLAIMED",
                         "STATE_STEP_NOT_ELIGIBLE",
                         "STATE_STEP_ALREADY_SETTLED",
@@ -1724,6 +1883,8 @@
                         "STATE_WRITE_ONCE_REWRITTEN",
                         "STATE_EVIDENCE_REWRITTEN",
                         "STATE_RUN_IDENTITY",
+                        "STATE_MEMORY_NOT_SHARED",
+                        "STATE_MEMORY_HELD",
                         "RUN_ABORTING",
                         "VALIDATION_INPUT_SCHEMA",
                         "VALIDATION_OUTPUT_SCHEMA",
@@ -1746,6 +1907,7 @@
                         "STEP_HANDLER_ERROR",
                         "ENGINE_INTERNAL",
                         "ENGINE_STORE_FAILED",
+                        "ENGINE_MEMORY_UNAVAILABLE",
                         "ENGINE_ARTIFACT_DELETE_FAILED",
                         "ENGINE_ADAPTER_FAILED",
                         "ENGINE_ADAPTER_NOT_REGISTERED",
@@ -3651,12 +3813,155 @@
                           "type": "string"
                         }
                       ]
+                    },
+                    "code_source": {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "handler",
+                                    "adapter"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "service": {
+                              "type": "string"
+                            },
+                            "from": {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "built_in",
+                                        "catalog",
+                                        "project",
+                                        "host_registered"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "use": {
+                                  "type": "string"
+                                },
+                                "declared": {
+                                  "type": "string"
+                                },
+                                "via": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "manifest",
+                                        "extensions_file",
+                                        "override_flag",
+                                        "host_stated"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "entry_hash": {
+                                  "type": "string"
+                                },
+                                "folder_tree_hash": {
+                                  "type": "string"
+                                },
+                                "absent": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "hashes_unavailable",
+                                        "code_text_unavailable"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "code_text_sha256": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "source"
+                              ],
+                              "additionalProperties": {}
+                            },
+                            "realm_version": {
+                              "type": "string"
+                            },
+                            "replaces_built_in": {
+                              "type": "boolean"
+                            },
+                            "absent": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_registered",
+                                    "not_looked_up"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        "absent_cause": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "unreadable",
+                                "not_a_code_entry",
+                                "definition_unavailable",
+                                "not_a_code_step",
+                                "predates_code_source"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": {}
                     }
                   },
                   "required": [
                     "attempt",
                     "status",
-                    "driven_by"
+                    "driven_by",
+                    "code_source"
                   ],
                   "additionalProperties": {}
                 }
@@ -6155,6 +6460,21 @@
                 }
               ]
             },
+            "values_cause": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "load_failed",
+                    "manifest_changed",
+                    "watch_key"
+                  ]
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
             "failure_text": {
               "anyOf": [
                 {
@@ -6237,11 +6557,19 @@
           ]
         },
         "data": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {}
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "string",
+              "description": "Its shape, under a key that only watches runs."
+            }
+          ]
         },
         "evidence": {
           "type": "array",
@@ -6288,6 +6616,7 @@
                 "STATE_TRANSITION_DENIED",
                 "STATE_LEGACY_FORMAT",
                 "STATE_NEWER_FORMAT",
+                "STATE_WORKFLOW_HELD",
                 "STATE_STEP_ALREADY_CLAIMED",
                 "STATE_STEP_NOT_ELIGIBLE",
                 "STATE_STEP_ALREADY_SETTLED",
@@ -6321,6 +6650,8 @@
                 "STATE_WRITE_ONCE_REWRITTEN",
                 "STATE_EVIDENCE_REWRITTEN",
                 "STATE_RUN_IDENTITY",
+                "STATE_MEMORY_NOT_SHARED",
+                "STATE_MEMORY_HELD",
                 "RUN_ABORTING",
                 "VALIDATION_INPUT_SCHEMA",
                 "VALIDATION_OUTPUT_SCHEMA",
@@ -6343,6 +6674,7 @@
                 "STEP_HANDLER_ERROR",
                 "ENGINE_INTERNAL",
                 "ENGINE_STORE_FAILED",
+                "ENGINE_MEMORY_UNAVAILABLE",
                 "ENGINE_ARTIFACT_DELETE_FAILED",
                 "ENGINE_ADAPTER_FAILED",
                 "ENGINE_ADAPTER_NOT_REGISTERED",
@@ -6662,6 +6994,21 @@
                 {
                   "type": "string",
                   "const": "withheld"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "values_cause": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "load_failed",
+                    "manifest_changed",
+                    "watch_key"
+                  ]
                 },
                 {
                   "type": "string"

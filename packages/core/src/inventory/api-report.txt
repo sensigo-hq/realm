@@ -440,6 +440,8 @@ CLOCK_READ_CLASSES · value · public
   };
 
 CLOCK_SKEW_EPSILON_MS · value · internal
+CODE_FROM_ABSENCES · value · internal
+CODE_FROM_SOURCES · value · internal
 CODE_SOURCE_ABSENT_CAUSES · value · beta
   const CODE_SOURCE_ABSENT_CAUSES: readonly [
       "unreadable",
@@ -888,6 +890,9 @@ Clock · type · public
   }
 
 ClockReadClass · type · internal
+CodeComparison · type · internal
+CodeNotComparedReason · type · internal
+CodeRead · type · internal
 CodeSource · type · beta
   type CodeSource = {
       readonly source: 'built_in';
@@ -1249,7 +1254,7 @@ EnactorBasis · type · public
       error_code: LoadErrorCode;
   };
 
-EngineReply · type · public (beta: own_act)
+EngineReply · type · public (beta: own_act, replaced_built_ins)
   interface EngineReply {
       command: string;
       run_id: string;
@@ -1282,6 +1287,11 @@ EngineReply · type · public (beta: own_act)
           step: string;
           run_phase: string;
           branched_via?: string;
+      }>;
+      replaced_built_ins?: Array<{
+          step: string;
+          kind: 'handler' | 'adapter';
+          name: string;
       }>;
       adopted_own?: number;
       adopted_anonymous?: number;
@@ -1346,7 +1356,7 @@ ErrorCategory · type · public
   type ErrorCategory = 'NETWORK' | 'SERVICE' | 'STATE' | 'VALIDATION' | 'ENGINE' | 'RESOURCE';
 
 ErrorCode · type · public
-  type ErrorCode = 'NETWORK_TIMEOUT' | 'NETWORK_UNREACHABLE' | 'NETWORK_DNS_FAILED' | 'NETWORK_CONNECTION_RESET' | 'SERVICE_HTTP_4XX' | 'SERVICE_HTTP_5XX' | 'SERVICE_RATE_LIMITED' | 'SERVICE_AUTH_FAILED' | 'SERVICE_NOT_FOUND' | 'SERVICE_RESPONSE_INVALID' | 'SERVICE_UNEXPECTED_REDIRECT' | 'MODEL_REQUEST_FAILED' | 'STATE_BLOCKED' | 'STATE_PRECONDITION_FAILED' | 'STATE_RUN_NOT_FOUND' | 'STATE_WORKFLOW_NOT_FOUND' | 'STATE_WORKFLOW_UNREADABLE' | 'STATE_RUN_TERMINAL' | 'STATE_SNAPSHOT_MISMATCH' | 'STATE_RUN_LOCKED' | 'STATE_RUN_BUSY' | 'STATE_TRANSITION_DENIED' | 'STATE_LEGACY_FORMAT' | 'STATE_NEWER_FORMAT' | 'STATE_STEP_ALREADY_CLAIMED' | 'STATE_STEP_NOT_ELIGIBLE' | 'STATE_STEP_ALREADY_SETTLED' | 'STATE_CLAIM_LOST' | 'STATE_ANSWERER_MISMATCH' | 'STATE_RUN_DIVERGED' | 'STATE_RUN_ALREADY_ACTIVE' | 'STATE_IDEMPOTENCY_KEY_USED' | 'STATE_TEST_CLOCK_FOREIGN' | 'STATE_HOME_UNUSABLE' | 'STATE_STORE_DRIVER_UNAVAILABLE' | 'STATE_STORE_FILESYSTEM_REFUSED' | 'STATE_STORE_SETTINGS_REFUSED' | 'STATE_STORE_VERSION_OLDER' | 'STATE_STORE_VERSION_NEWER' | 'STATE_STORE_SCHEMA_TAMPERED' | 'STATE_STORE_FULL' | 'STATE_STORE_READONLY' | 'STATE_STORE_WRITES_FENCED' | 'STATE_STORE_LIMIT_EXCEEDED' | 'STATE_STORE_BACKUP_REFUSED' | 'STATE_STORE_BACKUP_UNVERIFIED' | 'STATE_STORE_MIGRATE_REFUSED' | 'STATE_STORE_MIGRATE_FAILED' | 'STATE_STORE_IN_USE' | 'STATE_STORE_RESTORE_REFUSED' | 'STATE_STORE_CHECK_REFUSED' | 'STATE_HOME_HOLDS_LEGACY_STORE' | 'STATE_RUN_PURGED' | 'STATE_RUN_TIMESTAMP_INVALID' | 'STATE_WRITE_ONCE_REWRITTEN' | 'STATE_EVIDENCE_REWRITTEN' | 'STATE_RUN_IDENTITY' | 'RUN_ABORTING' | 'VALIDATION_INPUT_SCHEMA' | 'VALIDATION_OUTPUT_SCHEMA' | 'VALIDATION_TRACE_SCHEMA' | 'VALIDATION_EXHAUSTED' | 'VALIDATION_WORKFLOW_SCHEMA' | 'VALIDATION_HASH_MISMATCH' | 'VALIDATION_QUOTE_NOT_FOUND' | 'VALIDATION_FIELD_UNKNOWN' | 'VALIDATION_FIELD_EXCLUDED' | 'VALIDATION_EMPTY_VALUE' | 'VALIDATION_BATCH_TOO_LARGE' | 'VALIDATION_BATCH_ITEMS' | 'VALIDATION_TRUST_VALUE' | 'VALIDATION_ACTOR_INVALID' | 'VALIDATION_CALLER_INVALID' | 'VALIDATION_OPTION_INVALID' | 'VALIDATION_CURSOR' | 'CALL_OUTSIDE_LIMITS' | 'STEP_HANDLER_ERROR' | 'ENGINE_INTERNAL' | 'ENGINE_STORE_FAILED' | 'ENGINE_ARTIFACT_DELETE_FAILED' | 'ENGINE_ADAPTER_FAILED' | 'ENGINE_ADAPTER_NOT_REGISTERED' | 'ENGINE_PROCESSOR_FAILED' | 'ENGINE_HANDLER_FAILED' | 'ENGINE_HANDLER_NOT_REGISTERED' | 'ENGINE_STEP_FAILED' | 'ENGINE_GATE_OPEN_FAILED' | 'ENGINE_RELEASE_LINE_MISMATCH' | 'ENGINE_RELEASE_LINE_UNDECLARED' | 'GATE_MESSAGE_UNRESOLVABLE' | 'FILTER_UNKNOWN' | 'ADAPTER_OP_UNSUPPORTED' | 'ADAPTER_VALIDATION_FAILED' | 'ADAPTER_REQUEST_FAILED' | 'STEP_TIMEOUT' | 'STEP_ABORTED' | 'STEP_RETRY_EXHAUSTED' | 'STATE_STEP_PENDING' | 'STATE_SEAL_UNSTAMPED' | 'STATE_SEAL_ORPHANED' | 'STATE_SEAL_ERASED' | 'STATE_SEAL_UNKNOWN_ARM' | 'STATE_SEAL_INCOHERENT' | 'STATE_SEAL_REWRITTEN' | 'STEP_NOT_FOUND' | 'GUARD_RESOLUTION_ERROR' | 'INPUT_MAP_DEPTH_EXCEEDED' | 'INPUT_MAP_UNKNOWN_DIRECTIVE' | 'RESOURCE_FETCH_FAILED' | 'RESOURCE_TOO_LARGE' | 'RESOURCE_FORMAT_INVALID' | 'RESOURCE_NOT_ACCESSIBLE' | 'BUFFER_FULL' | 'TRACE_CAPABILITY_INCONSISTENT' | 'MCP_CONNECTION_FAILED' | 'MCP_TOOL_NOT_FOUND' | 'MCP_TOOL_NAME_COLLISION';
+  type ErrorCode = 'NETWORK_TIMEOUT' | 'NETWORK_UNREACHABLE' | 'NETWORK_DNS_FAILED' | 'NETWORK_CONNECTION_RESET' | 'SERVICE_HTTP_4XX' | 'SERVICE_HTTP_5XX' | 'SERVICE_RATE_LIMITED' | 'SERVICE_AUTH_FAILED' | 'SERVICE_NOT_FOUND' | 'SERVICE_RESPONSE_INVALID' | 'SERVICE_UNEXPECTED_REDIRECT' | 'MODEL_REQUEST_FAILED' | 'STATE_BLOCKED' | 'STATE_PRECONDITION_FAILED' | 'STATE_RUN_NOT_FOUND' | 'STATE_WORKFLOW_NOT_FOUND' | 'STATE_WORKFLOW_UNREADABLE' | 'STATE_RUN_TERMINAL' | 'STATE_SNAPSHOT_MISMATCH' | 'STATE_RUN_LOCKED' | 'STATE_RUN_BUSY' | 'STATE_TRANSITION_DENIED' | 'STATE_LEGACY_FORMAT' | 'STATE_NEWER_FORMAT' | 'STATE_WORKFLOW_HELD' | 'STATE_STEP_ALREADY_CLAIMED' | 'STATE_STEP_NOT_ELIGIBLE' | 'STATE_STEP_ALREADY_SETTLED' | 'STATE_CLAIM_LOST' | 'STATE_ANSWERER_MISMATCH' | 'STATE_RUN_DIVERGED' | 'STATE_RUN_ALREADY_ACTIVE' | 'STATE_IDEMPOTENCY_KEY_USED' | 'STATE_TEST_CLOCK_FOREIGN' | 'STATE_HOME_UNUSABLE' | 'STATE_STORE_DRIVER_UNAVAILABLE' | 'STATE_STORE_FILESYSTEM_REFUSED' | 'STATE_STORE_SETTINGS_REFUSED' | 'STATE_STORE_VERSION_OLDER' | 'STATE_STORE_VERSION_NEWER' | 'STATE_STORE_SCHEMA_TAMPERED' | 'STATE_STORE_FULL' | 'STATE_STORE_READONLY' | 'STATE_STORE_WRITES_FENCED' | 'STATE_STORE_LIMIT_EXCEEDED' | 'STATE_STORE_BACKUP_REFUSED' | 'STATE_STORE_BACKUP_UNVERIFIED' | 'STATE_STORE_MIGRATE_REFUSED' | 'STATE_STORE_MIGRATE_FAILED' | 'STATE_STORE_IN_USE' | 'STATE_STORE_RESTORE_REFUSED' | 'STATE_STORE_CHECK_REFUSED' | 'STATE_HOME_HOLDS_LEGACY_STORE' | 'STATE_RUN_PURGED' | 'STATE_RUN_TIMESTAMP_INVALID' | 'STATE_WRITE_ONCE_REWRITTEN' | 'STATE_EVIDENCE_REWRITTEN' | 'STATE_RUN_IDENTITY' | 'STATE_MEMORY_NOT_SHARED' | 'STATE_MEMORY_HELD' | 'RUN_ABORTING' | 'VALIDATION_INPUT_SCHEMA' | 'VALIDATION_OUTPUT_SCHEMA' | 'VALIDATION_TRACE_SCHEMA' | 'VALIDATION_EXHAUSTED' | 'VALIDATION_WORKFLOW_SCHEMA' | 'VALIDATION_HASH_MISMATCH' | 'VALIDATION_QUOTE_NOT_FOUND' | 'VALIDATION_FIELD_UNKNOWN' | 'VALIDATION_FIELD_EXCLUDED' | 'VALIDATION_EMPTY_VALUE' | 'VALIDATION_BATCH_TOO_LARGE' | 'VALIDATION_BATCH_ITEMS' | 'VALIDATION_TRUST_VALUE' | 'VALIDATION_ACTOR_INVALID' | 'VALIDATION_CALLER_INVALID' | 'VALIDATION_OPTION_INVALID' | 'VALIDATION_CURSOR' | 'CALL_OUTSIDE_LIMITS' | 'STEP_HANDLER_ERROR' | 'ENGINE_INTERNAL' | 'ENGINE_STORE_FAILED' | 'ENGINE_MEMORY_UNAVAILABLE' | 'ENGINE_ARTIFACT_DELETE_FAILED' | 'ENGINE_ADAPTER_FAILED' | 'ENGINE_ADAPTER_NOT_REGISTERED' | 'ENGINE_PROCESSOR_FAILED' | 'ENGINE_HANDLER_FAILED' | 'ENGINE_HANDLER_NOT_REGISTERED' | 'ENGINE_STEP_FAILED' | 'ENGINE_GATE_OPEN_FAILED' | 'ENGINE_RELEASE_LINE_MISMATCH' | 'ENGINE_RELEASE_LINE_UNDECLARED' | 'GATE_MESSAGE_UNRESOLVABLE' | 'FILTER_UNKNOWN' | 'ADAPTER_OP_UNSUPPORTED' | 'ADAPTER_VALIDATION_FAILED' | 'ADAPTER_REQUEST_FAILED' | 'STEP_TIMEOUT' | 'STEP_ABORTED' | 'STEP_RETRY_EXHAUSTED' | 'STATE_STEP_PENDING' | 'STATE_SEAL_UNSTAMPED' | 'STATE_SEAL_ORPHANED' | 'STATE_SEAL_ERASED' | 'STATE_SEAL_UNKNOWN_ARM' | 'STATE_SEAL_INCOHERENT' | 'STATE_SEAL_REWRITTEN' | 'STEP_NOT_FOUND' | 'GUARD_RESOLUTION_ERROR' | 'INPUT_MAP_DEPTH_EXCEEDED' | 'INPUT_MAP_UNKNOWN_DIRECTIVE' | 'RESOURCE_FETCH_FAILED' | 'RESOURCE_TOO_LARGE' | 'RESOURCE_FORMAT_INVALID' | 'RESOURCE_NOT_ACCESSIBLE' | 'BUFFER_FULL' | 'TRACE_CAPABILITY_INCONSISTENT' | 'MCP_CONNECTION_FAILED' | 'MCP_TOOL_NOT_FOUND' | 'MCP_TOOL_NAME_COLLISION';
 
 ErrorFacts · type · public
   type ErrorFacts = ErrorFactsByCode[keyof ErrorFactsByCode];
@@ -2107,6 +2117,7 @@ LOAD_ERROR_CODES · value · public
       "STATE_TRANSITION_DENIED",
       "STATE_LEGACY_FORMAT",
       "STATE_NEWER_FORMAT",
+      "STATE_WORKFLOW_HELD",
       "STATE_STEP_ALREADY_CLAIMED",
       "STATE_STEP_NOT_ELIGIBLE",
       "STATE_STEP_ALREADY_SETTLED",
@@ -2140,6 +2151,8 @@ LOAD_ERROR_CODES · value · public
       "STATE_WRITE_ONCE_REWRITTEN",
       "STATE_EVIDENCE_REWRITTEN",
       "STATE_RUN_IDENTITY",
+      "STATE_MEMORY_NOT_SHARED",
+      "STATE_MEMORY_HELD",
       "RUN_ABORTING",
       "VALIDATION_INPUT_SCHEMA",
       "VALIDATION_OUTPUT_SCHEMA",
@@ -2162,6 +2175,7 @@ LOAD_ERROR_CODES · value · public
       "STEP_HANDLER_ERROR",
       "ENGINE_INTERNAL",
       "ENGINE_STORE_FAILED",
+      "ENGINE_MEMORY_UNAVAILABLE",
       "ENGINE_ARTIFACT_DELETE_FAILED",
       "ENGINE_ADAPTER_FAILED",
       "ENGINE_ADAPTER_NOT_REGISTERED",
@@ -2307,7 +2321,7 @@ LoadErrorCode · type · public
 LoaderNote · type · public
   interface LoaderNote {
       step: string;
-      placement: 'prompt' | 'instructions' | 'input_map';
+      placement: 'prompt' | 'instructions' | 'input_map' | 'recall';
       reads: string;
       message: string;
   }
@@ -2385,6 +2399,65 @@ MemberKind · type · public
 
 MemoryForgetMarker · type · internal
 MemoryHorizon · type · internal
+MemoryKeyRequest · type · beta
+  interface MemoryKeyRequest {
+      readonly workflow_id: string;
+      readonly asked_by: string;
+      readonly memory: string;
+      readonly key_hash: string;
+      readonly since: Date;
+      readonly now: Date;
+      readonly exclude_run_id: string;
+      readonly limit: number;
+  }
+
+MemoryReservation · type · beta
+  interface MemoryReservation {
+      readonly run_id: string;
+      readonly saving_steps: readonly string[];
+      readonly started_step?: string;
+      readonly starts: number;
+      readonly since: string;
+      readonly until: string;
+  }
+
+MemoryReservationFound · type · beta
+  interface MemoryReservationFound {
+      readonly made?: Pick<MemoryRow, 'run_id' | 'at'>;
+      readonly held?: MemoryReservation;
+      readonly holder?: Pick<RunRecord, 'terminal_state' | 'completed_steps' | 'failed_steps' | 'skipped_steps' | 'skip_details'>;
+  }
+
+MemoryReserveAnswer · type · beta
+  type MemoryReserveAnswer = {
+      readonly outcome: 'made';
+      readonly run_id: string;
+      readonly at: string;
+  } | {
+      readonly outcome: 'waiting';
+      readonly run_id: string;
+      readonly since: string;
+      readonly until: string;
+  } | {
+      readonly outcome: 'reserved';
+      readonly since: string;
+      readonly until: string;
+  };
+
+MemoryReserveRequest · type · beta
+  interface MemoryReserveRequest {
+      readonly workflow_id: string;
+      readonly asked_by: string;
+      readonly memory: string;
+      readonly key_hash: string;
+      readonly run_id: string;
+      readonly saving_steps: readonly string[];
+      readonly since: Date;
+      readonly now: Date;
+      readonly until: Date;
+      readonly starting_step?: string;
+  }
+
 MemoryRow · type · beta
   interface MemoryRow {
       readonly run_id: string;
@@ -2399,6 +2472,7 @@ MemoryRow · type · beta
       readonly expires_at: string;
       readonly choice?: string;
       readonly supplied_by?: string;
+      readonly saved_by: string;
       readonly value: Readonly<Record<string, unknown>>;
   }
 
@@ -2408,6 +2482,8 @@ MemoryRowsResult · type · internal
 MemoryStore · type · beta
   interface MemoryStore {
       rowsOfRun(runId: string): Promise<MemoryRow[]>;
+      rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
+      reserve?(request: MemoryReserveRequest): Promise<MemoryReserveAnswer>;
   }
 
 MockAdapter · both · internal
@@ -2549,7 +2625,7 @@ NoRemedy · type · public
 
 NotCheckedPath · type · public
   interface NotCheckedPath {
-      surface: 'input_map' | 'when' | 'template' | 'remember';
+      surface: 'input_map' | 'when' | 'template' | 'remember' | 'recall';
       step: string;
       key: string;
       path: string;
@@ -2757,6 +2833,7 @@ PRINCIPAL_ABSENCES · value · public
 PROBE_FAILURE_CLASSES · value · internal
 PROGRAM_FITS · value · internal
 PROGRESS_VERBS · value · internal
+PROJECT_SOURCE_VIAS · value · internal
 PROMPT_CACHE_SETTINGS · value · internal
 PROVIDER_MISS_REASONS · value · internal
 ParcelPanelAdapter · both · internal
@@ -3019,6 +3096,7 @@ REDACTED_EMAIL_MARKER · value · internal
 REDACTED_MARKER · value · internal
 RELEASE_LINE_KEY · value · internal
 REMEMBERED_ABSENT_CAUSES · value · internal
+REMEMBER_VALUE_MAX_BYTES · value · internal
 REMINDER_BASIS_CLAUSE · value · internal
 REPLY_KINDS · value · public
   const REPLY_KINDS: readonly [
@@ -3102,6 +3180,19 @@ RealmBrand · type · public
 RealmClass · type · internal
 RealmWorkflowRegistrar · type · public
   type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'recordCheck' | 'listChecks'>>;
+
+RecallConfig · type · public
+  interface RecallConfig {
+      memory: string;
+      key: Record<string, string> | Record<string, string>[];
+      within_days: number;
+      newest_per?: string;
+      limit?: number;
+      on_missing_key?: 'fail' | 'empty';
+      reserve?: {
+          for_days: number;
+      };
+  }
 
 ReclaimOutcome · type · public
   type ReclaimOutcome = 'reclaimed' | 'already_settled' | 'taken_over' | 'no_active_claim';
@@ -3235,6 +3326,7 @@ ReminderOccurrence · type · internal
 ReminderSchedule · type · internal
 ReminderSettings · type · internal
 RenderedList · type · internal
+ReplacedBuiltIn · type · internal
 ReplayRecord · type · public
   interface ReplayRecord {
       id: string;
@@ -3275,6 +3367,7 @@ RequestEndpoint · type · public
 
 RequestFactAbsentCause · type · internal
 Requirement · type · internal
+ReservingRecall · type · internal
 RespondWay · type · public
   type RespondWay = Base<'respond'> & {
       run_id: string;
@@ -3490,6 +3583,8 @@ SIDE_FILE_KINDS · value · public
 
 SKIP_KINDS · value · internal
 STARTED_AT_ABSENT_CAUSES · value · internal
+STEP_CODE_ABSENCES · value · internal
+STEP_CODE_KINDS · value · internal
 STEP_DIAGNOSTICS_TABLE · value · internal
 STEP_KEY_REGISTRY · value · internal
 STOP_KINDS · value · public
@@ -3919,6 +4014,7 @@ StepDefinition · type · public
       llm_timeout_seconds?: number;
       on_model_failure?: 'fail' | 'default';
       remember?: RememberConfig;
+      recall?: RecallConfig;
       timeout_seconds?: number;
       retry?: RetryConfig;
       validation_exhaustion?: {
@@ -4613,11 +4709,12 @@ WAY_VERBS · value · public
       "reclaim"
   ];
 
+WITHHELD_CAUSES · value · internal
 WITHHELD_WORDS · value · internal
 WRITE_ONCE_RUN_FIELDS · value · internal
 WalkOptions · type · internal
 WarningCode · type · public
-  type WarningCode = 'UNKNOWN_WORKFLOW_KEY' | 'UNKNOWN_STEP_KEY' | 'UNKNOWN_CREATE_WORKFLOW_KEY' | 'IDEMPOTENT_INERT_IN_FINALIZER' | 'DUAL_SCHEMA_DECLARED' | 'RETRY_NO_TIMEOUT' | 'EXTENSION_SENTINEL' | 'UNKNOWN_RETRY_KEY' | 'ON_TIMEOUT_SINGLE_ATTEMPT' | 'TOTAL_TIMEOUT_BELOW_ATTEMPT' | 'TOTAL_TIMEOUT_NON_AUTO' | 'RETRY_INERT_NON_AUTO' | 'UNKNOWN_VALIDATION_EXHAUSTION_KEY' | 'DEAD_VALIDATION_EXHAUSTION_CONFIG' | 'UNKNOWN_GATE_KEY' | 'DEAD_GATE_CONFIG' | 'SCHEMA_STRICT_ADVISORY' | 'REALM_RELEASE_LINE_MISMATCH' | 'AUTHOR_TEXT_NAMES_ANSWER_TOOL' | 'INPUT_MAP_PATH_UNRESOLVABLE' | 'INPUT_MAP_PATH_UNCERTAIN' | 'WHEN_PATH_UNRESOLVABLE' | 'WHEN_CHOICE_NOT_OFFERED' | 'WHEN_PATH_UNCERTAIN' | 'PARAMS_MAP_UNKNOWN_PARAM' | 'PARAMS_MAP_REQUIRED_UNMAPPED' | 'PARAMS_MAP_UNDECLARED_PARAM' | 'HANDLER_NOT_PROVIDED' | 'ADAPTER_NOT_PROVIDED' | 'TEMPLATE_FILTER_UNKNOWN' | 'TEMPLATE_FILTER_ARGUMENT' | 'TEMPLATED_FIELD_NOT_TEXT' | 'GATE_ANSWERER_NOT_SLACK_ID' | 'TEMPLATE_PATH_UNRESOLVABLE' | 'TEMPLATE_PATH_NO_DEFAULT' | 'TEMPLATE_PATH_UNCERTAIN' | 'REMEMBER_PATH_UNRESOLVABLE' | 'REMEMBER_PATH_UNCERTAIN' | 'FIELD_TYPE_MISMATCH';
+  type WarningCode = 'UNKNOWN_WORKFLOW_KEY' | 'UNKNOWN_STEP_KEY' | 'UNKNOWN_CREATE_WORKFLOW_KEY' | 'IDEMPOTENT_INERT_IN_FINALIZER' | 'DUAL_SCHEMA_DECLARED' | 'RETRY_NO_TIMEOUT' | 'EXTENSION_SENTINEL' | 'UNKNOWN_RETRY_KEY' | 'ON_TIMEOUT_SINGLE_ATTEMPT' | 'TOTAL_TIMEOUT_BELOW_ATTEMPT' | 'TOTAL_TIMEOUT_NON_AUTO' | 'RETRY_INERT_NON_AUTO' | 'UNKNOWN_VALIDATION_EXHAUSTION_KEY' | 'DEAD_VALIDATION_EXHAUSTION_CONFIG' | 'UNKNOWN_GATE_KEY' | 'DEAD_GATE_CONFIG' | 'SCHEMA_STRICT_ADVISORY' | 'REALM_RELEASE_LINE_MISMATCH' | 'AUTHOR_TEXT_NAMES_ANSWER_TOOL' | 'INPUT_MAP_PATH_UNRESOLVABLE' | 'INPUT_MAP_PATH_UNCERTAIN' | 'WHEN_PATH_UNRESOLVABLE' | 'WHEN_CHOICE_NOT_OFFERED' | 'WHEN_PATH_UNCERTAIN' | 'PARAMS_MAP_UNKNOWN_PARAM' | 'PARAMS_MAP_REQUIRED_UNMAPPED' | 'PARAMS_MAP_UNDECLARED_PARAM' | 'HANDLER_NOT_PROVIDED' | 'ADAPTER_NOT_PROVIDED' | 'TEMPLATE_FILTER_UNKNOWN' | 'TEMPLATE_FILTER_ARGUMENT' | 'TEMPLATED_FIELD_NOT_TEXT' | 'GATE_ANSWERER_NOT_SLACK_ID' | 'TEMPLATE_PATH_UNRESOLVABLE' | 'TEMPLATE_PATH_NO_DEFAULT' | 'TEMPLATE_PATH_UNCERTAIN' | 'TEMPLATE_BLOCK_INVALID' | 'TEMPLATE_BLOCK_AS_WRITTEN' | 'REMEMBER_PATH_UNRESOLVABLE' | 'REMEMBER_PATH_UNCERTAIN' | 'RECALL_PATH_UNRESOLVABLE' | 'RECALL_PATH_UNCERTAIN' | 'MEMORY_KEY_FROM_AGENT' | 'MEMORY_FIELD_NOT_SAVED' | 'FIELD_TYPE_MISMATCH' | 'ID_RESERVED_CHARACTER';
 
 WayInput · type · internal
 WayOf · type · public
@@ -4759,6 +4856,7 @@ WorkflowRegistrar · type · public
       getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
       recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
       listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
+      checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
   }
 
 WriteOnceRunField · type · internal
@@ -4901,6 +4999,8 @@ clockErrorSink · value · public
   function clockErrorSink(): ((err: unknown) => void) | undefined;
 
 closeModelAttempts · value · internal
+closestKey · value · internal
+codeDefinitionFor · value · internal
 codeRequirementForStep · value · internal
 codeSourceOf · value · beta
   function codeSourceOf(entry: Pick<EvidenceSnapshot, 'step_id' | 'kind' | 'output_summary' | 'diagnostics' | 'code_source'>, definition: Pick<WorkflowDefinition, 'steps' | 'services'> | undefined): {
@@ -4913,6 +5013,7 @@ codeSourcePhrase · value · internal
 codeTextOf · value · internal
 collectManifestSecretRefs · value · internal
 compareCanonical · value · internal
+compareCodeSources · value · internal
 compareStrings · value · public
   function compareStrings(a: string, b: string, mode: 'exact' | 'prefix' | 'regex'): boolean;
 
@@ -5033,6 +5134,11 @@ drainFinalizers · value · public
       warnings: string[];
       leftPending: string[];
       attempted: string[];
+      replaced_built_ins?: Array<{
+          step: string;
+          kind: 'handler' | 'adapter';
+          name: string;
+      }>;
   }>;
 
 driveFailureTextLoss · value · internal
@@ -5147,6 +5253,7 @@ isIdleForCleanup · value · internal
 isModelFailureDefault · value · internal
 isPastDeadline · value · internal
 isRaceStop · value · internal
+isRecallStep · value · internal
 isRetryableArtifactErrno · value · internal
 isRunRecordShape · value · public
   function isRunRecordShape(value: unknown): value is RunRecord;
@@ -5160,6 +5267,7 @@ isTerminalPhase · value · internal
 isTerminalState · value · internal
 isTestLocationClock · value · internal
 isWorkflowComplete · value · internal
+joinReplacedBuiltIns · value · internal
 judgeAnswerer · value · internal
 judgeFailureText · value · internal
 judgeFormWait · value · internal
@@ -5170,6 +5278,7 @@ judgedSnapshotOf · value · public
   function judgedSnapshotOf(reply: object): Snapshot | undefined;
 
 keptCacheGaps · value · internal
+keyPartOf · value · internal
 knownSchemaKeywords · value · internal
 lastExecutionIdentity · value · internal
 lastFailedEntries · value · internal
@@ -5266,6 +5375,7 @@ overdueOf · value · internal
 owedList · value · internal
 owedNames · value · internal
 owedWords · value · internal
+ownWordsRow · value · internal
 parseCacheEconomics · value · internal
 parseDeploymentManifest · value · internal
 parseFailureError · value · internal
@@ -5324,6 +5434,9 @@ reclaimStep · value · public
 
 recordStampedAheadOf · value · internal
 recordStampedAheadSentence · value · internal
+refuseUnsharedMemory · value · beta
+  function refuseUnsharedMemory(request: Pick<MemoryKeyRequest, 'workflow_id' | 'asked_by'>): void;
+
 refusedInputField · value · internal
 releaseDriveClaim · value · beta
   function releaseDriveClaim(store: RunStore, runId: string, stepName: string, options: ReleaseDriveClaimOptions): Promise<DriveRelease>;
@@ -5360,8 +5473,19 @@ renderUnreadableStoredFile · value · public
   function renderUnreadableStoredFile(facts: UnreadableFileFacts): string;
 
 repairActFor · value · internal
+replacedBuiltInLines · value · internal
+replacedBuiltInLinesIn · value · internal
+replacedBuiltInsOf · value · internal
 replacesBuiltIn · value · internal
 requirementForStep · value · internal
+reservationDecision · value · beta
+  function reservationDecision(request: MemoryReserveRequest, found: MemoryReservationFound): {
+      readonly answer: MemoryReserveAnswer;
+      readonly write?: MemoryReservation;
+  };
+
+reserveRequestOf · value · internal
+reservingRecallOf · value · internal
 resolveAgentProfiles · value · internal
 resolveCapMs · value · internal
 resolvePreExecutionAgentAction · value · internal
@@ -5450,6 +5574,7 @@ unreadableRunFilesError · value · public
 unreadableRunFilesOf · value · public
   function unreadableRunFilesOf(err: unknown): UnreadableRunFilesFacts | undefined;
 
+unwatchedSet · value · internal
 validateAgentSubmission · value · internal
 validateDeploymentManifest · value · internal
 validateDeprecations · value · internal
@@ -5466,6 +5591,7 @@ waitingOnAnswer · value · internal
 walkField · value · public
   function walkField(data: unknown, fieldName: string): Record<string, unknown>[];
 
+watchedSet · value · internal
 waysStoreOf · value · internal
 weakestDeclared · value · internal
 whitelistValidationRow · value · internal

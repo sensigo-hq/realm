@@ -32,6 +32,7 @@ import {
 } from '../lib/loader-warnings.js';
 import { openCliHome } from '../lib/home.js';
 import { recordAcceptance } from '../lib/workflow-check-record.js';
+import { registerNamingTakeover } from '../lib/two-projects.js';
 
 /**
  * issue #425: watch's own lines are timestamped and its warnings block was not, so on a busy
@@ -85,7 +86,7 @@ function printWarningsBlock(
  */
 async function registerFile(
   filePath: string,
-  store: Pick<RealmWorkflowRegistrar, 'register' | 'recordCheck'>,
+  store: Pick<RealmWorkflowRegistrar, 'get' | 'register' | 'recordCheck'>,
   cache: { flags: CacheFlags; last?: string },
 ): Promise<void> {
   const timestamp = new Date().toISOString();
@@ -101,10 +102,11 @@ async function registerFile(
       console.error(`[${timestamp}] ${renderEscalationLine(warnings)} — refusing to register.`);
       return;
     }
-    await store.register(definition);
+    const takeover = await registerNamingTakeover(store, definition);
     // CP-3b: the same record register writes, through the same helper, with watch's prefix.
     await recordAcceptance(store, definition.id, `[${timestamp}] `);
     printWarningsBlock(timestamp, warnings);
+    if (takeover !== undefined) console.warn(`[${timestamp}] ${takeover}`);
     const stepCount = Object.keys(definition.steps).length;
     // issue #559 — the SAME tail register composes, through the SAME helper. watch is the third
     // member of the trio the escalation line is already shared with (#451), and the disclosure's
@@ -249,7 +251,7 @@ function renderProfilesGone(): string {
  */
 export async function watchWorkflow(
   filePath: string,
-  store: Pick<RealmWorkflowRegistrar, 'register' | 'recordCheck'>,
+  store: Pick<RealmWorkflowRegistrar, 'get' | 'register' | 'recordCheck'>,
   signal?: AbortSignal,
   profilesDir?: string,
   cacheFlags: CacheFlags = {},

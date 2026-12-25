@@ -78,6 +78,7 @@ import {
   RealmDb,
   versionNewerError,
 } from './connection.js';
+import { forgetAtExit } from './close-at-exit.js';
 import { loadSqlite, openDatabase, type DatabaseLike } from './driver.js';
 import { assertLocalFilesystem, SYSTEM_PROBE, type FilesystemProbe } from './filesystem-gate.js';
 import { homeIsWritable, prepareHome, systemErrorText } from './home.js';
@@ -159,6 +160,41 @@ export interface CheckedFile {
    * (never `not_writable`), for a caller to pass on. Absent when `usable` is true.
    */
   readonly blockedBy?: FileOutcome['kind'];
+  /**
+   * Store-close: closes `db` (a second call does nothing), then lets the side files it leaves go. A
+   * read-only connection cannot fold the write-ahead log, so its close leaves an empty `realm.db-wal`
+   * and a `realm.db-shm`: when the log is empty and the open found that this process may write the
+   * folder and the file, one read-write connection opens, reads once and closes, which removes both
+   * and writes nothing to the file. A log with content, side files this process cannot write (SQLite
+   * leaves them), a store another process has open, and any failure of that open, read or close
+   * (swallowed) leave the files as they are.
+   */
+  close(): void;
+}
+
+/**
+ * The fold of an empty log after a read-only close (see `CheckedFile.close`): never throws. `writable`
+ * is the open's own answer for the folder and the file (L-FS: no other question is asked of a
+ * `realm.db*` path, and the log's size is taken by `lstat`). An open and a close with no statement
+ * leave both side files, so the connection reads once.
+ */
+function foldEmptyLog(
+  path: string,
+  writable: boolean,
+  openFile: (path: string, options?: { readonly readOnly: true }) => DatabaseLike,
+): void {
+  if (!writable) return;
+  try {
+    if (lstatSync(`${path}-wal`).size !== 0) return;
+    const connection = openFile(path);
+    try {
+      connection.prepare('SELECT count(*) FROM sqlite_master').get();
+    } finally {
+      connection.close();
+    }
+  } catch {
+    // The files stay as they are; the check's result and output do not change.
+  }
 }
 
 /**
@@ -894,6 +930,7 @@ export async function openForCheck(
   const writable = homeIsWritable(home) && writeRefusal(path) === undefined;
   const { realm, versions, schema } = theSchema(seams);
   const outcomes: FileOutcome[] = writable ? [] : [{ kind: 'not_writable' }];
+  const openFile = seams.openFile ?? openFileThroughTheLoader;
   const checked = (
     db: RealmDb | undefined,
     schemaVersion: number | undefined,
@@ -906,6 +943,7 @@ export async function openForCheck(
     );
     const usable =
       blocking === undefined && db !== undefined && db.schemaVersion === realm && matches;
+    let closed = false;
     return {
       db,
       outcomes,
@@ -913,9 +951,15 @@ export async function openForCheck(
       readsUpTo: realm,
       usable,
       ...(usable || blocking === undefined ? {} : { blockedBy: blocking.kind }),
+      close(): void {
+        // Without a connection the file could not be read: nothing to close, and no fold.
+        if (closed || db === undefined) return;
+        closed = true;
+        db.close();
+        foldEmptyLog(path, writable, openFile);
+      },
     };
   };
-  const openFile = seams.openFile ?? openFileThroughTheLoader;
   const pragmas = connectionPragmas(probe.platform);
   let connection: DatabaseLike;
   try {
@@ -947,7 +991,10 @@ export async function openForCheck(
     // connection's ceiling is the file's version, so its read transactions run. The check writes
     // nothing, whatever the version; `usable` is then false. The connection is the same one: the
     // class it was wrapped in first holds no transaction and no lock, and is dropped.
-    if (file.version !== undefined && file.version > realm) db = over(file.version);
+    if (file.version !== undefined && file.version > realm) {
+      forgetAtExit(db);
+      db = over(file.version);
+    }
     for (const pragma of pragmas) await db.autocommit((c) => applyPragma(c, path, pragma));
     runPhaseDerivationFingerprint();
     return checked(db, file.version, file.matches === true);

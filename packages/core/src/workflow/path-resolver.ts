@@ -34,9 +34,11 @@
 // dependencies completed (AA-MA4-01), and with exactly one dependency `one_success` is the same
 // rule (AA-MA4-07); a step that runs only after `<s>` failed finds `$settlement.<s>`, because a
 // failed step has its entry (AA-AUC1U-03); a default settle records `default_output` as written
-// (AA-AUU1-02).
+// (AA-AUU1-02). A lookup (`recall:`) returns what `lookup-checks.ts` says (memory unit 5).
 import { classifyStepTrust, type ExecutionMode } from '../types/workflow-definition.js';
 import { closestKey } from './diagnostics.js';
+import { lookupHas, lookupSchemaOf, savedFieldsOf, type SavedFields } from './lookup-checks.js';
+import { isRecallBlock } from './recall-block.js';
 
 /** One root a surface's paths may start with. */
 export interface PathRoot {
@@ -162,6 +164,8 @@ export type NeverCause =
       readonly step: string;
       readonly field: string;
       readonly didYouMean?: string;
+      /** The step is a lookup (`recall:`): the names it has there. */
+      readonly lookup?: readonly string[];
     }
   /** A field `$settlement.<s>` does not hold. */
   | {
@@ -177,7 +181,9 @@ export type NeverCause =
   /** Piece 3a-ii-a: the reading step's own gate's `choice`, read before the gate is answered. */
   | { readonly rule: 'own_choice'; readonly step: string }
   /** Piece 3a-ii-a: a `workflow.context.<name>` the workflow does not declare (`''`: no name). */
-  | { readonly rule: 'no_context_entry'; readonly name: string; readonly didYouMean?: string };
+  | { readonly rule: 'no_context_entry'; readonly name: string; readonly didYouMean?: string }
+  /** Text loops: an item ({@link LIST_ITEM}) of a value whose schema can never be a list or `null`. */
+  | { readonly rule: 'not_a_list'; readonly types: readonly string[]; readonly lookup?: true };
 
 /** Why a path may find nothing when the step runs. */
 export type AbsentCause =
@@ -198,8 +204,16 @@ export type AbsentCause =
    * when it is not the reader itself.
    */
   | { readonly rule: 'trigger_rule'; readonly step: string; readonly through?: string }
-  /** A property its schema does not require. */
-  | { readonly rule: 'optional'; readonly field: string }
+  /** A property its schema does not require; `has`: when a lookup's output has it. */
+  | { readonly rule: 'optional'; readonly field: string; readonly has?: string }
+  /** Memory unit 5: a field of a looked-up entry's `value` that no step of the workflow saves. */
+  | {
+      readonly rule: 'not_saved';
+      readonly field: string;
+      readonly memory: string;
+      readonly saved: readonly string[];
+      readonly didYouMean?: string;
+    }
   /** A field only `default_output` carries (both schemas; `mode: default` or `on_model_failure: default`). */
   | { readonly rule: 'default_only'; readonly field: string }
   /** A position in a list, which may be shorter. */
@@ -230,7 +244,8 @@ export type PathJudgement =
   | {
       readonly verdict: 'not_checked';
       readonly why: NotCheckedWhy;
-      /** The step cause (rows 8–9) still applies to data whose fields cannot be judged. */
+      /** The step cause (rows 8–9), or a lookup's list position before a field nothing says is saved,
+       *  still applies to data whose fields cannot be judged. */
       readonly stepCause?: AbsentCause;
     };
 
@@ -249,6 +264,20 @@ const SETTLEMENT_FIELDS: readonly string[] = [
 ];
 
 const SETTLEMENT = '$settlement';
+
+/**
+ * Text loops: the segment that stands for an item of the list before it, as a `{% for %}` reads one.
+ * The item is always there, so it is no list position, and what may be missing is judged from the
+ * item down: the list's own path says whether the list is there. No author can write it.
+ */
+export const LIST_ITEM = '\u0000item';
+
+/** A path as the words print it: the item segments left out. */
+export const withoutItems = (path: string): string =>
+  path
+    .split('.')
+    .filter((segment) => segment !== LIST_ITEM)
+    .join('.');
 const FOUND: PathJudgement = { verdict: 'found' };
 const SCALAR_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null']);
 /** The keywords that keep a level from being closed: each can let the value carry other fields. */
@@ -394,6 +423,14 @@ type Shape =
       readonly defaultOutput: unknown;
       readonly choice: boolean;
     }
+  /** Memory unit 5, a `recall:` step: what it returns, and what the steps saving its memory save. */
+  | {
+      readonly kind: 'lookup';
+      readonly schema: Obj;
+      readonly memory: string;
+      readonly saved: readonly string[] | undefined;
+      readonly choice: boolean;
+    }
   /** A bare auto step: what it records comes from elsewhere, so its fields are at most absent. */
   | { readonly kind: 'inherited'; readonly from: InheritedFrom; readonly choice: boolean };
 
@@ -413,16 +450,19 @@ type Walk =
       readonly field: string;
       /** The field's position in the path's fields. */
       readonly index: number;
+      /** The names declared there. */
+      readonly names: readonly string[];
       readonly didYouMean?: string;
     }
-  | { readonly kind: 'open_miss'; readonly field: string; readonly didYouMean?: string };
+  | { readonly kind: 'open_miss'; readonly field: string; readonly didYouMean?: string }
+  | { readonly kind: 'not_a_list'; readonly types: readonly string[] };
 
 /** The judgement of the field part of a path, before the step cause is added. */
 type FieldJudgement =
   | { readonly kind: 'found' }
   | { readonly kind: 'never'; readonly cause: NeverCause }
   | { readonly kind: 'absent'; readonly cause: AbsentCause }
-  | { readonly kind: 'not_checked'; readonly why: NotCheckedWhy };
+  | { readonly kind: 'not_checked'; readonly why: NotCheckedWhy; readonly cause?: AbsentCause };
 
 /** A set of step positions, one bit each. */
 type Bits = Uint32Array;
@@ -479,7 +519,8 @@ export class PathIndex {
       const raw = this.step(name)['trigger_rule'];
       return raw === undefined ? 'all_success' : String(raw);
     });
-    this.shapes = this.names.map((name, i) => localShape(this.step(name), depNames[i]!));
+    const saved = savedFieldsOf(this.steps);
+    this.shapes = this.names.map((name, i) => localShape(this.step(name), depNames[i]!, saved));
   }
 
   isStep(name: string): boolean {
@@ -646,7 +687,7 @@ export class PathIndex {
 }
 
 /** What one step records as its output, as far as its own definition says. */
-function localShape(step: Obj, deps: readonly string[]): Shape {
+function localShape(step: Obj, deps: readonly string[], saved: SavedFields): Shape {
   const kind = step['execution'];
   const gated =
     (kind === 'auto' || kind === 'agent') &&
@@ -666,6 +707,20 @@ function localShape(step: Obj, deps: readonly string[]): Shape {
   if (kind === 'auto') {
     if (step['handler'] !== undefined || step['uses_service'] !== undefined) {
       return { kind: 'none', choice: gated };
+    }
+    // Gap 3, unit 3b: a `recall` step's output is its own too, never its dependency's.
+    const block = step['recall'];
+    if (block !== undefined) {
+      if (!isRecallBlock(block)) return { kind: 'none', choice: gated };
+      const { memory } = block;
+      const fields = saved.get(memory);
+      return {
+        kind: 'lookup',
+        schema: lookupSchemaOf(block),
+        memory,
+        saved: fields,
+        choice: gated,
+      };
     }
     // A bare step records its one dependency's output (run params with none, `{}` with several).
     if (deps.length === 0) return { kind: 'inherited', from: { kind: 'params' }, choice: gated };
@@ -707,7 +762,10 @@ class Context {
    * dots. `schema`, when not declared, is the entry the file loader adds from a `schema.json`.
    */
   private judgeContextEntry(rest: readonly string[]): PathJudgement {
-    const name = (rest[rest.length - 1] === 'raw' ? rest.slice(0, -1) : rest).join('.');
+    // An entry is a text, so a loop's one item of it is the entry itself.
+    const at = rest.indexOf(LIST_ITEM);
+    const written = at === -1 ? rest : rest.slice(0, at);
+    const name = (written[written.length - 1] === 'raw' ? written.slice(0, -1) : written).join('.');
     if (name !== '' && this.index.contextNames.includes(name)) return FOUND;
     if (name === 'schema') return { verdict: 'not_checked', why: 'added_from_file' };
     const didYouMean = name !== '' ? closestKey(name, this.index.contextNames) : undefined;
@@ -734,7 +792,10 @@ class Context {
     }
     const field = this.judgeShape(this.reader, rest, true);
     if (field.kind === 'never') return never(field.cause);
-    if (field.kind === 'not_checked') return { verdict: 'not_checked', why: field.why };
+    if (field.kind === 'not_checked') {
+      const { why, cause } = field;
+      return { verdict: 'not_checked', why, ...(cause !== undefined ? { stepCause: cause } : {}) };
+    }
     if (field.kind === 'absent') return { verdict: 'may_be_absent', cause: field.cause };
     return FOUND;
   }
@@ -754,9 +815,12 @@ class Context {
     // The run's params may be a list (CLI `--params`, AA-AUC1U-11): the top level follows the rule
     // for a level that can hold one.
     const walk = walkSchema(schema, rest, true);
+    if (walk.kind === 'not_a_list') {
+      return { kind: 'never', cause: { rule: 'not_a_list', types: walk.types } };
+    }
     if (walk.kind === 'closed_miss') {
       // The parameter named is the path below `run.params` down to the missing field.
-      const param = rest.slice(0, walk.index + 1).join('.');
+      const param = withoutItems(rest.slice(0, walk.index + 1).join('.'));
       return {
         kind: 'never',
         cause: {
@@ -793,7 +857,7 @@ class Context {
         return never({ rule: 'own_settlement', step: t });
       }
       const fields = rest.slice(2);
-      if (fields.length > 0 && !SETTLEMENT_FIELDS.includes(fields[0]!)) {
+      if (fields.length > 0 && fields[0] !== LIST_ITEM && !SETTLEMENT_FIELDS.includes(fields[0]!)) {
         const didYouMean = closestKey(fields[0]!, SETTLEMENT_FIELDS);
         return never({
           rule: 'no_settlement_field',
@@ -836,7 +900,7 @@ class Context {
     if (
       own &&
       fields[0] === 'choice' &&
-      this.index.shapeOf(s).kind === 'schemas' &&
+      ['schemas', 'lookup'].includes(this.index.shapeOf(s).kind) &&
       !this.index.declaresTop(s, 'choice')
     ) {
       return never({ rule: 'own_choice', step: s });
@@ -844,13 +908,24 @@ class Context {
     const field: FieldJudgement =
       fields.length === 0 ? { kind: 'found' } : this.judgeShape(s, fields, own);
     if (field.kind === 'never') return never(field.cause);
-    const stepCause = own ? undefined : this.index.stepCause(this.reader, s, false);
+    // An item is read only once its list is there, so its step has run.
+    const stepCause =
+      own || fields.includes(LIST_ITEM) ? undefined : this.index.stepCause(this.reader, s, false);
     if (field.kind === 'not_checked') {
+      const cause = stepCause ?? field.cause;
       return {
         verdict: 'not_checked',
         why: field.why,
-        ...(stepCause !== undefined ? { stepCause } : {}),
+        ...(cause !== undefined ? { stepCause: cause } : {}),
       };
+    }
+    // Memory unit 5: a field no step saves is the mistake to name, unless the lookup runs only later.
+    if (
+      field.kind === 'absent' &&
+      field.cause.rule === 'not_saved' &&
+      stepCause?.rule !== 'runs_after'
+    ) {
+      return { verdict: 'may_be_absent', cause: field.cause };
     }
     if (stepCause !== undefined) return { verdict: 'may_be_absent', cause: stepCause };
     if (field.kind === 'absent') return { verdict: 'may_be_absent', cause: field.cause };
@@ -888,6 +963,10 @@ class Context {
       }
       if (shape.kind === 'schemas') {
         inner = judgeAnswer(s, shape, fields);
+        break;
+      }
+      if (shape.kind === 'lookup') {
+        inner = judgeLookup(s, shape, fields);
         break;
       }
       // A bare step: what it records may come from a caller, so nothing is refused, only warned.
@@ -948,6 +1027,62 @@ class Context {
   }
 }
 
+/**
+ * Memory unit 5: what a lookup returns, walked as an agent step's answer is. Below `items.<n>.value` the
+ * steps that save the memory say what is there: only the field's own name is judged, and when one of
+ * them doesn't say, not even that.
+ */
+function judgeLookup(
+  s: string,
+  { schema, memory, saved }: Extract<Shape, { kind: 'lookup' }>,
+  fields: readonly string[],
+): FieldJudgement {
+  const field = fields[0] === 'items' && fields[2] === 'value' ? fields[3] : undefined;
+  const inValue = field !== undefined && field !== LIST_ITEM;
+  const walk = walkSchema(schema, inValue ? fields.slice(0, 3) : fields, false);
+  if (walk.kind === 'not_a_list') {
+    return { kind: 'never', cause: { rule: 'not_a_list', types: walk.types, lookup: true } };
+  }
+  if (walk.kind === 'closed_miss') {
+    const { names, didYouMean } = walk;
+    return {
+      kind: 'never',
+      cause: {
+        rule: 'no_field',
+        step: s,
+        field: walk.field,
+        lookup: names,
+        ...(didYouMean !== undefined ? { didYouMean } : {}),
+      },
+    };
+  }
+  if (walk.kind === 'open_miss') {
+    return { kind: 'absent', cause: { rule: 'undeclared_field', step: s } };
+  }
+  const cause: AbsentCause | undefined =
+    walk.cause?.rule === 'optional'
+      ? { ...walk.cause, has: lookupHas(walk.cause.field) }
+      : walk.cause;
+  if (inValue && saved !== undefined && !saved.includes(field)) {
+    const didYouMean = closestKey(field, saved);
+    return {
+      kind: 'absent',
+      cause: {
+        rule: 'not_saved',
+        field,
+        memory,
+        saved,
+        ...(didYouMean !== undefined ? { didYouMean } : {}),
+      },
+    };
+  }
+  if (inValue && (saved === undefined || fields.length > 4)) {
+    const why = 'producer_declares_no_shape';
+    return { kind: 'not_checked', why, ...(cause !== undefined ? { cause } : {}) };
+  }
+  return cause !== undefined ? { kind: 'absent', cause } : { kind: 'found' };
+}
+
 /** An agent step's answer: it fits every declared schema; a default answer may carry more. */
 function judgeAnswer(
   s: string,
@@ -956,6 +1091,12 @@ function judgeAnswer(
 ): FieldJudgement {
   // An agent answer is always a record (AA-AUC1U-11): its top level never holds a list.
   const walks = shape.schemas.map((schema) => walkSchema(schema, fields, false));
+  // The answer fits every schema, so one that rules a list out settles it.
+  for (const walk of walks) {
+    if (walk.kind === 'not_a_list') {
+      return { kind: 'never', cause: { rule: 'not_a_list', types: walk.types } };
+    }
+  }
   const refused = walks.find(
     (w): w is Extract<Walk, { kind: 'closed_miss' }> => w.kind === 'closed_miss',
   );
@@ -1014,6 +1155,17 @@ function walkSchema(root: Obj, fields: readonly string[], topCanBeList: boolean)
   let cause: AbsentCause | undefined;
   for (const [index, field] of fields.entries()) {
     if (!isObj(level)) return { kind: 'open_miss', field };
+    if (field === LIST_ITEM) {
+      const types = typesOf(level);
+      if (types !== undefined && types.length > 0) {
+        if (!types.includes('array') && !types.includes('null')) {
+          return { kind: 'not_a_list', types };
+        }
+      }
+      level = level['items'];
+      cause = undefined;
+      continue;
+    }
     if (isScalarLevel(level)) break;
     if (isArrayLevel(level)) {
       if (field === 'length') break;
@@ -1042,11 +1194,13 @@ function walkSchema(root: Obj, fields: readonly string[], topCanBeList: boolean)
         }
         if (field === 'length') return { kind: 'open_miss', field };
       }
-      const didYouMean = closestKey(field, properties !== undefined ? Object.keys(properties) : []);
+      const names = properties !== undefined ? Object.keys(properties) : [];
+      const didYouMean = closestKey(field, names);
       return {
         kind: 'closed_miss',
         field,
         index,
+        names,
         ...(didYouMean !== undefined ? { didYouMean } : {}),
       };
     }

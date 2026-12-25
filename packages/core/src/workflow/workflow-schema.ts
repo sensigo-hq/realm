@@ -27,6 +27,7 @@ import {
 } from '../types/workflow-definition.js';
 import { EXTENSION_KEY_PREFIX, RESERVED_EXTENSION_PREFIX } from './diagnostics.js';
 import { REMEMBER_JSON_SCHEMA } from './remember-block.js';
+import { NEVER_BESIDE_RECALL, RECALL_JSON_SCHEMA } from './recall-block.js';
 import { prohibitedKeysFor } from './step-key-registry.js';
 import { TRIGGER_JSON_SCHEMA } from './trigger-schema.js';
 import {
@@ -195,6 +196,22 @@ const ROWS = {
     value: "What to keep, in `input_map`'s form. Without it, the step's output is kept.",
     keep_days: 'How many days to keep each entry, from 1 to 3650.',
   },
+  recall: {
+    memory:
+      "The memory's name: the saving step's `remember.as`. A step in this workflow must save it.",
+    key: "The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it. Or a list of 2 to 5 such keys: what is saved under any of them comes back as one list, and a key that is missing is left out.",
+    within_days: 'How many days to look back, from 1 to 3650.',
+    newest_per:
+      'The name of one saved field. Of the entries with the same value in it, only the newest comes back. Goes through the newest 500 entries, before `limit`.',
+    limit: 'The most entries returned, from 1 to 500. 20 unless set.',
+    on_missing_key:
+      'What happens when a key part is not there, null or blank; with a list, when every key is missing. `fail`, unless set, stops the step. `empty` returns no entries.',
+    reserve:
+      'Goes with one key, not a list. Makes this run the only one that may save under it, until it is done with it or `for_days` have passed. The output then says which run may.',
+  },
+  reserve: {
+    for_days: 'How many days one run may hold the key, from 1 to 30.',
+  },
   trigger: {
     type: 'The only kind of trigger.',
     path: 'The address the workflow answers on.',
@@ -251,6 +268,7 @@ const ROWS = {
     on_model_failure:
       'What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure).',
     remember: 'What the step keeps for later runs of its workflow.',
+    recall: 'What the step looks up of what earlier runs of its workflow saved.',
     tools: 'The tools the model may call, under `realm agent`.',
     max_tool_calls: 'The most tool calls in one run of the step.',
     max_fan_out: 'The most `start_run` and `start_run_batch` tool calls.',
@@ -346,6 +364,17 @@ const STEP_SHAPES: Record<string, Schema> = {
   remember: {
     ...REMEMBER_JSON_SCHEMA,
     properties: described(REMEMBER_JSON_SCHEMA.properties, ROWS.remember),
+  },
+  recall: {
+    ...RECALL_JSON_SCHEMA,
+    properties: {
+      ...described(RECALL_JSON_SCHEMA.properties, ROWS.recall),
+      reserve: {
+        description: ROWS.recall.reserve,
+        ...RECALL_JSON_SCHEMA.properties.reserve,
+        properties: described(RECALL_JSON_SCHEMA.properties.reserve.properties, ROWS.reserve),
+      },
+    },
   },
   tools: texts,
   max_tool_calls: wholeAbove0,
@@ -511,6 +540,14 @@ const RULES: Record<ExecutionMode, { required?: string[]; trust?: Schema; rules:
         tool_timeout: TOOL_TIMEOUT,
         // `remember` needs `handler` or `uses_service`.
         remember: { anyOf: [needs('handler'), needs('uses_service')] },
+        // `recall` only without what else would run and what it has no use for; `instructions` only
+        // when the step asks a person.
+        recall: {
+          properties: Object.fromEntries(
+            ['handler', 'uses_service', 'remember', ...NEVER_BESIDE_RECALL].map((k) => [k, false]),
+          ),
+          anyOf: [{ properties: { instructions: false } }, GATE],
+        },
       },
       allOf: [ON_TIMEOUT],
     },

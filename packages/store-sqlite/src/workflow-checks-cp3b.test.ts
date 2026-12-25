@@ -159,7 +159,7 @@ describe('CP-3b check 1 — the store step to version 4 and back', () => {
       })),
     }).toEqual({
       steps: [
-        [2, 3, 3],
+        [2, 3, 10],
         [3, 4, 7],
       ],
       atFour: { version: 4, difference: { missing: [], extra: [], changed: [] } },

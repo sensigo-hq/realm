@@ -130,6 +130,9 @@ export function renderLoadFailure(err: WorkflowError | string): string {
     return err.startsWith('Invalid workflow:') ? err : `Invalid: ${err}`;
   }
 
+  // Not a load failure: the workflow is fine, its id is another project's.
+  if (err.code === 'STATE_WORKFLOW_HELD') return `Error: ${err.message}`;
+
   // issue #425: several problems collected into one throw get one line each. The array is the
   // only place the boundaries survive — a loader message can itself contain '; ' (the #413
   // four-clause text does), so splitting the joined message back apart would cut one message in

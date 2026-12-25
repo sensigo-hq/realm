@@ -138,10 +138,13 @@ async function refusal(promise: Promise<unknown>): Promise<unknown> {
   }
 }
 
-const LOST_4 =
-  'The callbacks and callback_keys tables were dropped: 4 undelivered callback(s) and signing key(s), counted together, are no longer in the file.';
-const LOST_NONE =
-  'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.';
+// Gap 3 unit 2b: the step back also drops the memory tables, each feature's loss with its own count;
+// these files hold no memory row and no record of what was forgotten, so both say they held none, and no run
+// holds a reservation.
+const MEMORY_NONE =
+  'The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.';
+const LOST_4 = `The callbacks and callback_keys tables were dropped: 4 undelivered callback(s) and signing key(s), counted together, are no longer in the file. ${MEMORY_NONE}`;
+const LOST_NONE = `The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. ${MEMORY_NONE}`;
 
 describe('callback B1a — store format 3: a fresh file, a migrated one and the two steps from 1', () => {
   it('a fresh version-3 file and a version-2 file migrated to 3 hold the same schema, and both open (CP-3b: both now climb on to 4; a file stepped to exactly 3 holds version 3’s schema)', async () => {
@@ -183,7 +186,7 @@ describe('callback B1a — store format 3: a fresh file, a migrated one and the 
     }).toEqual({
       versions: [4, 4, 4],
       steps: [
-        [2, 3, 3],
+        [2, 3, 10],
         // CP-3b: version 4's step — the table, its index and five triggers.
         [3, 4, 7],
       ],

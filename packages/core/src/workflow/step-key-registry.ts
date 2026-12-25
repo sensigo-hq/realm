@@ -1,7 +1,7 @@
 // step-key-registry.ts — issue #417 PR-2 (the map) + #517 (the drive-flip: MINTS the
 // kind-prohibitions FROM these cells).
 //
-// Every member of KNOWN_STEP_KEYS crossed with every ExecutionMode (38 × 4 = 152 cells) is
+// Every member of KNOWN_STEP_KEYS crossed with every ExecutionMode (39 × 4 = 156 cells) is
 // classified here with evidence: where the engine actually reads it, where the loader refuses it
 // — since #517, the loader's per-step walk looks every declared key up here and MINTS exactly one
 // refusal per key × kind, with the message text carried as per-cell data; companion/value rules
@@ -281,6 +281,13 @@ const rememberGoesOn = (kind: 'guard' | 'finalizer'): string =>
   "auto step with 'handler' or 'uses_service'.";
 const MSG_REMEMBER_GUARD = rememberGoesOn('guard');
 const MSG_REMEMBER_FINALIZER = rememberGoesOn('finalizer');
+// Gap 3, unit 3b: the shape of the refusal beside a handler, for the wrong kind of step.
+const recallGoesOn = (kind: 'agent' | 'guard' | 'finalizer'): string =>
+  `'recall' is not valid on execution: ${kind} steps — 'recall' is run by Realm itself, as an auto ` +
+  "step. Move 'recall' to its own auto step.";
+const MSG_RECALL_AGENT = recallGoesOn('agent');
+const MSG_RECALL_GUARD = recallGoesOn('guard');
+const MSG_RECALL_FINALIZER = recallGoesOn('finalizer');
 
 // ——— surviving hand-written by-witnesses (#517): only the except-bearing trust×finalizer
 // value-conditional check and the blocked_transitive tool_timeout companion check keep live
@@ -424,6 +431,16 @@ const W_REMEMBER_STAMP: StepKeyWitness = {
 const W_REMEMBER_BARE_REFUSAL: StepKeyWitness = {
   file: YL,
   pattern: "if (step['handler'] === undefined && step['uses_service'] === undefined) {",
+};
+
+// Gap 3, unit 3b: Realm's own lookup, at the dispatch; and the loader's refusal of what else would run.
+const W_RECALL_LOOKUP: StepKeyWitness = {
+  file: EL,
+  pattern: '} else if (isRecallStep(stepDef)) {',
+};
+const W_RECALL_ALONE_REFUSAL: StepKeyWitness = {
+  file: YL,
+  pattern: "for (const key of ['handler', 'uses_service', 'remember']) {",
 };
 
 /** #517 rung 2: file-shorthand → the operator phrase a consequence clause names it by. TOTAL over
@@ -1529,5 +1546,19 @@ export const STEP_KEY_REGISTRY = {
     agent: { c: 'consumed', where: [W_REMEMBER_STAMP] },
     guard: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_REMEMBER_GUARD },
     finalizer: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_REMEMBER_FINALIZER },
+  },
+  // Gap 3, unit 3b: read by the dispatch, which looks the memory up itself.
+  recall: {
+    auto: {
+      c: 'consumed',
+      where: [W_RECALL_LOOKUP],
+      when: {
+        desc: "an auto step with no 'handler', 'uses_service' or 'remember' — beside any of them it is refused at load",
+        witness: W_RECALL_ALONE_REFUSAL,
+      },
+    },
+    agent: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_RECALL_AGENT },
+    guard: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_RECALL_GUARD },
+    finalizer: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_RECALL_FINALIZER },
   },
 } satisfies Record<(typeof KNOWN_STEP_KEYS)[number], Record<ExecutionMode, StepKeyCell>>;

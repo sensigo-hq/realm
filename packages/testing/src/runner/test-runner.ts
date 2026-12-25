@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { InMemoryStore } from '../store/in-memory-store.js';
 import { loadFixturesFromDir, type TestFixture } from '../fixtures/fixture-loader.js';
+import { rememberedRunsOf } from '../fixtures/remembered.js';
 import { MockServiceRecorder } from '../mocks/mock-service.js';
 import { createAgentDispatcher } from '../mocks/mock-agent.js';
 import { createGateResponder } from '../mocks/mock-gate.js';
@@ -195,6 +196,10 @@ async function runSingleFixture(
   options: RunFixtureTestsOptions,
 ): Promise<TestResult> {
   try {
+    // Gap 3, unit 3c: what earlier runs saved. An entry no step could have saved fails the test here.
+    const earlier = rememberedRunsOf(definition, fixture.remembered ?? []);
+    if ('problem' in earlier) return { name: fixture.name, passed: false, error: earlier.problem };
+
     const store = new InMemoryStore();
 
     const { fixtureRegistry, fallbackRegistry } = buildFixtureRegistries(
@@ -224,6 +229,16 @@ async function runSingleFixture(
     });
     const run = made.record;
     const runId = run.id;
+    for (const saved of earlier.at(made.at)) store.seedMemory(saved);
+    // A run that reserved a memory and isn't finished: an open run of the workflow that did as much.
+    for (const asks of earlier.waiting) {
+      const other = await store.create({
+        workflowId: definition.id,
+        workflowVersion: definition.version,
+        params: {},
+      });
+      await store.memory!.reserve!(asks(other.record, made.at));
+    }
 
     const maxIterations = Object.keys(definition.steps).length * 2 + 10;
     let iterations = 0;

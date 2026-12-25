@@ -144,7 +144,7 @@ display: |
   {{ reason }}
 ```
 
-In `display`, `{{ field }}` means a field of this step's own answer. The longer forms used in `prompt`, such as `{{ run.params.ticket }}`, do not work here.
+In `display`, `{{ field }}` means a field of this step's own answer. The longer forms used in `prompt`, such as `{{ run.params.ticket }}`, do not work here. A `prompt` and a `display` can also repeat a part for each item of a list, or print it only on a condition: see [Loops and conditions](../reference/workflow/input-map-and-templates.md#loops-and-conditions).
 
 ## If you see something else
 

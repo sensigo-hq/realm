@@ -146,6 +146,7 @@ import {
   templateReadsFailureMessages,
   UnknownFilterError,
 } from './render-template.js';
+import { realmBlocks } from './template-blocks.js';
 import {
   composeQuestionView,
   mintQuestionView,
@@ -160,6 +161,9 @@ import { formatDuration, formatLagWords } from '../utils/duration.js';
 import { loadWorkflowContext } from './workflow-context-loader.js';
 import { gateChoicesOf } from '../workflow/yaml-loader.js';
 import { withRememberedStamp } from './remember-stamp.js';
+import { recalledEntries, recallKeyOf } from './recall.js';
+import { checkBeforeSendOf } from './reserve.js';
+import { isRecallStep } from '../workflow/recall-block.js';
 import {
   findEligibleSteps,
   findEligibleGuardSteps,
@@ -179,6 +183,7 @@ import {
   notRegisteredCode,
   type ChosenCodeSlot,
 } from './code-source.js';
+import { replacedBuiltInLines, replacedBuiltInsOf } from './replaced-built-ins.js';
 import {
   checkPreClaim,
   describePending,
@@ -263,8 +268,8 @@ export interface ExecuteStepOptions {
   input: Record<string, unknown>;
   /**
    * issue #719: the host's dispatcher. Required when `command` names a step Realm calls it for (see
-   * `callsHostDispatcher`): an agent step, an `auto` step with no handler and no service, or a step
-   * whose `execution` is missing or unknown. Without it such a call rejects
+   * `callsHostDispatcher`): an agent step, an `auto` step with no handler, no service and no
+   * `recall`, or a step whose `execution` is missing or unknown. Without it such a call rejects
    * `VALIDATION_OPTION_INVALID` before anything is read or written.
    */
   dispatcher?: StepDispatcher;
@@ -633,6 +638,7 @@ async function callAdapter(
   rateLimiterRegistry: ExtensionRegistry,
   chosen: ChosenCodeSlot,
   signal?: AbortSignal,
+  checkBeforeSend?: (signal?: AbortSignal) => Promise<void>,
 ): Promise<{
   output: Record<string, unknown>;
   resolvedParams: Record<string, unknown> | undefined;
@@ -719,6 +725,8 @@ async function callAdapter(
       .acquire(signal);
   }
 
+  // The last act before the call, so a step that never sent never counts as one that may have.
+  await checkBeforeSend?.(signal);
   let response: ServiceResponse;
   try {
     response = await (adapterMethod as ServiceAdapter['fetch']).call(
@@ -862,6 +870,7 @@ async function callHandler(
   evidenceByStep: Record<string, Record<string, unknown>>,
   chosen: ChosenCodeSlot,
   signal?: AbortSignal,
+  checkBeforeSend?: (signal?: AbortSignal) => Promise<void>,
 ): Promise<HandlerCallResult> {
   const handlerName = stepDef.handler!;
   const lookupRegistry = options.registry ?? createDefaultRegistry();
@@ -892,6 +901,8 @@ async function callHandler(
       : options.input;
   const handlerResolvedParams = stepDef.input_map !== undefined ? resolvedInput : undefined;
 
+  // The last act before the call, as in `callAdapter`.
+  await checkBeforeSend?.(signal);
   let result: Awaited<ReturnType<typeof handler.execute>>;
   try {
     result = await handler.execute(
@@ -2547,6 +2558,42 @@ export function deriveCacheDetail(input: UsageRecord[]): StepCacheDetail {
 }
 
 /**
+ * #828 unit 3b: where one public entry's call starts in the run's evidence. Set once, by the entry's
+ * own first read (`openWindow`); a body run nested — a chain's named step, each step the advance loop
+ * runs, an answer's carry-on — is passed none, so it never moves it. `executeEngineStep`'s `run`
+ * option is the caller's record, not a read.
+ */
+interface CallWindow {
+  start?: number;
+}
+
+/** #828 unit 3b: sets `window`'s start from the entry's first read, once. */
+function openWindow(window: CallWindow | undefined, first: Snapshot | undefined): void {
+  if (window !== undefined && window.start === undefined && first !== undefined) {
+    window.start = first.record.evidence.length;
+  }
+}
+
+/**
+ * #828 unit 3b: an entry's final reply with the steps whose code replaced one of Realm's built-ins
+ * during the call — the entries the run gained from the call's first read to the record the reply is
+ * judged on, whoever wrote them (the claim is per step: another program can drive the run meanwhile) —
+ * as `replaced_built_ins`, and one line each at the end of `warnings`. A reply with no judged snapshot
+ * (it read no run, or found it unreadable), and one whose window holds none, is returned as it is.
+ */
+function withReplacedBuiltIns(reply: EngineReply, window: CallWindow): EngineReply {
+  const judged = snapshotOfBasis(reply);
+  if (judged === undefined || window.start === undefined) return reply;
+  const replaced = replacedBuiltInsOf(judged.record.evidence, window.start);
+  if (replaced.length === 0) return reply;
+  return {
+    ...reply,
+    replaced_built_ins: replaced,
+    warnings: [...reply.warnings, ...replacedBuiltInLines(judged.record, replaced)],
+  };
+}
+
+/**
  * Runs the one step `options.command` names with the caller's input and returns the engine's reply;
  * unlike `executeChain`, it does not go on to the `auto` steps after it.
  * @public
@@ -2567,9 +2614,18 @@ export async function executeStep(
     parts: { definition, options },
   });
   // #715 (b) (Amendment 4): the reply carries, privately, the snapshot it was judged on.
-  return attachJudged(
-    await executeStepAs(store, definition, options, options.caller ?? 'executeStep'),
+  const window: CallWindow = {};
+  const reply = await executeStepAs(
+    store,
+    definition,
+    options,
+    options.caller ?? 'executeStep',
+    'caller',
+    undefined,
+    undefined,
+    window,
   );
+  return attachJudged(withReplacedBuiltIns(reply, window));
 }
 
 /**
@@ -2588,6 +2644,8 @@ async function executeStepAs(
   heldClaim?: { hold: LeaseHold },
   // gap 2, unit (ii-a): `executeChain`'s `modelFailure`, for its named step only, as `heldClaim`.
   modelFailure?: ChainModelFailure,
+  // #828 unit 3b: the public entry's window, when this is that entry's own step (never nested).
+  window?: CallWindow,
 ): Promise<EngineReply> {
   // decisions C109, C110: the line Step 1.5's expiry enactment writes rides EVERY reply this call
   // returns, once — core prints nothing, so a reply that dropped it would hide the enactment.
@@ -2601,6 +2659,7 @@ async function executeStepAs(
     inputBy,
     heldClaim,
     modelFailure,
+    window,
   );
   return withExpiryLineOnce(reply, expiry.line, expiry.receipt);
 }
@@ -2618,6 +2677,7 @@ async function executeStepBody(
   inputBy: 'engine' | 'caller',
   heldClaim: { hold: LeaseHold } | undefined,
   modelFailure?: ChainModelFailure,
+  window?: CallWindow,
 ): Promise<EngineReply> {
   // #729, the claim window (CW-2b): the agent step this call holds under the lease `claimStepForDrive`
   // took its claim with (`executeChain`'s `heldClaim`). For any other step, `heldClaim` changes
@@ -2648,6 +2708,7 @@ async function executeStepBody(
   } catch (err) {
     return firstReadRefusal(options, err);
   }
+  openWindow(window, snap);
 
   // Step 1.5 (issue #291, D1 "execute_step pre-refusal" enactment point): if this run's gate has
   // expired with an enactable disposition, enact it BEFORE the eligibility check below — a
@@ -3718,6 +3779,14 @@ async function executeStepBody(
   const settledByDefault = exhaustionDefault || modelFailureDefault;
   let attemptsUsed = 0;
   const allEvidence: EvidenceSnapshot[] = [];
+  // A step that saves a memory this workflow reserves asks for its key again before each call.
+  const checkBeforeSend = checkBeforeSendOf(
+    definition,
+    options.command,
+    pendingRun,
+    store.memory,
+    () => store.clock.now(),
+  );
   let currentWarn: string | undefined;
 
   // issue #220: once exhaustion is armed by an earlier Step 2b/2c/enforce-gate rejection, bypass
@@ -3820,6 +3889,7 @@ async function executeStepBody(
               rateLimiterRegistry,
               chosen,
               signal,
+              checkBeforeSend,
             );
           } else if (stepDef?.execution === 'auto' && stepDef.handler !== undefined) {
             const result = await callHandler(
@@ -3829,6 +3899,7 @@ async function executeStepBody(
               evidenceByStep,
               chosen,
               signal,
+              checkBeforeSend,
             );
             if (result.kind === 'abort') {
               return {
@@ -3845,6 +3916,25 @@ async function executeStepBody(
               };
             }
             return { output: result.output, resolvedParams: result.resolvedParams };
+          } else if (isRecallStep(stepDef)) {
+            // Gap 3, unit 3b: Realm's own lookup. The entry's input is the key looked up, or the
+            // keys of a list; the attempt's start is its one clock reading.
+            const { recall } = stepDef;
+            const key = recallKeyOf(options.command, recall, pendingRun);
+            effectiveInput = Array.isArray(key.shown) ? { keys: key.shown } : key.shown;
+            inputTokenEstimate = Math.ceil(JSON.stringify(effectiveInput).length / 4);
+            return {
+              output: await recalledEntries(
+                options.command,
+                recall,
+                key,
+                pendingRun,
+                definition,
+                store.memory,
+                startedAt,
+              ),
+              resolvedParams: undefined,
+            };
           } else {
             // issue #719: this branch serves exactly the steps `callsHostDispatcher` is true for, and
             // admission's `required_parts` row guarantees the dispatcher for them.
@@ -4887,6 +4977,7 @@ async function executeStepBody(
         : undefined;
     if (stepDef!.gate?.message !== undefined) {
       let raw: string;
+      const notFound: string[] = [];
       try {
         raw = renderTemplate(
           stepDef!.gate.message,
@@ -4897,6 +4988,8 @@ async function executeStepBody(
           },
           {
             strict: true,
+            everyLoop: true,
+            onUnresolved: (reference) => notFound.push(reference),
             // #715 (b) (02 §D.4): the message is stored on the record — time in it is absolute.
             time: 'stored',
             ...(messageSubstitutions?.onSubstitution !== undefined
@@ -4929,7 +5022,12 @@ async function executeStepBody(
       // DETECTED as an unresolved placeholder here, not silently left unmatched by this regex
       // (renderTemplate itself already leaves an unresolved ref's placeholder text verbatim in
       // `raw` — this is purely a detection-side widening, no change to render behavior).
-      const unresolved = [...raw.matchAll(/\{\{\s*([\w.$-]+)\s*\}\}/g)].map((m) => m[1]);
+      // A question with a block: the renderer says what it did not find, filtered loops included, and a
+      // finding's own `{{ … }}` is not searched.
+      const unresolved =
+        realmBlocks(stepDef!.gate.message, true).length > 0
+          ? notFound
+          : [...raw.matchAll(/\{\{\s*([\w.$-]+)\s*\}\}/g)].map((m) => m[1]);
       if (unresolved.length > 0) {
         return makeErrorEnvelope(
           store,
@@ -4966,7 +5064,13 @@ async function executeStepBody(
                   runParams: run.params,
                   ...wfCtxSpreadEarly,
                 },
-                { strict: true, onSubstitution, time: 'stored', ...questionDisclosure },
+                {
+                  strict: true,
+                  everyLoop: true,
+                  onSubstitution,
+                  time: 'stored',
+                  ...questionDisclosure,
+                },
               ),
           }
         : {}),
@@ -4988,6 +5092,7 @@ async function executeStepBody(
         { evidenceByStep: gateEvidenceCtxEarly, runParams: run.params, ...wfCtxSpreadEarly },
         {
           strict: true,
+          everyLoop: true,
           time: 'stored',
           ...(onSubstitution !== undefined ? { onSubstitution } : {}),
           disclosure: {
@@ -6405,13 +6510,17 @@ export async function submitHumanResponse(
     caller: options?.caller,
     parts: { definition, options },
   });
-  return attachJudged(await submitHumanResponseBody(store, definition, options));
+  const window: CallWindow = {};
+  const reply = await submitHumanResponseBody(store, definition, options, window);
+  return attachJudged(withReplacedBuiltIns(reply, window));
 }
 
 async function submitHumanResponseBody(
   store: RunStore,
   definition: WorkflowDefinition,
   options: SubmitGateOptions,
+  // #828 unit 3b: `submitHumanResponse`'s window, opened by this body's first read.
+  window?: CallWindow,
 ): Promise<EngineReply> {
   // decision C151: the call a late answer that carries out the question's expiry is named by.
   const via: AnswerCaller = options.caller ?? 'submitHumanResponse';
@@ -6430,6 +6539,7 @@ async function submitHumanResponseBody(
     // decision C168: a run this answer cannot read gets the reply its siblings give it.
     return errorEnvelope('submit_gate', options.runId, 0, runReadError(err));
   }
+  openWindow(window, loaded);
   const { record: run, at: now } = loaded;
   // #729 PR-0 (P-3): the question as this call read it, before any wait — its deadline is the
   // `expiry` a not-recorded answer's outcome names.
@@ -7171,6 +7281,11 @@ export async function drainFinalizers(
   warnings: string[];
   leftPending: string[];
   attempted: string[];
+  /**
+   * The same, for the finalizers this drain ran.
+   * @beta
+   */
+  replaced_built_ins?: Array<{ step: string; kind: 'handler' | 'adapter'; name: string }>;
 }> {
   admitEntry('drainFinalizers', {
     store,
@@ -7199,6 +7314,9 @@ export async function drainFinalizers(
     snap = next;
     ({ record: run, at } = next);
   };
+  // #828 unit 3b: the entries this drain's marks append start here — the record as its first read
+  // found it (evidence is only appended, R8).
+  const evidenceBefore = run.evidence.length;
 
   for (;;) {
     const pending = pendingByRank(run);
@@ -7409,7 +7527,18 @@ export async function drainFinalizers(
     // continues to the next rank regardless of markResult.
   }
 
-  return { run, at, snapshot: snap, warnings, leftPending, attempted };
+  // #828 unit 3b: the finalizers this drain ran whose code replaced a built-in, from the record its
+  // last applied mark returned.
+  const replaced = replacedBuiltInsOf(run.evidence, evidenceBefore);
+  return {
+    run,
+    at,
+    snapshot: snap,
+    warnings,
+    leftPending,
+    attempted,
+    ...(replaced.length > 0 ? { replaced_built_ins: replaced } : {}),
+  };
 }
 
 /** One entry of the chain's `chained_auto_steps` accumulator. */
@@ -7503,9 +7632,15 @@ export async function executeEngineStep(
     parts: { definition, options },
   });
   // #715 (b) (Amendment 4): the reply carries, privately, the snapshot it was judged on.
-  return attachJudged(
-    await engineStepAs(store, definition, options, options.caller ?? 'executeEngineStep'),
+  const window: CallWindow = {};
+  const reply = await engineStepAs(
+    store,
+    definition,
+    options,
+    options.caller ?? 'executeEngineStep',
+    window,
   );
+  return attachJudged(withReplacedBuiltIns(reply, window));
 }
 
 /**
@@ -7519,6 +7654,8 @@ async function engineStepAs(
   definition: WorkflowDefinition,
   options: ExecuteEngineStepOptions,
   via: EnactedVia,
+  // #828 unit 3b: `executeEngineStep`'s window; the advance loop passes none.
+  window?: CallWindow,
 ): Promise<EngineReply> {
   const { step, run } = options;
   // decision C83: the engine runs only its own `auto` steps here — before any read or write.
@@ -7556,7 +7693,7 @@ async function engineStepAs(
   // #729 PR-0 (D3 A-2's G5-7; T-13): the engine supplies this step's input, so an input-schema
   // refusal of it is minted `report_to_user` (`checkPreClaim`'s `inputBy`), never `provide_input`;
   // Step 2b carries the step's refusal and its remedies as data.
-  return executeStepAs(store, definition, stepOptions, via, 'engine');
+  return executeStepAs(store, definition, stepOptions, via, 'engine', undefined, undefined, window);
 }
 
 /**
@@ -8446,7 +8583,9 @@ export async function advanceRun(
     caller: options?.caller,
     parts: { definition, options },
   });
-  return attachJudged(await advanceRunBody(store, definition, options));
+  const window: CallWindow = {};
+  const reply = await advanceRunBody(store, definition, options, undefined, window);
+  return attachJudged(withReplacedBuiltIns(reply, window));
 }
 
 /**
@@ -8461,6 +8600,8 @@ async function advanceRunBody(
   options: AdvanceRunOptions,
   // #625 PR-2b A2a: an answering call's carry-on passes its time (never a public option).
   bound?: CallBound,
+  // #828 unit 3b: `advanceRun`'s window; an answer's carry-on passes none.
+  window?: CallWindow,
 ): Promise<EngineReply> {
   const caller: AdvanceCaller = options.caller ?? 'advanceRun';
   const command = options.command ?? caller;
@@ -8481,6 +8622,7 @@ async function advanceRunBody(
     // error reply, labelled with this call's `command` — never a throw.
     return firstReadRefusal({ command, runId: options.runId }, err);
   }
+  openWindow(window, snap);
   // #625 A1b-1 (D5): the run had already ended at this call's first read — before any expiry this
   // call carries out — so the call runs nothing and says `stop`, as the other ended-run replies do.
   const endedBefore = stored.terminal_state === true;
@@ -8642,7 +8784,9 @@ export async function executeChain(
     caller: options?.caller,
     parts: { definition, options },
   });
-  return attachJudged(await executeChainBody(store, definition, options));
+  const window: CallWindow = {};
+  const reply = await executeChainBody(store, definition, options, window);
+  return attachJudged(withReplacedBuiltIns(reply, window));
 }
 
 /**
@@ -8655,6 +8799,8 @@ async function executeChainBody(
   store: RunStore,
   definition: WorkflowDefinition,
   options: ExecuteChainOptions,
+  // #828 unit 3b: `executeChain`'s window, opened by this body's entry read.
+  window?: CallWindow,
 ): Promise<EngineReply> {
   // decision C151: the call an expiry this call carries out is named by — before its named step or
   // a step it chains into.
@@ -8685,6 +8831,7 @@ async function executeChainBody(
       return stampStoppedStep(firstReadRefusal(options, err), options.command);
     }
   }
+  openWindow(window, entry);
   // issue #279 (increment 2, PR-C — D-3 leg v): keyed on terminal_state, never the persisted
   // run_phase — a grandfathered terminal-with-stale-gate record (the #282 class) must still be
   // recognized as terminal here.

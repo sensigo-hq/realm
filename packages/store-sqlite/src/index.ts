@@ -8,6 +8,9 @@
 // one read-only look at the registered workflows, with its result types; and `claimLeasesFolder`
 // (#729 CW-5a), where a home keeps its claim leases. Every other module is internal.
 export { openRealmHome, type OpenRealmHomeOptions, type RealmHome } from './open-realm-home.js';
+// Store-close: a program's stop on a signal closes every store before the process dies (the
+// package's own `exit` listener closes them on every other end).
+export { closeEveryStore } from './close-at-exit.js';
 // #729 CW-5a: the folder a home's claim leases are kept in, for the line that names it.
 export { claimLeasesFolder } from './claim-lease.js';
 // #625 PR-2b, named keys: the lock a `realm serve key` command holds while it changes the key file.
@@ -63,6 +66,19 @@ export type {
   PurgeSelection,
   PurgeVacuum,
 } from './home-purge.js';
+// Gap 3: the types of the home's saved-memory list and purge.
+export type {
+  MemoryPurgeCount,
+  MemoryPurgeReport,
+  MemoryPurgeRule,
+  MemorySummary,
+} from './home-memory.js';
+export type {
+  MemoryForgetFound,
+  MemoryForgetMatch,
+  MemoryForgetReport,
+  MemoryForgetRequest,
+} from './home-forget.js';
 // #616 PR-2c c10a-3b-i (DELTAS 56): the separation check's read-only look at the registered workflows.
 export {
   readRegisteredWorkflows,

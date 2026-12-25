@@ -159,6 +159,12 @@ export const CENSUS: Record<string, Entry> = {
     "agent_started_at, on the store's clock (03 §A.4)",
   ],
   'cli/src/commands/listen.ts#handle#performance.now()': [1, 'duration', MONOTONIC],
+  // Gap 3 unit 2b: the import's one reading per file, given to save() for the remembered entries.
+  'cli/src/commands/run-import-core.ts#importFile#clock.now()': [
+    1,
+    'read',
+    "the instant an imported run's remembered entries' expires_at is judged at: an entry already past it is not kept as memory",
+  ],
   'cli/src/commands/run.ts#recordChange#performance.now()': [2, 'duration', MONOTONIC],
   'cli/src/commands/watch.ts#registerFile#new Date()': [1, 'outside', "a watch log line's stamp"],
   'cli/src/commands/watch.ts#renderProfilesGone#new Date()': [
@@ -290,9 +296,9 @@ export const CENSUS: Record<string, Entry> = {
   ],
   'core/src/engine/execution-loop.ts#elapsedCapMs#performance.now()': [1, 'duration', MONOTONIC],
   'core/src/engine/execution-loop.ts#executeStepBody#clock.now()': [
-    8,
+    9,
     'event',
-    "a step's evidence instants (started, completed, settled, the abort, the model failure's, the compensating unclaim, the context's capture), written with them",
+    "a step's evidence instants (started, completed, settled, the abort, the model failure's, the compensating unclaim, the context's capture), written with them, and the instant a step asks again for the memory key it reserved, just before its call",
   ],
   'core/src/engine/execution-loop.ts#executeStepBody#performance.now()': [1, 'duration', MONOTONIC],
   'core/src/store/take-reading.ts#takeRawReading#clock.now()': [
@@ -329,6 +335,30 @@ export const CENSUS: Record<string, Entry> = {
     4,
     'outside',
     "the TCK brackets a system-clock store's stamp with the wall (01 §E)",
+  ],
+  // Gap 3, unit 2c: the memory laws' entries are written at the store's own reading.
+  'testing/src/store/run-store-fidelity-contract.ts#memoryEntryTimes#clock.now()': [
+    1,
+    'event',
+    "the memory laws stamp a remembered entry's completed_at with the store's own reading, as the engine stamps a step's, so a store that judges expiry by its clock at write still owes every row",
+  ],
+  // Gap 3, unit 2c correction 1: the import law dates its run from the store's own reading.
+  'testing/src/store/run-store-fidelity-contract.ts#memoryImportRecord#clock.now()': [
+    1,
+    'event',
+    "the import law's reading: the now it gives save, its entries written 30 whole days before it, so a store that fills a missing now from its own clock fails whatever that clock reads",
+  ],
+  // Gap 3, unit 3: the read law dates its entries, and the now it asks with, from the store's own reading.
+  'testing/src/store/run-store-fidelity-contract.ts#memoryReadStart#clock.now()': [
+    1,
+    'event',
+    "the read law's start: its entries and the now it gives rowsForKey are whole days from it, so a store that judges a row's time by its own clock, not the caller's now, fails whatever that clock reads",
+  ],
+  // Gap 3, the reservation: its law counts its days from the store's own reading.
+  'testing/src/store/run-store-fidelity-contract.ts#offerRuns#clock.now()': [
+    1,
+    'event',
+    "the reservation law's start: the now, since and until it gives reserve are whole days from it, so a store that judges a reservation by its own clock, not the caller's now, fails whatever that clock reads",
   ],
   'testing/src/store/settlement-contract.ts#run#clock.now()': [
     1,

@@ -23,6 +23,7 @@ vi.mock('node:readline/promises', () => ({
 
 import {
   CURRENT_WORKFLOW_SCHEMA_VERSION,
+  VIEW_BUDGET,
   ExtensionRegistry,
   createDefaultRegistry,
   submitHumanResponse,
@@ -321,7 +322,9 @@ describe('#729 PR-4 — the surfaces on one source', () => {
   });
 
   it('the cut line’s way: a cut view prints the `inspect` way under the question, through the ways renderer', async () => {
-    const def = definition({ gate: { choices: ['approve', 'reject'], message: 'W'.repeat(700) } });
+    const def = definition({
+      gate: { choices: ['approve', 'reject'], message: 'W'.repeat(VIEW_BUDGET + 200) },
+    });
     await agentDrive(def, { summary: 'ok' });
     const lines = logged().split('\n');
     const way = lines.findIndex((l) => l.includes("The step's whole output: realm run inspect "));

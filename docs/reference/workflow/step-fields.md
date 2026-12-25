@@ -2,7 +2,7 @@
 
 <!-- description: Every field a step can have in workflow.yaml: which step kinds can use it, its type and default, what it does, and one example that uses them all. -->
 
-This page lists every field a step can have. There are 38, taken from the list the loader checks steps against. For each one it says which kinds of step can use it, its type and default, and what it does. One example file that uses all of them is at the end.
+This page lists every field a step can have. There are 39, taken from the list the loader checks steps against. For each one it says which kinds of step can use it, its type and default, and what it does. One example file that uses all of them is at the end.
 
 For the fields at the top of the file, see [Top-level fields](top-level-fields.md).
 
@@ -47,17 +47,19 @@ For the fields at the top of the file, see [Top-level fields](top-level-fields.m
 | `gate`                  | yes    | yes     | no      | no          |
 | `display`               | yes    | yes     | –       | –           |
 | `remember`              | yes    | yes     | no      | no          |
+| `recall`                | yes    | no      | no      | no          |
 | `abort_unless`          | no     | no      | yes     | no          |
 | `abort_message`         | no     | no      | yes     | no          |
 | `on_outcome`            | no     | no      | no      | yes         |
 
-Five fields have a further condition:
+Six fields have a further condition:
 
 - `tools` needs `input_schema` on the same step, and `mcp_servers` at the top of the file.
 - `tool_timeout` needs `tools` on the same step.
 - `structured_output` needs an `input_schema` or `output_schema` that the model provider can enforce.
 - `gate` needs `trust: human_confirmed` or `trust: human_reviewed` on the same step.
 - `remember` on an `auto` step needs `handler` or `uses_service` on the same step.
+- `recall` needs a step with no `handler`, `uses_service` or `remember`, and with none of the settings [a lookup has no use for](#what-a-step-looks-up-from-earlier-runs).
 
 ## What the step is
 
@@ -92,7 +94,7 @@ See [Conditions](conditions.md) for how conditions are written, and [Order and r
 | `retry`           | map                                     | None                 | Tries the step again after an error marked as retryable; on an agent step under realm agent or realm listen, a model request that failed for a reason another try can fix. |
 | `idempotent`      | true or false                           | false                | States that the step is safe to run again. Needed for `retry.on_timeout` and for `realm run reclaim --all`.                                                                |
 
-See [Input maps, template expressions and filters](input-map-and-templates.md) and [Retry and timeouts](retry-and-timeouts.md).
+See [Input maps, template expressions and filters](input-map-and-templates.md) (with [loops and conditions](input-map-and-templates.md#loops-and-conditions) for `prompt` and `display`) and [Retry and timeouts](retry-and-timeouts.md).
 
 ## What an agent step is given and must return
 
@@ -146,11 +148,356 @@ remember:
 | `remember.value`     | map, in `input_map`'s form | None     | What to keep, in `input_map`'s form. Without it, the step's output is kept.                                                                                                |
 | `remember.keep_days` | whole number               | Required | How many days to keep each entry, from 1 to 3650.                                                                                                                          |
 
-`remember` goes on an agent step, or an auto step with `handler` or `uses_service`; the step's own output is `context.resources.<this step>`. A gated step remembers when its question is answered, with the choice. A step that failed, took its default answer or whose question expired remembers nothing. When a key part is missing, empty, null, masked, over 1 KB, or not text or a number, or what it would keep is over 32 KB, the step remembers nothing: its entry says why, and an assistant's `execute_step` reply and `realm run advance` warn. A path that reads a step's failure message is refused, because a memory outlives the run. When the workflow loads, each `key` and `value` path is checked as an `input_map` path is: one that can never be found makes `validate`, `register` and `watch` refuse the file (running it prints a warning), one that may be absent gets a warning, and one into data the workflow declares no shape for is listed as not checked. Steps that remember one memory must use the same key names. The step's entry records what it remembered (`remembered`), with `expires_at`: when it was written plus `keep_days`. Nothing reads it back yet.
+`remember` goes on an agent step, or an auto step with `handler` or `uses_service`; the step's own output is `context.resources.<this step>`. A gated step remembers when its question is answered, with the choice. A step that failed, took its default answer or whose question expired remembers nothing. When a key part is missing, empty, null, masked, over 1 KB, or not text or a number, or what it would keep is over 32 KB, the step remembers nothing: its entry says why, and an assistant's `execute_step` reply and `realm run advance` warn. A path that reads a step's failure message is refused, because a memory outlives the run. When the workflow loads, each `key` and `value` path is checked as an `input_map` path is: one that can never be found makes `validate`, `register` and `watch` refuse the file (running it prints a warning), one that may be absent gets a warning, and one into data the workflow declares no shape for is listed as not checked. Steps that remember one memory must use the same key names. A key read straight from an agent step's output gets a warning: see [Take the key from a field the customer can't write](#take-the-key-from-a-field-the-customer-cant-write). The step's entry records what it remembered (`remembered`), with `expires_at`: when it was written plus `keep_days`. A later run reads it back with [`recall`](#what-a-step-looks-up-from-earlier-runs).
+
+A memory belongs to the workflow's `id`. Two projects whose workflows have the same `id` share it in one Realm home, so each can hold the other's customers. Realm warns when a workflow is registered from another folder than the copy it replaces, and when `realm workflow run` or `realm agent --workflow` runs a file with `remember` whose `id` is registered from another folder. Give one of the two another `id`. Added after version 0.50.0.
 
 A name (`as`, and each part of `key`) is letters, digits and underscores, starts with a letter, and is at most 64 characters. See [The run record](../run-record-and-export.md) for the entry's `remembered`.
 
 `get_run_state`'s step view and `realm run inspect` show what each step remembered, under which key and until when, or why it remembered nothing. `realm agent`, `realm workflow run` and `realm run respond` print a line, with the reason, when a step with `remember` succeeds or takes an answer but keeps nothing.
+
+An entry past its `keep_days` is no longer looked up, but Realm deletes nothing by itself: `realm memory list` counts what each workflow has saved, and `realm memory purge --expired --force` deletes what is past its time. To forget one customer, `realm memory forget <workflow>` deletes what is saved under one key. Deleting an entry does not delete the run that saved it. See [`realm memory`](../cli/realm-memory.md). Added after version 0.50.0.
+
+## What a step looks up from earlier runs
+
+A step can look up what earlier runs of its workflow saved with `remember`. Realm runs the step itself: it takes no handler and no service. In this workflow, the assistant sees what a returning customer was offered before it decides:
+
+```yaml
+id: support
+name: Support
+version: 1
+
+params_schema:
+  type: object
+  required: [customer_email]
+  properties:
+    customer_email: { type: string }
+
+steps:
+  recall_offers:
+    description: Look up what this customer was offered before.
+    execution: auto
+    recall:
+      memory: offers # required
+      key: { customer_email: run.params.customer_email } # required
+      within_days: 90 # required
+      limit: 20 # optional
+      on_missing_key: fail # optional
+
+  decide:
+    description: Decide the discount.
+    execution: agent
+    depends_on: [recall_offers]
+    prompt: |
+      Decide a discount for this customer. Earlier offers, newest first:
+
+      {{ context.resources.recall_offers.items }}
+    input_schema:
+      type: object
+      required: [percent]
+      properties:
+        percent: { type: number }
+    remember:
+      as: offers
+      key: { customer_email: run.params.customer_email }
+      keep_days: 365
+```
+
+| Field                     | Type                                       | Default  | What it does                                                                                                                                                                                                                             |
+| ------------------------- | ------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recall`                  | map                                        | None     | What the step looks up of what earlier runs of its workflow saved.                                                                                                                                                                       |
+| `recall.memory`           | name                                       | Required | The memory's name: the saving step's `remember.as`. A step in this workflow must save it.                                                                                                                                                |
+| `recall.key`              | map of names to paths, or a list of 2 to 5 | Required | The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it. Or a list of 2 to 5 such keys: what is saved under any of them comes back as one list, and a key that is missing is left out. |
+| `recall.within_days`      | whole number                               | Required | How many days to look back, from 1 to 3650.                                                                                                                                                                                              |
+| `recall.newest_per`       | name of a saved field                      | None     | The name of one saved field. Of the entries with the same value in it, only the newest comes back. Goes through the newest 500 entries, before `limit`.                                                                                  |
+| `recall.limit`            | whole number                               | `20`     | The most entries returned, from 1 to 500. 20 unless set.                                                                                                                                                                                 |
+| `recall.on_missing_key`   | `fail` or `empty`                          | `fail`   | What happens when a key part is not there, null or blank; with a list, when every key is missing. `fail`, unless set, stops the step. `empty` returns no entries.                                                                        |
+| `recall.reserve`          | map                                        | None     | Goes with one key, not a list. Makes this run the only one that may save under it, until it is done with it or `for_days` have passed. The output then says which run may.                                                               |
+| `recall.reserve.for_days` | whole number                               | Required | How many days one run may hold the key, from 1 to 30.                                                                                                                                                                                    |
+
+For a list of keys and `newest_per`, see [Look under two addresses](#look-under-two-addresses-and-only-the-newest-per-ticket).
+
+The step's output is what later steps and prompts read:
+
+| Field           | What it holds                                                                                                                                                                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory`, `key` | What was looked up. With a list of keys, `key` is the list of those that were there, each once.                                                                                                                                                           |
+| `read_at`       | When it was looked up.                                                                                                                                                                                                                                    |
+| `items`         | The entries, newest first. Each has the `run_id`, `workflow_version` and `step` that saved it, `at` (when) and its `value`; `choice`, the answer chosen, when a person was asked; and `supplied_by: agent` when the step that saved it was an agent step. |
+| `truncated`     | `true` when more entries matched than `items` holds: past `limit`, past 32 KB, or past the 500 that `newest_per` goes through. An entry left out because `newest_per` found a newer one doesn't count. The newest entry always comes back.                |
+
+An entry saved before the window, past its keep time, or by this same run is left out. An entry whose run was deleted still comes back. When nothing matches, `items` is `[]` and the step succeeds. A key part that is masked, over 1 KB, or not text or a number always stops the step. So does a lookup that fails, or a run store that keeps no memory: neither ever gives an empty list.
+
+`supplied_by: agent` says who the writing step was, not where its words came from: a handler step that saves an AI's text is not marked. Recalled text goes into a prompt like any step's result. A memory is private to its workflow: no other workflow can look it up.
+
+When the workflow loads, the lookup is checked against the rest of the file:
+
+- A step in this workflow must save the memory, and the key names must be the ones it is saved under, in any order. Otherwise the file is refused, and the message gives the names that are used.
+- Each `key` path is checked as an `input_map` path is. One that can never be found makes `validate`, `register` and `watch` refuse the file; running it prints a warning. One that may be absent gets a warning, which says whether the step then stops or gives an empty list. In a list of keys, a key that may be absent is normal: it gets no warning when another key is sure to be there.
+- A setting the lookup has no use for is refused: `input_map`, `config`, `service_method`, `operation`, `prompt`, `max_tool_calls`, `max_fan_out` and `input_schema`. `instructions` is refused too, unless the step asks a person (`trust: human_confirmed` or `human_reviewed`): there it tells the assistant how to put the question.
+- What later steps read from the lookup is checked. A name it doesn't have, such as `itms`, or `reserved` without `reserve`, makes `validate`, `register` and `watch` refuse the file, with the name you probably meant.
+- A saved field that no step saves gets a warning, or is refused in an approval question that needs it: see [A misspelled saved field](#a-misspelled-saved-field).
+- Looking back further than the memory is kept gets a note: with `within_days: 90` and `keep_days: 30`, nothing older than 30 days is ever found.
+
+To test a workflow that looks something up, give the test what earlier runs saved: see [Test a returning customer](../../guides/test-a-workflow.md#test-a-returning-customer).
+
+### A misspelled saved field
+
+A step saves Maria's `discount`, and the prompt that drafts her next reply reads `discnt`. The AI would never see her offer. `realm workflow validate` names the mistake:
+
+```text
+⚠ Step 'draft_reply': prompt reads 'discnt' of 'offers', and no step saves that. Saved here: 'discount', 'ticket_id'. Did you mean 'discount'? When an entry has no 'discnt', the model is sent the placeholder as written. (line 26)
+```
+
+The warning, `MEMORY_FIELD_NOT_SAVED`, comes wherever a path reads the field: a prompt, a loop in it, an approval question, `display`, `when`, `input_map`, and the paths of `remember` and `recall`. It comes also when a `| default` follows. It doesn't refuse the file, because an entry saved by an older version of the workflow may still have the field. Two things are refused: a misspelled `newest_per`, and an approval question that needs the field and has no `| default`, since the question would not open.
+
+Realm can say this only when it knows what is saved. It knows when each step that saves the memory either has a `value` map, or is an agent step that saves its whole answer and whose schema takes no other fields (`additionalProperties: false`). When one of them saves a handler's or a service's whole output, or an answer that may hold more, `validate` lists the field as not checked. A field that one of several steps saves counts as saved.
+
+An entry saved before you added a field doesn't have it, and Realm doesn't warn about that. In an approval question, give such a field a `| default`, or the question doesn't open for that customer.
+
+Only the field's own name is checked. What is inside it (`value.order.id`) is listed as not checked, and a field read in a handler's code is not looked at. Added after version 0.50.0.
+
+### Take the key from a field the customer can't write
+
+A customer can write someone else's address in a message. If an agent step reads the address from that message, the lookup finds the other person's entries, and `remember` saves this customer's under the other person. So a key read from an agent step's output gets a warning, `MEMORY_KEY_FROM_AGENT`, on a step with `recall` and on one with `remember`. Take the key from a field of the mail itself, such as its sender address.
+
+The warning looks at the key's own path only. An address that an agent step read and another step passed on is not traced. And Realm can't tell whether a sender address was faked: that is for your mail system to check.
+
+Save only small facts, such as a discount, and never private details. Whatever is saved can come back in the next reply to anyone who writes under that key.
+
+`recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm warns that `recall` is an unknown key and runs the step without looking anything up; its `validate` and `register` refuse the file.
+
+### Look under two addresses, and only the newest per ticket
+
+Maria's order is under maria@home.com, and she writes from maria@work.com. A lookup by the sender's address misses what is saved under the other. And her last ticket went back and forth six times, so six offers from one ticket push her other tickets out of the list.
+
+This workflow looks under both addresses, and shows the assistant only the latest offer of each ticket:
+
+```yaml
+id: support-by-order
+name: Answer a customer who may write from another address
+version: 1
+
+params_schema:
+  type: object
+  required: [sender, ticket_id, order_number]
+  properties:
+    sender: { type: string }
+    ticket_id: { type: string }
+    order_number: { type: string }
+
+services:
+  shop:
+    adapter: http
+
+steps:
+  find_order:
+    description: Find the order, and the address it is under.
+    execution: auto
+    uses_service: shop
+    service_method: fetch
+    operation: orders
+    input_map:
+      number: run.params.order_number
+
+  check_offers:
+    description: Look up what this customer was offered before.
+    execution: auto
+    depends_on: [find_order]
+    recall:
+      memory: offers
+      key:
+        - { customer_email: run.params.sender }
+        - { customer_email: context.resources.find_order.owner_email }
+      within_days: 90
+      newest_per: ticket_id
+
+  decide:
+    description: Decide the discount.
+    execution: agent
+    depends_on: [check_offers]
+    prompt: |
+      Decide a discount for this customer. The latest offer of each earlier ticket, newest first:
+
+      {{ context.resources.check_offers.items }}
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [percent]
+      properties:
+        percent: { type: number }
+    remember:
+      as: offers
+      key: { customer_email: run.params.sender }
+      value:
+        percent: context.resources.decide.percent
+        ticket_id: run.params.ticket_id
+      keep_days: 365
+```
+
+**The keys.** Every key uses the names the memory is saved under. The entries of all of them come back as one list, newest first. When she writes from the address her order is under, both keys are the same one, and each entry comes back once.
+
+- A key that is missing is left out: when the shop finds no order, the lookup uses the sender's address alone, and `key` in the output shows only that one. A missing key never matches anything. `on_missing_key` decides only when every key is missing.
+- A key that can't be used (masked, over 1 KB, or not text or a number) stops the step, even when another key is good.
+
+**The newest per ticket.** `newest_per` names one field of what was saved, without a dot. The values `7` and `"7"` are the same ticket. An entry without the field, or whose field is empty or not text or a number, is always kept.
+
+Realm first takes the newest 500 entries under all the keys, then keeps the newest of each ticket, then applies `limit`. So `limit: 2` gives two tickets, not two rounds of one.
+
+A list of keys doesn't go with `reserve`, which holds one key. Reserve the key the memory is saved under, and look up the others in a second step without `reserve`.
+
+### Show the AI only the approved offers
+
+When the step that saves the offer asks a person first, it saves a "no" as well as a yes, and each entry has the answer in `choice`. A loop in the prompt shows only the approved ones:
+
+```yaml
+prompt: |
+  Offers this customer was approved for, newest first:
+  {% for o in context.resources.check_offers.items | where: "choice", "approve" %}
+  - {{ o.value.percent }}% on {{ o.at }}
+  {% endfor %}
+```
+
+- It chooses among what the lookup returned. When a customer has many entries, raise `limit`.
+- An entry nobody was asked about has no `choice`, so it is left out too. If some offers go out without asking, filter on a field you save yourself: `where: "value.status", "sent"`.
+- With `newest_per`, it sees only the latest entry of each ticket. A ticket whose last answer was "no" is then not shown, even when an earlier offer on it was approved.
+
+You often don't need the filter: let the step that sends the offer save it. A "no" is then never saved.
+
+### Make one offer when two runs overlap
+
+Maria writes to support. The run drafts her a 20% offer and waits for your approval. An hour later she writes again. The first offer isn't sent yet, so the lookup finds nothing, and the second run asks you to approve another one.
+
+With `reserve`, the second run is told at once that an offer is waiting, and answers her without one:
+
+```yaml
+id: support-offers
+name: Answer a customer, with one offer at most
+version: 1
+
+params_schema:
+  type: object
+  required: [sender, message]
+  properties:
+    sender: { type: string }
+    message: { type: string }
+
+services:
+  mail:
+    adapter: http
+
+steps:
+  check_offers:
+    description: Is this customer's offer free, waiting or made?
+    execution: auto
+    recall:
+      memory: offers
+      key: { customer_email: run.params.sender }
+      within_days: 90
+      reserve: { for_days: 3 }
+
+  draft_offer:
+    description: Draft a reply with a discount, for a person to approve.
+    execution: agent
+    depends_on: [check_offers]
+    when: check_offers.reserved == true
+    prompt: |
+      Offer this customer a discount. Their message:
+
+      {{ run.params.message }}
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [percent, reply]
+      properties:
+        percent: { type: number }
+        reply: { type: string }
+    trust: human_confirmed
+    gate:
+      choices: [approve, reject]
+
+  send_offer:
+    description: Send the offer, and remember it.
+    execution: auto
+    depends_on: [draft_offer]
+    when: draft_offer.choice == 'approve'
+    uses_service: mail
+    service_method: create
+    operation: messages
+    input_map:
+      to: run.params.sender
+      text: context.resources.draft_offer.reply
+    remember:
+      as: offers
+      key: { customer_email: run.params.sender }
+      value: { percent: context.resources.draft_offer.percent }
+      keep_days: 365
+
+  reply_without_offer:
+    description: Write a reply that makes no offer.
+    execution: agent
+    depends_on: [check_offers]
+    when: check_offers.reserved == false
+    prompt: |
+      Answer this customer without a new offer. Their message:
+
+      {{ run.params.message }}
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [reply]
+      properties:
+        reply: { type: string }
+```
+
+`check_offers` looks for an earlier offer and, if there is none, reserves the right to make one, in one move: of two runs that ask at the same moment, one gets it. It never waits. Its output has the fields of any lookup, and these:
+
+| `state`    | `reserved` | What it means                                                                                                                                      |
+| ---------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reserved` | `true`     | The offer is this run's to make.                                                                                                                   |
+| `waiting`  | `false`    | Another run has reserved it and hasn't saved it. `holder` gives its `run_id`, and from when (`since`) to when at the latest (`until`) it holds it. |
+| `made`     | `false`    | An earlier run saved one in the last `within_days` days. It is in `items`.                                                                         |
+
+Just before `send_offer` calls the mail service, Realm asks once more. If you approve the first offer after the three days, and another run has made one by then, the service is not called. The step fails at once, without a retry, with [`STATE_MEMORY_HELD`](../error-codes.md), and names that run:
+
+```text
+Step 'send_offer' was not started: run 0b7c5a52-6f0e-4b0f-9d53-2f6f3c1c9d11 already saved 'offers' for this key at 2026-03-05T09:00:00.000Z.
+```
+
+The run then goes on or ends as it does after any failed step.
+
+What frees the offer for another run:
+
+- `send_offer` can no longer run: you answered "no", or a step before it failed.
+- The run ended, or was abandoned, before the send.
+- `for_days` have passed since the lookup, or since the send began.
+- You ran `realm memory forget` for this customer. It deletes the reservation too.
+- The step's handler answered `abort` the first time it was called. So on a step like this, `abort` must mean "nothing was sent".
+
+A send that fails does not free it: the mail may have left all the same. The offer stays reserved until the limit.
+
+What you can do:
+
+- **See who has it.** `realm run inspect` on the second run names it in the output of `check_offers`, and `realm run export` gives its times too.
+- **Free it before the send.** Answer the first run's question "no". If it has no open question, use `realm run abandon`.
+- **Send again after a failed send.** `realm run resume <run-id> --from send_offer`, then `realm run advance <run-id>`. Otherwise the limit frees it.
+
+What it doesn't do:
+
+- It guards one step: the step that sends must be the step that saves. A workflow that sends in one step and saves in the next can still send twice.
+- After the limit, you can still be asked about an offer that can no longer go out.
+- It can't see a mail service that sends one message twice, or one person who writes from two addresses.
+- Without a sender address no offer goes out: the lookup stops, and so does the send.
+- A step after both branches needs `trigger_rule: none_failed`. One of the two is always skipped, so by default that step would be skipped too.
+
+When the workflow loads, every command refuses a file in which a second offer could slip through, and the message says what to change:
+
+- The step that saves the memory asks a person itself. A "no" would then be saved too.
+- An agent step saves it. The agent could act before Realm checks.
+- The memory is saved under another path than it is reserved under. `Maria@shop.com` from one and `maria@shop.com` from the other are two keys.
+- `reserve` is used with `on_missing_key: empty`, or two steps reserve the same memory.
+
+To test each branch, see [Test a returning customer](../../guides/test-a-workflow.md#test-a-returning-customer).
 
 ## Guards
 
@@ -212,7 +559,7 @@ A `–` is accepted. Where the loader can tell that the field will do nothing, i
 
 ## A file that uses every field
 
-This file uses the 37 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates). The file was validated, registered and run to completion.
+This file uses the 38 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates). The file was validated, registered and run to completion.
 
 ```yaml
 id: every-step-field
@@ -262,16 +609,29 @@ steps:
     abort_unless: "read_note.content != ''"
     abort_message: The note is empty.
 
+  earlier:
+    description: Look up earlier summaries of this note.
+    execution: auto
+    depends_on: [not_empty]
+    recall:
+      memory: published
+      key: { note: run.params.path }
+      within_days: 30
+
   summarise:
     description: Summarise the note in one sentence.
     execution: agent
-    depends_on: [not_empty]
+    depends_on: [not_empty, earlier]
     agent_profile: editor
     instructions: Use British spelling.
     prompt: |
       Summarise this note in one sentence:
 
       {{ context.resources.read_note.content }}
+
+      Summaries published before:
+
+      {{ context.resources.earlier.items }}
     display: 'Summary: {{ summary }}'
     tools:
       - notes:read_text_file
@@ -336,7 +696,7 @@ steps:
 `realm workflow validate ./` prints two advisories, then:
 
 ```text
-Valid: every-step-field v1 (6 steps)
+Valid: every-step-field v1 (7 steps)
 Not checked: 1 template reference(s) on data the workflow declares no shape for, or a context entry only a file adds: summarise.prompt: context.resources.read_note.content
 Extensions: ./registry.mjs (adapters: 0, handlers: 2, processors: 0)
 ℹ Step 'summarise': structured_output caveat — this step declares tools — strict applies to tool-call arguments here, not to the step output; tool schemas are third-party and are assessed per tool at runtime (a tool whose schema is not strict-compatible simply rides unconstrained), and this step output stays post-hoc validated by realm

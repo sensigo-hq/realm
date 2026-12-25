@@ -5,7 +5,11 @@ import { existsSync } from 'node:fs';
 import { shellWord } from '@sensigo/realm';
 import { buildRealmProgram, runCommands, installClockErrorSink } from './commands-registry.js';
 import { reportExpectedRefusal } from './lib/expected-refusal.js';
+import { installStopFallback } from './lib/stop-fallback.js';
 import { declareRealmProgram } from './output/relay.js';
+
+// Store-close: before anything else runs, a stop signal nothing else handles closes the store first.
+installStopFallback();
 
 // CP-I: one function builds the tree, so the kept-surface inventory's test walks the one the binary runs.
 const program = buildRealmProgram();

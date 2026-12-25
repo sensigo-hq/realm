@@ -19,7 +19,7 @@ import type { Attributed } from './holder.js';
 import { SEAL_ARMS } from '../types/run-record.js';
 import type { ListedRecord, RunPhase } from '../types/run-record.js';
 import { resolvePath } from './render-template.js';
-import { splitComparison, type ComparisonOp } from './comparison-expr.js';
+import { compareValues, parseWhenRhs, splitComparison } from './comparison-expr.js';
 import { boundResolvedValue, capText } from '../utils/redaction.js';
 import { isModelFailureDefault } from './defaulted-steps.js';
 
@@ -559,38 +559,6 @@ export function triggerRuleSatisfied(step: StepDefinition, run: ListedRecord): b
 }
 
 /**
- * Parse a `when` RHS literal, flagging the bare `null` token (drives the 1c presence-test). Exported
- * for the loader's `when` check (fix 1, piece 2a), so a right-hand side is parsed one way only.
- */
-export function parseWhenRhs(rhs: string): { value: unknown; isBareNull: boolean } {
-  if ((rhs.startsWith("'") && rhs.endsWith("'")) || (rhs.startsWith('"') && rhs.endsWith('"'))) {
-    return { value: rhs.slice(1, -1), isBareNull: false };
-  }
-  if (rhs === 'true') return { value: true, isBareNull: false };
-  if (rhs === 'false') return { value: false, isBareNull: false };
-  if (rhs === 'null') return { value: null, isBareNull: true };
-  const n = Number(rhs);
-  return { value: Number.isNaN(n) ? rhs : n, isBareNull: false };
-}
-
-/** Relational comparison requiring both operands numeric (no JS null→0 coercion). */
-function compareNumeric(op: ComparisonOp, lhs: unknown, rhs: unknown): boolean {
-  if (typeof lhs !== 'number' || typeof rhs !== 'number') return false;
-  switch (op) {
-    case '>':
-      return lhs > rhs;
-    case '<':
-      return lhs < rhs;
-    case '>=':
-      return lhs >= rhs;
-    case '<=':
-      return lhs <= rhs;
-    default:
-      return false;
-  }
-}
-
-/**
  * Builds the root object `when`-condition paths resolve against: step outputs directly
  * (`"step_id.field"`), plus `run.params.field` for run start params. Extracted (issue #111) so
  * both {@link evaluateWhenCondition} and the traced evaluator ({@link traceWhenCondition}) resolve
@@ -649,28 +617,7 @@ export function evaluateWhenCondition(
   }
   const { value: rhs, isBareNull } = parseWhenRhs(rhsRaw);
 
-  if (lhs === undefined) {
-    // Presence test first (covers missing + present-null uniformly via loose null).
-    if ((op === '==' || op === '!=') && isBareNull) {
-      return op === '==' ? lhs == null : lhs != null;
-    }
-    // Relational on an absent LHS → false (numeric guard); any other op on absent → false.
-    return false;
-  }
-
-  switch (op) {
-    case '==':
-      return lhs === rhs;
-    case '!=':
-      return lhs !== rhs;
-    case '>':
-    case '<':
-    case '>=':
-    case '<=':
-      return compareNumeric(op, lhs, rhs);
-    default:
-      return false;
-  }
+  return compareValues(op, lhs, rhs, isBareNull);
 }
 
 /**

@@ -76,6 +76,8 @@ const ROUTES = {
   error: MCP_ENVELOPE_ROWS.error.route,
   // #625 A1a: published, its library-only `evidence` left out (the cells of docs-625-a1a).
   own_act: MCP_ENVELOPE_ROWS.own_act.route,
+  // #828 unit 3b: published as is (its entries' fields classed in the envelope table).
+  replaced_built_ins: MCP_ENVELOPE_ROWS.replaced_built_ins.route,
   intrinsic_action: {
     mcp: 'withheld',
     reason: "the action table's input; its rendering is agent_action (D-8)",
@@ -176,6 +178,9 @@ async function replies(): Promise<EngineReply[]> {
     error: { remedy: [], about: 'g' },
     // #625 A1a: the called step's own act, as the door publishes it.
     own_act: { command: 'a', recorded: true },
+    // #828 unit 3b: a step served by code in place of a built-in (its producers are pinned by core's
+    // replaced-built-ins-828 and the CLI's real runs).
+    replaced_built_ins: [{ step: 'b', kind: 'handler', name: 'check_quotes' }],
   } as EngineReply;
   return [ok, blocked, late, raced];
 }

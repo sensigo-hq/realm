@@ -4,11 +4,11 @@ SQLite-backed stores for Realm: runs, duplicate-webhook ids, workflow definition
 
 ## Opening a home
 
-`openRealmHome({ home, clock })` opens a Realm home and resolves to a handle with `runStore`, `dedupStoreFor`, `workflowStore`, `failedAttemptStore`, `replayStore`, `traceBufferStore`, `purge` and `close()`. Callers in one process that open the same home share one handle and one connection, so a `close()` by any of them ends it for all. A home that cannot be opened — the old JSON folders still there, a folder Realm cannot write to, a Node below the floor — rejects the promise with the store's typed error (`WorkflowError`): catch it; the `realm-mcp` command prints one masked line for it.
+`openRealmHome({ home, clock })` opens a Realm home and resolves to a handle with `runStore`, `dedupStoreFor`, `workflowStore`, `failedAttemptStore`, `replayStore`, `traceBufferStore`, `purge`, `listMemory`, `countMemoryOfRuns`, `previewMemoryPurge`, `purgeMemory`, `previewMemoryForget`, `forgetMemory` and `close()`. Callers in one process that open the same home share one handle and one connection, so a `close()` by any of them ends it for all. A home that cannot be opened — the old JSON folders still there, a folder Realm cannot write to, a Node below the floor — rejects the promise with the store's typed error (`WorkflowError`): catch it; the `realm-mcp` command prints one masked line for it.
 
 ## The store file
 
-Realm keeps run records in one SQLite file, `realm.db`, in the Realm home. Never delete, move or replace `realm.db` or its side files `realm.db-wal` and `realm.db-shm` while a Realm process is running.
+Realm keeps run records in one SQLite file, `realm.db`, in the Realm home. Never delete, move or separate `realm.db-wal` and `realm.db-shm` from `realm.db`, whether or not a Realm is running, and never replace `realm.db` while one is. When the process ends through an exit (`process.exit`, the end of its work, or an uncaught error), the package closes every store it opened, and the two side files go unless another process still has the store open. A process that dies by a signal it does not handle, or is killed, closes nothing: the side files stay, still holding saved runs, until the next Realm other than a check opens the store and ends. A program that handles its stop signals and exits gets the close.
 
 Text of a deleted run may stay readable in `realm.db`'s free pages and in `realm.db-wal` until the file is vacuumed and checkpointed (the home's purge does both when no other process is using the file).
 

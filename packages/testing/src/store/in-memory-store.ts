@@ -47,6 +47,15 @@ import {
   leaseOutbound,
   openQuestionOf,
   markOutbound,
+  memoryRowsOf,
+  reservationDecision,
+  refuseUnsharedMemory,
+  type MemoryKeyRequest,
+  type MemoryReservation,
+  type MemoryReserveAnswer,
+  type MemoryReserveRequest,
+  type MemoryRow,
+  type MemoryStore,
   type ArtifactDeletionReport,
   type OutboundEntry,
   type OutboundEntryView,
@@ -488,6 +497,117 @@ export class InMemoryCallbackStore implements CallbackStore {
   }
 }
 
+/** A row as text and back: what the SQLite store keeps of it, and never an object a caller holds. */
+function copyOfRow(row: MemoryRow): MemoryRow {
+  return JSON.parse(JSON.stringify(row)) as MemoryRow;
+}
+
+/** Newest first; for equal `at`, `run_id` then `seq`, both ascending (`MemoryStore.rowsForKey`). */
+function byNewestThenRun(a: MemoryRow, b: MemoryRow): number {
+  if (a.at !== b.at) return a.at < b.at ? 1 : -1;
+  if (a.run_id !== b.run_id) return a.run_id < b.run_id ? -1 : 1;
+  return a.seq - b.seq;
+}
+
+/** Where a reservation is kept: its workflow, memory and key hash. */
+function reservationKeyOf(at: Pick<MemoryRow, 'workflow_id' | 'memory' | 'key_hash'>): string {
+  return JSON.stringify([at.workflow_id, at.memory, at.key_hash]);
+}
+
+/** An earlier run, as far as its memory goes: its id, its workflow, and its evidence. */
+export interface EarlierRun {
+  readonly id: string;
+  readonly workflow_id: string;
+  readonly workflow_version: number;
+  readonly evidence: readonly unknown[];
+}
+
+/**
+ * Gap 3: the in-memory memory store (an `InMemoryStore`'s `memory` member). The rows are core's
+ * `memoryRowsOf`'s, written by `add` in the same synchronous stretch as the evidence, once per run and
+ * `seq`. It has no forget markers or horizons, and nothing removes a row. `runOf` finds the
+ * run that holds a reservation. Exported from this module
+ * only, not from the package.
+ */
+export class InMemoryMemoryStore implements MemoryStore {
+  private readonly rows = new Map<string, MemoryRow>();
+  /** The reservations, one per workflow, memory and key hash. */
+  private readonly reservations = new Map<string, MemoryReservation>();
+
+  constructor(private readonly runOf: (runId: string) => RunRecord | undefined) {}
+
+  /** Writes the rows of the entries `run` holds past those of `before`, the run as it was stored. */
+  add(run: EarlierRun, before: Pick<EarlierRun, 'evidence'>): void {
+    const { rows } = memoryRowsOf({
+      workflowId: run.workflow_id,
+      workflowVersion: run.workflow_version,
+      runId: run.id,
+      evidence: Array.isArray(run.evidence) ? run.evidence : [],
+      fromSeq: Array.isArray(before.evidence) ? before.evidence.length : 0,
+      forgotten: [],
+      horizons: [],
+    });
+    for (const row of rows) {
+      const at = JSON.stringify([row.run_id, row.seq]);
+      if (!this.rows.has(at)) this.rows.set(at, copyOfRow(row));
+      // The holder's saved row ends its reservation: from then on the row counts.
+      const key = reservationKeyOf(row);
+      if (this.reservations.get(key)?.run_id === row.run_id) this.reservations.delete(key);
+    }
+  }
+
+  async rowsOfRun(runId: string): Promise<MemoryRow[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.run_id === runId)
+      .sort((a, b) => a.seq - b.seq)
+      .map(copyOfRow);
+  }
+
+  async rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]> {
+    refuseUnsharedMemory(request);
+    return this.rowsUnder(request);
+  }
+
+  /** Everything between the first read and the write is one synchronous stretch: the transaction. */
+  async reserve(request: MemoryReserveRequest): Promise<MemoryReserveAnswer> {
+    refuseUnsharedMemory(request);
+    const [made] = this.rowsUnder({ ...request, exclude_run_id: request.run_id, limit: 1 });
+    const held = this.reservations.get(reservationKeyOf(request));
+    const holder = held !== undefined ? this.runOf(held.run_id) : undefined;
+    const { answer, write } = reservationDecision(request, {
+      ...(made !== undefined ? { made } : {}),
+      ...(held !== undefined ? { held } : {}),
+      ...(holder !== undefined ? { holder } : {}),
+    });
+    if (write !== undefined) {
+      const now = request.now.toISOString();
+      for (const [key, { until }] of this.reservations) {
+        if (until <= now) this.reservations.delete(key);
+      }
+      this.reservations.set(reservationKeyOf(request), structuredClone(write));
+    }
+    return answer;
+  }
+
+  private rowsUnder(request: MemoryKeyRequest): MemoryRow[] {
+    const since = request.since.toISOString();
+    const now = request.now.toISOString();
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.workflow_id === request.workflow_id &&
+          row.memory === request.memory &&
+          row.key_hash === request.key_hash &&
+          row.at >= since &&
+          row.expires_at > now &&
+          row.run_id !== request.exclude_run_id,
+      )
+      .sort(byNewestThenRun)
+      .slice(0, request.limit)
+      .map(copyOfRow);
+  }
+}
+
 /** In-memory implementation of RunStore. Uses a Map keyed by run ID. No I/O, no locking. */
 export class InMemoryStore implements RunStore {
   private readonly runs = new Map<string, RunRecord>();
@@ -543,6 +663,11 @@ export class InMemoryStore implements RunStore {
   /** R1.3 callback A1a: the callback store this store keeps, or `null` when built with `callbacks: null`. */
   readonly callbacks: InMemoryCallbackStore | null;
 
+  /** Gap 3: the memory this store keeps, or `null` when built with `memory: null`. */
+  readonly memory: MemoryStore | null;
+  /** The same memory as its writes reach it, so `memory` stays the port a subclass may replace. */
+  private readonly remembering: InMemoryMemoryStore | null;
+
   /**
    * @param options.clock The store's clock (#715 (a), D-3); defaults to core's shared
    *   `systemClock`. This is a defaulted AUTHORITY — it reads nothing at construction — not a
@@ -554,14 +679,19 @@ export class InMemoryStore implements RunStore {
    *   keeps one.
    * @param options.callbacks R1.3 callback A1a: `null` builds the store without a callback store; unset, it
    *   keeps one.
+   * @param options.memory Gap 3: `null` builds the store without memory; unset, it keeps one.
    */
   constructor(options?: {
     clock?: Clock;
     leases?: LeasePort | null;
     outbound?: null;
     callbacks?: null;
+    memory?: null;
   }) {
     this.clock = options?.clock ?? systemClock;
+    this.remembering =
+      options?.memory === null ? null : new InMemoryMemoryStore((id) => this.runs.get(id));
+    this.memory = this.remembering;
     if (options?.leases !== undefined) this.leases = options.leases;
     this.outbound =
       options?.outbound === null
@@ -794,6 +924,7 @@ export class InMemoryStore implements RunStore {
       updated_at: at.toISOString(),
     };
     this.runs.set(updated.id, updated);
+    this.remembering?.add(updated, existing);
     const written = writtenSnapshot(updated, at);
     return this.keepsLeases ? this.withLeaseFacts(written) : written;
   }
@@ -962,6 +1093,7 @@ export class InMemoryStore implements RunStore {
       version: fresh.version + 1,
     };
     this.runs.set(updated.id, updated);
+    this.remembering?.add(updated, fresh);
     const applied: StoreSettlement = { ...outcome, run: updated, at };
     return this.keepsLeases ? this.settlementWithLeaseFacts(applied) : applied;
   }
@@ -1029,6 +1161,15 @@ export class InMemoryStore implements RunStore {
     if (planted.idempotency_key !== undefined) {
       this.keyIndex.set(`${planted.workflow_id}\0${planted.idempotency_key}`, planted.id);
     }
+  }
+
+  /**
+   * A test fixture (gap 3, unit 3c): puts in memory what an earlier run saved, its rows derived from
+   * `earlier`'s evidence as a real write derives them. The run itself is not stored, as after a purge.
+   * A store built with `memory: null` keeps none.
+   */
+  seedMemory(earlier: EarlierRun): void {
+    this.remembering?.add(earlier, { evidence: [] });
   }
 
   /**

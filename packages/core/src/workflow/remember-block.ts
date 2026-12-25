@@ -21,6 +21,15 @@ export const NAME_PATTERN = '^[A-Za-z][A-Za-z0-9_]{0,63}$';
 /** The longest `keep_days`: ten years, as AWS AgentCore's `eventExpiryDuration` allows. */
 export const REMEMBER_KEEP_DAYS_MAX = 3650;
 
+/** A key's schema: one or more named parts, each a path. `recall:`'s key takes the same (unit 3b). */
+export const KEY_PARTS_JSON_SCHEMA = {
+  type: 'object',
+  minProperties: 1,
+  propertyNames: { type: 'string', pattern: NAME_PATTERN },
+  // A non-empty path: at least one character that is not whitespace (input_map's leaf rule).
+  additionalProperties: { type: 'string', pattern: '\\S' },
+} as const;
+
 /** JSON Schema (draft-07) for a step's `remember:` block. */
 export const REMEMBER_JSON_SCHEMA = {
   type: 'object',
@@ -28,13 +37,7 @@ export const REMEMBER_JSON_SCHEMA = {
   additionalProperties: false,
   properties: {
     as: { type: 'string', pattern: NAME_PATTERN },
-    key: {
-      type: 'object',
-      minProperties: 1,
-      propertyNames: { type: 'string', pattern: NAME_PATTERN },
-      // A non-empty path: at least one character that is not whitespace (input_map's leaf rule).
-      additionalProperties: { type: 'string', pattern: '\\S' },
-    },
+    key: KEY_PARTS_JSON_SCHEMA,
     value: { type: 'object' },
     keep_days: { type: 'integer', minimum: 1, maximum: REMEMBER_KEEP_DAYS_MAX },
   },
@@ -49,7 +52,7 @@ export function isRememberBlock(block: unknown): block is RememberConfig {
 }
 
 /** A value as Words 4 prints it: JSON, and a number JSON cannot hold as its own text. */
-function printed(value: unknown): string {
+export function printed(value: unknown): string {
   if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
   return JSON.stringify(value) ?? String(value);
 }
@@ -64,10 +67,10 @@ function kindOf(value: unknown): string {
   return `a ${typeof value}`;
 }
 
-const FIELD_NAME_RULE =
+export const FIELD_NAME_RULE =
   'must be a name of letters, digits and underscores that starts with a letter, at most 64 characters.';
-const KEY_PARTS_RULE =
-  "'remember.key' must name at least one part, each a path such as context.resources.<step>.<field>.";
+export const keyPartsRule = (block: 'remember' | 'recall'): string =>
+  `'${block}.key' must name at least one part, each a path such as context.resources.<step>.<field>.`;
 
 /** One schema breach in its words (Words 3–7), after `Step '<step>': `; `undefined` for the inner
  *  `pattern` error Ajv adds at `/key` beside a key name's own `propertyNames` error. */
@@ -93,7 +96,7 @@ function wordsOf(err: ErrorObject, block: unknown): string | undefined {
     if (err.keyword === 'propertyNames') {
       return `'remember.key.${String(params['propertyName'])}' ${FIELD_NAME_RULE}`;
     }
-    return KEY_PARTS_RULE;
+    return keyPartsRule('remember');
   }
   if (field === 'value') {
     const value = (block as Record<string, unknown>)['value'];

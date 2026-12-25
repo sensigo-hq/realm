@@ -77,6 +77,7 @@ const SIDEBAR = [
       'docs/reference/cli/realm-run-acting',
       'docs/reference/cli/realm-db',
       'docs/reference/cli/realm-callback',
+      'docs/reference/cli/realm-memory',
       'docs/reference/cli/realm-agent',
       'docs/reference/cli/realm-listen',
       'docs/reference/cli/realm-mcp-and-serve',

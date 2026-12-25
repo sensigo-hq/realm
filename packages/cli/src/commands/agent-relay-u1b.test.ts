@@ -856,7 +856,8 @@ describe('U1b — exits, signals and the drain', () => {
       code: ran.code,
       signal: ran.signal,
       workerGone: !alive(worker),
-      lastWords: ran.stderr.endsWith('last words, no newline'),
+      // The part line arrives whole, and the lines for the step the stop cut follow it.
+      lastWords: ran.stderr.includes('last words, no newline\nStopped — detached from run '),
     }).toEqual({ code: null, signal: 'SIGTERM', workerGone: true, lastWords: true });
   }, 60_000);
 
@@ -1026,44 +1027,10 @@ describe('U1b — exits, signals and the drain', () => {
   }, 60_000);
 
   it('(n2) a slow consumer → the relay’s memory stays bounded, the worker’s end waits for its writes, nothing lost', async () => {
-    const rssOf = (pid: number | undefined): number =>
-      Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0);
-    // A relay's resident size once it is STEADY: sampled every 500 ms until two consecutive samples
-    // are within 1 MiB and at least 3 s have passed, at most 20 s. A fixed 3 s was the flake: under
-    // machine load a relay has not finished starting at 3 s (74–80 MB against its usual 133–143 MB), so
-    // a baseline taken then makes an honest flood relay look unbounded (two reds at load 10–13,
-    // 47/47 at load 4). The seconds waited are printed with the figure.
-    const steadyRss = async (
-      pid: number | undefined,
-    ): Promise<{ kib: number; waitedS: number }> => {
-      const from = Date.now();
-      let last = rssOf(pid);
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 500));
-        const now = rssOf(pid);
-        const elapsed = Date.now() - from;
-        if ((elapsed >= 3000 && Math.abs(now - last) < 1024) || elapsed >= 20_000) {
-          return { kib: now, waitedS: Math.round(elapsed / 100) / 10 };
-        }
-        last = now;
-      }
-    };
-    // The relay's own resident size in this layout, measured in the same run: a drive that prints one
-    // line and waits (`go`), its consumer paused until the relay is steady; then it is let finish.
-    const go = join(root, 'go-n2');
-    const quiet = spawn(process.execPath, agentArgs(oneStep('flood-baseline', 'go')), {
-      cwd,
-      env: env({ U1B_GO: go }),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    onTestFinished(() => {
-      if (quiet.exitCode === null && quiet.signalCode === null) quiet.kill('SIGKILL');
-    });
-    quiet.stdout!.pause();
-    const { kib: baseline, waitedS: baselineWait } = await steadyRss(quiet.pid);
-    writeFileSync(go, '');
-    quiet.stdout!.resume();
-    await new Promise((r) => quiet.once('close', r));
+    // All a relay has taken in (`rchar`, its own start-up files included): output it hoards, it has
+    // read. Its resident size is not used: it moves with the machine, not only with the relay.
+    const takenIn = (pid: number | undefined): number =>
+      Number(/rchar:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/io`, 'utf8'))?.[1]);
     const child = spawn(process.execPath, agentArgs(oneStep('flood', 'flood')), {
       cwd,
       env: env(),
@@ -1072,28 +1039,49 @@ describe('U1b — exits, signals and the drain', () => {
     onTestFinished(() => {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     });
-    child.stdout!.pause();
-    const { kib: whilePaused, waitedS: pausedWait } = await steadyRss(child.pid);
-    let bytes = 0;
-    let tail = '';
+    // The reader is paused from the first chunk, which is kept for the byte count.
+    const first = await new Promise<Buffer>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`no first chunk within 30000 ms (exit ${String(child.exitCode)})`));
+      }, 30_000);
+      child.stdout!.once('data', (chunk: Buffer) => {
+        clearTimeout(timer);
+        child.stdout!.pause();
+        resolve(chunk);
+      });
+    });
+    // Sampled every 500 ms until at least 3 s have passed and two samples are equal, at most 20 s.
+    const from = Date.now();
+    let taken = takenIn(child.pid);
+    let waitedMs: number;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 500));
+      const now = takenIn(child.pid);
+      waitedMs = Date.now() - from;
+      const same = now === taken;
+      taken = now;
+      if ((waitedMs >= 3000 && same) || waitedMs >= 20_000) break;
+    }
+    let bytes = first.length;
+    let tail = first.toString().slice(-4096);
     child.stdout!.on('data', (d: Buffer) => {
       bytes += d.length;
       tail = (tail + d.toString()).slice(-4096);
     });
     child.stdout!.resume();
     const code = await new Promise<number | null>((r) => child.once('close', (c) => r(c)));
-    // (a) red when the relay buffers what it cannot write (its memory grows by the 64 MiB over its
-    //     own baseline; the bound is half the flood, so an honest relay's ~2% passes), or the
-    //     worker's end drops pending writes; (b) prints the relay's memory while paused and its
-    //     baseline, the seconds each sample waited to be steady, the byte count's floor check and the code.
+    // (a) red when the relay takes in output its reader hasn't taken and keeps it (of the 64 MiB
+    //     flood an honest relay takes in about 10 MiB in all, a hoarding one all of it), or the
+    //     worker's end drops pending writes; (b) prints the bytes taken in, the seconds waited, the
+    //     bytes received and the code.
     expect(
       {
         code,
-        bounded: whilePaused < baseline + 32 * 1024,
+        bounded: taken < 32 * 1024 * 1024,
         everyLine: bytes >= 65536 * 1024,
         ended: tail.includes('flood done'),
       },
-      `relay VmRSS ${String(whilePaused)} KiB while paused (steady after ${String(pausedWait)} s; baseline ${String(baseline)} KiB, steady after ${String(baselineWait)} s); ${String(bytes)} bytes read`,
+      `relay took in ${String(taken)} bytes (${(taken / 1024 / 1024).toFixed(1)} MiB) after ${(waitedMs / 1000).toFixed(1)} s paused; ${String(bytes)} bytes received`,
     ).toEqual({ code: 0, bounded: true, everyLine: true, ended: true });
   }, 90_000);
 

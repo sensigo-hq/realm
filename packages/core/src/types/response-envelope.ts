@@ -293,6 +293,12 @@ export interface EngineReply {
    */
   chained_auto_steps?: Array<{ step: string; run_phase: string; branched_via?: string }>;
   /**
+   * Each step whose code replaced one of Realm's built-ins during the call, once per step, kind and
+   * name; absent when there is none. Each also has a line in `warnings`.
+   * @beta
+   */
+  replaced_built_ins?: Array<{ step: string; kind: 'handler' | 'adapter'; name: string }>;
+  /**
    * Per-partition adoption counts (issue #197 PR-2, design §6) — mirrors the settled step's own
    * `trace_summary.attributed_lines_adopted` / `buffered_lines_adopted` / `foreign_lines_preserved`
    * (see run-record.ts) at the moment the adoption partition actually ran. SET BY THE ENGINE at

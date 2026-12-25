@@ -22,6 +22,7 @@ import {
   buildEvidenceByStep,
   deriveRunPhase,
   discloseValue,
+  replacedBuiltInsOf,
   withheldCauseOf,
   type CallbackStore,
   type CallbackView,
@@ -237,7 +238,19 @@ async function completedFields(
 ): Promise<Record<string, unknown>> {
   const map = entry.definition.trigger?.result_map ?? {};
   const differs = run.workflow_version !== entry.definition.version;
-  const flag = differs ? { workflow_version_differs: true } : {};
+  // #828 unit 3c: a step of this run ran code in place of a built-in. A cleanup step is left out: it
+  // runs after the run reads `completed`, so counting it would make this body differ between the
+  // read address, a wait and the callback.
+  const cleanup = run.finalizer_ledger ?? {};
+  const replaced =
+    replacedBuiltInsOf(
+      run.evidence.filter((e) => !Object.hasOwn(cleanup, e.step_id)),
+      0,
+    ).length > 0;
+  const flag = {
+    ...(differs ? { workflow_version_differs: true } : {}),
+    ...(replaced ? { built_in_replaced: true } : {}),
+  };
   if (Object.keys(map).length === 0) return flag;
   const found = foundValues(run, map);
   // `fromEntries` defines each name as an own property, so a name such as `__proto__` is a key.

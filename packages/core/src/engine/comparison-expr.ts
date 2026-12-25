@@ -171,3 +171,72 @@ export function splitComparison(input: string): ComparisonSplit {
 export function isPathShaped(s: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(s);
 }
+
+/**
+ * Parse a comparison's right-hand literal, flagging the bare `null` token (drives the presence-test).
+ * One parse for `when`, the loader's `when` check, a template's condition and `where`.
+ */
+export function parseWhenRhs(rhs: string): { value: unknown; isBareNull: boolean } {
+  if ((rhs.startsWith("'") && rhs.endsWith("'")) || (rhs.startsWith('"') && rhs.endsWith('"'))) {
+    return { value: rhs.slice(1, -1), isBareNull: false };
+  }
+  if (rhs === 'true') return { value: true, isBareNull: false };
+  if (rhs === 'false') return { value: false, isBareNull: false };
+  if (rhs === 'null') return { value: null, isBareNull: true };
+  const n = Number(rhs);
+  return { value: Number.isNaN(n) ? rhs : n, isBareNull: false };
+}
+
+/** Relational comparison requiring both operands numeric (no JS null→0 coercion). */
+function compareNumeric(op: ComparisonOp, lhs: unknown, rhs: unknown): boolean {
+  if (typeof lhs !== 'number' || typeof rhs !== 'number') return false;
+  switch (op) {
+    case '>':
+      return lhs > rhs;
+    case '<':
+      return lhs < rhs;
+    case '>=':
+      return lhs >= rhs;
+    case '<=':
+      return lhs <= rhs;
+    default:
+      return false;
+  }
+}
+
+/**
+ * How one comparison answers, for `when`, a template's condition and `where`. `isBareNull`: the
+ * right side is the written word `null`. An absent left side (`undefined`):
+ * - `== null` / `!= null` → loose presence test, covering a missing path and a present `null`;
+ * - anything else → false.
+ * A present one uses strict `===`/`!==`, or numeric-guarded relational comparison.
+ */
+export function compareValues(
+  op: ComparisonOp,
+  lhs: unknown,
+  rhs: unknown,
+  isBareNull: boolean,
+): boolean {
+  if (lhs === undefined) {
+    // Presence test first (covers missing + present-null uniformly via loose null).
+    if ((op === '==' || op === '!=') && isBareNull) {
+      return op === '==' ? lhs == null : lhs != null;
+    }
+    // Relational on an absent LHS → false (numeric guard); any other op on absent → false.
+    return false;
+  }
+
+  switch (op) {
+    case '==':
+      return lhs === rhs;
+    case '!=':
+      return lhs !== rhs;
+    case '>':
+    case '<':
+    case '>=':
+    case '<=':
+      return compareNumeric(op, lhs, rhs);
+    default:
+      return false;
+  }
+}

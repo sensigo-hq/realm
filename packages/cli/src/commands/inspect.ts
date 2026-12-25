@@ -54,6 +54,7 @@ import {
   outputSourceOf,
   codeSourceOf,
   codeSourcePhrase,
+  codeDefinitionFor,
   readSupplier,
   buildDisclosureSet,
   escapedBoundedValue,
@@ -1606,11 +1607,8 @@ export async function inspectRun(
   // `workflow_version`, as `workflow_version_differs` compares them; otherwise the reader gets none, so
   // an entry that recorded its code still prints it and one that did not prints nothing. One decision
   // for the attempt list, the single-entry block and the `Failed:` clause. A copy registered again
-  // under the same number is beyond it (#493).
-  const codeDefinition =
-    definition !== undefined && definition.version === run.workflow_version
-      ? definition
-      : undefined;
+  // under the same number is beyond it (#493). Unit 3a-ii: core's one rule, as the views use it.
+  const codeDefinition = codeDefinitionFor(run, definition);
 
   // issue #600 PR 1b: the one composed cost view, derived ONCE from `run` \u2014 every render below
   // reads it rather than re-summing `StepDiagnostics.cache` at each call site.

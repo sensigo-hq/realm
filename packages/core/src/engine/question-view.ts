@@ -14,18 +14,47 @@ import {
   WHOLE_NAMED_MARKER,
   type DisclosureSet,
 } from '../utils/redaction.js';
-import { withheldCauseOf } from '../utils/disclosure-walk.js';
+import { beforeDisclosure, withheldCauseOf } from '../utils/disclosure-walk.js';
 import { discloseGate, type ShownGate } from '../utils/disclosure-tables.js';
 import { TEMPLATE_PLACEHOLDER, applyFilter, placeholderParts } from './render-template.js';
+import { NOT_SHOWN, needsHidden, shownAsIs, type ParsedFilter } from './list-filters.js';
+import { realmBlocks, renderBlocks, walkBlocks, type Bind } from './template-blocks.js';
 
 /**
- * The view budget, in rendered units (UTF-16 code units, the length JavaScript measures — never
- * fewer than the characters a channel counts): what agent output feeds into a question's view — the
- * question as shown, a blank line, the preview as shown. The rule: the smallest view limit among the
- * channels Realm ships, divided by that channel's worst escape expansion. The channel table and the
- * derivation cell live beside each channel's renderer. One constant for every process (C6 (a)).
+ * The view budget: what agent output feeds into a question's view — the question as shown, a blank
+ * line, the preview as shown — counted by {@link viewLength}. One constant for every process and
+ * every channel (C6 (a)); a channel that takes less per part splits the view, it never cuts it.
  */
-export const VIEW_BUDGET = 600;
+export const VIEW_BUDGET = 10_000;
+
+/** The room of a question cut when it opened by a release up to 0.50.0: counted in plain length. */
+const VIEW_BUDGET_UP_TO_0_50 = 600;
+
+/**
+ * The lengths a channel's escapes give the sequences they write longer (UTF-16 code units). The
+ * CLI's Slack table is the one such channel; its test keeps these at or above what it gives. No
+ * escaping happens here.
+ */
+const ESCAPED_LENGTHS: Readonly<Record<string, number>> = {
+  '&': 5,
+  '<': 4,
+  '>': 4,
+  '```': 5,
+};
+const ESCAPED_SEQUENCES = /```|[&<>]/g;
+
+/** How long `text` is against {@link VIEW_BUDGET}: each escaped sequence at its escaped length. */
+function viewLength(text: string): number {
+  let length = text.length;
+  for (const [sequence] of text.matchAll(ESCAPED_SEQUENCES)) {
+    length += ESCAPED_LENGTHS[sequence]! - sequence.length;
+  }
+  return length;
+}
+
+/** A way to measure a text against a room. */
+type Measure = (text: string) => number;
+const plainLength: Measure = (text) => text.length;
 
 /**
  * The span marks (U+E000–E002) removed, each character singly — from a text, or from every string
@@ -62,13 +91,22 @@ function displayValueAt(path: string, vars: Record<string, unknown>): unknown {
  */
 function displayChain(
   value: unknown,
-  filters: ReadonlyArray<{ name: string; args: string[]; quoted: boolean[] }>,
-): { ok: true; value: unknown } | { ok: false } {
+  before: unknown,
+  filters: ReadonlyArray<ParsedFilter>,
+): { ok: true; value: unknown } | { ok: false } | 'not_shown' {
   let current = value;
-  for (const { name, args, quoted } of filters) {
+  // The same chain over the value as it was before disclosure, while it is shown as something else.
+  let real = shownAsIs(value, before) ? undefined : before;
+  for (const filter of filters) {
+    const { name, args, quoted } = filter;
     if (typeof current === 'string' && WHOLE_NAMED_MARKER.test(current)) break;
     let result: ReturnType<typeof applyFilter>;
     try {
+      if (real !== undefined) {
+        if (needsHidden(filter, real, current, false)) return 'not_shown';
+        const step = applyFilter(real, name, args, 'stored', quoted);
+        real = step.ok ? step.value : undefined;
+      }
       result = applyFilter(current, name, args, 'stored', quoted);
     } catch {
       return { ok: false };
@@ -89,25 +127,48 @@ function displayChain(
  * string. Never throws.
  */
 export function renderDisplay(template: string, vars: Record<string, unknown>): string {
+  // The output as it was, when `vars` is its disclosed copy: a condition and a filter that chooses
+  // items are judged on it, never printed from it.
+  const real = beforeDisclosure(vars);
   // renderTemplate's own placeholder rule: one quantifier between the braces, and no brace inside —
   // `\s*([^}]+?)\s*` let three quantifiers match the same spaces, and a `[^}]+` that admits `{`
   // rescans from every `{{` (CodeQL js/polynomial-redos). A display is author text, and an agent
   // can author a workflow.
-  return template.replace(TEMPLATE_PLACEHOLDER, (_, expr: string) => {
-    const { path, filters } = placeholderParts(expr);
-    const found = displayValueAt(path, vars);
-    if (filters.length === 0) {
-      return found === undefined ? '' : typeof found === 'string' ? found : JSON.stringify(found);
-    }
-    const chained = displayChain(found, filters);
-    if (!chained.ok) return found === undefined ? '' : `{{ ${expr.trim()} }}`;
-    const shown = chained.value;
-    return shown === undefined || shown === null
-      ? ''
-      : typeof shown === 'string'
-        ? shown
-        : JSON.stringify(shown);
-  });
+  const renderText = (part: string, bind?: Bind, notShown = (): string => NOT_SHOWN): string =>
+    part.replace(TEMPLATE_PLACEHOLDER, (_, expr: string) => {
+      const { path, filters } = placeholderParts(expr);
+      const bound = bind?.(path);
+      const at = (of: Record<string, unknown>): unknown =>
+        bound?.counter !== undefined
+          ? bound.counter.value
+          : displayValueAt(bound?.read ?? path, of);
+      const found = at(vars);
+      if (filters.length === 0) {
+        return found === undefined ? '' : typeof found === 'string' ? found : JSON.stringify(found);
+      }
+      const chained = displayChain(found, at(real), filters);
+      if (chained === 'not_shown') return notShown();
+      if (!chained.ok) return found === undefined ? '' : `{{ ${expr.trim()} }}`;
+      const shown = chained.value;
+      return shown === undefined || shown === null
+        ? ''
+        : typeof shown === 'string'
+          ? shown
+          : JSON.stringify(shown);
+    });
+  // Text loops: every block in a `display` is Realm's, and its paths are the output's own fields.
+  const blocks = realmBlocks(template, true, true);
+  if (blocks.length === 0) return renderText(template);
+  return renderBlocks(template, blocks, {
+    valueAt: (path) => displayValueAt(path, real),
+    shownAt: (path) => displayValueAt(path, vars),
+    renderText: (part, bind, notShown) => ({
+      text: renderText(part, bind, notShown),
+      events: [],
+      missed: [],
+    }),
+    keepNotRun: false,
+  }).text;
 }
 
 /**
@@ -115,9 +176,23 @@ export function renderDisplay(template: string, vars: Record<string, unknown>): 
  * found by `renderDisplay`'s own rule, so a filtered placeholder's path is its path.
  */
 export function displayPaths(template: string): string[][] {
-  return [...template.matchAll(TEMPLATE_PLACEHOLDER)].map((m) =>
-    placeholderParts(m[1]!).path.split('.'),
+  const paths: string[][] = [];
+  const see = (path: string, bind: Bind): void => {
+    if (bind(path) === undefined) paths.push(path.split('.'));
+  };
+  // Text loops: a loop's list and a condition's names are fields `display` reads; an item's paths
+  // are inside its list.
+  walkBlocks(
+    template,
+    realmBlocks(template, true, true),
+    (part, bind) => {
+      for (const m of part.matchAll(TEMPLATE_PLACEHOLDER)) {
+        see(placeholderParts(m[1]!).path, bind);
+      }
+    },
+    see,
   );
+  return paths;
 }
 
 /** A gate's question as one audience is shown it (PD-2). */
@@ -181,23 +256,35 @@ interface Cut {
   cut: boolean;
 }
 
-/** `text` cut to `room` units, its marker inside the room; whole when it fits. The marker is taken
- *  at its widest (`shown = total`), so the cut text never passes the room. */
-function cutTo(text: string, room: number, marker: (shown: number, total: number) => string): Cut {
-  if (text.length <= room) return { text, shown: text.length, cut: false };
-  const total = text.length;
-  let shown = room - marker(total, total).length;
-  if (shown < 0) return { text: '', shown: 0, cut: true };
-  // Never part a surrogate pair.
-  const last = text.charCodeAt(shown - 1);
-  if (shown > 0 && last >= 0xd800 && last <= 0xdbff) shown -= 1;
-  return { text: text.slice(0, shown) + marker(shown, total), shown, cut: true };
+/** The longest start of `text` that measures no more than `room`; never part of a surrogate pair. */
+function sliceSafe(text: string, room: number, measure: Measure = viewLength): string {
+  let low = 0;
+  let high = Math.max(0, Math.min(text.length, room));
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (measure(text.slice(0, middle)) <= room) low = middle;
+    else high = middle - 1;
+  }
+  if (low === 0) return '';
+  const last = text.charCodeAt(low - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? low - 1 : low);
 }
 
-function sliceSafe(text: string, length: number): string {
-  if (length <= 0) return '';
-  const last = text.charCodeAt(length - 1);
-  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? length - 1 : length);
+/** `text` cut to `room`, its marker inside the room; whole when it fits. The marker is taken at its
+ *  widest (`shown = total`), so the cut text never passes the room. `shown` and `total` are
+ *  characters of the text, not measured lengths. */
+function cutTo(
+  text: string,
+  room: number,
+  marker: (shown: number, total: number) => string,
+  measure: Measure = viewLength,
+): Cut {
+  if (measure(text) <= room) return { text, shown: text.length, cut: false };
+  const total = text.length;
+  const left = room - marker(total, total).length;
+  if (left < 0) return { text: '', shown: 0, cut: true };
+  const kept = sliceSafe(text, left, measure);
+  return { text: kept + marker(kept.length, total), shown: kept.length, cut: true };
 }
 
 /** The step's output as a view's preview: `display` when authored (G2), else the chain. */
@@ -228,7 +315,7 @@ export function composeQuestionView(shown: ShownGate, display?: string): Questio
   const preview = previewOf(shown.preview, display);
   const choices = [...shown.choices];
   if (question === '') {
-    if (preview.text.length <= VIEW_BUDGET) {
+    if (viewLength(preview.text) <= VIEW_BUDGET) {
       return {
         question_text: '',
         preview_text: preview.text,
@@ -249,14 +336,23 @@ export function composeQuestionView(shown: ShownGate, display?: string): Questio
   // A question cut when it opened carries its sentence: the room beside it is reckoned with the
   // sentence's widest form, as the mint reckoned it, so the read shows exactly what the mint stated.
   const stated = statedCut(question);
+  // One cut by a release up to 0.50.0 keeps that release's room and measure, so its sentence stays
+  // true. Both conditions: such a question was stored in at most 600 characters, and a question cut
+  // under today's room can state fewer than 600 shown (many values, each cut) but is far longer.
+  const old =
+    stated !== undefined &&
+    stated.shown < VIEW_BUDGET_UP_TO_0_50 &&
+    question.length <= VIEW_BUDGET_UP_TO_0_50;
+  const measure = old ? plainLength : viewLength;
   const questionRoom =
     stated === undefined
-      ? question.length
-      : question.length - stated.sentence + CUT_SENTENCE(stated.total, stated.total).length;
+      ? measure(question)
+      : measure(question) - stated.sentence + CUT_SENTENCE(stated.total, stated.total).length;
   const fit = cutTo(
     preview.text,
-    VIEW_BUDGET - questionRoom - PART_SEPARATOR.length,
+    (old ? VIEW_BUDGET_UP_TO_0_50 : VIEW_BUDGET) - questionRoom - PART_SEPARATOR.length,
     previewMarker,
+    measure,
   );
   const cut =
     stated !== undefined
@@ -297,11 +393,13 @@ export interface MintSubstitutions {
   /** The FIRST render's hook: each resolved value stripped and masked, never cut; it records the
    *  masked length. Absent when the host passed no set (the message renders as before). */
   readonly onSubstitution?: (rendered: string, path: string) => string;
-  /** Each masked value's length, in the order the first render met them. */
+  /** Each masked value's {@link viewLength}, in the order the first render met them. */
   readonly lengths: readonly number[];
-  /** The fixed text's length, stripped and masked — counted with renderTemplate's own placeholder
+  /** The fixed text's {@link viewLength}, stripped and masked — counted with renderTemplate's own placeholder
    *  rule, so a filtered `{{ x | f }}` is a substitution, not fixed text. */
   readonly fixed: number;
+  /** Text loops: the message runs a loop or a condition, so it is cut as a whole at its end, never value by value. */
+  readonly whole?: boolean;
 }
 
 /**
@@ -316,17 +414,16 @@ export function mintSubstitutions(
 ): MintSubstitutions {
   const lengths: number[] = [];
   if (set === undefined) return { lengths, fixed: 0 };
-  const fixed = disclose(
-    stripSpanMarks(template.replace(TEMPLATE_PLACEHOLDER, '')),
-    set,
-    'declared',
-  ).text.length;
+  const fixed = viewLength(
+    disclose(stripSpanMarks(template.replace(TEMPLATE_PLACEHOLDER, '')), set, 'declared').text,
+  );
   return {
     lengths,
     fixed,
+    whole: realmBlocks(template, true).length > 0,
     onSubstitution: (rendered) => {
       const masked = disclose(stripSpanMarks(rendered), set, 'declared').text;
-      lengths.push(masked.length);
+      lengths.push(viewLength(masked));
       return masked;
     },
   };
@@ -361,18 +458,18 @@ function cutAtMint(
 ): string {
   if (
     b.count === 0 &&
-    question.length + PART_SEPARATOR.length + previewText.length <= VIEW_BUDGET
+    viewLength(question) + PART_SEPARATOR.length + viewLength(previewText) <= VIEW_BUDGET
   ) {
     return question;
   }
   const total = question.length - b.markers + b.hidden + previewText.length;
   const room = VIEW_BUDGET - sentenceRoom(total);
-  const kept = question.length > room ? sliceSafe(question, room) : question;
+  const kept = viewLength(question) > room ? sliceSafe(question, room) : question;
   const keptContent =
     kept.length - [...kept.matchAll(MINT_MARKERS)].reduce((sum, m) => sum + m[0].length, 0);
   const fit = cutTo(
     previewText,
-    VIEW_BUDGET - (kept.length + sentenceRoom(total)) - PART_SEPARATOR.length,
+    VIEW_BUDGET - (viewLength(kept) + sentenceRoom(total)) - PART_SEPARATOR.length,
     previewMarker,
   );
   return kept + SENTENCE_SEPARATOR + CUT_SENTENCE(keptContent + fit.shown, total);
@@ -428,6 +525,7 @@ export function mintQuestionView(input: {
       if (
         m1 === r1 &&
         subs !== undefined &&
+        subs.whole !== true &&
         input.rerender !== undefined &&
         subs.fixed + subs.lengths.reduce((sum, length) => sum + length, 0) > VIEW_BUDGET
       ) {
@@ -438,11 +536,11 @@ export function mintQuestionView(input: {
           VIEW_BUDGET - sentenceRoom(r1.length + previewText.length) - subs.fixed,
         );
         // #729 PR-4 correction (B1): a value cut to nothing left no trace (PR4-MA1-REV-18). So the
-        // values are cut one by one only when each keeps at least one character beside its marker
-        // (the marker at its widest for this message's values; + 1 keeps a surrogate pair whole);
-        // otherwise the message is cut as a whole below, with its sentence.
+        // values are cut one by one only when each keeps at least one whole character of any kind
+        // beside its marker (the marker at its widest for this message's values; 5 is the longest
+        // measured character); otherwise the message is cut as a whole below, with its sentence.
         const longest = subs.lengths.length > 0 ? Math.max(...subs.lengths) : 0;
-        if (subs.lengths.length > 0 && cap > mintMarker(longest, longest).length + 1) {
+        if (subs.lengths.length > 0 && cap >= mintMarker(longest, longest).length + 5) {
           const r2 = input.rerender((rendered) => {
             const masked = disclose(stripSpanMarks(rendered), set, 'declared').text;
             const out = cutTo(masked, cap, mintMarker);

@@ -2,7 +2,20 @@
 import { isDeepStrictEqual } from 'node:util';
 import chalk from 'chalk';
 import { Command } from 'commander';
-import type { RunRecord, EvidenceSnapshot, ReplayRecord } from '@sensigo/realm';
+import {
+  codeDefinitionFor,
+  codeSourceOf,
+  codeSourcePhrase,
+  compareCodeSources,
+  extensionLockfileDiffers,
+  lastExecutionIdentity,
+  type CodeNotComparedReason,
+  type CodeRead,
+  type EvidenceSnapshot,
+  type ReplayRecord,
+  type RunRecord,
+  type WorkflowDefinition,
+} from '@sensigo/realm';
 import { formatPrecondColumn } from './replay-format.js';
 import {
   digestSpan,
@@ -172,6 +185,123 @@ export function diffRuns(runA: RunRecord, runB: RunRecord): DiffStepRow[] {
   });
 }
 
+/** Each step's last entry that some code could have made, read with the run's own workflow. */
+function lastCodeReads(
+  run: RunRecord,
+  workflow: WorkflowDefinition | undefined,
+): Map<string, CodeRead> {
+  const definition = codeDefinitionFor(run, workflow);
+  const reads = new Map<string, CodeRead>();
+  for (const entry of run.evidence) {
+    const read = codeSourceOf(entry, definition);
+    if ('absent_cause' in read && read.absent_cause === 'not_a_code_entry') continue;
+    reads.set(entry.step_id, read);
+  }
+  return reads;
+}
+
+/** A side's words: `codeSourcePhrase`'s, or, where it gives none, Realm's own code by name. */
+function codeWords(read: CodeRead): string {
+  const phrase = codeSourcePhrase(read);
+  if (phrase !== undefined) return phrase;
+  if (!('source' in read) || 'absent' in read.source) return 'not recorded';
+  const { source } = read;
+  return source.from.source === 'catalog'
+    ? `Realm's catalog adapter '${source.from.use}'`
+    : `Realm's own ${source.kind} '${source.name}'`;
+}
+
+/** A side's kind and name, for the line of two different handlers or adapters. */
+function codeName(read: CodeRead): string {
+  return 'source' in read && !('absent' in read.source)
+    ? `${read.source.kind} '${read.source.name}'`
+    : 'no code';
+}
+
+/** The words of one reason code was not compared, said of run A, of run B or of both. */
+function notComparedWords(reason: CodeNotComparedReason, runs: 'A' | 'B' | 'A and B'): string {
+  const both = runs === 'A and B';
+  switch (reason) {
+    case 'not_recorded':
+      return `${both ? 'the records of runs A and B do' : `the record of run ${runs} does`} not say which code ran (Realm records it since 0.51.0).`;
+    case 'unreadable':
+      return `${both ? 'the records of runs A and B are' : `the record of run ${runs} is`} in a form this version of Realm cannot read.`;
+    case 'files_unread':
+      return both
+        ? "the files of runs A's and B's code could not be read when they ran."
+        : `the files of run ${runs}'s code could not be read when it ran.`;
+  }
+}
+
+/** The line about the two runs' lockfiles, or none: a side that recorded none says nothing. */
+function lockfileLine(runA: RunRecord, runB: RunRecord): string | undefined {
+  const a = lastExecutionIdentity(runA.extension_identity)?.lockfile;
+  const b = lastExecutionIdentity(runB.extension_identity)?.lockfile;
+  if (a === undefined || b === undefined) return undefined;
+  const unread = (lockfile: typeof a): boolean =>
+    'absent' in lockfile && lockfile.absent === 'unreadable';
+  if (unread(a) || unread(b)) {
+    const runs = unread(a) && unread(b) ? 'runs A and B' : `run ${unread(a) ? 'A' : 'B'}`;
+    return `The project's lockfile was not compared: it could not be read for ${runs}.`;
+  }
+  return extensionLockfileDiffers(a, b)
+    ? "The project's lockfile differs between A and B, so its packages may differ."
+    : undefined;
+}
+
+/**
+ * #828 unit 3c: the lines under the table about the code of the steps both runs have, in the table's
+ * order, then the lockfile, then what was not compared. None when nothing is to be said.
+ */
+export function codeLines(
+  stepIds: readonly string[],
+  runA: RunRecord,
+  workflowA: WorkflowDefinition | undefined,
+  runB: RunRecord,
+  workflowB: WorkflowDefinition | undefined,
+): string[] {
+  const readsA = lastCodeReads(runA, workflowA);
+  const readsB = lastCodeReads(runB, workflowB);
+  const lines: string[] = [];
+  const skipped = new Map<
+    string,
+    { reason: CodeNotComparedReason; runs: 'A' | 'B' | 'A and B'; steps: string[] }
+  >();
+  for (const step of stepIds) {
+    const a = readsA.get(step);
+    const b = readsB.get(step);
+    if (a === undefined || b === undefined) continue;
+    const compared = compareCodeSources(a, b);
+    if (compared.kind === 'different') {
+      lines.push(
+        compared.renamed
+          ? `Step '${step}' ran different code: ${codeName(a)} in A, ${codeName(b)} in B.`
+          : `Step '${step}' ran different code.`,
+        `  A: ${codeWords(a)}`,
+        `  B: ${codeWords(b)}`,
+      );
+    } else if (compared.kind === 'folder_differs') {
+      lines.push(
+        `Step '${step}' ran the same module (entry file sha256 ${compared.entry_hash.slice(0, 12)}), but another file in its folder differs.`,
+      );
+    } else if (compared.kind === 'not_compared') {
+      const runs = compared.a && compared.b ? 'A and B' : compared.a ? 'A' : 'B';
+      const key = `${compared.reason}|${runs}`;
+      const group = skipped.get(key) ?? { reason: compared.reason, runs, steps: [] };
+      group.steps.push(step);
+      skipped.set(key, group);
+    }
+  }
+  const lockfile = lockfileLine(runA, runB);
+  if (lockfile !== undefined) lines.push(lockfile);
+  for (const { reason, runs, steps } of skipped.values()) {
+    lines.push(
+      `Code not compared for ${steps.map((s) => `'${s}'`).join(', ')}: ${notComparedWords(reason, runs)}`,
+    );
+  }
+  return lines;
+}
+
 /** Applies chalk coloring to a status value in a diff row. */
 function colorDiffStatus(status: string): string {
   if (status === 'error' || status === 'missing') return chalk.red(status);
@@ -300,12 +430,14 @@ export const diffCommand = new Command('diff')
     // is given. `=`/`≠` is a fact and prints whole.
     const { getWorkflowForRun } = await import('@sensigo/realm');
     const workflowStore = home.workflowStore;
+    const workflows: Array<WorkflowDefinition | undefined> = [];
     for (const run of [runA, runB]) {
       const definition = await getWorkflowForRun(workflowStore, run, {
         retryVerb: 'diff again',
         verb: 'diff',
         terminalOk: true,
       }).catch(() => undefined);
+      workflows.push(definition);
       await noteRunManifest(definition, run, `run ${run.id}`);
     }
     withholdUnlessAccepted(opts.acceptPartialDisclosure === true);
@@ -354,4 +486,13 @@ export const diffCommand = new Command('diff')
         `${row.step_id.padEnd(col1)} ${statusA} ${sym} ${statusB} ${hashA} ${hashB} ${delta}`,
       );
     });
+    // #828 unit 3c: which code the two runs ran, where it can be said.
+    const code = codeLines(
+      rows.map((row) => row.step_id),
+      runA,
+      workflows[0],
+      runB,
+      workflows[1],
+    );
+    if (code.length > 0) console.log(['', ...code].join('\n'));
   });

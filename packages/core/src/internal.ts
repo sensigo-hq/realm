@@ -240,6 +240,12 @@ export type {
   GuardEnding,
 } from './engine/execution-loop.js';
 export { bareStepOutput, executeEngineStep, guardEndingOfRun } from './engine/execution-loop.js';
+// Gap 3, unit 3b: whether Realm's own memory lookup runs a step (`realm run` asks no mock output for it).
+export { isRecallStep } from './workflow/recall-block.js';
+// Which step of a workflow reserves a memory, and what a run asks a store for under it (a workflow's test
+// puts a waiting run in its store with them).
+export { reserveRequestOf, reservingRecallOf } from './engine/reserve.js';
+export type { ReservingRecall } from './engine/reserve.js';
 // F4: where an evidence entry's output came from — the source, or why it has none (`OUTPUT_SOURCES`, the
 // vocabulary, is exported with the run record's types).
 export {
@@ -254,6 +260,27 @@ export { CODE_SOURCE_ABSENT_CAUSES, codeSourceOf } from './engine/code-source.js
 export type { CodeSourceAbsentCause } from './engine/code-source.js';
 // #828 unit 3a-i: the one composer of the phrase that says which code ran an attempt.
 export { codeSourcePhrase } from './engine/code-source-words.js';
+// #828 unit 3c: whether two entries of one step were made by the same code, for `realm run diff`.
+export { compareCodeSources } from './engine/code-compare.js';
+export type { CodeComparison, CodeNotComparedReason, CodeRead } from './engine/code-compare.js';
+// #828 unit 3b: the steps whose code replaced a built-in during one call, and their one line each.
+export {
+  replacedBuiltInsOf,
+  replacedBuiltInLines,
+  replacedBuiltInLinesIn,
+  joinReplacedBuiltIns,
+} from './engine/replaced-built-ins.js';
+export type { ReplacedBuiltIn } from './engine/replaced-built-ins.js';
+// #828 unit 3a-ii: the one version rule for the code reader's definition, and the words of a code
+// source, for get_run_state's published shape (internal, as FAILURE_ABSENT_CAUSES is).
+export {
+  codeDefinitionFor,
+  STEP_CODE_KINDS,
+  STEP_CODE_ABSENCES,
+  CODE_FROM_SOURCES,
+  PROJECT_SOURCE_VIAS,
+  CODE_FROM_ABSENCES,
+} from './engine/code-source.js';
 // issue #729 PR-0: the ways on — one vocabulary judged once in core (PR0-CONTRACT §1–§4): the verbs,
 // the parties, the codes and their facts, the one input contract per verb, the composer, the one
 // admission, the narrowing for a door, the one derivation of an agent's action word, and (T-1) the
@@ -747,6 +774,8 @@ export {
 // Gap 3, unit 1b-ii: why a step remembered nothing, in words — the one table, which never throws.
 export { rememberedNothingWords, rememberedNothingSentence } from './engine/remember-words.js';
 export type { RememberedNothing } from './engine/remember-words.js';
+// Gap 3, unit 3c: the rules for a key part and a value, which a test file's `remembered` entry follows.
+export { keyPartOf, REMEMBER_VALUE_MAX_BYTES } from './engine/remember-stamp.js';
 export type {
   CostFigure,
   CostView,
@@ -1166,6 +1195,11 @@ export {
   withheldQuestion,
   // Q1 (#592) d1b: every word a receipt's `question` can hold.
   DISCLOSURE_QUESTIONS,
+  // Watcher W2: the mark of a caller that only watches runs, and every word a receipt's
+  // `values_cause` can hold.
+  watchedSet,
+  unwatchedSet,
+  WITHHELD_CAUSES,
 } from './utils/disclosure-walk.js';
 export type {
   DisclosureClass,
@@ -1195,6 +1229,8 @@ export {
   discloseGate,
   discloseRecord,
   discloseReply,
+  // Watcher W2: the row of a field Realm fills with its own closed words, for the step view's tables.
+  ownWordsRow,
 } from './utils/disclosure-tables.js';
 export type { ShownGate } from './utils/disclosure-tables.js';
 // #729 PR-4: the ONE question composer — minted once at gate open (stripped, masked, then cut to the
@@ -1270,6 +1306,7 @@ export {
   DEFAULT_POLICY,
   resolveSeverity,
   findUnknownKeys,
+  closestKey,
   renderLoaderWarning,
   EXTENSION_KEY_PREFIX,
   RESERVED_EXTENSION_PREFIX,

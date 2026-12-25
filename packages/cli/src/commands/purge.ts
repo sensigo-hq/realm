@@ -243,6 +243,11 @@ export interface PurgeRunsResult {
    * log was not reset), and (c10a-3b-ii) why the free pages were not all returned, when they were not.
    */
   store_file?: { reclaimed_bytes: number; checkpoint_busy: boolean; pages_not_returned?: string };
+  /**
+   * Gap 3: how many saved memory entries of the deleted runs (in a dry run, of the selected ones) are
+   * still there: a purge leaves them. Set by the command, which has the home to ask.
+   */
+  saved_entries?: number;
 }
 
 /**
@@ -595,7 +600,7 @@ async function purgeThroughHome(
  * store's own messages say "Nothing was written" and name paths; neither is right here, the deletes
  * stood. A plain error is SQLite's own message, without its trailing period.
  */
-function vacuumReason(error: unknown): string {
+export function vacuumReason(error: unknown): string {
   if (error instanceof WorkflowError) {
     if (error.code === 'STATE_RUN_BUSY') return 'another process was using the store';
     if (error.code === 'STATE_STORE_FULL') return 'the disk is full';
@@ -698,6 +703,17 @@ function undeliveredPhrase(host: string, dryRun: boolean): string {
   return `callback to ${host} not delivered; ${dryRun ? 'would be dropped' : 'dropped'} with the run`;
 }
 
+/** Gap 3: what a purge of `runs` runs leaves in saved memory; nothing to say when they saved nothing. */
+function printSavedEntries(entries: number | undefined, runs: number, dryRun: boolean): void {
+  if (entries === undefined || entries === 0) return;
+  const who = runs === 1 ? (dryRun ? 'It' : 'This run') : dryRun ? 'They' : 'These runs';
+  const what =
+    entries === 1
+      ? '1 entry for later runs. That stays'
+      : `${entries} entries for later runs. Those stay`;
+  console.log(`${who} saved ${what}: see realm memory list.`);
+}
+
 /** Prints the dry-run / force report shared by both single-run and batch mode. */
 /**
  * Exported for tests (issue #189): the force line's wording carries the provenance claim
@@ -744,6 +760,7 @@ export function printPurgeReport(result: PurgeRunsResult, dryRun: boolean): void
       if (c.undeliveredCallbackHost !== undefined)
         console.log(`  ⚠ ${c.run.id}: ${undeliveredPhrase(c.undeliveredCallbackHost, true)}`);
     }
+    printSavedEntries(result.saved_entries, result.selected.length, dryRun);
     console.log(`\n${resumableLine}\nRe-run with --force to actually delete.`);
     return;
   }
@@ -774,6 +791,7 @@ export function printPurgeReport(result: PurgeRunsResult, dryRun: boolean): void
   if (storeFile !== undefined && result.purged.length > 0) {
     console.log('Copies of the deleted runs in backups made before this purge are not touched.');
   }
+  printSavedEntries(result.saved_entries, result.purged.length, dryRun);
   if (storeFile?.checkpoint_busy === true) {
     console.log(
       "realm.db's log was not reset: another process was using it. The space is returned at a later " +
@@ -809,7 +827,7 @@ export function printPurgeReport(result: PurgeRunsResult, dryRun: boolean): void
 
 export const purgeCommand = new Command('purge')
   .description(
-    'Permanently delete a terminal run and all its co-located artifacts (IRREVERSIBLE — dry-run by default)',
+    'Permanently delete a terminal run and all its co-located artifacts, but not what it saved for later runs (IRREVERSIBLE — dry-run by default)',
   )
   .argument('[run-id]', 'ID of the run to purge; omit when using --older-than for batch mode')
   .option('--force', 'Actually delete (without this, purge only reports what WOULD be deleted)')
@@ -882,6 +900,9 @@ export const purgeCommand = new Command('purge')
           process.exit(1);
         }
 
+        result.saved_entries = await home.countMemoryOfRuns(
+          dryRun ? result.selected.map((c) => c.run.id) : result.purged,
+        );
         printPurgeReport(result, dryRun);
         if (result.failed.length > 0) process.exit(1);
       } catch (err) {

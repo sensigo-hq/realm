@@ -75,7 +75,7 @@ describe('gap 2 (iv-a1), check 9 — the words', () => {
     );
     claim(
       'docs/reference/workflow/loader-diagnostics.md',
-      '| `notes` | The notes: `step`, `placement` (`prompt`, `instructions` or `input_map`), `reads` (the path) and `message`; empty when the file could not be loaded. Added after version 0.50.0. |',
+      "| `notes` | The notes: `step`, `placement` (`prompt`, `instructions`, `input_map` or `recall`), `reads` (the path; for `recall`, the memory's name) and `message`; empty when the file could not be loaded. Added after version 0.50.0. |",
     );
   });
 

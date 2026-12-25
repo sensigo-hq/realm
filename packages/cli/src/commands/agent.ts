@@ -845,6 +845,7 @@ export const agentCommand = new Command('agent')
               definition,
               params,
               register: opts.register === true,
+              sourcePath: inputPath,
             },
           );
         }

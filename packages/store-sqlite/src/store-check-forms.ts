@@ -17,13 +17,15 @@
 //
 // The scan reads, in ONE read transaction on the check's read-only connection, every column that
 // holds rendered text: `runs.record`, `evidence.entry`, `run_blobs.value`, `trace_buffer.entries`,
-// `trace_sealed.lines` and `failed_attempts.line`, each table paged by rowid. A JSON column is parsed
+// `trace_sealed.lines` and `failed_attempts.line`, and a saved memory entry's `memory.key` and
+// `memory.value`, which outlive the run (gap 3); each table paged by its key. A JSON column is parsed
 // and each string value in it is searched (a template renders into values, never into a key); a column
 // that is not JSON is searched as one string. A key that holds a declared value or a form of one is
 // written `[key]` in the path a hit is named by, so no finding carries it (correction 1). In each string, the raw values are found first and their places are never a hit (the
 // store keeps execution values raw by design: every run that handled a value holds it); then the
 // forms, longest first, a place matched once not matched again. A hit is one place × one kind; it
-// carries the run, the field and the kind, never the value or the form. The values never leave this
+// carries the run, the field and the kind (a saved entry's also the workflow and the memory), never the
+// value or the form. The values never leave this
 // module: they are not stored, not logged and not in any error.
 
 import type { DatabaseLike } from './driver.js';
@@ -51,6 +53,14 @@ export interface FormHit {
   readonly runId: string;
   readonly path: string;
   readonly kind: FormKind;
+  /** The saved memory entry that holds it, one the run saved; absent for a place in the run itself. */
+  readonly saved?: SavedPlace;
+}
+
+/** Which saved memory an entry belongs to. */
+export interface SavedPlace {
+  readonly workflow_id: string;
+  readonly memory: string;
 }
 
 /** The forms to look for: the case forms, and the bases each truncated form is a prefix of. */
@@ -187,11 +197,25 @@ interface Source {
   readonly columns: string;
   readonly scanned: string;
   readonly runOf: (row: Record<string, unknown>) => string;
+  /** The columns a page goes on from, the table's key: `rowid` unless the table has none. */
+  readonly key?: readonly string[];
+  readonly savedIn?: (row: Record<string, unknown>) => SavedPlace;
   /** The place: `inner` is the string's JSON path within the column (`''` for the whole). */
   readonly placeOf: (row: Record<string, unknown>, inner: string) => string;
 }
 
 const joined = (head: string, inner: string): string => (inner === '' ? head : `${head}: ${inner}`);
+
+/** A saved memory entry's column. `memory` is a table without rowids. */
+const savedColumn = (scanned: 'key' | 'value'): Source => ({
+  table: 'memory',
+  key: ['run_id', 'seq'],
+  columns: 'run_id, workflow_id, memory',
+  scanned,
+  runOf: (row) => String(row['run_id']),
+  savedIn: (row) => ({ workflow_id: String(row['workflow_id']), memory: String(row['memory']) }),
+  placeOf: (_row, inner) => `${scanned}.${inner}`,
+});
 
 /** The columns that hold rendered text, in the order they are scanned and reported. */
 const SOURCES: readonly Source[] = [
@@ -237,6 +261,8 @@ const SOURCES: readonly Source[] = [
     runOf: (row) => String(row['run_id']),
     placeOf: (row) => `failed_attempts seq ${String(row['seq'])}`,
   },
+  savedColumn('key'),
+  savedColumn('value'),
 ];
 
 /** How many rows one page of a table reads. */
@@ -254,26 +280,33 @@ export function scanDeclaredForms(c: DatabaseLike, values: readonly string[]): F
   // One hit per place and kind: two values can share a path (two keys written `[key]`).
   const seen = new Set<string>();
   for (const source of SOURCES) {
+    const key = source.key ?? ['rowid'];
+    const at = key.map((column, i) => `${column} AS k${String(i)}`).join(', ');
     const select = (where: string): string =>
-      `SELECT rowid AS r, ${source.columns}, ${source.scanned} AS t FROM ${source.table} ${where} ORDER BY rowid LIMIT ?`;
-    const next = c.prepare(select('WHERE rowid > ?'));
+      `SELECT ${at}, ${source.columns}, ${source.scanned} AS t FROM ${source.table} ${where} ORDER BY ${key.join(', ')} LIMIT ?`;
+    const next = c.prepare(
+      select(`WHERE (${key.join(', ')}) > (${key.map(() => '?').join(', ')})`),
+    );
     let page = c.prepare(select('')).all(FORMS_PAGE);
     while (page.length > 0) {
       for (const row of page) {
         if (typeof row['t'] !== 'string') continue;
         const runId = source.runOf(row);
+        const saved = source.savedIn?.(row);
         for (const { path, text } of stringsOf(row['t'], forms)) {
           for (const kind of kindsIn(text, forms)) {
             const place = source.placeOf(row, path);
-            const key = JSON.stringify([runId, place, kind]);
-            if (seen.has(key)) continue;
-            seen.add(key);
-            hits.push({ runId, path: place, kind });
+            const hit = { runId, path: place, kind, ...(saved === undefined ? {} : { saved }) };
+            const once = JSON.stringify(hit);
+            if (seen.has(once)) continue;
+            seen.add(once);
+            hits.push(hit);
           }
         }
       }
       if (page.length < FORMS_PAGE) break;
-      page = next.all(page[page.length - 1]!['r'], FORMS_PAGE);
+      const last = page[page.length - 1]!;
+      page = next.all(...key.map((_, i) => last[`k${String(i)}`]), FORMS_PAGE);
     }
   }
   return hits;

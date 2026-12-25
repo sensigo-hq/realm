@@ -29,7 +29,7 @@ describe('gap 3 (1a), check 13 — the words', () => {
     // Executed by the registry's cells (remember × guard and × finalizer refused) and check 10's
     // bare-step and kind cells.
     claim(FIELDS, '| `remember` | yes | yes | no | no |');
-    claim(FIELDS, 'Five fields have a further condition:');
+    claim(FIELDS, 'Six fields have a further condition:');
     claim(
       FIELDS,
       '- `remember` on an `auto` step needs `handler` or `uses_service` on the same step.',
@@ -50,7 +50,7 @@ describe('gap 3 (1a), check 13 — the words', () => {
       "When a key part is missing, empty, null, masked, over 1 KB, or not text or a number, or what it would keep is over 32 KB, the step remembers nothing: its entry says why, and an assistant's `execute_step` reply and `realm run advance` warn.",
       "A path that reads a step's failure message is refused, because a memory outlives the run.",
       "The step's entry records what it remembered (`remembered`), with `expires_at`: when it was written plus `keep_days`.",
-      'Nothing reads it back yet.',
+      'A later run reads it back with [`recall`](#what-a-step-looks-up-from-earlier-runs).',
       'A name (`as`, and each part of `key`) is letters, digits and underscores, starts with a letter, and is at most 64 characters.',
     ])
       claim(FIELDS, sentence);
@@ -60,7 +60,7 @@ describe('gap 3 (1a), check 13 — the words', () => {
     // Executed by hand at the build: the file validated (its transcript unchanged) and registered.
     claim(
       FIELDS,
-      'This file uses the 37 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates).',
+      'This file uses the 38 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates).',
     );
     claim(
       FIELDS,

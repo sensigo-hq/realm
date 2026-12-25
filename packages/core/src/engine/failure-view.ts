@@ -10,8 +10,11 @@
 // TOTALITY, as `composeStepViews`: no record a store can hand this function makes it throw. A
 // malformed `evidence` or `failed_steps`, an entry that is not an object, a word that is not a
 // string: each degrades to an absence, never an exception.
+import type { StepCodeSource } from '../types/code-source.js';
 import type { EvidenceSnapshot, RunRecord, StepDiagnostics } from '../types/run-record.js';
+import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import { capText } from '../utils/redaction.js';
+import { codeDefinitionFor, codeSourceOf, type CodeSourceAbsentCause } from './code-source.js';
 import { readFailureWords, type FailureWordField } from './ways.js';
 
 /**
@@ -23,6 +26,8 @@ import { readFailureWords, type FailureWordField } from './ways.js';
  * entry lacks it; a word outside its list is kept and named in `unknown`. Without them: `absent` says why — `written_before_failure_words`
  * (an entry an older Realm wrote, with its message) or `entry_not_found` (no failed entry on the
  * record). `message` is the entry's error text, bounded at 500 characters as `terminal_reason` is.
+ * #828 unit 3a-ii: a failure read from an entry carries `code_source`, which code Realm chose for
+ * that attempt as `codeSourceOf` reads the entry (an attempt's view carries the same).
  */
 export type FailureView =
   | {
@@ -35,14 +40,19 @@ export type FailureView =
       attempt?: number;
       message: string;
       unknown?: Array<'code' | 'category' | 'stop_reason' | 'agent_action' | 'failure_kind'>;
+      code_source: FailureCodeSource;
     }
   | {
       step: string;
       absent: 'written_before_failure_words';
       message: string;
       attempt?: number;
+      code_source: FailureCodeSource;
     }
   | { step: string; absent: 'entry_not_found' };
+
+/** #828 unit 3a-ii: `codeSourceOf`'s result, as a failure read from an entry carries it. */
+type FailureCodeSource = { source: StepCodeSource } | { absent_cause: CodeSourceAbsentCause };
 
 /** The words of a failure's `unknown`: the type the list below is checked against. */
 type FailureUnknownField = NonNullable<Extract<FailureView, { code: string }>['unknown']>[number];
@@ -125,12 +135,16 @@ function failureKindOf(entry: Record<string, unknown>): string | undefined {
  * Gap 2, unit (iv-b1): `message` makes each view's message from the entry's error text as recorded
  * (default `capText`); `get_run_state` under the failure-text setting `hidden` passes the shape, so
  * its length is the record's, never the 500-character cut's.
+ *
+ * #828 unit 3a-ii: `definition` is the run's workflow, when the caller has it; the code reader gets
+ * it only when it is the run's own version (`codeDefinitionFor`), as in `composeStepViews`.
  */
 export function composeFailures(
   run: RunRecord,
-  options: { message?: (text: string) => string } = {},
+  options: { message?: (text: string) => string; definition?: WorkflowDefinition } = {},
 ): FailureView[] {
   const messageOf = options.message ?? capText;
+  const codeDefinition = codeDefinitionFor(run, options.definition);
   const failed: unknown = run.failed_steps;
   const names = Array.isArray(failed)
     ? failed.filter((name): name is string => typeof name === 'string')
@@ -141,7 +155,10 @@ export function composeFailures(
   return names.map((step): FailureView => {
     const entry = lastFailed.get(step);
     if (entry === undefined) return { step, absent: 'entry_not_found' };
-    return composeFailureOfEntry(step, entry, { message: messageOf });
+    return composeFailureOfEntry(step, entry, {
+      message: messageOf,
+      ...(codeDefinition !== undefined ? { definition: codeDefinition } : {}),
+    });
   });
 }
 
@@ -173,16 +190,23 @@ export function lastFailedEntries(
  * default answer after its model request failed (the step is completed, so the composer, which
  * walks `failed_steps`, never reaches it). `entry` is an evidence entry whose `error` is a string,
  * read as the composer reads a stored one: a word that is not a string is read as absent.
+ *
+ * #828 unit 3a-ii: `definition` is given to the code reader as it is, so the caller passes one the
+ * version rule has already gated (`codeDefinitionFor`), or none: this function has no run.
  */
 export function composeFailureOfEntry(
   step: string,
   stored: EvidenceSnapshot | Readonly<Record<string, unknown>>,
-  options: { message?: (text: string) => string } = {},
+  options: {
+    message?: (text: string) => string;
+    definition?: Pick<WorkflowDefinition, 'steps' | 'services'>;
+  } = {},
 ): FailureView {
   const entry = stored as Readonly<Record<string, unknown>>;
   const messageOf = options.message ?? capText;
   const message = messageOf(entry['error'] as string);
   const attempt = typeof entry['attempt'] === 'number' ? entry['attempt'] : undefined;
+  const codeSource = codeSourceOf(stored as EvidenceSnapshot, options.definition);
   // The recorded words, as strings: a newer Realm's word is outside our lists, which is what the
   // reader exists to name, so the record's words are read as the entry's fields' type here.
   const recorded = {
@@ -198,6 +222,7 @@ export function composeFailureOfEntry(
       absent: read.absent,
       message,
       ...(attempt !== undefined ? { attempt } : {}),
+      code_source: codeSource,
     };
   }
   const { words } = read;
@@ -220,5 +245,6 @@ export function composeFailureOfEntry(
     ...(attempt !== undefined ? { attempt } : {}),
     message,
     ...(unknown.length > 0 ? { unknown } : {}),
+    code_source: codeSource,
   };
 }

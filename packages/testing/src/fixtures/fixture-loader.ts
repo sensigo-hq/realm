@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 import type { ServiceResponse } from '@sensigo/realm';
+import { rememberedListOf, type RememberedEntry } from './remembered.js';
 
 /** Mock adapter responses keyed by operation name. */
 export interface MockOperations {
@@ -43,6 +44,18 @@ export interface TestFixture {
    * Gate choices keyed by step name. Defaults to 'approve' for any step not listed.
    */
   gate_responses?: Record<string, string>;
+  /**
+   * What earlier runs of the workflow saved, in the test's store before its run starts. An entry no
+   * step of the workflow could have saved fails the test.
+   *
+   * Example:
+   *   remembered:
+   *     - memory: offers
+   *       key: { customer_email: maria@example.com }
+   *       value: { percent: 20 }
+   *       days_ago: 7
+   */
+  remembered?: RememberedEntry[];
   expected: {
     /** Expected state of the run after driving it to completion. */
     final_state: string;
@@ -60,6 +73,17 @@ export interface TestFixture {
   };
 }
 
+/** The names a test file takes besides `remembered`. */
+const KNOWN_NAMES = [
+  'name',
+  'params',
+  'mocks',
+  'agent_responses',
+  'agent_errors',
+  'gate_responses',
+  'expected',
+];
+
 /**
  * Loads a TestFixture from a YAML file on disk.
  * @throws Error on read failure or missing required fields.
@@ -71,7 +95,8 @@ export function loadFixtureFromFile(filePath: string): TestFixture {
 
 /**
  * Parses a YAML string into a TestFixture.
- * @throws Error if required fields (name, expected.final_state) are missing.
+ * @throws Error if required fields (name, expected.final_state) are missing, or `remembered` is not a
+ *   list of entries it takes, or is misspelled.
  */
 export function loadFixtureFromString(content: string): TestFixture {
   const parsed = load(content) as Record<string, unknown>;
@@ -108,6 +133,9 @@ export function loadFixtureFromString(content: string): TestFixture {
     agent_responses: (parsed['agent_responses'] as Record<string, Record<string, unknown>>) ?? {},
     expected: expectedObj,
   };
+
+  const remembered = rememberedListOf(parsed['name'], parsed, KNOWN_NAMES);
+  if (remembered !== undefined) base.remembered = remembered;
 
   if (parsed['agent_errors'] !== undefined) {
     base.agent_errors = parsed['agent_errors'] as Record<string, string[]>;

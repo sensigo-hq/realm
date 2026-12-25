@@ -252,10 +252,13 @@ describe('#616 R3 — realm rollback, on the built CLI', { timeout: 120_000 }, (
         // CP-3b: version 4's step back first (its one statement).
         `Stepped ${shown(file)} back from schema version 4 to 3: 1 statement(s) ran, the schema ` +
           "matches version 3's. The workflow_checks table was dropped; it held no record of a check.",
-        // Callback B1a: version 3's step back first (its two statements), then version 2's.
-        `Stepped ${shown(file)} back from schema version 3 to 2: 2 statement(s) ran, the schema ` +
+        // Callback B1a and gap 3 unit 2b: version 3's step back first (its six statements), then
+        // version 2's.
+        `Stepped ${shown(file)} back from schema version 3 to 2: 6 statement(s) ran, the schema ` +
           "matches version 2's. The callbacks and callback_keys tables were dropped; they held no " +
-          'undelivered callback and no signing key.',
+          'undelivered callback and no signing key. The memory tables were dropped; they held no ' +
+          'remembered value. They held no record of what was forgotten. The memory_reservations ' +
+          'table was dropped; no run held a reservation.',
         `Stepped ${shown(file)} back from schema version 2 to 1: 1 statement(s) ran, the schema ` +
           "matches version 1's. The outbound table was dropped; it held no record of a reminder or " +
           'escalation sent.',

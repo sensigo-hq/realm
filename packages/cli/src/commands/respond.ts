@@ -14,6 +14,7 @@ import type {
 } from '@sensigo/realm';
 import {
   WorkflowError,
+  replacedBuiltInLinesIn,
   boundStatedName,
   identityRefusalLine,
   submitHumanResponse,
@@ -373,6 +374,12 @@ export async function respondToGate(
     principal: { absent: 'not_a_server_door' },
   });
 
+  // #828 unit 3c: the lines this reply carries about code that replaced a built-in, on every ending
+  // of a call that ran such code — after what the refusal or the answer's lines say.
+  const replaced = replacedBuiltInLinesIn(result.warnings, result.replaced_built_ins).map(
+    (line) => `⚠ ${line}`,
+  );
+
   if (result.status !== 'ok') {
     // issue #625: a refusal says everything the refused answer's own call did. A late answer on a
     // gate whose expiry settled a choice enacts that expiry itself, and the expiry's write may
@@ -434,6 +441,7 @@ export async function respondToGate(
           : []),
       ];
     }
+    lines = [...lines, ...replaced];
     throw new WorkflowError(lines.join('\n'), {
       code: 'STATE_BLOCKED',
       category: 'STATE',
@@ -451,23 +459,26 @@ export async function respondToGate(
       choice: options.choice,
       newState: result.run_phase ?? '',
       recorded: result.answer_recorded !== false,
-      lines: [],
+      lines: replaced,
       lastLine: `Responded: ${runId} | choice '${options.choice}'`,
     };
   }
   const { record: updatedRun, at: updatedAt } = judged;
-  const lines = withCleanupLine(
-    describeAnswerEnding(result, updatedRun, {
-      gateId: options.gate,
-      via: 'respond',
-      workflow,
-      // F9: the record this command read before its answer.
-      before: run,
-      now: updatedAt,
-    }),
-    updatedRun,
-    updatedAt,
-  );
+  const lines = [
+    ...withCleanupLine(
+      describeAnswerEnding(result, updatedRun, {
+        gateId: options.gate,
+        via: 'respond',
+        workflow,
+        // F9: the record this command read before its answer.
+        before: run,
+        now: updatedAt,
+      }),
+      updatedRun,
+      updatedAt,
+    ),
+    ...replaced,
+  ];
   // issue #625: an `ok` reply is not always a recorded answer — when the gate's expiry had
   // already settled it with the same choice, the call succeeds and the answer was NOT recorded.
   // The typed fact decides the last line; the reply's prose is never matched.

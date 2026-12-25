@@ -43,6 +43,7 @@ import type { WhenLeaf } from './when-paths.js';
 import { checkProvidedNames, type DeclaredNames } from './name-check.js';
 import { checkTemplates } from './template-check.js';
 import { checkStepFieldTypes, checkWorkflowFieldTypes } from './field-types.js';
+import { checkWorkflowId } from './workflow-id.js';
 import { templateLeaves } from './template-paths.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import { normalizeTriggerFilter, validateTriggerStructure } from './trigger-schema.js';
@@ -64,7 +65,15 @@ import {
   rememberReadPaths,
   type RememberWriter,
 } from './remember-block.js';
-import type { RememberBlockAt } from './remember-paths.js';
+import { judgeLookups } from './lookup-checks.js';
+import {
+  besideRecallProblems,
+  isRecallBlock,
+  recallBlockProblems,
+  recallNamesProblems,
+  reserveProblems,
+} from './recall-block.js';
+import type { MemoryBlockAt } from './remember-paths.js';
 import {
   compileCapturing,
   validateOutputSchema,
@@ -1450,6 +1459,8 @@ function parseWorkflowString(
     // #651 (651-L): the top-level values and tool-server entries whose type is not the documented
     // one, minted here, before any structural refusal below, so they ride its `err.warnings`.
     warnings.push(...checkWorkflowFieldTypes(doc, sourceMap));
+    // The character Realm keeps in an `id`, beside it for the same reason.
+    warnings.push(...checkWorkflowId(doc['id'], sourceMap));
 
     // Project extensions: hard error for string-based loading (fires before any other
     // processing); shape validation (string | string[], relative-only) for file-based loading.
@@ -1895,10 +1906,12 @@ function parseWorkflowString(
     // Fix 1, piece 2a: the `when` leaves every check below accepted, judged against what the
     // workflow declares at the end (`when-paths.ts`), so a leaf gets at most one finding.
     const admittedWhen: WhenLeaf[] = [];
-    // Gap 3, unit 1b-i: the `remember:` blocks of the steps it goes on, their paths judged at the
-    // end; and each block the checks below accept, for the one-set-of-key-names rule.
-    const rememberBlocks: RememberBlockAt[] = [];
+    // Gap 3, units 1b-i and 3c: the `remember:` and `recall:` blocks of the steps they go on, their
+    // paths judged at the end; each block the checks below accept, for the rules on key names; and
+    // every memory name a step says it saves, its block refused or not.
+    const memoryBlocks: MemoryBlockAt[] = [];
     const rememberWriters: RememberWriter[] = [];
+    const savedMemories = new Set<string>();
     for (const [stepName, stepRaw] of Object.entries(stepsRaw)) {
       if (typeof stepRaw !== 'object' || stepRaw === null || Array.isArray(stepRaw)) {
         errors.push(withStepLine(stepName, `Step '${stepName}' must be an object`));
@@ -2275,12 +2288,34 @@ function parseWorkflowString(
         }
         // Gap 3, unit 1b-i: its paths are judged even when it is refused (every problem in one
         // pass); only a block nothing above refused counts toward the key-names rule.
-        rememberBlocks.push({ step: stepName, block });
+        memoryBlocks.push({ step: stepName, kind: 'remember', block });
         if (errors.length === before && isRememberBlock(block)) {
           rememberWriters.push({ step: stepName, as: block.as, names: Object.keys(block.key) });
         }
       };
-      if (step['remember'] !== undefined && step['execution'] === 'auto') {
+      // Gap 3, unit 3b: `recall:` on an auto step — its block's schema, and nothing beside it that
+      // would run in its place or that it could not honour. On any other kind the minted refusal is
+      // the whole verdict.
+      const recalls = step['execution'] === 'auto' && step['recall'] !== undefined;
+      if (recalls) {
+        const at = (message: string): string => withKeyLine(stepName, 'recall', message);
+        errors.push(...recallBlockProblems(stepName, step['recall']).map(at));
+        for (const key of ['handler', 'uses_service', 'remember']) {
+          if (step[key] === undefined) continue;
+          errors.push(
+            at(
+              `Step '${stepName}': 'recall' is run by Realm itself, so the step takes no '${key}'. Remove '${key}', or move 'recall' to its own auto step.`,
+            ),
+          );
+        }
+        for (const [key, message] of besideRecallProblems(stepName, step)) {
+          errors.push(withKeyLine(stepName, key, message));
+        }
+        memoryBlocks.push({ step: stepName, kind: 'recall', block: step['recall'] });
+      }
+      const savedAs = (step['remember'] as { as?: unknown } | null | undefined)?.as;
+      if (typeof savedAs === 'string') savedMemories.add(savedAs);
+      if (step['remember'] !== undefined && step['execution'] === 'auto' && !recalls) {
         if (step['handler'] === undefined && step['uses_service'] === undefined) {
           errors.push(
             withKeyLine(
@@ -3836,6 +3871,24 @@ function parseWorkflowString(
 
     // Gap 3, unit 1b-i: steps that remember one memory use one set of key names (Words 4).
     errors.push(...keyNamesProblems(rememberWriters));
+    // Unit 3c: and each `recall` asks for a memory a step saves, under the names it is saved under.
+    const recalls = memoryBlocks.flatMap(({ step, kind, block }) =>
+      kind === 'recall' && isRecallBlock(block) ? [{ step, block }] : [],
+    );
+    for (const { step, block } of recalls) {
+      for (const problem of recallNamesProblems(step, block, savedMemories, rememberWriters)) {
+        errors.push(withKeyLine(step, 'recall', problem));
+      }
+    }
+    // Memory unit 5: and `newest_per` names a field they save, for at least as long as it looks back.
+    const lookups = judgeLookups(recalls, stepsRaw);
+    for (const { step, message } of lookups.refused) {
+      errors.push(withKeyLine(step, 'recall', message));
+    }
+    // And a memory one step reserves is saved only by steps Realm can check just before they send.
+    for (const { step, key, message } of reserveProblems(recalls, rememberWriters, stepsRaw)) {
+      errors.push(withKeyLine(step, key, message));
+    }
 
     // Validate mcp_servers: ids must be unique (workflow-level check).
     if (Array.isArray(doc['mcp_servers'])) {
@@ -4056,7 +4109,7 @@ function parseWorkflowString(
           gateChoicesOf(stepsRaw[name] as Pick<StepDefinition, 'gate' | 'input_schema'>),
       },
       templateLeaves(stepsRaw),
-      rememberBlocks,
+      memoryBlocks,
     );
     warnings.push(...inputMapPaths.warnings);
 
@@ -4090,8 +4143,8 @@ function parseWorkflowString(
     return {
       definition,
       warnings,
-      notChecked: inputMapPaths.notChecked,
-      notes: inputMapPaths.notes,
+      notChecked: [...inputMapPaths.notChecked, ...lookups.notChecked],
+      notes: [...inputMapPaths.notes, ...lookups.notes],
     };
   } catch (err) {
     if (err instanceof WorkflowError) attachLoaderWarnings(err, warnings);

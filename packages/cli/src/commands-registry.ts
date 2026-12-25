@@ -38,6 +38,8 @@ import { dbCheckCommand } from './commands/db-check.js';
 import { dbRestoreCommand } from './commands/db-restore.js';
 import { rollbackCommand } from './commands/rollback.js';
 import { callbackKeyCommand } from './commands/callback-key.js';
+import { memoryForgetCommand } from './commands/memory-forget.js';
+import { memoryListCommand, memoryPurgeCommand } from './commands/memory.js';
 import { setClockErrorSink } from '@sensigo/realm';
 import { Command } from 'commander';
 import { VERSION } from './version.js';
@@ -98,6 +100,12 @@ export const storeTopLevelCommands = [rollbackCommand];
  */
 export const callbackCommands = [callbackKeyCommand];
 
+/**
+ * Commands on what workflows save for their later runs (realm memory <cmd>; gap 3). Not in
+ * `topLevelCommands`, for the same reason: they read and clear the local store file.
+ */
+export const memoryCommands = [memoryListCommand, memoryForgetCommand, memoryPurgeCommand];
+
 /** Top-level commands not nested under a subgroup. */
 export const topLevelCommands = [
   mcpCommand,
@@ -107,7 +115,7 @@ export const topLevelCommands = [
   listenCommand,
 ];
 
-// issue #920: the option-value guard, on every command object in the six lists. Attached BEFORE the
+// issue #920: the option-value guard, on every command object in the seven lists. Attached BEFORE the
 // writer's hook (a command's hooks run in the order they were added): a refusal is printed before the
 // writer is installed.
 attachOptionValueGuard([
@@ -116,9 +124,10 @@ attachOptionValueGuard([
   dbCommands,
   storeTopLevelCommands,
   callbackCommands,
+  memoryCommands,
   topLevelCommands,
 ]);
-// #729 PR-3 (L-1): every command object in the six lists — nested ones included — carries the
+// #729 PR-3 (L-1): every command object in the seven lists — nested ones included — carries the
 // writer's `preAction` hook, so the one writer is installed in any program that reuses realm's
 // commands (cli-cloud attaches the exported hook to its own commands too).
 attachWriterHook([
@@ -127,6 +136,7 @@ attachWriterHook([
   dbCommands,
   storeTopLevelCommands,
   callbackCommands,
+  memoryCommands,
   topLevelCommands,
 ]);
 
@@ -154,9 +164,12 @@ export function buildRealmProgram(): Command {
   program.addCommand(
     group('callback', 'Manage the keys callbacks are signed with', callbackCommands),
   );
+  program.addCommand(
+    group('memory', 'See and clear what workflows save for their later runs', memoryCommands),
+  );
   // #625 PR-2b, named keys: realm's own `serve`, with `realm serve key …`, made for this program, so the
   // shared `serveCommand` that realm-cloud's CLI registers gains no command, and a second program can
-  // be built in one process. It gets the guard and the writer's hook, as the six lists do.
+  // be built in one process. It gets the guard and the writer's hook, as the seven lists do.
   const serve = makeServeCommand({ keys: true });
   attachOptionValueGuard([[serve]]);
   attachWriterHook([[serve]]);

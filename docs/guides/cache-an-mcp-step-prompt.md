@@ -14,7 +14,7 @@ An agent step's prompt often starts the same way on every run: fixed instruction
 - `unit`: always `utf16`.
 - `sha256`: the SHA-256 of that start's UTF-8 bytes, as 64 lowercase hexadecimal characters.
 
-The start ends at the prompt's first placeholder whose value can differ between runs. Everything before it comes from the workflow and its context files, so it repeats on every run while they stay the same.
+The start ends at the prompt's first placeholder whose value can differ between runs. Everything before it comes from the workflow and its context files, so it repeats on every run while they stay the same. A loop or a condition of Realm's in the prompt ends that start too, at the line it begins on (added after version 0.50.0).
 
 Realm hashes the start after it has hidden every secret in the prompt. A hidden value is never cut: when one would cross the boundary, the boundary moves back to where the hidden value starts.
 

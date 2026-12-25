@@ -226,10 +226,15 @@ export interface RealmMcpServerOptions {
    * limits. `caller` is the name the refusals give (`Key '<caller>' may not …`). `readOnly`: only the
    * reading tools (`READING_TOOLS`); `tools`: only these tools; `workflows`: only these workflows and
    * their runs, for reading as for starting and driving (`create_workflow` is then refused, and
-   * `list_workflows` lists only these). Every tool stays listed; a call outside the limits is refused
-   * with `CALL_OUTSIDE_LIMITS` before the tool does anything. A closed shape, checked when the server
-   * is built: an unknown member, no limit, an empty `caller` or list, a `readOnly` that is not `true`,
-   * `readOnly` beside `tools`, or a tool name that is not one of Realm's tools throws. Absent ⇒ no limit.
+   * `list_workflows` lists only these); `watch`: a caller that only watches runs: only the reading
+   * tools, and every reply of theirs shows its values as their type and size (a list or an object as
+   * one shape), its question withheld and no prompt fingerprints, while the run's ids, status and
+   * times, each step's attempts, times and costs, and each failure's kind and code stay readable.
+   * Every tool stays listed; a call outside the limits is refused with `CALL_OUTSIDE_LIMITS` before
+   * the tool does anything. A closed shape, checked when the server is built: an unknown member, no
+   * limit, an empty `caller` or list, a `readOnly` or `watch` that is not `true`, `readOnly` beside
+   * `tools` or `watch`, a tool name that is not one of Realm's tools or, beside `watch`, not a reading
+   * tool throws. Absent ⇒ no limit.
    * @beta
    */
   limits?: {
@@ -237,6 +242,7 @@ export interface RealmMcpServerOptions {
     readOnly?: true;
     tools?: readonly string[];
     workflows?: readonly string[];
+    watch?: true;
   };
   /** #627 W: the monotonic clock a form's per-call budget is read from (default `performance.now`). */
   monotonicNow?: () => number;
@@ -495,6 +501,7 @@ export function createRealmMcpServer(options: RealmMcpServerOptions): McpServer 
 
   // #729 PR-3 (M-3): every reply's set comes from one door disclosure, per reply.
   // Gap 2, unit (iv-a2-i): under `hidden`, the door hands core its own marked copy of each set.
+  // Watcher W2: under `limits.watch`, every set it hands out carries the watch mark.
   const doorDisclosure: DoorDisclosure = doorDisclosureOf(options, door.failureText.value);
   // #627 W: the door rides every tool's stores; on stdio a form is sent through this server's own
   // `elicitInput` (bound per call, so a test client's capabilities are read at the call). #729 PR-3

@@ -154,6 +154,24 @@
       "failures[].message": "0.50.0",
       "failures[].unknown": "0.50.0",
       "failures[].absent": "0.50.0",
+      "failures[].code_source": "0.50.0",
+      "failures[].code_source.source": "0.50.0",
+      "failures[].code_source.source.kind": "0.50.0",
+      "failures[].code_source.source.name": "0.50.0",
+      "failures[].code_source.source.service": "0.50.0",
+      "failures[].code_source.source.from": "0.50.0",
+      "failures[].code_source.source.from.source": "0.50.0",
+      "failures[].code_source.source.from.use": "0.50.0",
+      "failures[].code_source.source.from.declared": "0.50.0",
+      "failures[].code_source.source.from.via": "0.50.0",
+      "failures[].code_source.source.from.entry_hash": "0.50.0",
+      "failures[].code_source.source.from.folder_tree_hash": "0.50.0",
+      "failures[].code_source.source.from.absent": "0.50.0",
+      "failures[].code_source.source.from.code_text_sha256": "0.50.0",
+      "failures[].code_source.source.realm_version": "0.50.0",
+      "failures[].code_source.source.replaces_built_in": "0.50.0",
+      "failures[].code_source.source.absent": "0.50.0",
+      "failures[].code_source.absent_cause": "0.50.0",
       "skipped_steps": "0.50.0",
       "pending_gate": "0.50.0",
       "pending_gate.gate_id": "0.50.0",
@@ -424,6 +442,24 @@
       "steps.*.attempts[].remembered.not_remembered": "0.50.0",
       "steps.*.attempts[].remembered.key_name": "0.50.0",
       "steps.*.attempts[].remembered_absent": "0.50.0",
+      "steps.*.attempts[].code_source": "0.50.0",
+      "steps.*.attempts[].code_source.source": "0.50.0",
+      "steps.*.attempts[].code_source.source.kind": "0.50.0",
+      "steps.*.attempts[].code_source.source.name": "0.50.0",
+      "steps.*.attempts[].code_source.source.service": "0.50.0",
+      "steps.*.attempts[].code_source.source.from": "0.50.0",
+      "steps.*.attempts[].code_source.source.from.source": "0.50.0",
+      "steps.*.attempts[].code_source.source.from.use": "0.50.0",
+      "steps.*.attempts[].code_source.source.from.declared": "0.50.0",
+      "steps.*.attempts[].code_source.source.from.via": "0.50.0",
+      "steps.*.attempts[].code_source.source.from.entry_hash": "0.50.0",
+      "steps.*.attempts[].code_source.source.from.folder_tree_hash": "0.50.0",
+      "steps.*.attempts[].code_source.source.from.absent": "0.50.0",
+      "steps.*.attempts[].code_source.source.from.code_text_sha256": "0.50.0",
+      "steps.*.attempts[].code_source.source.realm_version": "0.50.0",
+      "steps.*.attempts[].code_source.source.replaces_built_in": "0.50.0",
+      "steps.*.attempts[].code_source.source.absent": "0.50.0",
+      "steps.*.attempts[].code_source.absent_cause": "0.50.0",
       "steps.*.answers": "0.50.0",
       "steps.*.answers[].choice": "0.50.0",
       "steps.*.answers[].answered_by": "0.50.0",
@@ -715,6 +751,7 @@
       "disclosure.too_deep": "0.50.0",
       "disclosure.question": "0.50.0",
       "disclosure.values": "0.50.0",
+      "disclosure.values_cause": "0.50.0",
       "disclosure.failure_text": "0.50.0",
       "disclosure.shaped": "0.50.0",
       "disclosure.members": "0.50.0"
@@ -904,6 +941,37 @@
         "written_before_failure_words": "0.50.0",
         "entry_not_found": "0.50.0"
       },
+      "failures[].code_source.source.kind": {
+        "handler": "0.50.0",
+        "adapter": "0.50.0"
+      },
+      "failures[].code_source.source.from.source": {
+        "built_in": "0.50.0",
+        "catalog": "0.50.0",
+        "project": "0.50.0",
+        "host_registered": "0.50.0"
+      },
+      "failures[].code_source.source.from.via": {
+        "manifest": "0.50.0",
+        "extensions_file": "0.50.0",
+        "override_flag": "0.50.0",
+        "host_stated": "0.50.0"
+      },
+      "failures[].code_source.source.from.absent": {
+        "hashes_unavailable": "0.50.0",
+        "code_text_unavailable": "0.50.0"
+      },
+      "failures[].code_source.source.absent": {
+        "not_registered": "0.50.0",
+        "not_looked_up": "0.50.0"
+      },
+      "failures[].code_source.absent_cause": {
+        "unreadable": "0.50.0",
+        "not_a_code_entry": "0.50.0",
+        "definition_unavailable": "0.50.0",
+        "not_a_code_step": "0.50.0",
+        "predates_code_source": "0.50.0"
+      },
       "pending_gate.on_expiry": {
         "settle_default": "0.50.0",
         "abort": "0.50.0"
@@ -988,6 +1056,7 @@
         "STATE_TRANSITION_DENIED": "0.50.0",
         "STATE_LEGACY_FORMAT": "0.50.0",
         "STATE_NEWER_FORMAT": "0.50.0",
+        "STATE_WORKFLOW_HELD": "0.50.0",
         "STATE_STEP_ALREADY_CLAIMED": "0.50.0",
         "STATE_STEP_NOT_ELIGIBLE": "0.50.0",
         "STATE_STEP_ALREADY_SETTLED": "0.50.0",
@@ -1021,6 +1090,8 @@
         "STATE_WRITE_ONCE_REWRITTEN": "0.50.0",
         "STATE_EVIDENCE_REWRITTEN": "0.50.0",
         "STATE_RUN_IDENTITY": "0.50.0",
+        "STATE_MEMORY_NOT_SHARED": "0.50.0",
+        "STATE_MEMORY_HELD": "0.50.0",
         "RUN_ABORTING": "0.50.0",
         "VALIDATION_INPUT_SCHEMA": "0.50.0",
         "VALIDATION_OUTPUT_SCHEMA": "0.50.0",
@@ -1043,6 +1114,7 @@
         "STEP_HANDLER_ERROR": "0.50.0",
         "ENGINE_INTERNAL": "0.50.0",
         "ENGINE_STORE_FAILED": "0.50.0",
+        "ENGINE_MEMORY_UNAVAILABLE": "0.50.0",
         "ENGINE_ARTIFACT_DELETE_FAILED": "0.50.0",
         "ENGINE_ADAPTER_FAILED": "0.50.0",
         "ENGINE_ADAPTER_NOT_REGISTERED": "0.50.0",
@@ -1295,6 +1367,37 @@
         "settled_by_expiry": "0.50.0",
         "not_recorded": "0.50.0",
         "unreadable": "0.50.0"
+      },
+      "steps.*.attempts[].code_source.source.kind": {
+        "handler": "0.50.0",
+        "adapter": "0.50.0"
+      },
+      "steps.*.attempts[].code_source.source.from.source": {
+        "built_in": "0.50.0",
+        "catalog": "0.50.0",
+        "project": "0.50.0",
+        "host_registered": "0.50.0"
+      },
+      "steps.*.attempts[].code_source.source.from.via": {
+        "manifest": "0.50.0",
+        "extensions_file": "0.50.0",
+        "override_flag": "0.50.0",
+        "host_stated": "0.50.0"
+      },
+      "steps.*.attempts[].code_source.source.from.absent": {
+        "hashes_unavailable": "0.50.0",
+        "code_text_unavailable": "0.50.0"
+      },
+      "steps.*.attempts[].code_source.source.absent": {
+        "not_registered": "0.50.0",
+        "not_looked_up": "0.50.0"
+      },
+      "steps.*.attempts[].code_source.absent_cause": {
+        "unreadable": "0.50.0",
+        "not_a_code_entry": "0.50.0",
+        "definition_unavailable": "0.50.0",
+        "not_a_code_step": "0.50.0",
+        "predates_code_source": "0.50.0"
       },
       "steps.*.answers[].answered_by.absent_cause": {
         "holder_not_recorded": "0.50.0",
@@ -1553,6 +1656,11 @@
       "disclosure.values": {
         "withheld": "0.50.0"
       },
+      "disclosure.values_cause": {
+        "load_failed": "0.50.0",
+        "manifest_changed": "0.50.0",
+        "watch_key": "0.50.0"
+      },
       "disclosure.failure_text": {
         "withheld": "0.50.0"
       }
@@ -1607,6 +1715,7 @@
       "disclosure.too_deep": "0.50.0",
       "disclosure.question": "0.50.0",
       "disclosure.values": "0.50.0",
+      "disclosure.values_cause": "0.50.0",
       "disclosure.failure_text": "0.50.0",
       "disclosure.shaped": "0.50.0",
       "disclosure.members": "0.50.0"
@@ -1643,6 +1752,7 @@
         "STATE_TRANSITION_DENIED": "0.50.0",
         "STATE_LEGACY_FORMAT": "0.50.0",
         "STATE_NEWER_FORMAT": "0.50.0",
+        "STATE_WORKFLOW_HELD": "0.50.0",
         "STATE_STEP_ALREADY_CLAIMED": "0.50.0",
         "STATE_STEP_NOT_ELIGIBLE": "0.50.0",
         "STATE_STEP_ALREADY_SETTLED": "0.50.0",
@@ -1676,6 +1786,8 @@
         "STATE_WRITE_ONCE_REWRITTEN": "0.50.0",
         "STATE_EVIDENCE_REWRITTEN": "0.50.0",
         "STATE_RUN_IDENTITY": "0.50.0",
+        "STATE_MEMORY_NOT_SHARED": "0.50.0",
+        "STATE_MEMORY_HELD": "0.50.0",
         "RUN_ABORTING": "0.50.0",
         "VALIDATION_INPUT_SCHEMA": "0.50.0",
         "VALIDATION_OUTPUT_SCHEMA": "0.50.0",
@@ -1698,6 +1810,7 @@
         "STEP_HANDLER_ERROR": "0.50.0",
         "ENGINE_INTERNAL": "0.50.0",
         "ENGINE_STORE_FAILED": "0.50.0",
+        "ENGINE_MEMORY_UNAVAILABLE": "0.50.0",
         "ENGINE_ARTIFACT_DELETE_FAILED": "0.50.0",
         "ENGINE_ADAPTER_FAILED": "0.50.0",
         "ENGINE_ADAPTER_NOT_REGISTERED": "0.50.0",
@@ -1773,6 +1886,11 @@
       },
       "disclosure.values": {
         "withheld": "0.50.0"
+      },
+      "disclosure.values_cause": {
+        "load_failed": "0.50.0",
+        "manifest_changed": "0.50.0",
+        "watch_key": "0.50.0"
       },
       "disclosure.failure_text": {
         "withheld": "0.50.0"

@@ -135,6 +135,7 @@ import { RUN_PHASE_WORDS, cliDisclosureProvider, writerCtx } from '../output/wri
 import { DEPRECATIONS_SAID_ENV, addDeclaredValues } from '../output/writer.js';
 import { saidIds } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
+import { registerNamingTakeover } from '../lib/two-projects.js';
 import type { CallbackLists } from '../lib/callback/allow-list.js';
 import { declareMasterKey } from '../lib/callback/declare-master-key.js';
 import {
@@ -190,7 +191,8 @@ export type SpawnResult =
 export interface ListenDeps {
   // issue #291 (Deliverable 4f): widened to add 'get' — the sweep loop resolves each expired
   // gate's workflow definition before it can construct an expire_gate delta.
-  workflowStore: Pick<WorkflowRegistrar, 'register' | 'get'>;
+  // `checkHolder`: asked before each run, for an id a named project took while this server was up.
+  workflowStore: Pick<WorkflowRegistrar, 'register' | 'get' | 'checkHolder'>;
   // issue #291 (Deliverable 4f): widened to add 'list' (the sweep's own store-scan) + 'settleStep'
   // (the enactment write) — required on `RunStore` since #715 (b).
   // #729 PR-3 correction 5 (J-5): `persistedRunRecordFields` (optional) says whether the start entry
@@ -950,6 +952,21 @@ export function makeListenHandler(
         }
       }
 
+      // 9a. Another project may have taken the id since this server registered it: asked before
+      // anything is made. The reply names no project and no folder; the log does.
+      try {
+        await deps.workflowStore.checkHolder?.(entry.definition);
+      } catch (err) {
+        const held = err instanceof WorkflowError && err.code === 'STATE_WORKFLOW_HELD';
+        deps.logger.error(
+          held ? `webhook: refused — ${err.message}` : 'webhook: reading the registry failed',
+          { path, workflow: entry.definition.id, ...(held ? {} : { error: String(err) }) },
+        );
+        if (held) respond(res, 503, { error: 'workflow_held', status: 'rejected' });
+        else respond(res, 500, { error: 'store_error', status: 'failed' });
+        return;
+      }
+
       // 9b. R1.3 C2 (the door): a request that names a callback address is refused here, before
       // anything is made, or its registration goes into the run's create.
       let registration: CallbackRegistration | undefined;
@@ -1373,7 +1390,8 @@ export async function prepareListenWorkflows(
   // listen's own logger (its children are silenced with --no-release-line-advisory).
   const onReleaseLineWarning = onceReleaseLineSink((w) => deps.logger.warn(renderLoaderWarning(w)));
   for (const entry of routes.values()) {
-    await deps.workflowStore.register(entry.definition);
+    const takeover = await registerNamingTakeover(deps.workflowStore, entry.definition);
+    if (takeover !== undefined) deps.logger.warn(takeover);
     const { manifest, registry, notifiers } = await loadExtensions(entry.definition, {
       onReleaseLineWarning,
     });

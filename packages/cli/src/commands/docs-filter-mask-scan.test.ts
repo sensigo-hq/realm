@@ -74,10 +74,11 @@ describe('the filter-mask fix, PR 2 — the words of `realm db check --project`'
       PAGE,
       "nothing on standard output — the `--project` refusal for a secret that cannot be resolved follows its `Error:` line with the resolver's lines naming each `${secret:NAME}`, never a value.",
     );
-    // db-check-declared-forms "(1, 2)" (the JSON's run_id, path, kind).
+    // db-check-declared-forms "(1, 2)" (the JSON's run_id, path, kind); memory-outlives-run (a saved
+    // entry's workflow_id and memory).
     claim(
       PAGE,
-      'A `changed_form_of_declared_value` finding also carries `run_id`, `path` (the field that holds the form) and `kind` (`upper-cased`, `lower-cased`, `capitalised`, `title-cased` or `truncated`), so a script can purge by `run_id`; none of them holds the value.',
+      'A `changed_form_of_declared_value` finding also carries `run_id`, `path` (the field that holds the form) and `kind` (`upper-cased`, `lower-cased`, `capitalised`, `title-cased` or `truncated`), so a script can purge by `run_id`; for a saved entry it also carries `workflow_id` and `memory`, and its `run_id` is the run that saved the entry. None of them holds the value.',
     );
     // store-check-declared-forms "(3) never a hit" (the two entries, word for word).
     claim(
@@ -87,7 +88,7 @@ describe('the filter-mask fix, PR 2 — the words of `realm db check --project`'
     // The page's code table follows the store's list (db-check-616 "the page's code table").
     claim(
       PAGE,
-      '| `changed_form_of_declared_value` | declared_forms | `run <id>: <path> holds the <kind> form of a declared value — rotate it and purge the run` | nothing |',
+      "| `changed_form_of_declared_value` | declared_forms | `run <id>: <path> holds the <kind> form of a declared value — rotate it and purge the run` / `saved memory '<memory>' of workflow '<workflow>', entry of run <id>: <path> holds the <kind> form of a declared value — rotate it, then delete the entry with realm memory forget, or with realm memory purge --older-than` | nothing |",
     );
   });
 });

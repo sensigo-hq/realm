@@ -711,6 +711,28 @@ export interface RememberConfig {
 }
 
 /**
+ * What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`). `memory`
+ * and `key` are the saving step's `remember.as` and `remember.key`, each key part a path in this run;
+ * `within_days`, from 1 to 3650, is how far back to look; `limit` is the most entries returned, from 1
+ * to 500 (20 when absent). `key` may also be a list of 2 to 5 such keys, for one list of what is saved
+ * under any of them; a key of the list that is missing is left out. `newest_per` names one saved field:
+ * of the entries that share its value, only the newest is returned. `on_missing_key`: when a key part is
+ * not there, null or blank (in a list: when every key is missing), `fail` (the default) stops the step
+ * and `empty` returns no entries. `reserve`, with one key: this run also asks to be the one that saves
+ * under it, for `for_days` days, from 1 to 30.
+ * @public
+ */
+export interface RecallConfig {
+  memory: string;
+  key: Record<string, string> | Record<string, string>[];
+  within_days: number;
+  newest_per?: string;
+  limit?: number;
+  on_missing_key?: 'fail' | 'empty';
+  reserve?: { for_days: number };
+}
+
+/**
  * One step of a workflow, as the loaders return it under `WorkflowDefinition.steps`: what it does,
  * how it runs, the steps it waits for, and its input and settings.
  * @public
@@ -868,10 +890,17 @@ export interface StepDefinition {
   /**
    * Gap 3, unit 1a: what this step keeps for later runs of its workflow, recorded on the entry its
    * success writes (a gated step's: its answer's, with the choice) as `EvidenceSnapshot.remembered`.
-   * Only valid on an agent step, or an auto step with `handler` or `uses_service`. Nothing reads it
-   * back yet.
+   * Only valid on an agent step, or an auto step with `handler` or `uses_service`. A step with
+   * `recall` in a later run reads it back.
    */
   remember?: RememberConfig;
+  /**
+   * Gap 3, unit 3b: what this step looks up. Realm runs the step itself: its output is `{ memory, key,
+   * read_at, items, truncated }`, the `items` newest first, this run's own left out, `truncated` when
+   * more matched than came back. Only valid on an auto step with no `handler`, `uses_service` or
+   * `remember`.
+   */
+  recall?: RecallConfig;
   timeout_seconds?: number;
   retry?: RetryConfig;
   /**
@@ -1022,6 +1051,7 @@ export const KNOWN_STEP_KEYS = [
   'llm_timeout_seconds',
   'on_model_failure',
   'remember',
+  'recall',
 ] as const;
 
 /**

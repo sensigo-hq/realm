@@ -2,6 +2,7 @@
 
 // Store
 export { InMemoryStore } from './store/in-memory-store.js';
+export type { EarlierRun } from './store/in-memory-store.js';
 export {
   perRunArtifactStoreContract,
   ARTIFACT_STORE_LAWS,
@@ -129,6 +130,7 @@ export {
   loadFixturesFromDir,
 } from './fixtures/fixture-loader.js';
 export type { TestFixture, MockOperations } from './fixtures/fixture-loader.js';
+export type { RememberedEntry } from './fixtures/remembered.js';
 
 // Mocks
 export { MockServiceRecorder } from './mocks/mock-service.js';

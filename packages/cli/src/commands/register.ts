@@ -8,6 +8,7 @@ import { Command } from 'commander';
 import { join } from 'node:path';
 import { renderLoaderWarning, WorkflowError } from '@sensigo/realm';
 import { openCliHome } from '../lib/home.js';
+import { registerNamingTakeover } from '../lib/two-projects.js';
 import type { WorkflowDefinition } from '@sensigo/realm';
 import {
   printLoaderWarnings,
@@ -96,10 +97,11 @@ export const registerCommand = new Command('register')
 
         // #616 PR-2a (iii): the one door, opened inside this try, as the registry was built here.
         const store = (await openCliHome()).workflowStore;
-        await store.register(definition);
+        const takeover = await registerNamingTakeover(store, definition);
         // CP-3b: this acceptance is a whole judgment by this Realm's rules — recorded beside the copy.
         await recordAcceptance(store, definition.id);
         printLoaderWarnings(warnings);
+        if (takeover !== undefined) console.warn(takeover);
         const contextWarnings = lintWorkflowContext(definition);
         for (const warning of contextWarnings) {
           console.warn(`⚠ ${warning}`);

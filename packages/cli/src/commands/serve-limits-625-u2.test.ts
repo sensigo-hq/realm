@@ -20,7 +20,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { loadWorkflowFromString, type Attributed } from '@sensigo/realm';
 import { takeServeKeysLock } from '@sensigo/realm-store-sqlite';
-import { serveKeysPath } from '../lib/serve-keys.js';
+import { keyFingerprint, newServeKey, serveKeysPath } from '../lib/serve-keys.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 import { startHttpMcpServer } from './serve.js';
 import { serveKeyAdd, type ServeKeyLimitFlags } from './serve-key.js';
@@ -272,6 +272,175 @@ describe("check 4 (serve's row) — callers with no limits are unchanged", () =>
     },
     BUDGET,
   );
+});
+
+// ---- Watcher W3 (prompt watcher-w3-watch-key.md rev 1): a key made with `--watch` ----
+
+const W3_YAML =
+  'id: w3\nname: w3\nversion: 1\nsteps:\n  work:\n    description: Work.\n    execution: agent\n    trust: human_confirmed\n    instructions: MK-W3-INSTRUCTIONS\n';
+const W3_MARK = {
+  param: 'MK-W3-PARAM',
+  preview: 'MK-W3-PREVIEW',
+  instructions: 'MK-W3-INSTRUCTIONS',
+};
+const READING_LINE = 'list_workflows, get_workflow_protocol, get_run_state, get_workflow_schema';
+
+/** A home with `w3` and `nk2` registered, served with the token. */
+async function w3Home(): Promise<{ h: TempHome; port: number }> {
+  const h = await homeWithWorkflow();
+  await h.home.workflowStore.register(loadWorkflowFromString(W3_YAML));
+  return { h, port: await serveOn(h, TOKEN) };
+}
+
+/** A run of `w3` the token started with the parameter marker and drove to its gate. */
+async function gatedRun(port: number): Promise<string> {
+  const started = JSON.parse(
+    textOf(
+      await call(port, TOKEN, 'start_run', { workflow_id: 'w3', params: { note: W3_MARK.param } }),
+    ),
+  ) as Json;
+  const runId = started['run_id'] as string;
+  const done = JSON.parse(
+    textOf(
+      await call(port, TOKEN, 'execute_step', {
+        run_id: runId,
+        command: 'work',
+        params: { answer: W3_MARK.preview },
+      }),
+    ),
+  ) as Json;
+  if (done['status'] !== 'confirm_required') throw new Error(`no gate: ${JSON.stringify(done)}`);
+  return runId;
+}
+
+/** What get_run_state shows `bearer`: the markers it carries, the params, the preview, the cause. */
+async function seen(port: number, bearer: string, runId: string): Promise<Json> {
+  const text = textOf(await call(port, bearer, 'get_run_state', { run_id: runId }));
+  const body = JSON.parse(text) as Json;
+  return {
+    markers: [text.includes(W3_MARK.param), text.includes(W3_MARK.preview)],
+    params: body['params'],
+    preview: (body['pending_gate'] as Json | undefined)?.['preview'],
+    values_cause: (body['disclosure'] as Json | undefined)?.['values_cause'],
+  };
+}
+
+describe('W3 check 2 (over HTTP) — a key made with --watch gets the watcher view', () => {
+  it(
+    '(a) the token sees both markers; the watch key neither, shapes in their place and values_cause watch_key; (b) start_run refused with the watch sentence; (c) the workflow stays readable',
+    async () => {
+      const { h, port } = await w3Home();
+      const key = await addKey(h, 'watcher', { watch: true });
+      const runId = await gatedRun(port);
+      const watchSentence = `Key 'watcher' may not call start_run: it only watches runs, so it may call only the reading tools (${READING_LINE}). ${ASK}`;
+      const protocol = textOf(
+        await call(port, key, 'get_workflow_protocol', { workflow_id: 'w3' }),
+      );
+      // (1) red when serve does not pass `watch` (the key reads both markers and start_run is
+      //     served); (2) prints what each caller saw and the refusal.
+      expect({
+        token: await seen(port, TOKEN, runId),
+        watch: await seen(port, key, runId),
+        startRun: refusalOf(await call(port, key, 'start_run', { workflow_id: 'w3' })),
+        // GROUNDING, not acceptance: every input is W2's (D3: the workflows stay readable).
+        protocolInstructions: protocol.includes(W3_MARK.instructions),
+      }).toStrictEqual({
+        token: {
+          markers: [true, true],
+          params: { note: W3_MARK.param },
+          preview: { answer: W3_MARK.preview },
+          values_cause: undefined,
+        },
+        watch: {
+          markers: [false, false],
+          params: '‹object, 1 key›',
+          preview: '‹object, 1 key›',
+          values_cause: 'watch_key',
+        },
+        startRun: refused(watchSentence),
+        protocolInstructions: true,
+      });
+    },
+    BUDGET,
+  );
+
+  it(
+    "(d) --watch --workflows: another workflow's run is refused with the --workflows sentence; its own run is watched",
+    async () => {
+      const { h, port } = await w3Home();
+      const elsewhere = await addKey(h, 'w-other', { watch: true, workflows: 'nk2' });
+      const own = await addKey(h, 'w-own', { watch: true, workflows: 'w3' });
+      const runId = await gatedRun(port);
+      // (1) red when serve drops `workflows` beside `watch` (the first is served), or keeps it and
+      //     drops `watch` (the second shows the values); (2) prints both replies.
+      expect({
+        elsewhere: refusalOf(await call(port, elsewhere, 'get_run_state', { run_id: runId })),
+        own: await seen(port, own, runId),
+      }).toStrictEqual({
+        elsewhere: refused(
+          `Key 'w-other' may not reach run '${runId}': it may reach only the runs of the workflows nk2. ${ASK}`,
+        ),
+        own: {
+          markers: [false, false],
+          params: '‹object, 1 key›',
+          preview: '‹object, 1 key›',
+          values_cause: 'watch_key',
+        },
+      });
+    },
+    BUDGET,
+  );
+});
+
+describe('W3 check 6 (through the front door) — each valid watch form the reader takes is served, never a 500', () => {
+  // The same four valid watch rows as the reader's table in serve-keys-625-u2.test.ts.
+  for (const [label, limits, answer] of [
+    ['watch', { watch: true }, 'served'],
+    ['watch and workflows', { watch: true, workflows: ['nk2'] }, 'served'],
+    ['watch and tools get_run_state', { watch: true, tools: ['get_run_state'] }, 'get_run_state'],
+    [
+      'watch and tools get_workflow_schema',
+      { watch: true, tools: ['get_workflow_schema'] },
+      'get_workflow_schema',
+    ],
+  ] as const) {
+    it(
+      `${label}: a key file written by hand; list_workflows is answered`,
+      async () => {
+        const h = await homeWithWorkflow();
+        const text = newServeKey();
+        writeFileSync(
+          serveKeysPath(h.home.path),
+          `${JSON.stringify(
+            {
+              format: 2,
+              keys: [
+                {
+                  name: 'hand',
+                  sha256: keyFingerprint(text),
+                  created_at: '2026-12-10T10:00:00.000Z',
+                  expires_at: null,
+                  limits,
+                },
+              ],
+            },
+            null,
+            2,
+          )}\n`,
+          { mode: 0o600 },
+        );
+        const port = await serveOn(h);
+        // (1) red when the per-request build throws for this key (the call fails with the 500);
+        //     (2) prints the reply: served, or the key's own --allow refusal.
+        expect(refusalOf(await call(port, text, 'list_workflows', {}))).toStrictEqual(
+          answer === 'served'
+            ? 'served'
+            : refused(`Key 'hand' may not call list_workflows: it may call only ${answer}. ${ASK}`),
+        );
+      },
+      BUDGET,
+    );
+  }
 });
 
 // ---- Check 3: the built `realm serve`, with the CLI's disclosure provider ----

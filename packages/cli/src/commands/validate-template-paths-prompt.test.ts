@@ -245,7 +245,7 @@ describe('fix 1, piece 3a-ii-b — the words the changelog, the docs transcripts
         `Valid: price v1 (2 steps)\n${NC}confirm.prompt: context.resources.total.total\nExtensions:`,
       ),
       stepFields: read('docs/reference/workflow/step-fields.md').includes(
-        `Valid: every-step-field v1 (6 steps)\n${NC}summarise.prompt: context.resources.read_note.content\nExtensions:`,
+        `Valid: every-step-field v1 (7 steps)\n${NC}summarise.prompt: context.resources.read_note.content\nExtensions:`,
       ),
       topLevelFields: read('docs/reference/workflow/top-level-fields.md').includes(
         `  Reads a note, has it reviewed, and files the result.\n${NC}review.prompt: context.resources.read_note.content\nExtensions:`,

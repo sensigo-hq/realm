@@ -93,7 +93,7 @@ const D = {
     wide: { ...BOOM, handler: 'wide' },
     review: gated(
       'wide',
-      `${'Read the reason below before you choose. '.repeat(4)}why: {{ ${F}.wide.message }}`,
+      `${'Read the reason below before you choose. '.repeat(240)}why: {{ ${F}.wide.message }}`,
     ),
   }),
 };

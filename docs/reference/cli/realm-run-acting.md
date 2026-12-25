@@ -142,6 +142,8 @@ The refusals:
 
 When its output goes to a file or a pipe, `realm run respond` runs its work in a second process and keeps the first to mask what reaches the file or pipe, as `realm agent` does; `kill` on the first process stops both.
 
+When the answer's own call ran a step, a cleanup step included, with a project's or host's code in place of one of Realm's built-ins, `respond` prints `⚠ Step '<step>' was served by <code>.` with the lines of what the answer settled, on every ending: recorded, recorded late, a repeat, beaten by another answer, or refused (the lines then follow what the refusal says). Added after version 0.50.0.
+
 ## `advance`
 
 ```text
@@ -669,6 +671,8 @@ Finalizer 'release' has an active drain lease (expires 2026-10-01T23:02:59.535Z)
 
 When its output goes to a file or a pipe, `realm run drain` runs its work in a second process and keeps the first to mask what reaches the file or pipe, as `realm agent` does; `kill` on the first process stops both.
 
+A cleanup step that ran a project's or host's code in place of one of Realm's built-ins gets a line, `⚠ Step '<step>' was served by <code>.`, with the pass's other warnings (in a pass over many runs, after the run's ID). Added after version 0.50.0.
+
 ## `purge`
 
 ```text
@@ -676,7 +680,7 @@ realm run purge <run-id> [--force]
 realm run purge --older-than <duration> [--workflow <id>] [--force]
 ```
 
-Deletes finished runs, with their refused answers and trace entries, and any `outbound` rows. A deleted run cannot be brought back. Runs that have not ended are never deleted.
+Deletes finished runs, with their refused answers and trace entries, and any `outbound` rows. A deleted run cannot be brought back. Runs that have not ended are never deleted. What a run saved for later runs with [`remember`](../workflow/step-fields.md#what-a-step-remembers-for-later-runs) stays: see [`realm memory`](realm-memory.md).
 
 | Flag                      | What it does                                                   |
 | ------------------------- | -------------------------------------------------------------- |
@@ -717,6 +721,8 @@ Copies of the deleted runs in backups made before this purge are not touched.
 | `failed`       | Runs that could not be deleted because of an error.                                        |
 
 The bytes freed are what the store reports for the deleted runs; `realm.db shrank by` is what the file gave back on disk — a floor: SQLite gives back whole pages, and only once nothing is left on them — a page that still holds other rows stays, and so does each table's first page, so a few small runs often give back nothing — and pages still in the write-ahead log do not show in it yet. When another process was using the log, one more line says `realm.db's log was not reset: another process was using it. The space is returned at a later checkpoint; the deleted text may stay readable in realm.db-wal until a later purge resets the log.`
+
+When the runs saved entries that are still in memory, one line says how many. The preview says `They saved 3 entries for later runs. Those stay: see realm memory list.`; with `--force` the line starts `These runs saved 3 entries`, and counts only the runs that were deleted. For one run it says `It saved` and `This run saved`. The count includes entries past their keep time. Added after version 0.50.0.
 
 When the store's free pages could not all be returned, one more line says so: `realm.db's free pages were not all returned: <reason>. The next purge that deletes a run returns them.` `realm db check` reports the free-page count.
 

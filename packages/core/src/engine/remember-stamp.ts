@@ -40,8 +40,8 @@ export function notRememberedWarning(stepName: string, stamp: NotRemembered): st
   return rememberedNothingSentence(stepName, stamp.as, stamp);
 }
 
-/** A key part as its text, or why it cannot be one. */
-function keyPartOf(value: unknown): { text: string } | { reason: NotRememberedReason } {
+/** A key part as its text, or why it cannot be one: the one rule saving and looking up share. */
+export function keyPartOf(value: unknown): { text: string } | { reason: NotRememberedReason } {
   if (value === undefined) return { reason: 'key_absent' };
   if (value === null) return { reason: 'key_null' };
   let text: string;

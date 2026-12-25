@@ -61,6 +61,8 @@ const EXPECTED_CODES: ReadonlySet<string> = new Set([
   'STATE_STORE_FULL',
   // Writes fenced: the store refused a write after a failure.
   'STATE_STORE_WRITES_FENCED',
+  // `realm workflow run <file>` and `realm callback key`: a named project holds the workflow's id.
+  'STATE_WORKFLOW_HELD',
 ]);
 
 /**

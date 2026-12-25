@@ -104,6 +104,10 @@ const DEF: WorkflowDefinition = {
     fetch: { description: 'Fetch.', execution: 'auto', depends_on: [] },
   },
 };
+// #828 unit 3a-ii: every failure entry carries its `code_source`. These steps run no handler (an
+// `auto` step with no handler, or an `agent` step) and the run's version is the definition's, so the
+// entry says the step runs no code; inspect's line is unchanged.
+const NOT_CODE = { code_source: { absent_cause: 'not_a_code_step' } } as const;
 const entry = (over: Partial<EvidenceSnapshot> & Record<string, unknown>): EvidenceSnapshot =>
   ({
     started_at: '2026-11-21T00:00:00.000Z',
@@ -173,12 +177,14 @@ describe('Q1 (#592) unit b — check 2: one derivation, two carriers', () => {
           agent_action: 'stop',
           attempt: 1,
           message: "Handler 'pay' threw: payment provider declined 500",
+          ...NOT_CODE,
         },
         {
           step: 'fetch',
           absent: 'written_before_failure_words',
           message: 'upstream returned 503',
           attempt: 2,
+          ...NOT_CODE,
         },
       ],
       block: ['Failed: pay, fetch', ...failures.map(lineOf)],
@@ -229,6 +235,7 @@ describe('Q1 (#592) unit b — check 3: an unknown word on both carriers', () =>
         agent_action: 'stop',
         message: 'boom',
         unknown: ['stop_reason'],
+        ...NOT_CODE,
       },
       '  pay: ENGINE_INTERNAL (ENGINE) — stopped: budget_spent (unknown word); next: stop — boom',
     ]);
@@ -280,6 +287,7 @@ describe('Q1 (#592) unit b — check 4: the crown — a failed sibling on an ope
       agent_action: 'stop',
       attempt: 1,
       message: 'Dispatcher failed: fail_a boom',
+      ...NOT_CODE,
     };
     // (a) red when an open run's failed sibling is a name only on either carrier, or the seal
     //     changes, or the entry leaves at the seal; (b) prints both replies' parts and the block.
@@ -451,6 +459,7 @@ describe('gap 2 (ii-b1), check 5 — the failure’s kind on both carriers', () 
           failure_kind: 'transient',
           attempt: 3,
           message: 'Anthropic 529: overloaded (fake)',
+          ...NOT_CODE,
         },
       ],
       line: '  classify: STEP_RETRY_EXHAUSTED (ENGINE) — stopped: attempts; kind: transient; next: report_to_user (attempt 3) — Anthropic 529: overloaded (fake)',
@@ -475,6 +484,7 @@ describe('gap 2 (ii-b1), check 5 — the failure’s kind on both carriers', () 
           failure_kind: 'permanent',
           attempt: 1,
           message: 'Anthropic 400: messages: bad (fake)',
+          ...NOT_CODE,
         },
       ],
       line: '  classify: MODEL_REQUEST_FAILED (SERVICE) — stopped: non_retryable; kind: permanent; next: report_to_user (attempt 1) — Anthropic 400: messages: bad (fake)',
@@ -516,6 +526,7 @@ describe('gap 2 (ii-b1), check 5 — the failure’s kind on both carriers', () 
         attempt: 1,
         message: 'boom',
         unknown: ['failure_kind'],
+        ...NOT_CODE,
       },
       '  pay: MODEL_REQUEST_FAILED (SERVICE) — stopped: non_retryable; kind: setup (unknown word); next: report_to_user (attempt 1) — boom',
     ]);

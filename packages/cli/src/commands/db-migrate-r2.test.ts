@@ -195,9 +195,13 @@ const STEPPED = (from: number, to: number, loses: string, statements = 1): strin
 const SENT = (k: number): string =>
   `The outbound table was dropped: the record of ${k} reminder(s) and escalation(s) sent is no longer in the file.`;
 const NONE = 'The outbound table was dropped; it held no record of a reminder or escalation sent.';
-/** Callback B1a: version 3's step back (two statements) on a file with no callback row or key. */
+/**
+ * Callback B1a and gap 3 unit 2b: version 3's step back (six statements) on a file with no callback
+ * row or key, no memory row, no record of what was forgotten and no reservation.
+ */
 const NONE_3 =
-  'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key.';
+  'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. ' +
+  'The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.';
 /** CP-3b: version 4's step back (one statement) on a file with no recorded check. */
 const NONE_4 = 'The workflow_checks table was dropped; it held no record of a check.';
 const INSTALL = (n: number, r: number, range: string): string =>
@@ -254,7 +258,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
         `Backed up ${shown(file)} (schema version ${REALM_STORE_SCHEMA_VERSION}, ${existsSync(copy) ? statSync(copy).size : 0} bytes) to ${shown(copy)}; the copy passes SQLite's quick check.`,
         // Callback B1a: version 3's step back first, then version 2's. CP-3b: version 4's before them.
         STEPPED(4, 3, NONE_4),
-        STEPPED(3, 2, NONE_3, 2),
+        STEPPED(3, 2, NONE_3, 6),
         STEPPED(2, 1, SENT(1)),
         `Recorded this migrate in ${shown(join(folder, 'migrations.jsonl'))}.`,
         INSTALL(1, REALM_STORE_SCHEMA_VERSION, '0.49'),
@@ -288,7 +292,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
     }).toEqual({ code: 0, printed: guideExample().replace(STAMP, '<stamp>') });
     expect(lines(run.stdout).slice(1, 4)).toEqual([
       STEPPED(4, 3, NONE_4),
-      STEPPED(3, 2, NONE_3, 2),
+      STEPPED(3, 2, NONE_3, 6),
       STEPPED(2, 1, NONE),
     ]);
   });

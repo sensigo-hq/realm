@@ -237,9 +237,11 @@ describe('CP-3b check 3 — the predicate: who records, and when', () => {
   });
 
   it('nothing else records: the only callers of the record are register, watch, validate and the helper; listen, agent --register and create_workflow store copies without it', () => {
-    // `agent --register` (run-agent.ts) and MCP's `create_workflow` store a copy through the store's
-    // `register` alone, which writes no row (the store test "register alone writes no row"); this
-    // scan pins that no other source file reaches the record.
+    // `listen` and `agent --register` (run-agent.ts) store a copy through `registerNamingTakeover`
+    // (two-projects.ts, which calls the store's `register`), and MCP's `create_workflow` through
+    // `register` itself; `register` writes no row (the store test "register alone writes no row").
+    // This scan pins that no other source file reaches the record, and lists every file that stores
+    // a copy without it.
     const here = dirname(fileURLToPath(import.meta.url));
     const roots = [resolve(here, '..'), resolve(here, '../../../mcp-server/src')];
     const sources = (dir: string): string[] =>
@@ -256,14 +258,15 @@ describe('CP-3b check 3 — the predicate: who records, and when', () => {
         .filter(({ f }) => pattern.test(readFileSync(f, 'utf8')))
         .map(({ f, at }) => `${at.includes('mcp-server') ? 'mcp:' : 'cli:'}${relative(at, f)}`)
         .sort();
-    // (1) red when another file calls the record (a new writer), or when one of the four stops
-    //     calling it; (2) prints both lists.
+    // (1) red when another file calls the record (a new writer), when one of the four stops
+    //     calling it, or when a file stores a copy without recording and is not listed here; (2)
+    //     prints both lists.
     expect({
       // A call in any form: `recordCheck(`, `recordCheck?.(`, `recordCheck!(`.
       record: named(/\b(recordCheck|recordAcceptance|recordJudgment)\s*(\?\.|!)?\s*\(/),
-      storesWithoutRecord: named(/\.register\(definition\)|workflowStore\.register\(/).filter(
-        (f) => !/register\.ts$|watch\.ts$/.test(f),
-      ),
+      storesWithoutRecord: named(
+        /\.register\(definition\)|workflowStore\.register\(|\bregisterNamingTakeover\s*\(/,
+      ).filter((f) => !/register\.ts$|watch\.ts$/.test(f)),
     }).toEqual({
       record: [
         'cli:commands/register.ts',
@@ -271,11 +274,12 @@ describe('CP-3b check 3 — the predicate: who records, and when', () => {
         'cli:commands/watch.ts',
         'cli:lib/workflow-check-record.ts',
       ],
-      storesWithoutRecord: expect.arrayContaining([
+      storesWithoutRecord: [
         'cli:agent/run-agent.ts',
         'cli:commands/listen.ts',
+        'cli:lib/two-projects.ts',
         'mcp:tools/create-workflow.ts',
-      ]),
+      ],
     });
   });
 });
