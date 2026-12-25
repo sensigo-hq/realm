@@ -2410,6 +2410,53 @@ MemoryKeyRequest · type · beta
       readonly limit: number;
   }
 
+MemoryReservation · type · beta
+  interface MemoryReservation {
+      readonly run_id: string;
+      readonly saving_steps: readonly string[];
+      readonly started_step?: string;
+      readonly starts: number;
+      readonly since: string;
+      readonly until: string;
+  }
+
+MemoryReservationFound · type · beta
+  interface MemoryReservationFound {
+      readonly made?: Pick<MemoryRow, 'run_id' | 'at'>;
+      readonly held?: MemoryReservation;
+      readonly holder?: Pick<RunRecord, 'terminal_state' | 'completed_steps' | 'failed_steps' | 'skipped_steps' | 'skip_details'>;
+  }
+
+MemoryReserveAnswer · type · beta
+  type MemoryReserveAnswer = {
+      readonly outcome: 'made';
+      readonly run_id: string;
+      readonly at: string;
+  } | {
+      readonly outcome: 'waiting';
+      readonly run_id: string;
+      readonly since: string;
+      readonly until: string;
+  } | {
+      readonly outcome: 'reserved';
+      readonly since: string;
+      readonly until: string;
+  };
+
+MemoryReserveRequest · type · beta
+  interface MemoryReserveRequest {
+      readonly workflow_id: string;
+      readonly asked_by: string;
+      readonly memory: string;
+      readonly key_hash: string;
+      readonly run_id: string;
+      readonly saving_steps: readonly string[];
+      readonly since: Date;
+      readonly now: Date;
+      readonly until: Date;
+      readonly starting_step?: string;
+  }
+
 MemoryRow · type · beta
   interface MemoryRow {
       readonly run_id: string;
@@ -2435,6 +2482,7 @@ MemoryStore · type · beta
   interface MemoryStore {
       rowsOfRun(runId: string): Promise<MemoryRow[]>;
       rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
+      reserve?(request: MemoryReserveRequest): Promise<MemoryReserveAnswer>;
   }
 
 MockAdapter · both · internal
@@ -3047,6 +3095,7 @@ REDACTED_EMAIL_MARKER · value · internal
 REDACTED_MARKER · value · internal
 RELEASE_LINE_KEY · value · internal
 REMEMBERED_ABSENT_CAUSES · value · internal
+REMEMBER_VALUE_MAX_BYTES · value · internal
 REMINDER_BASIS_CLAUSE · value · internal
 REPLY_KINDS · value · public
   const REPLY_KINDS: readonly [
@@ -4926,6 +4975,7 @@ clockErrorSink · value · public
   function clockErrorSink(): ((err: unknown) => void) | undefined;
 
 closeModelAttempts · value · internal
+closestKey · value · internal
 codeDefinitionFor · value · internal
 codeRequirementForStep · value · internal
 codeSourceOf · value · beta
@@ -5204,6 +5254,7 @@ judgedSnapshotOf · value · public
   function judgedSnapshotOf(reply: object): Snapshot | undefined;
 
 keptCacheGaps · value · internal
+keyPartOf · value · internal
 knownSchemaKeywords · value · internal
 lastExecutionIdentity · value · internal
 lastFailedEntries · value · internal
@@ -5403,6 +5454,12 @@ replacedBuiltInLinesIn · value · internal
 replacedBuiltInsOf · value · internal
 replacesBuiltIn · value · internal
 requirementForStep · value · internal
+reservationDecision · value · beta
+  function reservationDecision(request: MemoryReserveRequest, found: MemoryReservationFound): {
+      readonly answer: MemoryReserveAnswer;
+      readonly write?: MemoryReservation;
+  };
+
 resolveAgentProfiles · value · internal
 resolveCapMs · value · internal
 resolvePreExecutionAgentAction · value · internal

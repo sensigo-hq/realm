@@ -633,13 +633,25 @@ describe('#715 (b) 04 §E — the CHANGELOG', () => {
     const ADDED_SINCE = new Map([
       ['claimDeadlineOf', changelogEntry('**A claim with no time limit now says why.**')],
     ]);
-    // (a) red when a name added since is not said, in its own line, to take a parameter `now`;
-    //     (b) prints the names that are not.
-    expect(
-      [...ADDED_SINCE].filter(
+    // Gap 3, the reservation: `reservationDecision`, whose request has a field `now`.
+    const FIELD_ADDED_SINCE = new Map([
+      [
+        'reservationDecision',
+        changelogEntry(
+          "**For people who write a store: one run at a time can hold a memory's key.**",
+        ),
+      ],
+    ]);
+    // (a) red when a name added since is not said, in its own line, to take a parameter `now` (or a
+    //     field `now`, for the second list); (b) prints the names that are not.
+    expect([
+      ...[...ADDED_SINCE].filter(
         ([name, entry]) => !new RegExp(`\`${name}\`[^;]*as a parameter \`now\``).test(entry),
       ),
-    ).toEqual([]);
+      ...[...FIELD_ADDED_SINCE].filter(
+        ([name, entry]) => !new RegExp(`\`${name}\`[^;]*as a field \`now\``).test(entry),
+      ),
+    ]).toEqual([]);
     expect({
       byParameter: [...new Set(byParameter)].sort(),
       byField: [...new Set(byField)].sort(),
@@ -649,7 +661,10 @@ describe('#715 (b) 04 §E — the CHANGELOG', () => {
         .filter((name) => !REMOVED_SINCE.has(name!))
         .concat([...ADDED_SINCE.keys()])
         .sort(),
-      byField: [...fieldNames.matchAll(/`(\w+)` \(/g)].map((m) => m[1]).sort(),
+      byField: [...fieldNames.matchAll(/`(\w+)` \(/g)]
+        .map((m) => m[1])
+        .concat([...FIELD_ADDED_SINCE.keys()])
+        .sort(),
     });
   });
 
