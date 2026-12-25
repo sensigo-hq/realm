@@ -135,7 +135,7 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
       ...(purge !== undefined ? { purge: purge as (runId: string) => Promise<void> } : {}),
     });
 
-  it('InMemoryStore built with memory: null registers the three purge cases and the thirteen memory cases as skipped, by name', () => {
+  it('InMemoryStore built with memory: null registers the three purge cases and the fourteen memory cases as skipped, by name', () => {
     const skipped = casesOf(new InMemoryStore({ memory: null }))
       .filter((c) => c.skipped === true)
       .map((c) => ({ law: c.law, name: c.name, skipped: c.skipped }));
@@ -214,6 +214,10 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
         [
           'MEMORY_READ_BY_KEY',
           'rowsForKey returns rows newest first, equal times by run id then seq, and at most limit',
+        ],
+        [
+          'MEMORY_PRIVATE_TO_WORKFLOW',
+          "a read of one workflow's memory asked by another is refused, naming both; asked by its owner it returns the row",
         ],
       ].map(([law, name]) => ({ law, name: `${MEMORY}${name}`, skipped: true })),
     ]);

@@ -21,6 +21,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`floorAtRecord`](#flooratrecord) | function | Floors a reading by a record's own stamp, lifting it by at most `CLOCK_SKEW_EPSILON_MS`. |
 | [`leaseFactOf`](#leasefactof) | function | The one reader of a claim's lease fact, on the snapshot the claim was read from. |
 | [`leaseFactsOf`](#leasefactsof) | function | What the lease port `port` finds about the leases of `record`'s in-progress claims: one probe per distinct lease id, and nothing else. |
+| [`refuseUnsharedMemory`](#refuseunsharedmemory) | function | Refuses a request from a workflow that does not own the memory it asks for (`STATE_MEMORY_NOT_SHARED`). |
 | [`releaseLineOf`](#releaselineof) | function | The release line an object carries: Realm's own classes through their release mark, a host's class or object through `declareReleaseLine`. |
 | [`setClockErrorSink`](#setclockerrorsink) | function | Sets the process's waiter-error sink: where the shared `systemClock`, and a test location's clock, pass a failing waiter's error. |
 | [`takeRawReading`](#takerawreading) | function | Takes the raw reading of `clock`: exactly one `clock.now()` call, validated, as a fresh `Date`. |
@@ -390,6 +391,17 @@ run, outside its write transaction and its lock.
 
 ```ts
 function leaseFactsOf(port: LeasePort | null | undefined, record: RunRecord): Promise<LeaseFacts>;
+```
+
+### refuseUnsharedMemory
+
+function · beta: may change in a minor release until it settles
+
+Refuses a request from a workflow that does not own the memory it asks for
+(`STATE_MEMORY_NOT_SHARED`). Every store's `rowsForKey` calls it before it reads.
+
+```ts
+function refuseUnsharedMemory(request: Pick<MemoryKeyRequest, 'workflow_id' | 'asked_by'>): void;
 ```
 
 ### releaseLineOf
@@ -1116,6 +1128,7 @@ under one key.
 ```ts
 interface MemoryKeyRequest {
     readonly workflow_id: string;
+    readonly asked_by: string;
     readonly memory: string;
     readonly key_hash: string;
     readonly since: Date;
@@ -3085,6 +3098,7 @@ Names this job reaches whose entry is on another page.
 - [`ProjectSource`](run-and-drive-a-run.md#projectsource): Where a project's module came from: how it was declared, and the hashes of its file and its folder, or a typed absence when they could not be read.
 - [`ProtocolConfig`](define-and-load-a-workflow.md#protocolconfig): A workflow's own words for the agent protocol: a quick-start paragraph that replaces the generated one, and rules added as they are written (`WorkflowDefinition.protocol`).
 - [`RateLimitConfig`](write-a-handler.md#ratelimitconfig): How fast Realm calls a service: requests per second, the burst it allows, and how long it waits after a 429 (`ServiceDefinition.rate_limit`).
+- [`RecallConfig`](define-and-load-a-workflow.md#recallconfig): What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`).
 - [`ReclaimWay`](run-and-drive-a-run.md#reclaimway): Free a held step so it can run again: a person's act, never an agent's.
 - [`RefusedCheck`](run-and-drive-a-run.md#refusedcheck): The checks other than capability that refuse a step before its claim (`checkPreClaim`).
 - [`RegisterWay`](run-and-drive-a-run.md#registerway): Register the run's workflow again.

@@ -37,11 +37,12 @@ Who answers depends on how the run is driven. It can be an AI assistant connecte
 
 ## Auto steps
 
-The engine runs an auto step itself. No model is involved. An auto step does one of three things:
+The engine runs an auto step itself. No model is involved. An auto step does one of four things:
 
 - It calls a **handler**, a function from your project, named with `handler:`.
 - It calls an outside **service** through an adapter, named with `uses_service:`.
-- It does nothing of its own. A step with neither records an output it did not compute: when the engine runs it, the recorded output of its one `depends_on` step (with no `depends_on`, the run's params; with several, `{}`); when a caller names it, what the caller's dispatcher returned. Its evidence says which (`output_source`). This is useful as a place to put a human gate. Added after version 0.46.0, which records what it received.
+- It looks up what earlier runs of the workflow saved, with `recall:`. See [What a step looks up from earlier runs](../reference/workflow/step-fields.md#what-a-step-looks-up-from-earlier-runs). Added after version 0.50.0.
+- It does nothing of its own. A step with none of these records an output it did not compute: when the engine runs it, the recorded output of its one `depends_on` step (with no `depends_on`, the run's params; with several, `{}`); when a caller names it, what the caller's dispatcher returned. Its evidence says which (`output_source`). This is useful as a place to put a human gate. Added after version 0.46.0, which records what it received.
 
 An auto step the run's view refuses before it is claimed — an invalid `trust`, a failed precondition, or an input its schema rejects — is never submitted, so it never fails; it cannot run anywhere until the run or the workflow changes. A step whose handler or adapter this program has not registered is different: it cannot run here, and a program that has it can run it. Either way the step is named: `get_run_state` lists it under `engine_runnable` with the check that refused it (an input refusal names the field and what it must be, or the property the schema does not allow: `'<property>' is not allowed`), `realm run inspect` prints `Cannot run '<step>' (<check>): <why>`, and `realm agent` prints `• Step '<step>' cannot run (<check>): <why>` — `cannot run here (capability)` for a missing handler or adapter, ending `— load the missing extension, or run the step on a runner that has it` — once, and goes on with any agent step that is ready. An invalid `trust` is named in the words the run-health finding uses (`the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE)`): nothing has been dispatched. The `advance_run` act stops naming it.
 

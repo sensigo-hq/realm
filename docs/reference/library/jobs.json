@@ -202,6 +202,7 @@
         "isCopyOfReadableRun",
         "leaseFactOf",
         "leaseFactsOf",
+        "refuseUnsharedMemory",
         "releaseLineOf",
         "setClockErrorSink",
         "systemClock",

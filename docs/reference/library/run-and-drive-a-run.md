@@ -13,7 +13,7 @@ Where the docs teach it: [Core library: run a workflow from your own program](..
 | [`abandonRun`](#abandonrun) | function | Explicitly abandon a run by stamping the authoritative `abandoned_at` marker. |
 | [`advanceRun`](#advancerun) | function | Runs what the engine owes on a run, its eligible guards and then its eligible `auto` steps, from the stored record. |
 | [`buildDisclosureSet`](#builddisclosureset) | function | The one builder of a disclosure set: every surface builds its set here. |
-| [`callsHostDispatcher`](#callshostdispatcher) | function | Whether Realm calls the host's dispatcher for a step: yes unless the step is missing, a guard, a finalizer, or an `auto` step with a handler or a service. |
+| [`callsHostDispatcher`](#callshostdispatcher) | function | Whether Realm calls the host's dispatcher for a step: yes unless the step is missing, a guard, a finalizer, or an `auto` step with a handler, a service or `recall`. |
 | [`claimStepForDrive`](#claimstepfordrive) | function | Takes step `stepName`'s claim for this program, under a lease it holds, before the step's work starts. |
 | [`classifyRunHealth`](#classifyrunhealth) | function | Classifies a run's health into zero or more typed findings. |
 | [`classifyStop`](#classifystop) | function | What kind of stop a loop met on a step it picked or ran, from the reply and the record read again after it. |
@@ -217,8 +217,9 @@ function buildDisclosureSet(input: {
 function · public
 
 Whether Realm calls the host's dispatcher for a step: yes unless the step is missing, a guard, a
-finalizer, or an `auto` step with a handler or a service. The engine settles guards and
-finalizers itself, and an `auto` step with a handler or a service runs that handler or adapter.
+finalizer, or an `auto` step with a handler, a service or `recall`. The engine settles guards and
+finalizers itself, an `auto` step with a handler or a service runs that handler or adapter, and
+one with `recall` looks up the run store's memory.
 So: every `agent` step, every bare
 `auto` step, and a step whose `execution` is missing or unknown. The one predicate admission's
 `required_parts` row and `makeCall`'s dispatcher branch both serve. A step that is not an object
@@ -3086,6 +3087,7 @@ Names this job reaches whose entry is on another page.
 - [`PurgedItem`](implement-a-store.md#purgeditem): A deleted run's tombstone, as a scan with `include_purged` gives it.
 - [`RateLimitConfig`](write-a-handler.md#ratelimitconfig): How fast Realm calls a service: requests per second, the burst it allows, and how long it waits after a 429 (`ServiceDefinition.rate_limit`).
 - [`RateLimiter`](write-a-handler.md#ratelimiter): Controls the rate at which requests are sent to an external service.
+- [`RecallConfig`](define-and-load-a-workflow.md#recallconfig): What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`).
 - [`ReconcileSummary`](implement-a-store.md#reconcilesummary): Summary returned by `JsonFileStore.reconcileKeys`.
 - [`RegistryListing`](implement-a-store.md#registrylisting): What a registrar's diagnostic listing returns (`WorkflowRegistrar.listWithDiagnostics`).
 - [`ReleaseStepDelta`](implement-a-store.md#releasestepdelta): Releases a step's claim without settling the step.

@@ -123,6 +123,8 @@ import {
  * Gap 3, unit 3, adds `MEMORY_READ_BY_KEY`: `rowsForKey` returns the rows of one workflow, memory and
  * key hash that are inside the window and not past their time, from every run but the one left out,
  * newest first and at most as many as asked. Skipped for a store with no `memory`.
+ * Gap 3, unit 3b, adds `MEMORY_PRIVATE_TO_WORKFLOW`: a `rowsForKey` asked by a workflow that does not
+ * own the memory is refused, naming both, never answered. Skipped for a store with no `memory`.
  */
 export const RUN_STORE_FIDELITY_LAWS = [
   'FIDELITY_HONESTY',
@@ -157,6 +159,7 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'MEMORY_OUTLIVES_PURGE',
   'MEMORY_IMPORT_SKIPS_EXPIRED',
   'MEMORY_READ_BY_KEY',
+  'MEMORY_PRIVATE_TO_WORKFLOW',
 ] as const;
 
 export type RunStoreFidelityLaw = (typeof RUN_STORE_FIDELITY_LAWS)[number];
@@ -1294,6 +1297,7 @@ function readAfter(
   const now = new Date(start.getTime() + days * MEMORY_DAY_MS);
   return {
     workflow_id: run.workflow_id,
+    asked_by: run.workflow_id,
     memory: READ_MEMORY,
     key_hash: memoryKeyHashOf({ customer_email: customer }),
     since: new Date(now.getTime() - window * MEMORY_DAY_MS),
@@ -3641,6 +3645,32 @@ export function runStoreFidelityContract(
           'a limit of 1',
           { ...read, limit: 1 },
           want.slice(0, 1),
+        );
+      },
+    ),
+    memoryCase(
+      adapter,
+      'MEMORY_PRIVATE_TO_WORKFLOW',
+      "a read of one workflow's memory asked by another is refused, naming both; asked by its owner it returns the row",
+      async () => {
+        const law = 'MEMORY_PRIVATE_TO_WORKFLOW';
+        const run = await memoryRun(adapter, 'support');
+        const start = memoryReadStart(adapter);
+        const want = await rememberEntries(adapter, run, start, [
+          { customer: 'maria@example.test' },
+        ]);
+        const own = readAfter(run, 'maria@example.test', start, 1);
+        await assertRowsForKey(adapter, law, 'asked by its owner', own, want);
+        const asking = `${run.workflow_id}-refunds`;
+        const answer = await adapter.store.memory!.rowsForKey({ ...own, asked_by: asking }).then(
+          (rows) => `it returned ${JSON.stringify(rows)}`,
+          (err: unknown) => err,
+        );
+        const { code, message } = (answer ?? {}) as { code?: unknown; message?: unknown };
+        const named = (id: string): boolean => String(message).includes(`'${id}'`);
+        if (code === 'STATE_MEMORY_NOT_SHARED' && named(asking) && named(run.workflow_id)) return;
+        throw new Error(
+          `${law}: asked by '${asking}' for the memory of '${run.workflow_id}', rowsForKey must reject with STATE_MEMORY_NOT_SHARED and name both; ${typeof answer === 'string' ? answer : `it rejected with ${String(code)}: ${String(message)}`}`,
         );
       },
     ),

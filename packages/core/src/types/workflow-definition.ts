@@ -711,6 +711,22 @@ export interface RememberConfig {
 }
 
 /**
+ * What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`). `memory`
+ * and `key` are the saving step's `remember.as` and `remember.key`, each key part a path in this run;
+ * `within_days`, from 1 to 3650, is how far back to look; `limit` is the most entries returned, from 1
+ * to 500 (20 when absent). `on_missing_key`: when a key part is not there, null or blank, `fail` (the
+ * default) stops the step and `empty` returns no entries.
+ * @public
+ */
+export interface RecallConfig {
+  memory: string;
+  key: Record<string, string>;
+  within_days: number;
+  limit?: number;
+  on_missing_key?: 'fail' | 'empty';
+}
+
+/**
  * One step of a workflow, as the loaders return it under `WorkflowDefinition.steps`: what it does,
  * how it runs, the steps it waits for, and its input and settings.
  * @public
@@ -868,10 +884,17 @@ export interface StepDefinition {
   /**
    * Gap 3, unit 1a: what this step keeps for later runs of its workflow, recorded on the entry its
    * success writes (a gated step's: its answer's, with the choice) as `EvidenceSnapshot.remembered`.
-   * Only valid on an agent step, or an auto step with `handler` or `uses_service`. Nothing reads it
-   * back yet.
+   * Only valid on an agent step, or an auto step with `handler` or `uses_service`. A step with
+   * `recall` in a later run reads it back.
    */
   remember?: RememberConfig;
+  /**
+   * Gap 3, unit 3b: what this step looks up. Realm runs the step itself: its output is `{ memory, key,
+   * read_at, items, truncated }`, the `items` newest first, this run's own left out, `truncated` when
+   * more matched than came back. Only valid on an auto step with no `handler`, `uses_service` or
+   * `remember`.
+   */
+  recall?: RecallConfig;
   timeout_seconds?: number;
   retry?: RetryConfig;
   /**
@@ -1022,6 +1045,7 @@ export const KNOWN_STEP_KEYS = [
   'llm_timeout_seconds',
   'on_model_failure',
   'remember',
+  'recall',
 ] as const;
 
 /**

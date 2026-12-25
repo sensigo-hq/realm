@@ -14,6 +14,7 @@ import {
   brandClass,
   canonicalJson,
   memoryRowsOf,
+  refuseUnsharedMemory,
   type MemoryForgetMarker,
   type MemoryHorizon,
   type MemoryKeyRequest,
@@ -165,6 +166,7 @@ export class SqliteMemoryStore implements MemoryStore {
 
   /** `MemoryStore.rowsForKey`, in one read snapshot; the store takes no reading of its own. */
   async rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]> {
+    refuseUnsharedMemory(request);
     return this.#db.snapshot(
       (db) =>
         db

@@ -496,6 +496,56 @@
                         "maximum": 3650
                       }
                     }
+                  },
+                  "recall": {
+                    "description": "What the step looks up of what earlier runs of its workflow saved.",
+                    "type": "object",
+                    "required": [
+                      "memory",
+                      "key",
+                      "within_days"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "memory": {
+                        "description": "The memory's name: the saving step's `remember.as`.",
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                      },
+                      "key": {
+                        "description": "The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it.",
+                        "type": "object",
+                        "minProperties": 1,
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "\\S"
+                        }
+                      },
+                      "within_days": {
+                        "description": "How many days to look back, from 1 to 3650.",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3650
+                      },
+                      "limit": {
+                        "description": "The most entries returned, from 1 to 500. 20 unless set.",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500
+                      },
+                      "on_missing_key": {
+                        "description": "What happens when a key part is not there, null or blank. `fail`, unless set, stops the step. `empty` returns no entries.",
+                        "type": "string",
+                        "enum": [
+                          "fail",
+                          "empty"
+                        ]
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -547,6 +597,13 @@
                         ]
                       }
                     ]
+                  },
+                  "recall": {
+                    "properties": {
+                      "handler": false,
+                      "uses_service": false,
+                      "remember": false
+                    }
                   }
                 },
                 "allOf": [

@@ -65,6 +65,7 @@ import {
   rememberReadPaths,
   type RememberWriter,
 } from './remember-block.js';
+import { recallBlockProblems } from './recall-block.js';
 import type { RememberBlockAt } from './remember-paths.js';
 import {
   compileCapturing,
@@ -2283,7 +2284,23 @@ function parseWorkflowString(
           rememberWriters.push({ step: stepName, as: block.as, names: Object.keys(block.key) });
         }
       };
-      if (step['remember'] !== undefined && step['execution'] === 'auto') {
+      // Gap 3, unit 3b: `recall:` on an auto step — its block's schema, and nothing beside it that
+      // would run in its place or that it could not honour. On any other kind the minted refusal is
+      // the whole verdict.
+      const recalls = step['execution'] === 'auto' && step['recall'] !== undefined;
+      if (recalls) {
+        const at = (message: string): string => withKeyLine(stepName, 'recall', message);
+        errors.push(...recallBlockProblems(stepName, step['recall']).map(at));
+        for (const key of ['handler', 'uses_service', 'remember']) {
+          if (step[key] === undefined) continue;
+          errors.push(
+            at(
+              `Step '${stepName}': 'recall' is run by Realm itself, so the step takes no '${key}'. Remove '${key}', or move 'recall' to its own auto step.`,
+            ),
+          );
+        }
+      }
+      if (step['remember'] !== undefined && step['execution'] === 'auto' && !recalls) {
         if (step['handler'] === undefined && step['uses_service'] === undefined) {
           errors.push(
             withKeyLine(

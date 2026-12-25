@@ -171,6 +171,8 @@ export type ErrorCode =
   | 'STATE_WRITE_ONCE_REWRITTEN'
   | 'STATE_EVIDENCE_REWRITTEN'
   | 'STATE_RUN_IDENTITY'
+  // gap 3 unit 3b: a workflow asked for a memory another workflow owns.
+  | 'STATE_MEMORY_NOT_SHARED'
   | 'RUN_ABORTING'
   // VALIDATION
   | 'VALIDATION_INPUT_SCHEMA'
@@ -217,6 +219,8 @@ export type ErrorCode =
   // ENGINE
   | 'ENGINE_INTERNAL'
   | 'ENGINE_STORE_FAILED'
+  // gap 3 unit 3b: a `recall` step on a run store that keeps no memory.
+  | 'ENGINE_MEMORY_UNAVAILABLE'
   // a PerRunArtifactStore.deleteAllForRun implementation could not delete (or could not even
   // confirm the presence/absence of) an artifact it owns for a run — a genuine non-ENOENT I/O
   // failure, never used for a plain "already gone" (issue #183)
@@ -375,6 +379,7 @@ export const ERROR_CODES = [
   'STATE_WRITE_ONCE_REWRITTEN',
   'STATE_EVIDENCE_REWRITTEN',
   'STATE_RUN_IDENTITY',
+  'STATE_MEMORY_NOT_SHARED',
   'RUN_ABORTING',
   'VALIDATION_INPUT_SCHEMA',
   'VALIDATION_OUTPUT_SCHEMA',
@@ -397,6 +402,7 @@ export const ERROR_CODES = [
   'STEP_HANDLER_ERROR',
   'ENGINE_INTERNAL',
   'ENGINE_STORE_FAILED',
+  'ENGINE_MEMORY_UNAVAILABLE',
   'ENGINE_ARTIFACT_DELETE_FAILED',
   'ENGINE_ADAPTER_FAILED',
   'ENGINE_ADAPTER_NOT_REGISTERED',

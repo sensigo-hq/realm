@@ -253,7 +253,7 @@ When the copy it replaces came from another folder that still exists, `register`
 ⚠ Workflow 'support' was registered from /home/me/shop-a. It is now registered from /home/me/shop-b, and runs use this copy. Both share the memory saved under this name. If these are two projects, give one of them another id.
 ```
 
-The sentence about memory is printed when a step of either copy has [`remember`](../workflow/step-fields.md#what-a-step-remembers-for-later-runs). A second copy of one project gets the warning too: another clone, or a new folder for each release while the old ones stay. A new version registered from the same folder gets none, and neither does a project whose old folder is gone. The warning does not count for `--strict`. Added after version 0.50.0.
+The sentence about memory is printed when a step of either copy has [`remember`](../workflow/step-fields.md#what-a-step-remembers-for-later-runs) or [`recall`](../workflow/step-fields.md#what-a-step-looks-up-from-earlier-runs). A second copy of one project gets the warning too: another clone, or a new folder for each release while the old ones stay. A new version registered from the same folder gets none, and neither does a project whose old folder is gone. The warning does not count for `--strict`. Added after version 0.50.0.
 
 A later version of Realm will let a project have a name, and its workflows then belong to it. `register` refuses such a workflow's `id` to any other folder, with the error [`STATE_WORKFLOW_HELD`](../error-codes.md#state), and stores nothing:
 
