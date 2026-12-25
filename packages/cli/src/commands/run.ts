@@ -857,7 +857,8 @@ export const runCommand = new Command('run')
       // (same runsDir) and is threaded into executeChain below — without it, `realm run`'s own
       // dev-mode driver never adopted/fenced a step's streamed WAL trace at all. issue #616 PR-0:
       // its run reader is the run store this driver writes.
-      const { runStore: store, traceBufferStore } = await home();
+      const { runStore: store, traceBufferStore, workflowStore } = await home();
+      await workflowStore.checkHolder?.(definition);
 
       const { record: initialRecord } = await store.create({
         workflowId: definition.id,
@@ -880,7 +881,7 @@ export const runCommand = new Command('run')
       for (const req of unmetCapabilities(definition, registry)) {
         console.warn(`⚠ ${capabilityWarning(req)}`);
       }
-      const shared = await fileRunSharesMemoryLine((await home()).workflowStore, definition);
+      const shared = await fileRunSharesMemoryLine(workflowStore, definition);
       if (shared !== undefined) console.warn(shared);
 
       // 4. Set up readline

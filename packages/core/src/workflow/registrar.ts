@@ -603,6 +603,13 @@ export interface WorkflowRegistrar {
    * capped (#552).
    */
   getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
+  /**
+   * Rejects with `STATE_WORKFLOW_HELD` when a named project holds `definition.id` and `definition`
+   * does not come from the folder the registered copy came from; resolves otherwise. A registrar whose
+   * `register` refuses such an id implements it, for the callers that use a definition's id without
+   * registering it: a run straight from a file, and a server before each run it makes.
+   */
+  checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
 }
 
 /**

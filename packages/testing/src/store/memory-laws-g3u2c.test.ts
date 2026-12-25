@@ -119,6 +119,7 @@ class MemoryDouble extends InMemoryStore {
                     key_hash: 'made-up',
                     at: entry.completed_at,
                     expires_at: entry.completed_at,
+                    saved_by: record.workflow_id,
                     value: {},
                   },
                 ]
@@ -179,7 +180,7 @@ const adapterOf = (store: MemoryDouble, withSave = true): RunStoreFidelityContra
 async function memoryRun(adapter: RunStoreFidelityContractAdapter) {
   const cases = runStoreFidelityContract(adapter).filter((c) => c.law.startsWith('MEMORY_'));
   // (a) red when the contract registers no memory case; (b) prints the count.
-  expect(cases.length, 'fixture: the contract registers the memory cases').toBe(13);
+  expect(cases.length, 'fixture: the contract registers the memory cases').toBe(14);
   const failed: string[] = [];
   for (const c of cases.filter((c) => c.skipped !== true)) {
     try {

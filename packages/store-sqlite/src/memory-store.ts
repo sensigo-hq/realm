@@ -39,6 +39,7 @@ const COLUMNS = [
   'expires_at',
   'choice',
   'supplied_by',
+  'saved_by',
   'value',
 ] as const;
 
@@ -116,6 +117,7 @@ export function storeMemoryRows(db: DatabaseLike, write: MemoryWrite): void {
       row.expires_at,
       row.choice ?? null,
       row.supplied_by ?? null,
+      row.saved_by,
       JSON.stringify(row.value),
     );
   }
@@ -138,6 +140,7 @@ function rowOf(row: Readonly<Record<string, unknown>>): MemoryRow {
     expires_at: String(row['expires_at']),
     ...(choice !== null && choice !== undefined ? { choice: String(choice) } : {}),
     ...(suppliedBy !== null && suppliedBy !== undefined ? { supplied_by: String(suppliedBy) } : {}),
+    saved_by: String(row['saved_by']),
     value: JSON.parse(String(row['value'])) as Record<string, unknown>,
   };
 }
