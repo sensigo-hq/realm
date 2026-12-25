@@ -240,7 +240,7 @@ describe('caching 3-B A3 — which placeholders are stable', () => {
       table: [...labels].sort(),
       labels: [...labels].sort(),
     });
-    expect(labels).toHaveLength(34);
+    expect(labels).toHaveLength(35);
     expect(FILTER_STABILITY.from_now).toBe('unstable');
   });
 

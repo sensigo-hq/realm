@@ -15,7 +15,7 @@
 // engine's rule (`evaluateWhenCondition`): `== null` is then true, every other form false. The
 // right-hand side is parsed by the engine's own `parseWhenRhs`.
 import { splitComparison } from '../engine/comparison-expr.js';
-import { parseWhenRhs } from '../engine/eligibility.js';
+import { parseWhenRhs } from '../engine/comparison-expr.js';
 import { capText } from '../utils/redaction.js';
 import {
   closestKey,
