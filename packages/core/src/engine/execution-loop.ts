@@ -3917,12 +3917,12 @@ async function executeStepBody(
             }
             return { output: result.output, resolvedParams: result.resolvedParams };
           } else if (isRecallStep(stepDef)) {
-            // Gap 3, unit 3b: Realm's own lookup. The entry's input is the key looked up; the
-            // attempt's start is its one clock reading.
+            // Gap 3, unit 3b: Realm's own lookup. The entry's input is the key looked up, or the
+            // keys of a list; the attempt's start is its one clock reading.
             const { recall } = stepDef;
             const key = recallKeyOf(options.command, recall, pendingRun);
-            effectiveInput = key.parts;
-            inputTokenEstimate = Math.ceil(JSON.stringify(key.parts).length / 4);
+            effectiveInput = Array.isArray(key.shown) ? { keys: key.shown } : key.shown;
+            inputTokenEstimate = Math.ceil(JSON.stringify(effectiveInput).length / 4);
             return {
               output: await recalledEntries(
                 options.command,
