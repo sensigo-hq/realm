@@ -29,8 +29,8 @@ export interface Said {
 }
 
 /**
- * The machines of one test, and their removal. The test file passes `createTestHome`: only a test may
- * import it (the lint rule), and this file is not one.
+ * The machines of one test, and their removal. The test file passes in the function that makes a test
+ * home: only a test may import it (the lint rule), and this file is not one.
  */
 export class Shops {
   readonly #makeHome: (options: { start: string; root: string }) => Promise<TestHome>;
