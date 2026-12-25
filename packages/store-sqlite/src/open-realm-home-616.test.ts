@@ -201,7 +201,7 @@ const says = (sentence: string): boolean => README.includes(sentence);
 /** The README's sentences, each with the cell below that pins its behaviour. */
 const SENTENCES = {
   opens:
-    '`openRealmHome({ home, clock })` opens a Realm home and resolves to a handle with `runStore`, `dedupStoreFor`, `workflowStore`, `failedAttemptStore`, `replayStore`, `traceBufferStore`, `purge`, `listMemory`, `previewMemoryPurge`, `purgeMemory`, `previewMemoryForget`, `forgetMemory` and `close()`.',
+    '`openRealmHome({ home, clock })` opens a Realm home and resolves to a handle with `runStore`, `dedupStoreFor`, `workflowStore`, `failedAttemptStore`, `replayStore`, `traceBufferStore`, `purge`, `listMemory`, `countMemoryOfRuns`, `previewMemoryPurge`, `purgeMemory`, `previewMemoryForget`, `forgetMemory` and `close()`.',
   shared:
     'Callers in one process that open the same home share one handle and one connection, so a `close()` by any of them ends it for all.',
   file: 'Realm keeps run records in one SQLite file, `realm.db`, in the Realm home. Never delete, move or separate `realm.db-wal` and `realm.db-shm` from `realm.db`, whether or not a Realm is running, and never replace `realm.db` while one is. When the process ends through an exit (`process.exit`, the end of its work, or an uncaught error), the package closes every store it opened, and the two side files go unless another process still has the store open. A process that dies by a signal it does not handle, or is killed, closes nothing: the side files stay, still holding saved runs, until the next Realm other than a check opens the store and ends. A program that handles its stop signals and exits gets the close.',
@@ -587,6 +587,7 @@ describe('#616 unit 11 — the README sentences, each tied to its behaviour', ()
       says: [true, true],
       carries: [
         'close',
+        'countMemoryOfRuns',
         'dedupStoreFor',
         'failedAttemptStore',
         'forgetMemory',

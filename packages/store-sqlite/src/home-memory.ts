@@ -120,6 +120,17 @@ export function listMemory(db: RealmDb): Promise<MemorySummary[]> {
   });
 }
 
+/** How many saved entries `runIds` saved are still there. It reads no key and no value. */
+export function countMemoryOfRuns(db: RealmDb, runIds: readonly string[]): Promise<number> {
+  return db.snapshot(
+    (tx) => {
+      const count = tx.prepare('SELECT COUNT(*) AS n FROM memory WHERE run_id = ?');
+      return runIds.reduce((sum, id) => sum + Number(count.get(id)?.['n']), 0);
+    },
+    { takesReading: false },
+  );
+}
+
 /** The entries `rule` selects at `now`, by workflow and memory, and an age rule's cut-off time. */
 function selectedBy(
   db: DatabaseLike,

@@ -16,9 +16,11 @@ export const MARIA = 'maria@shop.example';
 export const DAN = 'dan@shop.example';
 
 /** The offer and the letter that makes it: a letter of some pages fills whole pages of the store too. */
-const OFFER = `const terms = 'The offer holds for one order. '.repeat(400);
+const offer = (
+  note: string,
+): string => `const terms = 'The offer holds for one order. '.repeat(400);
 export default { handlers: { offer: { id: 'offer', execute: async ({ params }) => ({
-  data: { percent: 20, letter: terms + 'Sent to ' + params.to },
+  data: { percent: 20, letter: terms + 'Sent to ' + params.to, note: ${JSON.stringify(note)} },
 }) } } };\n`;
 
 /** What one command said, and its exit code. */
@@ -82,13 +84,18 @@ export class Shop {
 
   /**
    * Writes a workflow that saves the offer made to a customer, kept `keepDays`; returns its folder.
-   * With `approved`, a person says yes before the offer is made.
+   * With `approved`, a person says yes before the offer is made; with `twice`, a second step makes and
+   * saves one more; `note` is a line in each offer.
    */
-  workflow(id: string, keepDays: number, options: { readonly approved?: boolean } = {}): string {
+  workflow(
+    id: string,
+    keepDays: number,
+    options: { readonly approved?: boolean; readonly twice?: boolean; readonly note?: string } = {},
+  ): string {
     const dir = join(this.root, id);
     mkdirSync(dir);
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
-    writeFileSync(join(dir, 'offer.mjs'), OFFER);
+    writeFileSync(join(dir, 'offer.mjs'), offer(options.note ?? ''));
     const approve = `
   approve_offer:
     description: Say yes to the offer.
@@ -97,6 +104,17 @@ export class Shop {
     handler: offer
     input_map: { to: run.params.customer_email }
     trust: human_confirmed`;
+    const make = (step: string, after: string): string => `
+  ${step}:
+    description: Make an offer.
+    execution: auto
+    depends_on: [${after}]
+    handler: offer
+    input_map: { to: run.params.customer_email }
+    remember:
+      as: offers
+      key: { customer_email: run.params.customer_email }
+      keep_days: ${keepDays}`;
     writeFileSync(
       join(dir, 'workflow.yaml'),
       `id: ${id}
@@ -114,17 +132,10 @@ steps:
     recall:
       memory: offers
       key: { customer_email: run.params.customer_email }
-      within_days: 90${options.approved === true ? approve : ''}
-  make_offer:
-    description: Make an offer.
-    execution: auto
-    depends_on: [${options.approved === true ? 'approve_offer' : 'recall_offers'}]
-    handler: offer
-    input_map: { to: run.params.customer_email }
-    remember:
-      as: offers
-      key: { customer_email: run.params.customer_email }
-      keep_days: ${keepDays}
+      within_days: 90${options.approved === true ? approve : ''}${make(
+        'make_offer',
+        options.approved === true ? 'approve_offer' : 'recall_offers',
+      )}${options.twice === true ? make('make_offer_again', 'make_offer') : ''}
 `,
     );
     return dir;

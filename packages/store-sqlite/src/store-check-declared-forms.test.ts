@@ -199,6 +199,58 @@ describe('the filter-mask fix, PR 2 — `declared_forms`: the runs that hold a c
     ]);
   });
 
+  it("(gap 3) a saved entry's key and value are read, past the first page of entries: each hit names the workflow, the memory and the run that saved it, and the form in the run's own record is a finding of its own", async () => {
+    // (1) red when saved memory, its key or its value is not scanned, when only the first page of
+    //     entries is read or the next page starts at the next run, when an entry's hit and the run's own
+    //     are one finding, or when the words send the operator to purge the run; (2) prints the findings.
+    const { home, ids } = await homeWith(1);
+    const id = ids[0]!;
+    const SQL =
+      "INSERT INTO memory (run_id, seq, workflow_id, workflow_version, step, memory, key, key_hash, at, expires_at, saved_by, value) VALUES (?, ?, 'support', 1, 'make_offer', 'offers', ?, 'h', '2026-03-01T09:00:00.000Z', '2027-03-01T09:00:00.000Z', '{}', ?)";
+    const entry = (seq: number, holds: string): [string, unknown[]] => [
+      SQL,
+      [id, seq, JSON.stringify({ customer: holds }), JSON.stringify({ note: holds })],
+    ];
+    const evidence = JSON.stringify({ note: MIXED.toUpperCase() });
+    await plant(
+      home,
+      ...Array.from({ length: 500 }, (_, i) => entry(i + 1, 'plain')),
+      entry(501, MIXED.toUpperCase()),
+      [
+        'INSERT INTO evidence (run_id, seq, entry, entry_sha256) VALUES (?, ?, ?, ?)',
+        [id, 1, evidence, sha(evidence)],
+      ],
+    );
+    const r = await report(home, { declaredValues: [MIXED] });
+    const saved = `saved memory 'offers' of workflow 'support', entry of run ${id}`;
+    const remedy =
+      'rotate it, then delete the entry with realm memory forget, or with realm memory purge --older-than';
+    const common = { check: 'declared_forms', code: 'changed_form_of_declared_value', run_id: id };
+    const holds = 'holds the upper-cased form of a declared value';
+    expect({
+      found: r.findings.filter((f) => f.check === 'declared_forms'),
+      leaks: holdsAValue(JSON.stringify(r)),
+    }).toEqual({
+      found: [
+        {
+          ...common,
+          message: `run ${id}: evidence seq 1: note ${holds} — rotate it and purge the run`,
+          path: 'evidence seq 1: note',
+          kind: 'upper-cased',
+        },
+        ...['key.customer', 'value.note'].map((path) => ({
+          ...common,
+          message: `${saved}: ${path} ${holds} — ${remedy}`,
+          workflow_id: 'support',
+          memory: 'offers',
+          path,
+          kind: 'upper-cased',
+        })),
+      ],
+      leaks: false,
+    });
+  });
+
   it('(3) never a hit: a bare 10-character prefix without the marker, the raw value, and a value under 8 characters (which makes no form); the two `not_checked` entries are listed', async () => {
     // (1) red when a bare prefix or the raw value is reported, or a short value makes forms, or the
     //     two entries are missing while the check ran; (2) prints the findings and the entries.
