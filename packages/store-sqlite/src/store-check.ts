@@ -21,7 +21,8 @@
 // The filter-mask fix, PR 2: `check({ declaredValues })` (`realm db check --project`) adds the
 // `declared_forms` check, one more scan of the data pass (`store-check-forms.ts`): each stored place
 // that holds a changed form of a declared value is a `changed_form_of_declared_value` finding naming
-// the run, the field and the kind of form, never the value; and two `not_checked` entries say what it
+// the run, the field and the kind of form, never the value (in saved memory, also the workflow and the
+// memory); and two `not_checked` entries say what it
 // cannot find. Without the option, nothing of it is in the report.
 // A fact that could not be measured is absent, never 0. `check()` rejects with the store's busy
 // refusal (`STATE_RUN_BUSY`, past its budget), with any error of the integrity check other than a
@@ -39,7 +40,7 @@ import {
   type PointerWrong,
   type RecordPass,
 } from './store-check-records.js';
-import { DECLARED_FORM_MIN, type FormKind } from './store-check-forms.js';
+import { DECLARED_FORM_MIN, type FormHit, type FormKind } from './store-check-forms.js';
 
 /** The checks, in the order they run and are reported: one `as const` list (framework R3; c8b adds its own). */
 export const CHECK_IDS = [
@@ -149,8 +150,14 @@ export interface CheckFinding {
   /** How many examples exist in all, present only when that differs from `count` (`orphaned_rows`,
    *  whose `count` is rows and whose examples are per table and run; DELTAS "Row 51 addendum"). */
   readonly examples_of?: number;
-  /** `changed_form_of_declared_value` only: the run, so a script can purge it. */
+  /**
+   * `changed_form_of_declared_value` only: the run, so a script can purge it. With `memory`, the run that
+   * saved the entry: purging it leaves the entry.
+   */
   readonly run_id?: string;
+  /** A `changed_form_of_declared_value` in saved memory only: the workflow and the memory. */
+  readonly workflow_id?: string;
+  readonly memory?: string;
   /** `changed_form_of_declared_value` only: the field that holds the form. */
   readonly path?: string;
   /** `changed_form_of_declared_value` only: the kind of form, never the form. */
@@ -544,6 +551,16 @@ function dataFinding(
   return { check, code, message, count, examples: examples.slice(0, MAX_EXAMPLES) };
 }
 
+/** A changed form's sentence: where it is, its kind, and what removes it from there. */
+function formMessage({ runId, path, kind, saved }: FormHit): string {
+  const found = `${path} holds the ${kind} form of a declared value — rotate it`;
+  if (saved === undefined) return `run ${runId}: ${found} and purge the run`;
+  return (
+    `saved memory '${saved.memory}' of workflow '${saved.workflow_id}', entry of run ${runId}: ${found}, ` +
+    'then delete the entry with realm memory forget, or with realm memory purge --older-than'
+  );
+}
+
 /** One side of a pointer example: `pointer <h> at <t>`, or `pointer none` (c8b2). */
 function pointerExample(wrong: PointerWrong): string {
   const pointer =
@@ -777,8 +794,9 @@ function recordFindings(pass: RecordPass): {
       findings.push({
         check: 'declared_forms',
         code: 'changed_form_of_declared_value',
-        message: `run ${hit.runId}: ${hit.path} holds the ${hit.kind} form of a declared value — rotate it and purge the run`,
+        message: formMessage(hit),
         run_id: hit.runId,
+        ...hit.saved,
         path: hit.path,
         kind: hit.kind,
       });
