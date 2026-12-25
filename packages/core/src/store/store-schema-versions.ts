@@ -124,9 +124,10 @@ const CALLBACK_KEYS_TABLE = `CREATE TABLE callback_keys (
 // only by core's `memoryRowsOf` and written in the same transaction as the entry. Kept beside the run
 // record and never in it, and kept when the run is purged: memory outlives runs. `key` is the key's
 // canonical JSON (names sorted), `value` the remembered value's JSON; `choice` and `supplied_by` are
-// NULL when the row has none. A row is written once and never changed: the two triggers refuse a
-// second row at a run's `seq` (an INSERT OR REPLACE included, before its delete runs) and any UPDATE.
-// The index serves a later run's read of one memory and key, newest first (unit 3) ----
+// NULL when the row has none; `saved_by` is the workflow whose run saved it. A row is written once and
+// never changed: the two triggers refuse a second row at a run's `seq` (an INSERT OR REPLACE included,
+// before its delete runs) and any UPDATE. The index serves a later run's read of one memory and key,
+// newest first (unit 3) ----
 const MEMORY_TABLE = `CREATE TABLE memory (
   run_id TEXT NOT NULL,
   seq INTEGER NOT NULL,
@@ -140,6 +141,7 @@ const MEMORY_TABLE = `CREATE TABLE memory (
   expires_at TEXT NOT NULL,
   choice TEXT,
   supplied_by TEXT,
+  saved_by TEXT NOT NULL,
   value TEXT NOT NULL,
   PRIMARY KEY (run_id, seq)
 ) WITHOUT ROWID`;
