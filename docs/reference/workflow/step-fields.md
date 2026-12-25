@@ -156,6 +156,8 @@ A name (`as`, and each part of `key`) is letters, digits and underscores, starts
 
 `get_run_state`'s step view and `realm run inspect` show what each step remembered, under which key and until when, or why it remembered nothing. `realm agent`, `realm workflow run` and `realm run respond` print a line, with the reason, when a step with `remember` succeeds or takes an answer but keeps nothing.
 
+An entry past its `keep_days` is no longer looked up, but Realm deletes nothing by itself: `realm memory list` counts what each workflow has saved, and `realm memory purge --expired --force` deletes what is past its time. Deleting an entry does not delete the run that saved it. See [`realm memory`](../cli/realm-memory.md). Added after version 0.50.0.
+
 ## What a step looks up from earlier runs
 
 A step can look up what earlier runs of its workflow saved with `remember`. Realm runs the step itself: it takes no handler and no service. In this workflow, the assistant sees what a returning customer was offered before it decides:

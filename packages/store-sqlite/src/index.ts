@@ -66,6 +66,13 @@ export type {
   PurgeSelection,
   PurgeVacuum,
 } from './home-purge.js';
+// Gap 3: the types of the home's saved-memory list and purge.
+export type {
+  MemoryPurgeCount,
+  MemoryPurgeReport,
+  MemoryPurgeRule,
+  MemorySummary,
+} from './home-memory.js';
 // #616 PR-2c c10a-3b-i (DELTAS 56): the separation check's read-only look at the registered workflows.
 export {
   readRegisteredWorkflows,
