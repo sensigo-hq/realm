@@ -111,7 +111,8 @@ async function noMatchLine(home: CliHome, workflow: string, memory?: string): Pr
   const saved = (await home.listMemory()).filter(
     (m) => m.workflow_id === workflow && m.entries > 0,
   );
-  if (saved.length === 0) return `Workflow '${workflow}' has no saved memory. Nothing was deleted.`;
+  // The word is not repeated: it may be the key, typed where the workflow goes.
+  if (saved.length === 0) return 'The workflow you named has no saved memory. Nothing was deleted.';
   const asked = saved.filter((m) => memory === undefined || m.memory === memory);
   if (asked.length === 0) {
     return `Workflow '${workflow}' has no saved entry in a memory named '${memory!}'. Nothing was deleted.`;
