@@ -159,7 +159,8 @@ BEGIN SELECT RAISE(ABORT, 'realm.db: memory rows are written once'); END`;
 // ---- memory_forgotten and memory_horizons (gap 3 unit 2b): the record of what was forgotten, per
 // workflow: a forget marker keeps a memory's key hash, never the key's text, and a horizon a memory's
 // cut-off time. `memoryRowsOf` derives no row they cover, so an import never writes a forgotten row
-// back. Created empty here and read by the row writer; `realm memory purge` writes horizons ----
+// back. Created empty here and read by the row writer; `realm memory purge` writes horizons,
+// and `realm memory forget` markers ----
 const MEMORY_FORGOTTEN_TABLE = `CREATE TABLE memory_forgotten (
   workflow_id TEXT NOT NULL,
   memory TEXT NOT NULL,

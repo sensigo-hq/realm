@@ -38,6 +38,7 @@ import { dbCheckCommand } from './commands/db-check.js';
 import { dbRestoreCommand } from './commands/db-restore.js';
 import { rollbackCommand } from './commands/rollback.js';
 import { callbackKeyCommand } from './commands/callback-key.js';
+import { memoryForgetCommand } from './commands/memory-forget.js';
 import { memoryListCommand, memoryPurgeCommand } from './commands/memory.js';
 import { setClockErrorSink } from '@sensigo/realm';
 import { Command } from 'commander';
@@ -103,7 +104,7 @@ export const callbackCommands = [callbackKeyCommand];
  * Commands on what workflows save for their later runs (realm memory <cmd>; gap 3). Not in
  * `topLevelCommands`, for the same reason: they read and clear the local store file.
  */
-export const memoryCommands = [memoryListCommand, memoryPurgeCommand];
+export const memoryCommands = [memoryListCommand, memoryForgetCommand, memoryPurgeCommand];
 
 /** Top-level commands not nested under a subgroup. */
 export const topLevelCommands = [
