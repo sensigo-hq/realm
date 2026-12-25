@@ -42,7 +42,7 @@ describe('gap 3 (2b), check 10 — the words', () => {
 
   it("realm-db.md: the step back's memory sentences, and the range of schema version 3 (ride-along)", () => {
     for (const sentence of [
-      "It also drops the memory tables (`memory`, `memory_forgotten`, `memory_horizons`), which hold what steps remembered for later runs and the record of what was forgotten, and its line adds two sentences: `The memory tables were dropped: <n> remembered value(s) that later runs could recall are no longer in the file. The runs' own evidence is kept. Migrating forward again starts memory empty.` (or `The memory tables were dropped; they held no remembered value.`) and `<m> record(s) of what was forgotten are no longer in the file: an import made after this can bring a forgotten customer's memory back.` (or `They held no record of what was forgotten.`). Every run is kept, and the copy made first keeps the dropped rows.",
+      "It also drops the memory tables (`memory`, `memory_forgotten`, `memory_horizons`), which hold what steps remembered for later runs and the record of what was forgotten, and its line adds `The memory tables were dropped: <n> remembered value(s) that later runs could recall are no longer in the file. The runs' own evidence is kept. Migrating forward again starts memory empty.` (or `The memory tables were dropped; they held no remembered value.`) and `<m> record(s) of what was forgotten are no longer in the file: an import made after this can bring a forgotten customer's memory back.` (or `They held no record of what was forgotten.`), where `<n>` counts the rows of `memory` and `<m>` the rows of `memory_forgotten` and `memory_horizons` together. Every run is kept, and the copy made first keeps the dropped rows.",
       'It is `>=0.51.0` for schema version 3.',
     ])
       claim('docs/reference/cli/realm-db.md', sentence);
@@ -51,7 +51,7 @@ describe('gap 3 (2b), check 10 — the words', () => {
   it('upgrade.md: what version 3 adds, and what its step back drops', () => {
     for (const sentence of [
       'never stored as plain text. It also adds the memory tables: `memory`, what steps remember for later runs, and `memory_forgotten` and `memory_horizons`, the record of what was forgotten.',
-      'counted together, and the copy made first keeps them. It also drops the memory tables; the same line says how many remembered values and records of what was forgotten they held, and that migrating forward again starts memory empty.',
+      'counted together, and the copy made first keeps them. It also drops the memory tables; the same line says how many remembered values and records of what was forgotten they held and, when they held a remembered value, that migrating forward again starts memory empty.',
     ])
       claim('docs/guides/upgrade.md', sentence);
   });
@@ -78,11 +78,11 @@ describe('gap 3 (2b), check 10 — the words', () => {
     );
     claim(
       'packages/core/src/store/store-interface.ts',
-      "The SQLite store keeps one, and so does `InMemoryStore` unless it is built with `memory: null`; the store kit's memory laws check it, and nothing in the engine reads it yet.",
+      "The SQLite store keeps one, and so does `InMemoryStore` unless it is built with `memory: null`; the store kit's memory laws check it. A step with `recall` reads it, and fails (`ENGINE_MEMORY_UNAVAILABLE`) on a store that keeps none.",
     );
     claim(
       'packages/core/src/store/memory-store.ts',
-      "The SQLite store implements the port (gap 3 unit 2b), as does the testing package's `InMemoryStore` (unit 3), and the store kit's memory laws check it (units 2c and 3); nothing in the engine reads a row yet.",
+      "The SQLite store implements the port (gap 3 unit 2b), as does the testing package's `InMemoryStore` (unit 3), and the store kit's memory laws check it (units 2c and 3). A step with `recall:` reads the rows (`engine/recall.ts`).",
     );
     claim(
       'packages/cli/src/commands/run-import-core.ts',

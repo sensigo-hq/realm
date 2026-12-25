@@ -296,9 +296,9 @@ export const CENSUS: Record<string, Entry> = {
   ],
   'core/src/engine/execution-loop.ts#elapsedCapMs#performance.now()': [1, 'duration', MONOTONIC],
   'core/src/engine/execution-loop.ts#executeStepBody#clock.now()': [
-    8,
+    9,
     'event',
-    "a step's evidence instants (started, completed, settled, the abort, the model failure's, the compensating unclaim, the context's capture), written with them",
+    "a step's evidence instants (started, completed, settled, the abort, the model failure's, the compensating unclaim, the context's capture), written with them, and the instant a step asks again for the memory key it reserved, just before its call",
   ],
   'core/src/engine/execution-loop.ts#executeStepBody#performance.now()': [1, 'duration', MONOTONIC],
   'core/src/store/take-reading.ts#takeRawReading#clock.now()': [
@@ -353,6 +353,12 @@ export const CENSUS: Record<string, Entry> = {
     1,
     'event',
     "the read law's start: its entries and the now it gives rowsForKey are whole days from it, so a store that judges a row's time by its own clock, not the caller's now, fails whatever that clock reads",
+  ],
+  // Gap 3, the reservation: its law counts its days from the store's own reading.
+  'testing/src/store/run-store-fidelity-contract.ts#offerRuns#clock.now()': [
+    1,
+    'event',
+    "the reservation law's start: the now, since and until it gives reserve are whole days from it, so a store that judges a reservation by its own clock, not the caller's now, fails whatever that clock reads",
   ],
   'testing/src/store/settlement-contract.ts#run#clock.now()': [
     1,

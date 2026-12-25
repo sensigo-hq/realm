@@ -146,6 +146,7 @@ import {
   templateReadsFailureMessages,
   UnknownFilterError,
 } from './render-template.js';
+import { realmBlocks } from './template-blocks.js';
 import {
   composeQuestionView,
   mintQuestionView,
@@ -160,6 +161,9 @@ import { formatDuration, formatLagWords } from '../utils/duration.js';
 import { loadWorkflowContext } from './workflow-context-loader.js';
 import { gateChoicesOf } from '../workflow/yaml-loader.js';
 import { withRememberedStamp } from './remember-stamp.js';
+import { recalledEntries, recallKeyOf } from './recall.js';
+import { checkBeforeSendOf } from './reserve.js';
+import { isRecallStep } from '../workflow/recall-block.js';
 import {
   findEligibleSteps,
   findEligibleGuardSteps,
@@ -264,8 +268,8 @@ export interface ExecuteStepOptions {
   input: Record<string, unknown>;
   /**
    * issue #719: the host's dispatcher. Required when `command` names a step Realm calls it for (see
-   * `callsHostDispatcher`): an agent step, an `auto` step with no handler and no service, or a step
-   * whose `execution` is missing or unknown. Without it such a call rejects
+   * `callsHostDispatcher`): an agent step, an `auto` step with no handler, no service and no
+   * `recall`, or a step whose `execution` is missing or unknown. Without it such a call rejects
    * `VALIDATION_OPTION_INVALID` before anything is read or written.
    */
   dispatcher?: StepDispatcher;
@@ -634,6 +638,7 @@ async function callAdapter(
   rateLimiterRegistry: ExtensionRegistry,
   chosen: ChosenCodeSlot,
   signal?: AbortSignal,
+  checkBeforeSend?: (signal?: AbortSignal) => Promise<void>,
 ): Promise<{
   output: Record<string, unknown>;
   resolvedParams: Record<string, unknown> | undefined;
@@ -720,6 +725,8 @@ async function callAdapter(
       .acquire(signal);
   }
 
+  // The last act before the call, so a step that never sent never counts as one that may have.
+  await checkBeforeSend?.(signal);
   let response: ServiceResponse;
   try {
     response = await (adapterMethod as ServiceAdapter['fetch']).call(
@@ -863,6 +870,7 @@ async function callHandler(
   evidenceByStep: Record<string, Record<string, unknown>>,
   chosen: ChosenCodeSlot,
   signal?: AbortSignal,
+  checkBeforeSend?: (signal?: AbortSignal) => Promise<void>,
 ): Promise<HandlerCallResult> {
   const handlerName = stepDef.handler!;
   const lookupRegistry = options.registry ?? createDefaultRegistry();
@@ -893,6 +901,8 @@ async function callHandler(
       : options.input;
   const handlerResolvedParams = stepDef.input_map !== undefined ? resolvedInput : undefined;
 
+  // The last act before the call, as in `callAdapter`.
+  await checkBeforeSend?.(signal);
   let result: Awaited<ReturnType<typeof handler.execute>>;
   try {
     result = await handler.execute(
@@ -3769,6 +3779,14 @@ async function executeStepBody(
   const settledByDefault = exhaustionDefault || modelFailureDefault;
   let attemptsUsed = 0;
   const allEvidence: EvidenceSnapshot[] = [];
+  // A step that saves a memory this workflow reserves asks for its key again before each call.
+  const checkBeforeSend = checkBeforeSendOf(
+    definition,
+    options.command,
+    pendingRun,
+    store.memory,
+    () => store.clock.now(),
+  );
   let currentWarn: string | undefined;
 
   // issue #220: once exhaustion is armed by an earlier Step 2b/2c/enforce-gate rejection, bypass
@@ -3871,6 +3889,7 @@ async function executeStepBody(
               rateLimiterRegistry,
               chosen,
               signal,
+              checkBeforeSend,
             );
           } else if (stepDef?.execution === 'auto' && stepDef.handler !== undefined) {
             const result = await callHandler(
@@ -3880,6 +3899,7 @@ async function executeStepBody(
               evidenceByStep,
               chosen,
               signal,
+              checkBeforeSend,
             );
             if (result.kind === 'abort') {
               return {
@@ -3896,6 +3916,25 @@ async function executeStepBody(
               };
             }
             return { output: result.output, resolvedParams: result.resolvedParams };
+          } else if (isRecallStep(stepDef)) {
+            // Gap 3, unit 3b: Realm's own lookup. The entry's input is the key looked up, or the
+            // keys of a list; the attempt's start is its one clock reading.
+            const { recall } = stepDef;
+            const key = recallKeyOf(options.command, recall, pendingRun);
+            effectiveInput = Array.isArray(key.shown) ? { keys: key.shown } : key.shown;
+            inputTokenEstimate = Math.ceil(JSON.stringify(effectiveInput).length / 4);
+            return {
+              output: await recalledEntries(
+                options.command,
+                recall,
+                key,
+                pendingRun,
+                definition,
+                store.memory,
+                startedAt,
+              ),
+              resolvedParams: undefined,
+            };
           } else {
             // issue #719: this branch serves exactly the steps `callsHostDispatcher` is true for, and
             // admission's `required_parts` row guarantees the dispatcher for them.
@@ -4938,6 +4977,7 @@ async function executeStepBody(
         : undefined;
     if (stepDef!.gate?.message !== undefined) {
       let raw: string;
+      const notFound: string[] = [];
       try {
         raw = renderTemplate(
           stepDef!.gate.message,
@@ -4948,6 +4988,8 @@ async function executeStepBody(
           },
           {
             strict: true,
+            everyLoop: true,
+            onUnresolved: (reference) => notFound.push(reference),
             // #715 (b) (02 §D.4): the message is stored on the record — time in it is absolute.
             time: 'stored',
             ...(messageSubstitutions?.onSubstitution !== undefined
@@ -4980,7 +5022,12 @@ async function executeStepBody(
       // DETECTED as an unresolved placeholder here, not silently left unmatched by this regex
       // (renderTemplate itself already leaves an unresolved ref's placeholder text verbatim in
       // `raw` — this is purely a detection-side widening, no change to render behavior).
-      const unresolved = [...raw.matchAll(/\{\{\s*([\w.$-]+)\s*\}\}/g)].map((m) => m[1]);
+      // A question with a block: the renderer says what it did not find, filtered loops included, and a
+      // finding's own `{{ … }}` is not searched.
+      const unresolved =
+        realmBlocks(stepDef!.gate.message, true).length > 0
+          ? notFound
+          : [...raw.matchAll(/\{\{\s*([\w.$-]+)\s*\}\}/g)].map((m) => m[1]);
       if (unresolved.length > 0) {
         return makeErrorEnvelope(
           store,
@@ -5017,7 +5064,13 @@ async function executeStepBody(
                   runParams: run.params,
                   ...wfCtxSpreadEarly,
                 },
-                { strict: true, onSubstitution, time: 'stored', ...questionDisclosure },
+                {
+                  strict: true,
+                  everyLoop: true,
+                  onSubstitution,
+                  time: 'stored',
+                  ...questionDisclosure,
+                },
               ),
           }
         : {}),
@@ -5039,6 +5092,7 @@ async function executeStepBody(
         { evidenceByStep: gateEvidenceCtxEarly, runParams: run.params, ...wfCtxSpreadEarly },
         {
           strict: true,
+          everyLoop: true,
           time: 'stored',
           ...(onSubstitution !== undefined ? { onSubstitution } : {}),
           disclosure: {

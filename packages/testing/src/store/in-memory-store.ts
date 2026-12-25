@@ -48,7 +48,12 @@ import {
   openQuestionOf,
   markOutbound,
   memoryRowsOf,
+  reservationDecision,
+  refuseUnsharedMemory,
   type MemoryKeyRequest,
+  type MemoryReservation,
+  type MemoryReserveAnswer,
+  type MemoryReserveRequest,
   type MemoryRow,
   type MemoryStore,
   type ArtifactDeletionReport,
@@ -504,17 +509,35 @@ function byNewestThenRun(a: MemoryRow, b: MemoryRow): number {
   return a.seq - b.seq;
 }
 
+/** Where a reservation is kept: its workflow, memory and key hash. */
+function reservationKeyOf(at: Pick<MemoryRow, 'workflow_id' | 'memory' | 'key_hash'>): string {
+  return JSON.stringify([at.workflow_id, at.memory, at.key_hash]);
+}
+
+/** An earlier run, as far as its memory goes: its id, its workflow, and its evidence. */
+export interface EarlierRun {
+  readonly id: string;
+  readonly workflow_id: string;
+  readonly workflow_version: number;
+  readonly evidence: readonly unknown[];
+}
+
 /**
  * Gap 3: the in-memory memory store (an `InMemoryStore`'s `memory` member). The rows are core's
  * `memoryRowsOf`'s, written by `add` in the same synchronous stretch as the evidence, once per run and
- * `seq`. It has no forget markers or horizons, and nothing removes a row. Exported from this module
+ * `seq`. It has no forget markers or horizons, and nothing removes a row. `runOf` finds the
+ * run that holds a reservation. Exported from this module
  * only, not from the package.
  */
 export class InMemoryMemoryStore implements MemoryStore {
   private readonly rows = new Map<string, MemoryRow>();
+  /** The reservations, one per workflow, memory and key hash. */
+  private readonly reservations = new Map<string, MemoryReservation>();
+
+  constructor(private readonly runOf: (runId: string) => RunRecord | undefined) {}
 
   /** Writes the rows of the entries `run` holds past those of `before`, the run as it was stored. */
-  add(run: RunRecord, before: RunRecord): void {
+  add(run: EarlierRun, before: Pick<EarlierRun, 'evidence'>): void {
     const { rows } = memoryRowsOf({
       workflowId: run.workflow_id,
       workflowVersion: run.workflow_version,
@@ -527,6 +550,9 @@ export class InMemoryMemoryStore implements MemoryStore {
     for (const row of rows) {
       const at = JSON.stringify([row.run_id, row.seq]);
       if (!this.rows.has(at)) this.rows.set(at, copyOfRow(row));
+      // The holder's saved row ends its reservation: from then on the row counts.
+      const key = reservationKeyOf(row);
+      if (this.reservations.get(key)?.run_id === row.run_id) this.reservations.delete(key);
     }
   }
 
@@ -538,6 +564,32 @@ export class InMemoryMemoryStore implements MemoryStore {
   }
 
   async rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]> {
+    refuseUnsharedMemory(request);
+    return this.rowsUnder(request);
+  }
+
+  /** Everything between the first read and the write is one synchronous stretch: the transaction. */
+  async reserve(request: MemoryReserveRequest): Promise<MemoryReserveAnswer> {
+    refuseUnsharedMemory(request);
+    const [made] = this.rowsUnder({ ...request, exclude_run_id: request.run_id, limit: 1 });
+    const held = this.reservations.get(reservationKeyOf(request));
+    const holder = held !== undefined ? this.runOf(held.run_id) : undefined;
+    const { answer, write } = reservationDecision(request, {
+      ...(made !== undefined ? { made } : {}),
+      ...(held !== undefined ? { held } : {}),
+      ...(holder !== undefined ? { holder } : {}),
+    });
+    if (write !== undefined) {
+      const now = request.now.toISOString();
+      for (const [key, { until }] of this.reservations) {
+        if (until <= now) this.reservations.delete(key);
+      }
+      this.reservations.set(reservationKeyOf(request), structuredClone(write));
+    }
+    return answer;
+  }
+
+  private rowsUnder(request: MemoryKeyRequest): MemoryRow[] {
     const since = request.since.toISOString();
     const now = request.now.toISOString();
     return [...this.rows.values()]
@@ -637,7 +689,8 @@ export class InMemoryStore implements RunStore {
     memory?: null;
   }) {
     this.clock = options?.clock ?? systemClock;
-    this.remembering = options?.memory === null ? null : new InMemoryMemoryStore();
+    this.remembering =
+      options?.memory === null ? null : new InMemoryMemoryStore((id) => this.runs.get(id));
     this.memory = this.remembering;
     if (options?.leases !== undefined) this.leases = options.leases;
     this.outbound =
@@ -1108,6 +1161,15 @@ export class InMemoryStore implements RunStore {
     if (planted.idempotency_key !== undefined) {
       this.keyIndex.set(`${planted.workflow_id}\0${planted.idempotency_key}`, planted.id);
     }
+  }
+
+  /**
+   * A test fixture (gap 3, unit 3c): puts in memory what an earlier run saved, its rows derived from
+   * `earlier`'s evidence as a real write derives them. The run itself is not stored, as after a purge.
+   * A store built with `memory: null` keeps none.
+   */
+  seedMemory(earlier: EarlierRun): void {
+    this.remembering?.add(earlier, { evidence: [] });
   }
 
   /**

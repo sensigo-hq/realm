@@ -89,14 +89,29 @@ export type WarningCode =
   | 'TEMPLATE_PATH_UNRESOLVABLE'
   | 'TEMPLATE_PATH_NO_DEFAULT'
   | 'TEMPLATE_PATH_UNCERTAIN'
+  // Text loops: a `{% … %}` block Realm cannot run, or one a schema says cannot work, and a tag in a
+  // prompt or instructions that is not Realm's and is sent as written (`template-leaves.ts`).
+  | 'TEMPLATE_BLOCK_INVALID'
+  | 'TEMPLATE_BLOCK_AS_WRITTEN'
   // gap 3, unit 1b-i: a `remember:` key or value path that can never be found, and one that may be
   // absent when the step remembers (`remember-paths.ts`).
   | 'REMEMBER_PATH_UNRESOLVABLE'
   | 'REMEMBER_PATH_UNCERTAIN'
+  // gap 3, unit 3c: the same two for a `recall:` key path; and a key of either block that reads an AI
+  // step's output directly, so a sender's words can name someone else.
+  | 'RECALL_PATH_UNRESOLVABLE'
+  | 'RECALL_PATH_UNCERTAIN'
+  | 'MEMORY_KEY_FROM_AGENT'
+  // memory unit 5: a path into what a lookup returned names a field no step of the workflow saves, on
+  // any surface. Never a refusal: an entry an older version saved may still have it.
+  | 'MEMORY_FIELD_NOT_SAVED'
   // #651, unit 651-L: a value whose type is not the one its reference page gives it, or a tool
   // server without `command` or with a `transport` other than `stdio` (`field-types.ts`). A warning
   // in this release; refused by validate, register and watch from 0.52.0.
-  | 'FIELD_TYPE_MISMATCH';
+  | 'FIELD_TYPE_MISMATCH'
+  // An `id` that contains `/`, the character Realm keeps for a project's name in front of a
+  // workflow's (`workflow-id.ts`). A warning; a later release refuses it.
+  | 'ID_RESERVED_CHARACTER';
 
 /**
  * A single structured diagnostic. `message` is the full human-readable text, minted once at the
@@ -211,13 +226,23 @@ export const DEFAULT_POLICY: Record<WarningCode, 'warn' | 'error'> = {
   TEMPLATE_PATH_UNRESOLVABLE: 'error',
   TEMPLATE_PATH_NO_DEFAULT: 'error',
   TEMPLATE_PATH_UNCERTAIN: 'warn',
+  // Text loops — the error refused by validate, register and watch; printed elsewhere.
+  TEMPLATE_BLOCK_INVALID: 'error',
+  TEMPLATE_BLOCK_AS_WRITTEN: 'warn',
   // gap 3, unit 1b-i — the error refused by validate, register and watch, as
   // INPUT_MAP_PATH_UNRESOLVABLE; printed elsewhere.
   REMEMBER_PATH_UNRESOLVABLE: 'error',
   REMEMBER_PATH_UNCERTAIN: 'warn',
+  // gap 3, unit 3c — as the two above; and advice about where a key comes from.
+  RECALL_PATH_UNRESOLVABLE: 'error',
+  RECALL_PATH_UNCERTAIN: 'warn',
+  MEMORY_KEY_FROM_AGENT: 'warn',
+  MEMORY_FIELD_NOT_SAVED: 'warn',
   // #651, unit 651-L — a warning in this release; `--strict` fails on it as on any warning. The
   // 0.52.0 release makes it 'error'.
   FIELD_TYPE_MISMATCH: 'warn',
+  // A warning until ids carry a project's name; `--strict` fails on it as on any warning.
+  ID_RESERVED_CHARACTER: 'warn',
 };
 
 /**

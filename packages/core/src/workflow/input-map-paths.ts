@@ -24,14 +24,16 @@ import { consumesInputMap, type InputMapStep } from '../engine/input-map.js';
 import { holdsFailureMessages } from '../engine/render-template.js';
 import { capText } from '../utils/redaction.js';
 import { resolveSeverity, type LoaderWarning, type WarningCode } from './diagnostics.js';
-import { absentWhy, neverWords } from './path-reasons.js';
+import { absentWhy, neverWords, notSavedWords } from './path-reasons.js';
 import { judgeWhenLeaf, whenLeafPath, type WhenLeaf } from './when-paths.js';
 import { judgeTemplateLeaf, type TemplateLeaf } from './template-paths.js';
 import {
-  judgeRememberLeaf,
-  rememberLeafKey,
-  type RememberBlockAt,
-  type RememberLeaf,
+  judgeMemoryLeaf,
+  memoryKeyFromAgent,
+  memoryLeafKey,
+  type MemoryBlockAt,
+  type MemoryLeaf,
+  type MemoryLeafFindings,
 } from './remember-paths.js';
 import {
   INPUT_MAP_SURFACE,
@@ -44,22 +46,23 @@ import {
 import type { SourcePosition } from './source-positions.js';
 
 /**
- * An `input_map` path, a `when` condition, a template placeholder or a `remember` path that reads
- * data the workflow declares no shape for (`validate --json`'s `not_checked`).
+ * An `input_map` path, a `when` condition, a template placeholder, or a `remember` or `recall` path that
+ * reads data the workflow declares no shape for (`validate --json`'s `not_checked`).
  * @public
  */
 export interface NotCheckedPath {
   /**
    * Where the path is read: an `input_map` leaf, a `when` condition (piece 2a), a template
    * placeholder in `gate.message`, `display`, a prompt or instructions (pieces 3a-ii-a and 3a-ii-b),
-   * or a `remember` key or value path (gap 3).
+   * a `remember` key or value path, or a `recall` key path (gap 3).
    */
-  surface: 'input_map' | 'when' | 'template' | 'remember';
-  /** The step whose `input_map`, `when`, template or `remember` holds the path. */
+  surface: 'input_map' | 'when' | 'template' | 'remember' | 'recall';
+  /** The step whose `input_map`, `when`, template, `remember` or `recall` holds the path. */
   step: string;
   /**
    * The map's dotted key chain; `when` for a condition; the field's name for a template;
-   * `key.<name>` or `value.<key>` for `remember`.
+   * `key.<name>` or `value.<key>` for `remember`, `key.<name>` or `newest_per` for `recall`.
+   * In a `recall` list of keys: `key.<n>.<name>`, `n` counted from 1.
    */
   key: string;
   /** The path as written, trimmed: for a condition, its left-hand path. */
@@ -75,14 +78,16 @@ export interface NotCheckedPath {
  * A placeholder or an `input_map` leaf that puts a step's failure message
  * (`$settlement.<step>.message`, or a path that holds it) into a `prompt`, a gated step's
  * `instructions` or a step's `input_map`. Information for the author, never a warning: it moves no
- * exit code and never counts toward `--strict` (`validate --json`'s `notes`).
+ * exit code and never counts toward `--strict` (`validate --json`'s `notes`). A `recall` that looks
+ * back further than its memory is kept is noted too.
  * @public
  */
 export interface LoaderNote {
-  /** The step whose `prompt`, `instructions` or `input_map` holds it. */
+  /** The step whose `prompt`, `instructions`, `input_map` or `recall` holds it. */
   step: string;
-  placement: 'prompt' | 'instructions' | 'input_map';
-  /** The path as written, trimmed: the field, or a shorter path that holds it. */
+  placement: 'prompt' | 'instructions' | 'input_map' | 'recall';
+  /** The path as written, trimmed: the field, or a shorter path that holds it. For `recall`, the
+   *  memory's name. */
   reads: string;
   /** The note's sentence; `realm workflow validate` prints it after `ℹ `. */
   message: string;
@@ -119,8 +124,8 @@ export function checkInputMapPaths(
   },
   /** Piece 3a-ii-a: the `gate.message` and `display` placeholders to judge (`templateLeaves`). */
   templates: readonly TemplateLeaf[] = [],
-  /** Gap 3, unit 1b-i: the `remember:` blocks of the steps `remember` goes on, to judge. */
-  remember: readonly RememberBlockAt[] = [],
+  /** Gap 3: the `remember:` and `recall:` blocks of the steps they go on, to judge. */
+  memory: readonly MemoryBlockAt[] = [],
 ): InputMapPathFindings {
   const findings: InputMapPathFindings = { warnings: [], notChecked: [], notes: [] };
   const leaves: Leaf[] = [];
@@ -136,12 +141,12 @@ export function checkInputMapPaths(
     );
   }
   const whenLeaves = when?.leaves ?? [];
-  const rememberLeaves = remember.flatMap(rememberLeavesOf);
+  const memoryLeaves = memory.flatMap(memoryLeavesOf);
   if (
     leaves.length === 0 &&
     whenLeaves.length === 0 &&
     templates.length === 0 &&
-    rememberLeaves.length === 0
+    memoryLeaves.length === 0
   ) {
     return findings;
   }
@@ -228,51 +233,83 @@ export function checkInputMapPaths(
     if (judged.warning !== undefined) findings.warnings.push(judged.warning);
     if (judged.note !== undefined) findings.notes.push(judged.note);
   }
-  // Gap 3, unit 1b-i: every `remember:` path, over the same index and under the same catch.
-  for (const leaf of rememberLeaves) {
-    let judged: LeafFindings | undefined;
+  // Gap 3: every `remember:` and `recall:` path, over the same index and under the same catch.
+  const judgedLeaves = memoryLeaves.map((leaf) => {
+    let judged: MemoryLeafFindings | undefined;
     if (index !== undefined) {
       try {
-        judged = judgeRememberLeaf(index, leaf, positionOf);
+        judged = judgeMemoryLeaf(index, leaf, positionOf);
       } catch {
         judged = undefined;
       }
     }
+    return { leaf, judged };
+  });
+  const sure = stepsWithASureKey(judgedLeaves);
+  for (const { leaf, judged } of judgedLeaves) {
     if (judged === undefined) {
       findings.notChecked.push({
-        surface: 'remember',
+        surface: leaf.kind,
         step: leaf.step,
-        key: rememberLeafKey(leaf),
+        key: memoryLeafKey(leaf),
         path: leaf.rawPath.trim(),
         why: 'check_failed',
       });
       continue;
     }
     if (judged.notChecked !== undefined) findings.notChecked.push(judged.notChecked);
-    if (judged.warning !== undefined) findings.warnings.push(judged.warning);
+    const normal = judged.normalInList === true && sure.has(leaf.step);
+    if (judged.warning !== undefined && !normal) findings.warnings.push(judged.warning);
+    const fromAgent = memoryKeyFromAgent(steps, leaf, positionOf);
+    if (fromAgent !== undefined) findings.warnings.push(fromAgent);
   }
   return findings;
 }
 
+/** Unit 4: the steps whose list of keys has one that is sure to be there: every part of it was found. */
+function stepsWithASureKey(
+  judged: readonly { leaf: MemoryLeaf; judged: MemoryLeafFindings | undefined }[],
+): Set<string> {
+  const sure = new Map<string, { step: string; found: boolean }>();
+  for (const { leaf, judged: j } of judged) {
+    if (leaf.nth === undefined) continue;
+    const key = JSON.stringify([leaf.step, leaf.nth]);
+    const found = j !== undefined && j.warning === undefined && j.notChecked === undefined;
+    sure.set(key, { step: leaf.step, found: found && sure.get(key)?.found !== false });
+  }
+  return new Set([...sure.values()].filter((k) => k.found).map((k) => k.step));
+}
+
 /**
- * Gap 3, unit 1b-i: a `remember:` block's paths in the order written: each `key` part that is text,
- * then each `value` leaf, walked as an `input_map` is (`walkMap`). A part that is not a map gives no
- * leaf: the loader's own check refuses it.
+ * Gap 3: a `remember:` or `recall:` block's paths in the order written: each `key` part that is text,
+ * then each of `remember:`'s `value` leaves, walked as an `input_map` is (`walkMap`). `recall:`'s `key`
+ * may be a list of keys. A part that is not a map gives no leaf: the loader's own check refuses it.
  */
-function rememberLeavesOf({ step, block }: RememberBlockAt): RememberLeaf[] {
-  const out: RememberLeaf[] = [];
+function memoryLeavesOf({ step, kind, block }: MemoryBlockAt): MemoryLeaf[] {
+  const out: MemoryLeaf[] = [];
   if (typeof block !== 'object' || block === null || Array.isArray(block)) return out;
-  const { as, key, value } = block as Record<string, unknown>;
-  if (typeof key === 'object' && key !== null && !Array.isArray(key)) {
-    for (const [name, rawPath] of Object.entries(key)) {
+  const fields = block as Record<string, unknown>;
+  const { key } = fields;
+  const value = kind === 'remember' ? fields['value'] : undefined;
+  const base = {
+    step,
+    kind,
+    as: kind === 'remember' ? fields['as'] : fields['memory'],
+    emptyWhenMissing: fields['on_missing_key'] === 'empty',
+  };
+  const list = kind === 'recall' && Array.isArray(key);
+  for (const [i, one] of ((list ? key : [key]) as unknown[]).entries()) {
+    if (typeof one !== 'object' || one === null || Array.isArray(one)) continue;
+    const at = list ? { ...base, nth: i + 1 } : base;
+    for (const [name, rawPath] of Object.entries(one)) {
       if (typeof rawPath === 'string' && rawPath.trim() !== '') {
-        out.push({ step, as, part: 'key', keys: [name], rawPath });
+        out.push({ ...at, part: 'key', keys: [name], rawPath });
       }
     }
   }
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     walkMap(value as Record<string, unknown>, [], 0, (keys, rawPath) =>
-      out.push({ step, as, part: 'value', keys, rawPath }),
+      out.push({ ...base, part: 'value', keys, rawPath }),
     );
   }
   return out;
@@ -332,17 +369,11 @@ function judgeLeaf(
       ...neverWords(head(stepName, key), path, judgement.cause, 'input_map'),
     };
   } else if (judgement.verdict === 'may_be_absent') {
-    cause = {
-      code: 'INPUT_MAP_PATH_UNCERTAIN',
-      text: absentWords(stepName, key, path, judgement.cause),
-    };
+    cause = absentWords(stepName, key, path, judgement.cause);
   } else if (judgement.verdict === 'not_checked') {
     findings.notChecked = { surface: 'input_map', step: stepName, key, path, why: judgement.why };
     if (judgement.stepCause !== undefined) {
-      cause = {
-        code: 'INPUT_MAP_PATH_UNCERTAIN',
-        text: absentWords(stepName, key, path, judgement.stepCause),
-      };
+      cause = absentWords(stepName, key, path, judgement.stepCause);
     }
   }
   // Gap 2, unit (iv-a3), Words 1: a failure message handed to the step, unless the loader refuses
@@ -397,7 +428,25 @@ function head(stepName: string, key: string): string {
   return `Step '${stepName}': input_map '${capText(key)}'`;
 }
 
-function absentWords(stepName: string, key: string, path: string, cause: AbsentCause): string {
+function absentWords(
+  stepName: string,
+  key: string,
+  path: string,
+  cause: AbsentCause,
+): { code: WarningCode; text: string; didYouMean?: string } {
+  if (cause.rule === 'not_saved') {
+    const then = `the step receives no value for '${capText(key)}'`;
+    return notSavedWords(head(stepName, key), cause, then);
+  }
+  return { code: 'INPUT_MAP_PATH_UNCERTAIN', text: uncertainText(stepName, key, path, cause) };
+}
+
+function uncertainText(
+  stepName: string,
+  key: string,
+  path: string,
+  cause: Exclude<AbsentCause, { rule: 'not_saved' }>,
+): string {
   const opening = head(stepName, key);
   const p = capText(path);
   const k = capText(key);

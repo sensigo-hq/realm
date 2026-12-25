@@ -4,6 +4,7 @@
 // has to guess at.
 import type { EvidenceSnapshot, OutputSource } from '../types/run-record.js';
 import type { StepDefinition, WorkflowDefinition } from '../types/workflow-definition.js';
+import { isRecallStep } from '../workflow/recall-block.js';
 
 /**
  * Why an evidence entry carries no `output_source` (`outputSourceOf`'s `absent_cause`). The first
@@ -13,8 +14,8 @@ import type { StepDefinition, WorkflowDefinition } from '../types/workflow-defin
  *    or the expiry that settled the question) or the reclaim audit entry (`output_summary.reclaimed`);
  *  - `definition_unavailable`: the workflow given has no step by the entry's name (or none was given),
  *    so whether the step is bare cannot be said;
- *  - `not_a_bare_step`: the step has a handler or a service, or is not an `auto` step — its output is
- *    its own, and the field is never written for it;
+ *  - `not_a_bare_step`: the step has a handler, a service or `recall`, or is not an `auto` step — its
+ *    output is its own, and the field is never written for it;
  *  - `predates_output_source`: a bare `auto` step's entry written before the field existed.
  * @public
  */
@@ -32,20 +33,24 @@ export const OUTPUT_SOURCE_ABSENT_CAUSES = [
 export type OutputSourceAbsentCause = (typeof OUTPUT_SOURCE_ABSENT_CAUSES)[number];
 
 /**
- * A BARE `auto` step: `execution: auto` with no handler and no service — the steps whose output the
+ * A BARE `auto` step: `execution: auto` with no handler, no service and no `recall` — the steps whose output the
  * caller or the engine supplies, and whose entry records where it came from. The one predicate the
  * execution path and {@link outputSourceOf} read.
  */
 export function isBareAutoStep(step: StepDefinition | undefined): boolean {
   return (
-    step?.execution === 'auto' && step.handler === undefined && step.uses_service === undefined
+    step?.execution === 'auto' &&
+    step.handler === undefined &&
+    step.uses_service === undefined &&
+    step.recall === undefined
   );
 }
 
 /**
  * Whether Realm calls the host's dispatcher for a step: yes unless the step is missing, a guard, a
- * finalizer, or an `auto` step with a handler or a service. The engine settles guards and
- * finalizers itself, and an `auto` step with a handler or a service runs that handler or adapter.
+ * finalizer, or an `auto` step with a handler, a service or `recall`. The engine settles guards and
+ * finalizers itself, an `auto` step with a handler or a service runs that handler or adapter, and
+ * one with `recall` looks up the run store's memory.
  * So: every `agent` step, every bare
  * `auto` step, and a step whose `execution` is missing or unknown. The one predicate admission's
  * `required_parts` row and `makeCall`'s dispatcher branch both serve. A step that is not an object
@@ -55,6 +60,7 @@ export function isBareAutoStep(step: StepDefinition | undefined): boolean {
 export function callsHostDispatcher(step: StepDefinition | undefined): boolean {
   if (step === null || typeof step !== 'object') return false;
   if (step.execution === 'guard' || step.execution === 'finalizer') return false;
+  if (isRecallStep(step)) return false;
   return !(
     step.execution === 'auto' &&
     (step.handler !== undefined || step.uses_service !== undefined)

@@ -6,7 +6,7 @@
 // callback store's pattern, `callbackRowOf`). A second write path kept in step by hand would leave a
 // store's memory silently empty. The SQLite store implements the port (gap 3 unit 2b), as does the
 // testing package's `InMemoryStore` (unit 3), and the store kit's memory laws check it (units 2c and
-// 3); nothing in the engine reads a row yet.
+// 3). A step with `recall:` reads the rows (`engine/recall.ts`).
 //
 // `memoryRowsOf` checks every stamp again, whatever wrote it: an imported run's entries are not
 // checked strictly at import, and a masked export keeps mask markers in a key, so a masked key would
@@ -14,7 +14,9 @@
 import { isStoredInstant, parseStamp } from '../engine/instants.js';
 import { REMEMBER_KEY_PART_MAX_BYTES, REMEMBER_VALUE_MAX_BYTES } from '../engine/remember-stamp.js';
 import { markersIn } from '../utils/redaction.js';
+import { WorkflowError } from '../types/workflow-error.js';
 import { NAME_PATTERN, REMEMBER_KEEP_DAYS_MAX } from '../workflow/remember-block.js';
+import type { RunRecord } from '../types/run-record.js';
 import { hashParams } from './params-hash.js';
 
 /**
@@ -32,7 +34,7 @@ export interface MemoryRow {
   readonly run_id: string;
   /** The entry's place in the run's evidence, from 0; with `run_id`, the row's identity. */
   readonly seq: number;
-  /** The run's workflow. */
+  /** The workflow that owns the memory: today always the run's own. */
   readonly workflow_id: string;
   /** The run's workflow version. */
   readonly workflow_version: number;
@@ -55,6 +57,8 @@ export interface MemoryRow {
    * the entry its question opened on. A later Realm may write another word.
    */
   readonly supplied_by?: string;
+  /** The workflow whose run saved it. Today it is always `workflow_id`. */
+  readonly saved_by: string;
   /** What is remembered: the stamp's `value`, or the entry's own output when the stamp has none. */
   readonly value: Readonly<Record<string, unknown>>;
 }
@@ -65,8 +69,10 @@ export interface MemoryRow {
  * @beta
  */
 export interface MemoryKeyRequest {
-  /** The workflow whose rows are read. */
+  /** The workflow whose memory is read: the rows' `workflow_id`. */
   readonly workflow_id: string;
+  /** The workflow whose run is asking. A store refuses one that is not `workflow_id`. */
+  readonly asked_by: string;
   /** The memory's name: a row's `memory`. */
   readonly memory: string;
   /** The key's hash, as a row holds it in `key_hash`. */
@@ -79,6 +85,159 @@ export interface MemoryKeyRequest {
   readonly exclude_run_id: string;
   /** The most rows to return. Ask for one more than you need to learn that there are more. */
   readonly limit: number;
+}
+
+/**
+ * Refuses a request from a workflow that does not own the memory it asks for
+ * (`STATE_MEMORY_NOT_SHARED`). Every store's `rowsForKey` and `reserve` call it before they read.
+ * @beta
+ */
+export function refuseUnsharedMemory(
+  request: Pick<MemoryKeyRequest, 'workflow_id' | 'asked_by'>,
+): void {
+  const { workflow_id: owner, asked_by: asking } = request;
+  if (asking === owner) return;
+  throw new WorkflowError(
+    `Workflow '${asking}' may not read the memory of workflow '${owner}': a workflow's memory is private to it.`,
+    {
+      code: 'STATE_MEMORY_NOT_SHARED',
+      category: 'STATE',
+      agentAction: 'stop',
+      retryable: false,
+      details: { workflow_id: owner, asked_by: asking },
+    },
+  );
+}
+
+/**
+ * What `MemoryStore.reserve` is asked for: the right of one run to save in one memory under one key.
+ * @beta
+ */
+export interface MemoryReserveRequest {
+  /** The workflow whose memory it is. */
+  readonly workflow_id: string;
+  /** The workflow whose run is asking. A store refuses one that is not `workflow_id`. */
+  readonly asked_by: string;
+  /** The memory's name. */
+  readonly memory: string;
+  /** The key's hash. A store keeps the hash, never the key's text. */
+  readonly key_hash: string;
+  /** The run that is asking. */
+  readonly run_id: string;
+  /** Every step of the run's workflow that saves this memory. */
+  readonly saving_steps: readonly string[];
+  /** The window's start: an entry another run saved at or after it answers `made`. */
+  readonly since: Date;
+  /** The caller's reading of now. */
+  readonly now: Date;
+  /** When the reservation ends. At that moment it has ended, for its own run too. */
+  readonly until: Date;
+  /** The saving step that is about to start, when one is. Each ask with it counts one start. */
+  readonly starting_step?: string;
+}
+
+/**
+ * What `MemoryStore.reserve` answers. `made`: run `run_id` saved an entry under the key, at `at` (the
+ * newest one inside the window and its keep time). `waiting`: run `run_id` holds the key. `reserved`:
+ * the asking run holds it. Times are ISO 8601 in `toISOString()`'s form.
+ * @beta
+ */
+export type MemoryReserveAnswer =
+  | { readonly outcome: 'made'; readonly run_id: string; readonly at: string }
+  | {
+      readonly outcome: 'waiting';
+      readonly run_id: string;
+      readonly since: string;
+      readonly until: string;
+    }
+  | { readonly outcome: 'reserved'; readonly since: string; readonly until: string };
+
+/**
+ * A reservation as a store keeps it: one per workflow, memory and key hash.
+ * @beta
+ */
+export interface MemoryReservation {
+  /** The run that holds it. */
+  readonly run_id: string;
+  /** The steps of the holder's workflow that save this memory. */
+  readonly saving_steps: readonly string[];
+  /** The saving step that started last, once one has. */
+  readonly started_step?: string;
+  /** How many starts of a saving step it has seen. */
+  readonly starts: number;
+  /** When the holder first got it. */
+  readonly since: string;
+  /** When it ends. */
+  readonly until: string;
+}
+
+/**
+ * What a store read, inside its write transaction, for one `reserve`.
+ * @beta
+ */
+export interface MemoryReservationFound {
+  /** The first row `rowsForKey` gives for the request, the asking run left out; absent for none. */
+  readonly made?: Pick<MemoryRow, 'run_id' | 'at'>;
+  /** The reservation stored under the key; absent for none. */
+  readonly held?: MemoryReservation;
+  /** The run that holds `held`, as stored; absent when no run has its id. */
+  readonly holder?: Pick<
+    RunRecord,
+    'terminal_state' | 'completed_steps' | 'failed_steps' | 'skipped_steps' | 'skip_details'
+  >;
+}
+
+/**
+ * Whether another run's reservation still holds its key. Once its saving step has started, it does
+ * until `until`, whatever became of the run: the message may have gone out. The one exception is a
+ * handler that answered `abort` (it says it sent nothing) at the only start; after a second start an
+ * earlier try may have sent. Before any start, it holds while its run is open with a saving step
+ * still to come.
+ */
+function holds(held: MemoryReservation, holder: MemoryReservationFound['holder']): boolean {
+  if (held.started_step !== undefined) {
+    const aborted = holder?.skip_details?.[held.started_step]?.kind === 'handler_abort';
+    return !(aborted && held.starts === 1);
+  }
+  if (holder === undefined || holder.terminal_state) return false;
+  const settled = [...holder.completed_steps, ...holder.failed_steps, ...holder.skipped_steps];
+  return held.saving_steps.some((step) => !settled.includes(step));
+}
+
+/**
+ * The one rule of `MemoryStore.reserve`: the answer, and the reservation to store under the key when
+ * something is to be written. Every store calls it inside its write transaction with what it read
+ * there, so no store decides by itself which run holds a key. Pure: it reads only its arguments.
+ * @beta
+ */
+export function reservationDecision(
+  request: MemoryReserveRequest,
+  found: MemoryReservationFound,
+): { readonly answer: MemoryReserveAnswer; readonly write?: MemoryReservation } {
+  const { run_id, starting_step } = request;
+  const { made, held, holder } = found;
+  if (made !== undefined) {
+    return { answer: { outcome: 'made', run_id: made.run_id, at: made.at } };
+  }
+  const now = request.now.toISOString();
+  const current = held !== undefined && now < held.until ? held : undefined;
+  if (current !== undefined && current.run_id !== run_id && holds(current, holder)) {
+    const { since, until } = current;
+    return { answer: { outcome: 'waiting', run_id: current.run_id, since, until } };
+  }
+  const own = current?.run_id === run_id ? current : undefined;
+  if (own !== undefined && starting_step === undefined) {
+    return { answer: { outcome: 'reserved', since: own.since, until: own.until } };
+  }
+  const write: MemoryReservation = {
+    run_id,
+    saving_steps: own?.saving_steps ?? request.saving_steps,
+    ...(starting_step !== undefined ? { started_step: starting_step } : {}),
+    starts: (own?.starts ?? 0) + (starting_step !== undefined ? 1 : 0),
+    since: own?.since ?? now,
+    until: request.until.toISOString(),
+  };
+  return { answer: { outcome: 'reserved', since: write.since, until: write.until }, write };
 }
 
 /**
@@ -96,11 +255,26 @@ export interface MemoryStore {
    * `now`, and its run is not `exclude_run_id`. At most `limit` rows, and no count.
    *
    * @remarks
-   * `[]` when nothing matches. When the store cannot be read it rejects with its own error, never
+   * A request whose `asked_by` is not its `workflow_id` is refused through `refuseUnsharedMemory`,
+   * never answered `[]`. `[]` when nothing matches. When the store cannot be read it rejects with its own error, never
    * answers `[]`. It reads no clock: `now` is the caller's. A row past its time is left out, not
    * deleted.
    */
   rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
+
+  /**
+   * Asks for the right to be the one run that saves in a memory under a key, and answers whether an
+   * earlier run already did, another run holds the right, or this run holds it now.
+   *
+   * @remarks
+   * Optional: a store without it keeps no reservations. In one write transaction the store reads what
+   * it holds under the key and writes what `reservationDecision` returns, so of two runs that ask at
+   * the same moment one is told `reserved`. A write also deletes every reservation past its `until`.
+   * A saved entry of the holder under the key deletes its reservation in the entry's transaction;
+   * a run's purge leaves it. Refused through `refuseUnsharedMemory`, as `rowsForKey` is. It reads no
+   * clock: `now` is the caller's.
+   */
+  reserve?(request: MemoryReserveRequest): Promise<MemoryReserveAnswer>;
 }
 
 /**
@@ -255,6 +429,7 @@ function readableRow(
     expires_at: expiresAt,
     ...(choice !== undefined ? { choice } : {}),
     ...(supplier !== undefined ? { supplied_by: supplier } : {}),
+    saved_by: input.workflowId,
     value,
   };
 }

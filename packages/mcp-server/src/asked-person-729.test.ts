@@ -147,7 +147,7 @@ describe('#729 PR-4 — the cut line’s way, in the person’s block only (C6 (
       source: { kind: 'default' as const, ref: 'test' },
     };
     const door = await connect({ operatorRoute: route });
-    await door.workflowStore.register(def('c729', autoGate('W'.repeat(700))));
+    await door.workflowStore.register(def('c729', autoGate('W'.repeat(VIEW_BUDGET + 200))));
     const result = await door.raw('start_run', { workflow_id: 'c729', params: {} });
     const agent = result.content[0]!.text;
     const runId = (JSON.parse(agent) as { run_id: string }).run_id;
@@ -220,7 +220,7 @@ describe('#729 PR-4 — a gate with no message, whose prompt changed after it op
 
   it('a gate with a message: `display` is the stored question, cut to the view budget when longer', async () => {
     const door = await connect();
-    await door.workflowStore.register(def('m729', autoGate('Q'.repeat(700))));
+    await door.workflowStore.register(def('m729', autoGate('Q'.repeat(VIEW_BUDGET + 200))));
     const started = await door.call('start_run', { workflow_id: 'm729', params: {} });
     const stored = (await door.runStore.get(started['run_id'] as string)).record.pending_gate
       ?.resolved_message;

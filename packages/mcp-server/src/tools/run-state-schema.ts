@@ -143,6 +143,17 @@ const CODE_SOURCE_FIELDS = [
 /** The release the first publication stamps on every field and word ("added after 0.50.0"). */
 export const RUN_STATE_FIRST_PUBLISHED = '0.50.0';
 
+/** The error codes added after 0.50.0: a call outside the caller's limits, gap 3 unit 3b's two,
+ *  a memory's key another run holds, and a
+ *  workflow id a named project holds. */
+const ERROR_CODES_ADDED_AFTER_050 = {
+  CALL_OUTSIDE_LIMITS: '0.50.0',
+  STATE_MEMORY_NOT_SHARED: '0.50.0',
+  STATE_MEMORY_HELD: '0.50.0',
+  ENGINE_MEMORY_UNAVAILABLE: '0.50.0',
+  STATE_WORKFLOW_HELD: '0.50.0',
+};
+
 /**
  * Fields and words added AFTER the first publication, with the release each arrived after; the
  * script merges them into the sidecar. A path is the sidecar's (dotted keys, `[]`, `.*`).
@@ -185,7 +196,7 @@ export const RUN_STATE_ADDED_AFTER: Record<
     },
     words: {
       // #625 named keys unit 2: the code of a call outside the caller's limits.
-      'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      'basis.enactor.error_code': ERROR_CODES_ADDED_AFTER_050,
       // Watcher W2: why values were withheld.
       'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
       'steps.*.attempts[].started_at_absent': {
@@ -223,7 +234,7 @@ export const RUN_STATE_ADDED_AFTER: Record<
     // Watcher W2: why values were withheld, as on the ok arm.
     fields: { 'disclosure.values_cause': '0.50.0' },
     words: {
-      error_code: { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      error_code: ERROR_CODES_ADDED_AFTER_050,
       'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
     },
   },

@@ -95,7 +95,7 @@ describe('R1.1 — webhook-trigger.md', () => {
     );
     claim(
       TRIGGER,
-      "A step with no handler and no service, and no `depends_on`, records the run's parameters as its output, so a path that names it hands those parameters out. The step `review` above is one: its output is the run's `approved` and `note`.",
+      "A step with no handler, no service, no `recall` and no `depends_on`, records the run's parameters as its output, so a path that names it hands those parameters out. The step `review` above is one: its output is the run's `approved` and `note`.",
     );
     // P1 (the 202's fields and headers), G1 (GET with the token; HEAD), G12 (a query string still
     // reads; the path is put after the caller's own base address).

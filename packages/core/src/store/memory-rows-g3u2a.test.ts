@@ -205,6 +205,7 @@ describe('gap 3 (2a), check 2 — the rows of stamps a real settle wrote', () =>
           at: entry.completed_at,
           expires_at: plusDays(entry.completed_at, 30),
           supplied_by: 'agent',
+          saved_by: 'routes-g3u2a',
           value: entry.output_summary,
         },
       ],
@@ -240,6 +241,7 @@ describe('gap 3 (2a), check 2 — the rows of stamps a real settle wrote', () =>
         expires_at: plusDays(answer.completed_at, 30),
         choice: 'approve',
         supplied_by: 'agent',
+        saved_by: 'routes-g3u2a',
         value: answer.output_summary,
       },
     ]);
@@ -262,6 +264,7 @@ describe('gap 3 (2a), check 2 — the rows of stamps a real settle wrote', () =>
         key_hash: '930017afe1d0f6bbe783b1a176c2da85af206873bccff7e219386997a3b868f4',
         at: entry.completed_at,
         expires_at: plusDays(entry.completed_at, 90),
+        saved_by: 'offers-g3u2a',
         value: { rung: 2 },
       },
     ]);

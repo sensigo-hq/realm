@@ -2,7 +2,7 @@
 
 <!-- description: How a workflow file refers to values that exist only during a run: input_map and template expressions, where values come from, and every filter. -->
 
-This page covers the two ways a workflow file refers to values that exist only when a run is under way: `input_map`, which builds the input of an `auto` step, and `{{ … }}` expressions in text fields. It lists where values can come from, where each form is allowed, what happens when a value is missing, and all 34 filters.
+This page covers the two ways a workflow file refers to values that exist only when a run is under way: `input_map`, which builds the input of an `auto` step, and `{{ … }}` expressions in text fields, with the `{% for %}` loops and `{% if %}` conditions those fields can hold. It lists where values can come from, where each form is allowed, what happens when a value is missing, and all 35 filters.
 
 ## Where values come from
 
@@ -179,42 +179,43 @@ If a filter is given a kind of value it does not work on, the whole expression i
 
 In the examples, `s.` stands for `context.resources.scan.`, and `⏎` marks a line break in the result.
 
-| Filter          | Argument                                                          | Works on           | Example                                          | Result                      |
-| --------------- | ----------------------------------------------------------------- | ------------------ | ------------------------------------------------ | --------------------------- |
-| `bullets`       | none                                                              | a list             | `s.tags \| bullets`                              | `• urgent⏎• billing`        |
-| `join`          | separator; `, ` if left out                                       | a list             | `s.tags \| join: " / "`                          | `urgent / billing`          |
-| `default`       | the value to use                                                  | any value, or none | `s.missing \| default: "none"`                   | `none`                      |
-| `upper`         | none                                                              | text               | `run.params.repo \| upper`                       | `SENSIGO/REALM`             |
-| `lower`         | none                                                              | text               | `s.code \| lower`                                | `database_down`             |
-| `capitalize`    | none                                                              | text               | `s.title \| capitalize`                          | `Refund request`            |
-| `truncate`      | the longest length                                                | text               | `s.summary \| truncate: 30`                      | `The customer was charged…` |
-| `pluck`         | the key to take from each item                                    | a list             | `s.findings \| pluck: "title" \| join`           | `Typo, Broken link, Typo`   |
-| `count`         | none                                                              | a list             | `s.findings \| count`                            | `3`                         |
-| `limit`         | how many items to keep                                            | a list             | `s.nums \| limit: 2 \| join`                     | `3, 1`                      |
-| `compact`       | none                                                              | a list             | `s.gaps \| compact \| join`                      | `a, b`                      |
-| `round`         | decimal places; 0 if left out                                     | a number           | `s.price \| round: 1`                            | `1234.6`                    |
-| `floor`         | none                                                              | a number           | `s.price \| floor`                               | `1234`                      |
-| `ceil`          | none                                                              | a number           | `s.price \| ceil`                                | `1235`                      |
-| `abs`           | none                                                              | a number           | `s.neg \| abs`                                   | `4.2`                       |
-| `number_format` | decimal places; 0 if left out                                     | a number           | `s.price \| number_format: 2`                    | `1,234.57`                  |
-| `percent`       | decimal places; 0 if left out                                     | a number           | `s.ratio \| percent: 1`                          | `85.7%`                     |
-| `replace`       | the text to find, the text to put                                 | text               | `run.params.repo \| replace: "/", " / "`         | `sensigo / realm`           |
-| `yesno`         | a word for true and one for false; `yes` and `no` if left out     | true or false      | `s.ok \| yesno: "Active", "Inactive"`            | `Active`                    |
-| `and_join`      | none                                                              | a list             | `s.tags \| and_join`                             | `urgent and billing`        |
-| `trim`          | none                                                              | text               | `s.padded \| trim`                               | `hi`                        |
-| `first`         | none                                                              | a list             | `s.tags \| first`                                | `urgent`                    |
-| `last`          | none                                                              | a list             | `s.tags \| last`                                 | `billing`                   |
-| `sum`           | none                                                              | a list of numbers  | `s.nums \| sum`                                  | `6`                         |
-| `flatten`       | none                                                              | a list             | `s.nested \| flatten \| join`                    | `1, 2, 3`                   |
-| `split`         | the text to split at                                              | text               | `s.csv \| split: "," \| compact \| join: "+"`    | `a+b++c`                    |
-| `sort`          | none                                                              | a list             | `s.nums \| sort \| join`                         | `1, 2, 3`                   |
-| `unique`        | none                                                              | a list             | `s.findings \| pluck: "title" \| unique \| join` | `Typo, Broken link`         |
-| `title`         | none                                                              | text               | `s.title \| title`                               | `Refund Request`            |
-| `code`          | none                                                              | text               | `s.code \| code`                                 | `DATABASE_DOWN`             |
-| `indent`        | how many spaces                                                   | text               | `s.text \| indent: 2`                            | `  line one⏎  line two`     |
-| `date`          | `short`, `long`, `iso`, `time` or `datetime`; `short` if left out | text               | `s.when \| date: "long"`                         | `January 28, 2026`          |
-| `from_now`      | none                                                              | text               | `s.when \| from_now`                             | `246 days ago`              |
-| `duration`      | none                                                              | a number           | `s.ms \| duration`                               | `1m 23s`                    |
+| Filter          | Argument                                                          | Works on           | Example                                                         | Result                      |
+| --------------- | ----------------------------------------------------------------- | ------------------ | --------------------------------------------------------------- | --------------------------- |
+| `bullets`       | none                                                              | a list             | `s.tags \| bullets`                                             | `• urgent⏎• billing`        |
+| `join`          | separator; `, ` if left out                                       | a list             | `s.tags \| join: " / "`                                         | `urgent / billing`          |
+| `default`       | the value to use                                                  | any value, or none | `s.missing \| default: "none"`                                  | `none`                      |
+| `upper`         | none                                                              | text               | `run.params.repo \| upper`                                      | `SENSIGO/REALM`             |
+| `lower`         | none                                                              | text               | `s.code \| lower`                                               | `database_down`             |
+| `capitalize`    | none                                                              | text               | `s.title \| capitalize`                                         | `Refund request`            |
+| `truncate`      | the longest length                                                | text               | `s.summary \| truncate: 30`                                     | `The customer was charged…` |
+| `pluck`         | the key to take from each item                                    | a list             | `s.findings \| pluck: "title" \| join`                          | `Typo, Broken link, Typo`   |
+| `count`         | none                                                              | a list             | `s.findings \| count`                                           | `3`                         |
+| `limit`         | how many items to keep                                            | a list             | `s.nums \| limit: 2 \| join`                                    | `3, 1`                      |
+| `compact`       | none                                                              | a list             | `s.gaps \| compact \| join`                                     | `a, b`                      |
+| `round`         | decimal places; 0 if left out                                     | a number           | `s.price \| round: 1`                                           | `1234.6`                    |
+| `floor`         | none                                                              | a number           | `s.price \| floor`                                              | `1234`                      |
+| `ceil`          | none                                                              | a number           | `s.price \| ceil`                                               | `1235`                      |
+| `abs`           | none                                                              | a number           | `s.neg \| abs`                                                  | `4.2`                       |
+| `number_format` | decimal places; 0 if left out                                     | a number           | `s.price \| number_format: 2`                                   | `1,234.57`                  |
+| `percent`       | decimal places; 0 if left out                                     | a number           | `s.ratio \| percent: 1`                                         | `85.7%`                     |
+| `replace`       | the text to find, the text to put                                 | text               | `run.params.repo \| replace: "/", " / "`                        | `sensigo / realm`           |
+| `yesno`         | a word for true and one for false; `yes` and `no` if left out     | true or false      | `s.ok \| yesno: "Active", "Inactive"`                           | `Active`                    |
+| `and_join`      | none                                                              | a list             | `s.tags \| and_join`                                            | `urgent and billing`        |
+| `trim`          | none                                                              | text               | `s.padded \| trim`                                              | `hi`                        |
+| `first`         | none                                                              | a list             | `s.tags \| first`                                               | `urgent`                    |
+| `last`          | none                                                              | a list             | `s.tags \| last`                                                | `billing`                   |
+| `sum`           | none                                                              | a list of numbers  | `s.nums \| sum`                                                 | `6`                         |
+| `flatten`       | none                                                              | a list             | `s.nested \| flatten \| join`                                   | `1, 2, 3`                   |
+| `split`         | the text to split at                                              | text               | `s.csv \| split: "," \| compact \| join: "+"`                   | `a+b++c`                    |
+| `where`         | a field, then the value it must equal                             | a list             | `s.findings \| where: "title", "Typo" \| count`                 | `2`                         |
+| `sort`          | none; or a field, then `"up"` (when left out) or `"down"`         | a list             | `s.findings \| sort: "title", "down" \| pluck: "title" \| join` | `Typo, Typo, Broken link`   |
+| `unique`        | none                                                              | a list             | `s.findings \| pluck: "title" \| unique \| join`                | `Typo, Broken link`         |
+| `title`         | none                                                              | text               | `s.title \| title`                                              | `Refund Request`            |
+| `code`          | none                                                              | text               | `s.code \| code`                                                | `DATABASE_DOWN`             |
+| `indent`        | how many spaces                                                   | text               | `s.text \| indent: 2`                                           | `  line one⏎  line two`     |
+| `date`          | `short`, `long`, `iso`, `time` or `datetime`; `short` if left out | text               | `s.when \| date: "long"`                                        | `January 28, 2026`          |
+| `from_now`      | none                                                              | text               | `s.when \| from_now`                                            | `246 days ago`              |
+| `duration`      | none                                                              | a number           | `s.ms \| duration`                                              | `1m 23s`                    |
 
 `date` and `from_now` read text in the ISO 8601 form, such as `2026-01-28T14:05:00Z`, and write in UTC. The five forms of `date` give:
 
@@ -229,6 +230,90 @@ In the examples, `s.` stands for `context.resources.scan.`, and `⏎` marks a li
 `from_now` says how long before or after the reply's time (its `basis.as_of`) the date is, in a step's `prompt` and `instructions`, which are rendered for each reply. In a gate's `message`, which Realm stores on the run and shows later, it writes the date itself, such as `2026-01-28T14:05:00.000Z` (added after version 0.48.0, which read this computer's clock for both). In `display` it writes the date itself too (added after version 0.49.0). The result shown for `from_now` is for a reply on 1 October 2026.
 
 `bullets`, `first`, `last` and `and_join` on an empty list leave the expression as written; in `display`, they show nothing.
+
+`where` keeps the items whose field equals the value, as `==` in [`when`](conditions.md) does: a text goes in quotes; a number, `true`, `false` or `null` is written bare. `sort` with a field puts numbers in number order, then texts; items without the field come last. A field may be a path, such as `"author.name"`. `sort` with no argument compares the items as text.
+
+## Loops and conditions
+
+A `prompt`, `instructions` on a step with a gate, `gate.message` and `display` can repeat a part once for each item of a list, and print a part only when a condition holds. This was added after version 0.50.0.
+
+```text
+{% for <name> in <path> %} … {% else %} … {% endfor %}
+{% for <name> in <path> | where: "<field>", <value> | sort: "<field>", "down" | limit: 5 %} … {% endfor %}
+{% if <condition> %} … {% elif <condition> %} … {% else %} … {% endif %}
+```
+
+With a step `review` whose output is `{"findings": [{"location": "api.ts:12", "issue": "token is logged", "severity": "high", "score": 7}, {"location": "ui.ts:3", "issue": "typo", "severity": "low", "score": 1}, {"location": "db.ts:40", "issue": "no transaction", "severity": "high", "score": 9, "note": "seen twice"}]}`, this prompt:
+
+```yaml
+prompt: |
+  Fix these findings:
+  {% for f in context.resources.review.findings | where: "severity", "high" | sort: "score", "down" %}
+  {{ loop.index }}. {{ f.location }}: {{ f.issue }}{% if f.note %} ({{ f.note }}){% endif %}
+  {% else %}
+  Nothing to fix.
+  {% endfor %}
+```
+
+was delivered as:
+
+```text
+Fix these findings:
+1. db.ts:40: no transaction (seen twice)
+2. api.ts:12: token is logged
+```
+
+and, when `findings` was `[]`, as:
+
+```text
+Fix these findings:
+Nothing to fix.
+```
+
+### Loops
+
+- `{{ f }}` and `{{ f.field | filter }}` read the item. Every other path works as it does outside the loop. Loops can sit inside loops; the inner name wins over an outer one that is the same.
+- `loop.index` counts from 1; `loop.first`, `loop.last` and `loop.length` belong to the innermost loop. `loop.length` counts what is left after the filters.
+- `context`, `run`, `workflow` and `loop` can't be an item's name.
+- A loop takes the filters `where`, `sort`, `unique`, `compact` and `limit`, and no other.
+- A text, a number or a map where a list is expected counts as one item.
+- A line that holds only a `{% … %}` tag is left out.
+
+**Empty and missing differ.** An empty list, or `null`, prints the `{% else %}` part, or nothing. A missing list prints the `{% else %}` part too; without one, and with no `{% if %}` around that tests the list, an approval question does not open, a prompt and instructions keep the loop as written, and `display` shows nothing.
+
+### Conditions
+
+A condition is a name, or a name, one of `==`, `!=`, `>`, `>=`, `<`, `<=`, and a value or another name. `not`, `and` and `or` join them; `not` binds first, then `and`, then `or`. It compares as [`when`](conditions.md) does, with these differences:
+
+- A name is written as a template writes it: `context.resources.review.risk`, an item (`f.severity`), `loop.index`; in `display`, a field of the step's output.
+- A text goes in quotes. A word without quotes is a name.
+- A missing value is false, and so is a comparison with one; `== null` is true for it. A condition never stops a question from opening.
+
+A name alone counts as it does in `when`, except that an empty list or an empty map counts as false in a text, while `when` counts it as true.
+
+### Which tags Realm runs
+
+In an approval question and in `display`, every tag is Realm's. In a prompt and in instructions, a loop or a condition is Realm's when one of its paths starts with `context`, `run` or `workflow`, or when it sits inside a loop of Realm's. Any other is sent as written, so a prompt can teach a model to write templates.
+
+### Hidden values
+
+Each value is hidden before anything else happens to it, inside a loop as outside. Where a condition, `where`, or `sort` needs a value the reader may not see, Realm prints neither branch and no list, only `[not shown: this depends on a hidden value]`, once for each outermost loop.
+
+### Limits
+
+A loop makes at most 1,000 items, one text 10,000 items, and loops write at most 400,000 characters into one text. Past a limit the loop stops after its last whole item and says so: `…[cut: 1000 of 2345 items]`. An approval question with a loop or a condition that is too long is cut at its end. The part of a prompt that Realm marks for caching ends where its first loop or condition starts.
+
+### What Realm does not have
+
+`set`, `include`, macros, `break`, `{%-`, `offset`, `reversed` and `{{#each}}`; in a condition, brackets, `in` (write `or`), `is` (write `== null` or `!= null`) and filters.
+
+### What `validate` checks
+
+`realm workflow validate`, `register` and `watch` judge loops and conditions by the rules of the other template expressions. A path in a loop's tag, in a condition, or in the field of `where` or `sort`, and an item's field such as `f.isue`, is refused when it can never be found. A loop's list and an item's field that may be missing are refused in an approval question and warned about elsewhere; an `{% else %}` on the loop stands for a missing list, and an `{% if %}` that tests a field, alone or compared with anything but `== null`, joined by `and` if at all, covers that field inside it, printed or looped over. Also refused: a loop over a value whose schema can never be a list; a tag that is not closed or is one too many; a tag or a condition Realm cannot read; and, in `display`, a word without quotes that the step's schema declares no field for. A tag that is not Realm's in a prompt or instructions gets a warning, one for each field. With a `review` schema that allows no other fields in a finding, a misspelled `{{ f.isue }}` in the prompt above is refused:
+
+```text
+⚠ Step 'report': prompt reads 'f.isue' in '{{ f.isue }}', which can never be found: step 'review' has no field 'isue' there, and its schema allows no other fields, so the model is sent the placeholder as written. Did you mean 'issue'? (line 29)
+```
 
 ## See also
 

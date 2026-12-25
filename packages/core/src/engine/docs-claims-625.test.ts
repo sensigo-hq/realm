@@ -1008,7 +1008,7 @@ describe('#625 PR-2a, C163 — core-library.md, sentence by sentence, through th
 
   it('C163 line 117: the dispatcher is called for the step command names (an agent step, a bare auto step), not for the steps executeChain runs after it', async () => {
     claim(
-      'A function Realm calls for the step `command` names when it is an agent step, or an `auto` step with neither `uses_service` nor `handler`.',
+      'A function Realm calls for the step `command` names when it is an agent step, or an `auto` step with no `uses_service`, `handler` or `recall`.',
     );
     claim('`executeChain` does not call it for the steps it runs after that one.');
     // issue #719 (C4): "as a plain value" is pinned by dispatcher-timer-719.test.ts (b) — a plain

@@ -11,7 +11,7 @@
 //
 // Every assertion carries (a) the change that turns it red and (b) what it prints on failure.
 import { describe, expect, it } from 'vitest';
-import { memoryRowsOf } from '@sensigo/realm';
+import { memoryRowsOf, refuseUnsharedMemory } from '@sensigo/realm';
 import type {
   Clock,
   MemoryRow,
@@ -70,8 +70,9 @@ class MemoryDouble extends InMemoryStore {
     super(clock !== undefined ? { clock } : undefined);
     this.memory = {
       rowsOfRun: async (runId) => [...(this.kept.get(runId) ?? [])],
-      rowsForKey: async (request) =>
-        [...this.kept.values()]
+      rowsForKey: async (request) => {
+        refuseUnsharedMemory(request);
+        return [...this.kept.values()]
           .flat()
           .filter(
             (row) =>
@@ -85,7 +86,8 @@ class MemoryDouble extends InMemoryStore {
           .sort(
             (a, b) => b.at.localeCompare(a.at) || a.run_id.localeCompare(b.run_id) || a.seq - b.seq,
           )
-          .slice(0, request.limit),
+          .slice(0, request.limit);
+      },
     };
   }
 
@@ -117,6 +119,7 @@ class MemoryDouble extends InMemoryStore {
                     key_hash: 'made-up',
                     at: entry.completed_at,
                     expires_at: entry.completed_at,
+                    saved_by: record.workflow_id,
                     value: {},
                   },
                 ]
@@ -175,9 +178,12 @@ const adapterOf = (store: MemoryDouble, withSave = true): RunStoreFidelityContra
 
 /** Runs every memory case; returns the skipped cases' names and each failing case's message. */
 async function memoryRun(adapter: RunStoreFidelityContractAdapter) {
-  const cases = runStoreFidelityContract(adapter).filter((c) => c.law.startsWith('MEMORY_'));
+  const cases = runStoreFidelityContract(adapter).filter(
+    // The reservation law is skipped for this double: its memory has no `reserve`.
+    (c) => c.law.startsWith('MEMORY_') && c.law !== 'MEMORY_RESERVED_BY_ONE_RUN',
+  );
   // (a) red when the contract registers no memory case; (b) prints the count.
-  expect(cases.length, 'fixture: the contract registers the memory cases').toBe(12);
+  expect(cases.length, 'fixture: the contract registers the memory cases').toBe(14);
   const failed: string[] = [];
   for (const c of cases.filter((c) => c.skipped !== true)) {
     try {

@@ -3,7 +3,38 @@
 // Gap 3, unit 1b-i: and `input_map`'s sentence for a path that can never be found, which a
 // `remember:` path reads too, with its own opening.
 import { capText } from '../utils/redaction.js';
+import { quotedNames, RESERVE_FIELDS } from './lookup-checks.js';
 import type { AbsentCause, NeverCause } from './path-resolver.js';
+
+/** Why a `no_field` path has no such field, after `… has no field '<f>' there, `. */
+export function noOtherFields(cause: Extract<NeverCause, { rule: 'no_field' }>): string {
+  if (cause.lookup === undefined) return 'and its schema allows no other fields';
+  const reserve =
+    RESERVE_FIELDS.includes(cause.field) && !cause.lookup.includes(cause.field)
+      ? `; '${cause.field}' needs 'recall.reserve'`
+      : '';
+  return `and a lookup has only ${quotedNames(cause.lookup)}${reserve}`;
+}
+
+/**
+ * Memory unit 5: a path into a looked-up entry's field that no step saves: `opening` is the place that
+ * reads it, and `then` what the run does there. The did-you-mean is in the text already.
+ */
+export function notSavedWords(
+  opening: string,
+  { field, memory, saved, didYouMean }: Extract<AbsentCause, { rule: 'not_saved' }>,
+  then: string,
+): { code: 'MEMORY_FIELD_NOT_SAVED'; text: string; didYouMean?: string } {
+  const f = capText(field);
+  const near = didYouMean !== undefined ? ` Did you mean '${capText(didYouMean)}'?` : '';
+  return {
+    code: 'MEMORY_FIELD_NOT_SAVED',
+    text:
+      `${opening} reads '${f}' of '${memory}', and no step saves that. Saved here: ` +
+      `${quotedNames(saved)}.${near} When an entry has no '${f}', ${then}.`,
+    ...(didYouMean !== undefined ? { didYouMean } : {}),
+  };
+}
 
 /**
  * A path that can never be found, as `input_map`'s words say it (fix 1, unit 1): `opening` is the
@@ -14,7 +45,7 @@ export function neverWords(
   opening: string,
   path: string,
   cause: NeverCause,
-  field: 'input_map' | 'remember',
+  field: 'input_map' | 'remember' | 'recall',
 ): { text: string; didYouMean?: string } {
   const p = capText(path);
   switch (cause.rule) {
@@ -41,7 +72,7 @@ export function neverWords(
     case 'no_field':
       return withDidYouMean(
         `${opening} reads '${p}', but step '${cause.step}' has no field '${capText(cause.field)}' ` +
-          `there, and its schema allows no other fields.`,
+          `there, ${noOtherFields(cause)}.`,
         cause.didYouMean,
       );
     case 'no_settlement_field':
@@ -61,6 +92,7 @@ export function neverWords(
     case 'own_settlement':
     case 'own_choice':
     case 'no_context_entry':
+    case 'not_a_list':
       return { text: `${opening} reads '${p}', which can never be found.` };
   }
 }
@@ -95,7 +127,9 @@ export function absentWhy(
         ? `this step's trigger_rule lets it run when '${cause.step}' did not complete`
         : `step '${cause.through}''s trigger_rule lets it run when '${cause.step}' did not complete`;
     case 'optional':
-      return `'${capText(cause.field)}' is optional in its schema`;
+      return cause.has !== undefined
+        ? `'${capText(cause.field)}' is there ${cause.has}`
+        : `'${capText(cause.field)}' is optional in its schema`;
     case 'default_only':
       return (
         `'${capText(cause.field)}' is only in default_output, which the step records only when ` +

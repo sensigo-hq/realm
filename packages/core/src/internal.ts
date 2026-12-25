@@ -240,6 +240,12 @@ export type {
   GuardEnding,
 } from './engine/execution-loop.js';
 export { bareStepOutput, executeEngineStep, guardEndingOfRun } from './engine/execution-loop.js';
+// Gap 3, unit 3b: whether Realm's own memory lookup runs a step (`realm run` asks no mock output for it).
+export { isRecallStep } from './workflow/recall-block.js';
+// Which step of a workflow reserves a memory, and what a run asks a store for under it (a workflow's test
+// puts a waiting run in its store with them).
+export { reserveRequestOf, reservingRecallOf } from './engine/reserve.js';
+export type { ReservingRecall } from './engine/reserve.js';
 // F4: where an evidence entry's output came from — the source, or why it has none (`OUTPUT_SOURCES`, the
 // vocabulary, is exported with the run record's types).
 export {
@@ -768,6 +774,8 @@ export {
 // Gap 3, unit 1b-ii: why a step remembered nothing, in words — the one table, which never throws.
 export { rememberedNothingWords, rememberedNothingSentence } from './engine/remember-words.js';
 export type { RememberedNothing } from './engine/remember-words.js';
+// Gap 3, unit 3c: the rules for a key part and a value, which a test file's `remembered` entry follows.
+export { keyPartOf, REMEMBER_VALUE_MAX_BYTES } from './engine/remember-stamp.js';
 export type {
   CostFigure,
   CostView,
@@ -1292,6 +1300,7 @@ export {
   DEFAULT_POLICY,
   resolveSeverity,
   findUnknownKeys,
+  closestKey,
   renderLoaderWarning,
   EXTENSION_KEY_PREFIX,
   RESERVED_EXTENSION_PREFIX,

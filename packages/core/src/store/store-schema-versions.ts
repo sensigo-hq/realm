@@ -10,6 +10,7 @@
 // statements that move a file to it from the version before. #597 D1c-1 adds version 2: the
 // `outbound` table. Callback B1a and gap 3 unit 2b add version 3: the `callbacks` and `callback_keys`
 // tables, and the memory tables (`memory`, `memory_forgotten`, `memory_horizons`).
+// Gap 3's reservation folds the table `memory_reservations` into version 3 too.
 import { REALM_STORE_SCHEMA } from './store-schema.js';
 
 /** One schema version: what a file at it holds, and how a file reaches it from the version before. */
@@ -124,9 +125,10 @@ const CALLBACK_KEYS_TABLE = `CREATE TABLE callback_keys (
 // only by core's `memoryRowsOf` and written in the same transaction as the entry. Kept beside the run
 // record and never in it, and kept when the run is purged: memory outlives runs. `key` is the key's
 // canonical JSON (names sorted), `value` the remembered value's JSON; `choice` and `supplied_by` are
-// NULL when the row has none. A row is written once and never changed: the two triggers refuse a
-// second row at a run's `seq` (an INSERT OR REPLACE included, before its delete runs) and any UPDATE.
-// The index serves a later run's read of one memory and key, newest first (unit 3) ----
+// NULL when the row has none; `saved_by` is the workflow whose run saved it. A row is written once and
+// never changed: the two triggers refuse a second row at a run's `seq` (an INSERT OR REPLACE included,
+// before its delete runs) and any UPDATE. The index serves a later run's read of one memory and key,
+// newest first (unit 3) ----
 const MEMORY_TABLE = `CREATE TABLE memory (
   run_id TEXT NOT NULL,
   seq INTEGER NOT NULL,
@@ -140,6 +142,7 @@ const MEMORY_TABLE = `CREATE TABLE memory (
   expires_at TEXT NOT NULL,
   choice TEXT,
   supplied_by TEXT,
+  saved_by TEXT NOT NULL,
   value TEXT NOT NULL,
   PRIMARY KEY (run_id, seq)
 ) WITHOUT ROWID`;
@@ -156,7 +159,8 @@ BEGIN SELECT RAISE(ABORT, 'realm.db: memory rows are written once'); END`;
 // ---- memory_forgotten and memory_horizons (gap 3 unit 2b): the record of what was forgotten, per
 // workflow: a forget marker keeps a memory's key hash, never the key's text, and a horizon a memory's
 // cut-off time. `memoryRowsOf` derives no row they cover, so an import never writes a forgotten row
-// back. Created empty here and read by the row writer; unit 6's commands write them ----
+// back. Created empty here and read by the row writer; `realm memory purge` writes horizons,
+// and `realm memory forget` markers ----
 const MEMORY_FORGOTTEN_TABLE = `CREATE TABLE memory_forgotten (
   workflow_id TEXT NOT NULL,
   memory TEXT NOT NULL,
@@ -172,9 +176,27 @@ const MEMORY_HORIZONS_TABLE = `CREATE TABLE memory_horizons (
   PRIMARY KEY (workflow_id, memory, through)
 ) WITHOUT ROWID`;
 
+// ---- memory_reservations (gap 3, the reservation): which run holds a memory's key while it is about
+// to save there, core's `MemoryReservation`, one row per workflow, memory and key hash; it never holds
+// the key's text. `saving_steps` is a JSON list. It names a run and points to none: a purge leaves it,
+// and a holder that is gone is judged by core's `reservationDecision` ----
+const MEMORY_RESERVATIONS_TABLE = `CREATE TABLE memory_reservations (
+  workflow_id TEXT NOT NULL,
+  memory TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  saving_steps TEXT NOT NULL,
+  started_step TEXT,
+  starts INTEGER NOT NULL,
+  since TEXT NOT NULL,
+  until TEXT NOT NULL,
+  PRIMARY KEY (workflow_id, memory, key_hash)
+) WITHOUT ROWID`;
+
 /**
  * Version 3's statements on top of version 2's: the two callback tables and the index `due` reads,
- * then the memory tables, the index a recall reads and the memory table's two triggers.
+ * then the memory tables, the index a recall reads, the memory table's two triggers and the
+ * reservations.
  */
 const V3_STATEMENTS: readonly string[] = [
   CALLBACKS_TABLE,
@@ -186,6 +208,7 @@ const V3_STATEMENTS: readonly string[] = [
   MEMORY_NO_UPDATE,
   MEMORY_FORGOTTEN_TABLE,
   MEMORY_HORIZONS_TABLE,
+  MEMORY_RESERVATIONS_TABLE,
 ];
 
 /**
@@ -230,6 +253,7 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
       schema: REALM_STORE_SCHEMA_V3,
       upgrade: V3_STATEMENTS,
       downgrade: [
+        'DROP TABLE memory_reservations',
         'DROP TABLE memory_horizons',
         'DROP TABLE memory_forgotten',
         'DROP TABLE memory',
@@ -256,6 +280,12 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
           count:
             'SELECT (SELECT COUNT(*) FROM memory_forgotten) + (SELECT COUNT(*) FROM memory_horizons)',
           none: 'They held no record of what was forgotten.',
+        },
+        {
+          words:
+            'The memory_reservations table was dropped: {count} reservation(s) held by runs are no longer in the file.',
+          count: 'SELECT COUNT(*) FROM memory_reservations',
+          none: 'The memory_reservations table was dropped; no run held a reservation.',
         },
       ],
       writtenBy: '>=0.51.0',

@@ -135,7 +135,7 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
       ...(purge !== undefined ? { purge: purge as (runId: string) => Promise<void> } : {}),
     });
 
-  it('InMemoryStore built with memory: null registers the three purge cases and the twelve memory cases as skipped, by name', () => {
+  it('InMemoryStore built with memory: null registers the three purge cases and the twenty-one memory cases as skipped, by name', () => {
     const skipped = casesOf(new InMemoryStore({ memory: null }))
       .filter((c) => c.skipped === true)
       .map((c) => ({ law: c.law, name: c.name, skipped: c.skipped }));
@@ -184,6 +184,10 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
           "a step claimed and settled through settleStep gets its remembered entry's row, after the rows the run already held",
         ],
         [
+          'MEMORY_ROW_PER_STAMP',
+          'a row names, in saved_by, the workflow whose run saved it: a run written by update, and an imported run when the adapter gives save',
+        ],
+        [
           'MEMORY_OUTLIVES_PURGE',
           "an ended run's memory rows still read back after the adapter's purge deleted the run",
         ],
@@ -210,6 +214,35 @@ describe('#616 PR-2c c4-i — the purge laws: skipped for InMemoryStore, failing
         [
           'MEMORY_READ_BY_KEY',
           'rowsForKey returns rows newest first, equal times by run id then seq, and at most limit',
+        ],
+        [
+          'MEMORY_PRIVATE_TO_WORKFLOW',
+          "a read of one workflow's memory asked by another is refused, naming both; asked by its owner it returns the row",
+        ],
+        [
+          'MEMORY_RESERVED_BY_ONE_RUN',
+          'two runs that ask for one customer at the same moment: one holds the key, the other is told to wait and for which run; another customer is not held',
+        ],
+        [
+          'MEMORY_RESERVED_BY_ONE_RUN',
+          'a question still open holds the key; a no, which skips the send, frees it while the run goes on',
+        ],
+        ['MEMORY_RESERVED_BY_ONE_RUN', 'a run that ended before its send started holds nothing'],
+        [
+          'MEMORY_RESERVED_BY_ONE_RUN',
+          'the saved offer takes the place of the reservation: made while the offer counts, free once its keep time is over, though the time asked for is not',
+        ],
+        [
+          'MEMORY_RESERVED_BY_ONE_RUN',
+          'at its limit a reservation has ended: another run gets the key, and the first, about to send, is told to wait',
+        ],
+        [
+          'MEMORY_RESERVED_BY_ONE_RUN',
+          'a send that started and failed holds the key after its run has ended, until the limit',
+        ],
+        [
+          'MEMORY_RESERVED_BY_ONE_RUN',
+          'a send whose handler answered abort frees the key at its only start, and not after a second one',
         ],
       ].map(([law, name]) => ({ law, name: `${MEMORY}${name}`, skipped: true })),
     ]);

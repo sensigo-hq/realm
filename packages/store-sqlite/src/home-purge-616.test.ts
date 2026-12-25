@@ -386,6 +386,8 @@ describe('#616 PR-2c c9 — the home’s purge: what one batch deletes, and how 
         // runs). No entry of these runs remembers, so this cell holds none; a purged run's rows kept
         // is `memory-rows-g3u2b.test.ts`'s check 7.
         memory: 0,
+        // Gap 3, the reservation: kept by a run's purge too. No run of this cell holds one.
+        memory_reservations: 0,
         run_blobs: 1,
         trace_buffer: 1,
         trace_sealed: 1,
