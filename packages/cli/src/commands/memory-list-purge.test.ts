@@ -20,7 +20,11 @@ const START = '2026-03-01T09:00:00.000Z';
 const MARIA = 'maria@shop.example';
 const DAN = 'dan@shop.example';
 
-const OFFER = `export default { handlers: { offer: { id: 'offer', execute: async () => ({ data: { percent: 20 } }) } } };\n`;
+/** The offer and the letter that makes it: a letter of some pages fills whole pages of the store too. */
+const OFFER = `const terms = 'The offer holds for one order. '.repeat(400);
+export default { handlers: { offer: { id: 'offer', execute: async ({ params }) => ({
+  data: { percent: 20, letter: terms + 'Sent to ' + params.to },
+}) } } };\n`;
 
 /** A shop's machine: its home, and the workflows on it. */
 interface Shop {
@@ -80,6 +84,7 @@ steps:
     description: Make an offer.
     execution: auto
     handler: offer
+    input_map: { to: run.params.customer_email }
     remember:
       as: offers
       key: { customer_email: run.params.customer_email }
@@ -223,8 +228,9 @@ steps:
       });
     const before = holding();
     const purged = await realm(shop, 'memory', 'purge', '--expired', '--force');
-    // (a) red when the free pages or the log are left as they are after the delete (the file then still
-    //     holds her email); (b) prints the files that hold it, and what each command said.
+    // (a) red when the log is not reset after the delete, or the free pages are not returned: the file
+    //     then still holds her email, which ends her letter; (b) prints the files that hold it, and what
+    //     each command said.
     expect(
       { before, out: purged.out, after: holding(), listening: listen.exitCode },
       `${said}\n${purgedRun.out}\n${purged.err}`,

@@ -59,9 +59,9 @@ Deleted 4 entries older than 90 days: support · offers 4, 2 of them still insid
 
 **What stays.** The runs that saved the entries are not deleted, and each still holds the key and the value it saved: delete those with [`realm run purge`](realm-run-acting.md#purge). Copies in backups made before the purge are not touched.
 
-**Importing an old run.** After `--older-than --force`, an import of a run exported earlier does not bring back an entry of that memory from before the cut-off. An entry past its keep time is never imported.
+**Importing an old run.** When `--older-than --force` has deleted from a memory, a later import of an exported run does not bring back an entry of that memory from before the cut-off. An entry past its keep time is never imported.
 
-**The text on disk.** After deleting, `purge` returns the store's free pages and resets its log, as `realm run purge` does, so the deleted text is in neither `realm.db` nor `realm.db-wal`. When another process keeps the log busy, one more line says `realm.db's log was not reset: another process was using it. The space is returned at a later checkpoint; the deleted text may stay readable in realm.db-wal until a later purge resets the log.`
+**The text on disk.** After deleting, `purge` returns the store's free pages and resets its log, as `realm run purge` does, so the deleted text is in neither `realm.db` nor `realm.db-wal`. When another process keeps the log busy, one more line says `realm.db's log was not reset: another process was using it. The space is returned at a later checkpoint; the deleted text may stay readable in realm.db-wal until a later purge resets the log.` Another line says when the free pages could not all be returned, and why.
 
 A large purge deletes in batches, so runs can go on saving meanwhile. If it stops halfway, what it deleted stays deleted, and running it again deletes the rest.
 
