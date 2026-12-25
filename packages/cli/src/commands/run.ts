@@ -66,6 +66,7 @@ import { rememberedNothingLines } from '../lib/remembered-lines.js';
 import { fileRunSharesMemoryLine } from '../lib/two-projects.js';
 import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import { beforeResume, cutLines, registerFirstLine } from '../lib/stop-lines.js';
 import type {
   WorkflowDefinition,
   StepDefinition,
@@ -204,6 +205,10 @@ export function renderDetachMap(
      * ended, so the map's `Ended:` line does not say it again.
      */
     endingSaid?: boolean;
+    /** The `First:` line, printed before the first command that needs the workflow registered. */
+    first?: string;
+    /** The header's step, read from the record by the caller; `null` leaves the clause out. */
+    step?: string | null;
   },
   // #729 CW-1b part 2: the snapshot `record` came from, so the ways read its claims' lease facts.
   snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT,
@@ -212,15 +217,23 @@ export function renderDetachMap(
   // with what its own seal says (issue #432's class), and a map that names the wrong phase sends
   // an operator to the wrong remedy.
   const phase = deriveRunPhase(record);
-  const step = promptStep ?? record.pending_gate?.step_name ?? '(step unknown)';
+  const step =
+    opts?.step !== undefined
+      ? opts.step
+      : (promptStep ?? record.pending_gate?.step_name ?? '(step unknown)');
   // issue #468 — the default is the #447 cancel route's own claim, byte-identical. The stall
   // route (below, in the loop) passes 'Workflow stalled', or 'Engine work owed' when the engine owes
   // work this command does not run (F16): no prompt was ever cancelled there, and the hardcoded
   // word would be a false statement about what just happened.
   const headline = opts?.headline ?? 'Prompt cancelled';
   const lines = [
-    `${headline} — detached from run '${record.id}' at step '${step}' (phase: ${writerCtx().word(phase, RUN_PHASE_WORDS)}). The run is saved.`,
+    `${headline} — detached from run '${record.id}'${step === null ? '' : ` at step '${step}'`} (phase: ${writerCtx().word(phase, RUN_PHASE_WORDS)}). The run is saved.`,
   ];
+  let first = opts?.first;
+  const sayFirst = (): void => {
+    if (first !== undefined) lines.push(first);
+    first = undefined;
+  };
   // #729 PR-0 (A-10, A-11: the detach map once per verb family): the PR-0 ways' commands are the CLI
   // renderer's — inspect, advance, abandon, the answer.
   const inspectLine = `  Inspect:   ${CLI_COMMANDS.inspect({ verb: 'inspect', conditions: [], run_id: record.id }, undefined, writerHost())}`;
@@ -228,10 +241,18 @@ export function renderDetachMap(
   if (record.terminal_state) {
     // decisions C202, C205: the way on from a failed step `realm run resume` takes.
     const resume = resumeLine(record, ways.workflow, writerCtx(), opts?.endingSaid === true);
-    if (resume !== undefined) lines.push(resume);
+    if (resume !== undefined) {
+      // `realm run resume` reads the workflow from the registry; an `Ended:` line alone runs nothing.
+      const said = beforeResume(resume, first);
+      if (said !== resume) first = undefined;
+      lines.push(said);
+    }
     // decision C211: cleanup steps the ending left pending — the command that runs them.
     const cleanup = pendingCleanupLine(record, recordAt);
-    if (cleanup !== undefined) lines.push(`  ${cleanup}`);
+    if (cleanup !== undefined) {
+      sayFirst();
+      lines.push(`  ${cleanup}`);
+    }
     lines.push(inspectLine);
     return lines.join('\n');
   }
@@ -248,6 +269,7 @@ export function renderDetachMap(
   };
   const advanceLine = `  Advance:   ${CLI_COMMANDS.advance(owedWay, undefined, writerHost())} — for what the engine owes (${owedItems(owedWay).join(', ')}), with no model${owedRunsWords(owedWay)}`;
   if (gate !== undefined) {
+    sayFirst();
     // decision C202: a question whose time is up and that declares `on_expiry` can no longer be
     // answered — the owed call carries its expiry out.
     lines.push(
@@ -273,6 +295,7 @@ export function renderDetachMap(
     );
   }
   if (commands.length > 0) {
+    sayFirst();
     // decision C196: a `realm workflow run` or `realm agent` waiting on this run goes on by itself —
     // the line `realm run respond` and `realm run advance` print after theirs, from the same
     // composer, under the commands.
@@ -285,6 +308,7 @@ export function renderDetachMap(
       persistsClaims: ways.persistsClaims,
       lease_facts: snapshot.lease_facts,
     });
+    sayFirst();
     lines.push(
       ...cannotGoOnLines(composed, record.id, phase, writerCtx()).map((line) => `  ${line}`),
     );
@@ -301,6 +325,7 @@ export function renderDetachMap(
       }),
     );
     if (held.length > 0) {
+      sayFirst();
       lines.push(
         goOnLine(
           held,
@@ -885,7 +910,24 @@ export const runCommand = new Command('run')
       // relay's, which stops this group and then itself (the sudo way) — and on SIGCONT the input
       // flows again, the prompt redrawn only while a question is open.
       let asking = false;
+      // A stop with no question open (Ctrl+C, Ctrl+D): once `stopping` is set, the loop below goes
+      // no further, and the stop path prints what is left and ends the process. `inCall` counts
+      // this program's engine calls in flight, `firing` those of the question timer among them.
+      let stopping = false;
+      let inCall = 0;
+      let firing = 0;
+      const parked = (): Promise<never> => new Promise<never>(() => undefined);
+      const engineCall = async <T>(call: () => Promise<T>): Promise<T> => {
+        inCall += 1;
+        try {
+          return await call();
+        } finally {
+          inCall -= 1;
+          if (stopping) await parked();
+        }
+      };
       const ask = async (query: string, options?: { signal?: AbortSignal }): Promise<string> => {
+        if (stopping) await parked();
         asking = true;
         try {
           return await rl.question(query, options ?? {});
@@ -949,8 +991,88 @@ export const runCommand = new Command('run')
         if (held !== undefined) await held.release();
       };
 
+      // With no question open, readline answers Ctrl+C and Ctrl+D by closing itself, and nobody
+      // hears it. The keyboard is read before readline does (so the key is known), and stays held
+      // between questions: released, the terminal would hand text typed early to the next question.
+      const stopBetweenQuestions = async (key: 'c' | 'd', wasInCall: boolean): Promise<void> => {
+        await releaseHeldClaim();
+        let text: string;
+        try {
+          const read = await store.get(runId);
+          holdSnapshot(read);
+          sayRememberedNothing();
+          sayReplaced();
+          const { record, at } = read;
+          const first = await registerFirstLine(
+            (await home()).workflowStore,
+            definition.id,
+            inputPath,
+          );
+          text =
+            cutLines(
+              record,
+              at,
+              { inCall: wasInCall, channel: 'run' },
+              { workflow: definition, first, endingSaid },
+            ) ??
+            renderDetachMap(
+              record,
+              at,
+              undefined,
+              {
+                pending: describePending(definition, read, registry),
+                workflow: definition,
+                persistsClaims: store.persistsClaims === true,
+              },
+              {
+                headline: 'Stopped',
+                step: record.terminal_state
+                  ? null
+                  : (record.pending_gate?.step_name ?? record.in_progress_steps[0] ?? null),
+                driveFlags,
+                endingSaid,
+                ...(first !== undefined ? { first } : {}),
+              },
+              read,
+            );
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          text = `Stopped — detached from run '${runId}'; its record could not be re-read. To read it: ${CLI_COMMANDS.inspect({ verb: 'inspect', conditions: [], run_id: runId }, undefined, writerHost())}\n  Error: ${message}`;
+        }
+        console.error(text);
+        rl.close();
+        // What the cut step started stops too: the stop goes to the process group, as a terminal's
+        // Ctrl+C does (in a relay's worker, the worker's own group).
+        if (key === 'd') {
+          // Ctrl+D ends this command with exit code 1, so its own copy of the signal is ignored.
+          process.on('SIGINT', () => undefined);
+          process.kill(0, 'SIGINT');
+          exitProcess(1);
+        }
+        process.kill(0, 'SIGINT');
+        // Reached only if something here listens for the signal, so that it did not end this process:
+        // without its listeners, the same signal does.
+        setTimeout(() => {
+          process.removeAllListeners('SIGINT');
+          process.kill(process.pid, 'SIGINT');
+        }, 1000);
+      };
+      const onKey = (_text: string | undefined, key?: { ctrl?: boolean; name?: string }): void => {
+        if (stopping || key?.ctrl !== true) return;
+        // Ctrl+D is an end of input only on an empty line, as at a question.
+        const pressed =
+          key.name === 'c' ? 'c' : key.name === 'd' && rl.line === '' ? 'd' : undefined;
+        // At a question the press is readline's, as before. A question whose time has run out is
+        // no longer open while its cleanup runs.
+        if (pressed === undefined || (asking && firing === 0)) return;
+        stopping = true;
+        void stopBetweenQuestions(pressed, inCall > 0);
+      };
+      process.stdin.prependListener('keypress', onKey);
+
       try {
         while (!run.terminal_state) {
+          if (stopping) await parked();
           sayRememberedNothing();
           sayReplaced();
           // Handle open gate
@@ -993,6 +1115,10 @@ export const runCommand = new Command('run')
                 endingSaid = true;
               },
               onApplied: () => settledElsewhere.abort(),
+              onFiring: (fired) => {
+                firing += 1;
+                void engineCall(() => fired.finally(() => (firing -= 1)));
+              },
             });
             const stopWatching = watchQuestion(store, runId, g.gate_id, () =>
               settledElsewhere.abort(),
@@ -1005,9 +1131,11 @@ export const runCommand = new Command('run')
               });
             } catch (err) {
               // Not this close: the operator's cancel (#447), handled below as before.
+              if (stopping) await parked();
               if (!settledElsewhere.signal.aborted) throw err;
               // #828 unit 3c: the cleanup the timer started is waited for before this read.
               await clearExpiryTimer();
+              if (stopping) await parked();
               holdSnapshot(await store.get(runId));
               // readline ends the prompt's line when the question is closed.
               console.log(`  ${questionClosedLine(run, g.step_name, writerCtx())}`);
@@ -1019,6 +1147,7 @@ export const runCommand = new Command('run')
             }
             // #828 unit 3c: an answer typed while the timer's cleanup ran waits for it too.
             await clearExpiryTimer();
+            if (stopping) await parked();
             const choice = raw.trim();
             // decision C146: the answer the composer speaks for — this gate, named as this command.
             // decision C211: the workflow — the way back in after a late answer whose expiry ended
@@ -1030,22 +1159,24 @@ export const runCommand = new Command('run')
               workflow: definition,
               before: run,
             };
-            const respondResult = await submitHumanResponse(store, definition, {
-              runId,
-              gateId: g.gate_id,
-              choice,
-              // decision C151: an expiry this late answer carries out names `realm workflow run`.
-              caller: 'run',
-              // Thread the resolved project registry so a gate-completed run fires its
-              // finalizers with project handlers (same registry passed to executeChain below).
-              registry,
-              // issue #625: this program, named on the cleanup steps the answer drains. Never a
-              // `claim_token`: a dev-mode prompt shows the gate on this terminal, not a reply.
-              ...(driver !== undefined ? { driver } : {}),
-              // #627 W (§5.8): the CLI door's route; a terminal is not a server door.
-              route: 'cli',
-              principal: { absent: 'not_a_server_door' },
-            });
+            const respondResult = await engineCall(() =>
+              submitHumanResponse(store, definition, {
+                runId,
+                gateId: g.gate_id,
+                choice,
+                // decision C151: an expiry this late answer carries out names `realm workflow run`.
+                caller: 'run',
+                // Thread the resolved project registry so a gate-completed run fires its
+                // finalizers with project handlers (same registry passed to executeChain below).
+                registry,
+                // issue #625: this program, named on the cleanup steps the answer drains. Never a
+                // `claim_token`: a dev-mode prompt shows the gate on this terminal, not a reply.
+                ...(driver !== undefined ? { driver } : {}),
+                // #627 W (§5.8): the CLI door's route; a terminal is not a server door.
+                route: 'cli',
+                principal: { absent: 'not_a_server_door' },
+              }),
+            );
             // #715 (b) (D6-17, Amendment 4): the lines about the record after the answer are judged
             // on the snapshot the engine judged its reply on — never a second load. A reply that
             // carries none loaded no run: nothing is said about the record; the loop's next pass
@@ -1163,6 +1294,7 @@ export const runCommand = new Command('run')
               );
             }
             const fresh = await recordChange(store, runId, run.version, inFlightWatchMs);
+            if (stopping) await parked();
             if (fresh !== undefined) {
               // The changed record, judged at the loop's reading as before, with its own facts.
               holdSnapshot(writtenSnapshot(fresh.record, runAt, fresh.lease_facts));
@@ -1351,6 +1483,7 @@ export const runCommand = new Command('run')
               );
             }
           } catch (err) {
+            if (stopping) await parked();
             if (!stepGone.signal.aborted) throw err;
             await releaseHeldClaim();
             holdSnapshot(await store.get(runId));
@@ -1368,24 +1501,26 @@ export const runCommand = new Command('run')
           // apart as `debug_output`) — never the closed-over answer.
           const dispatcher: StepDispatcher = async (_command, input) => input;
 
-          const result = await executeChain(store, definition, {
-            runId,
-            command: stepName,
-            // decision C151: an expiry this call carries out names `realm workflow run`.
-            caller: 'run',
-            input: userOutput,
-            dispatcher,
-            registry,
-            traceBufferStore,
-            // issue #625 (holder slice): after `traceBufferStore` — the #207 source-text cell reads
-            // this call with a lazy `\}\)` and a spread ending in `{})` ahead of it ends the match.
-            ...(driver !== undefined ? { driver } : {}),
-            // issue #197 PR-2: a FRESH nonce per step-attempt (never a caller-fixed value —
-            // reusing one across attempts converts the honest caveat into false self-attribution).
-            ...(mintWriterNonce ? { writerNonce: crypto.randomUUID() } : {}),
-            // #729 PR-4 (01): a question this call opens is minted with the writer's private set.
-            ...((set) => (set !== undefined ? { disclosure: set } : {}))(writerSetFor('private')),
-          });
+          const result = await engineCall(() =>
+            executeChain(store, definition, {
+              runId,
+              command: stepName,
+              // decision C151: an expiry this call carries out names `realm workflow run`.
+              caller: 'run',
+              input: userOutput,
+              dispatcher,
+              registry,
+              traceBufferStore,
+              // issue #625 (holder slice): after `traceBufferStore` — the #207 source-text cell reads
+              // this call with a lazy `\}\)` and a spread ending in `{})` ahead of it ends the match.
+              ...(driver !== undefined ? { driver } : {}),
+              // issue #197 PR-2: a FRESH nonce per step-attempt (never a caller-fixed value —
+              // reusing one across attempts converts the honest caveat into false self-attribution).
+              ...(mintWriterNonce ? { writerNonce: crypto.randomUUID() } : {}),
+              // #729 PR-4 (01): a question this call opens is minted with the writer's private set.
+              ...((set) => (set !== undefined ? { disclosure: set } : {}))(writerSetFor('private')),
+            }),
+          );
 
           // #715 (b) (D6-17, Amendment 4): the snapshot the engine judged its reply on — what every
           // line below about the record after the call is judged on, and the held snapshot from here
@@ -1514,6 +1649,7 @@ export const runCommand = new Command('run')
         // (terminal) and the stall (mapped + exit 1). Every ✗ arm above re-reads then
         // continues; no `break` remains in this loop.
       } catch (err) {
+        if (stopping) await parked();
         // issue #447 — the operator cancelled the prompt. Ctrl-D at a pending `rl.question`
         // rejects with an AbortError carrying `code: 'ABORT_ERR'`. Before #715 (a) correction 1
         // nothing awaited `program.parse()`; the entry now awaits `parseAsync()` and rethrows every
@@ -1573,6 +1709,11 @@ export const runCommand = new Command('run')
             exitProcess(1);
           }
           const { record, at: recordAt } = read;
+          const first = await registerFirstLine(
+            (await home()).workflowStore,
+            definition.id,
+            inputPath,
+          );
           console.error(
             renderDetachMap(
               record,
@@ -1583,7 +1724,7 @@ export const runCommand = new Command('run')
                 workflow: definition,
                 persistsClaims: store.persistsClaims === true,
               },
-              { driveFlags, endingSaid },
+              { driveFlags, endingSaid, ...(first !== undefined ? { first } : {}) },
               read,
             ),
           );
@@ -1597,6 +1738,9 @@ export const runCommand = new Command('run')
         await releaseHeldClaim();
         throw err;
       } finally {
+        // A stop under way ends the process itself.
+        if (stopping) await parked();
+        process.stdin.removeListener('keypress', onKey);
         rl.close();
       }
 
