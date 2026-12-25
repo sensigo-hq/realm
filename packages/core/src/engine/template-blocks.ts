@@ -1,12 +1,24 @@
 // template-blocks.ts — the one reader of `{% … %}` tags, and the walk that expands `{% for %}`. A
 // body is rendered once per item, the item's name standing for its full path in the source list, so
-// masking, filters and path rules stay the placeholder renderer's. Values are never read for tags.
+// masking, filters and path rules stay the placeholder renderer's. A value is never read for a tag;
+// which items a tag's filters keep is `list-filters.ts`'s.
+import { splitOnUnquotedDelimiter } from './comparison-expr.js';
+import {
+  NOT_SHOWN,
+  listIndices,
+  loopFiltersRun,
+  needsHidden,
+  parseFilters,
+  type ParsedFilter,
+} from './list-filters.js';
 
 /** One `{% … %}` tag. `from`/`to` take in its whole line when the line holds nothing else. */
 interface Tag {
   from: number;
   to: number;
   words: string[];
+  /** What is between `{%` and `%}`, trimmed. */
+  body: string;
   /** The tag as written. */
   written: string;
 }
@@ -16,9 +28,10 @@ export interface Loop {
   open: Tag;
   orElse?: Tag;
   close?: Tag;
-  /** The item's name and the list's path, as written. */
+  /** The item's name, the list's path and its filters, as written. */
   item: string;
   source: string;
+  filters: ParsedFilter[];
   /** False: no `endfor`, a header Realm cannot read, or a tag inside that Realm does not have. */
   runnable: boolean;
   /** The loops written in the body, and in the `else` part. */
@@ -57,13 +70,12 @@ function readTags(template: string): Tag[] {
     const alone =
       (from === 0 || template[from - 1] === '\n') &&
       (to === template.length || template[to] === '\n');
+    const body = template.slice(start + 2, end).trim();
     tags.push({
       from: alone ? from : start,
       to: alone ? Math.min(to + 1, template.length) : next,
-      words: template
-        .slice(start + 2, end)
-        .trim()
-        .split(/\s+/),
+      words: body.split(/\s+/),
+      body,
       written: template.slice(start, next),
     });
   }
@@ -72,12 +84,19 @@ function readTags(template: string): Tag[] {
 function openLoop(open: Tag): Loop {
   const at = open.words.indexOf('in');
   const item = at === -1 ? '' : open.words.slice(1, at).join(' ');
-  const source = at === -1 ? '' : open.words.slice(at + 1).join(' ');
+  const header = at === -1 ? '' : open.body.replace(/^for\s[\s\S]*?\sin\s+/, '');
+  const source = splitOnUnquotedDelimiter(header, '|')[0]!.trim();
+  const filters = parseFilters(header);
   return {
     open,
     item,
     source,
-    runnable: ITEM_NAME.test(item) && !RESERVED_NAMES.includes(item) && SOURCE_PATH.test(source),
+    filters,
+    runnable:
+      ITEM_NAME.test(item) &&
+      !RESERVED_NAMES.includes(item) &&
+      SOURCE_PATH.test(source) &&
+      loopFiltersRun(filters),
     body: [],
     other: [],
   };
@@ -130,7 +149,7 @@ export function realmLoops(template: string, everyLoop: boolean): Loop[] {
   if (!template.includes('{%')) return [];
   const own = (loops: Loop[]): Loop[] =>
     loops.flatMap((loop) =>
-      everyLoop || REALM_ROOTS.includes(loop.source.split(/[.|\s]/)[0]!)
+      everyLoop || REALM_ROOTS.includes(loop.source.split('.')[0]!)
         ? [loop]
         : own([...loop.body, ...loop.other]),
     );
@@ -187,7 +206,10 @@ export interface Rendered<E> {
 
 export interface LoopHost<E> {
   valueAt: (path: string) => unknown;
-  renderText: (text: string, bind: Bind) => Rendered<E>;
+  /** The value at `path` as the reader is shown it, `value` being what it is. */
+  shownAt: (path: string, value: unknown) => unknown;
+  /** `notShown`: what to print where a placeholder's answer needs a hidden value. */
+  renderText: (text: string, bind: Bind, notShown: () => string) => Rendered<E>;
   /** A loop that cannot run, or whose missing list has no `else`: kept as written, else dropped. */
   keepNotRun: boolean;
   /** Called at each outermost loop with the offset in the output where its line starts. */
@@ -212,9 +234,18 @@ export function renderLoops<E extends { start: number; end: number }>(
   let items = 0;
   let made = 0;
   let outermostAt: number | undefined;
+  // Whether this outermost loop has said that something is not shown.
+  let said = false;
 
   const tooLong = (): boolean =>
     outermostAt !== undefined && made + out.length - outermostAt > MAX_LOOP_CHARS;
+
+  /** The line, once per outermost loop; outside a loop, each time. */
+  const notShown = (): string => {
+    if (outermostAt !== undefined && said) return '';
+    said = true;
+    return NOT_SHOWN;
+  };
 
   /** Renders `template[lo, hi)`. */
   const range = (
@@ -226,7 +257,7 @@ export function renderLoops<E extends { start: number; end: number }>(
     let at = lo;
     let fit: Fit = 'whole';
     const text = (to: number): void => {
-      const part = host.renderText(template.slice(at, to), bindIn(scopes));
+      const part = host.renderText(template.slice(at, to), bindIn(scopes), notShown);
       const shift = out.length;
       for (const event of part.events) {
         events.push({ ...event, start: event.start + shift, end: event.end + shift });
@@ -240,6 +271,7 @@ export function renderLoops<E extends { start: number; end: number }>(
       if (outermost) {
         host.onLoop?.(out.lastIndexOf('\n') + 1);
         outermostAt = out.length;
+        said = false;
       }
       const noRoom = tooLong();
       const ran = run(loop, scopes);
@@ -273,13 +305,30 @@ export function renderLoops<E extends { start: number; end: number }>(
     if (value === undefined) return loop.orElse !== undefined ? otherwise() : notRun(loop, path);
     // A value that is no list is one item, read at the loop's own path; null is an empty list.
     const list: unknown[] = Array.isArray(value) ? value : value === null ? [] : [value];
-    if (list.length === 0) return otherwise();
+    // The source positions of the items the filters keep, in their order.
+    let kept = list.map((_, i) => i);
+    for (const filter of loop.filters) {
+      const real = kept.map((i) => list[i]);
+      if (filter.name !== 'limit') {
+        const seen = bound?.counter !== undefined ? value : host.shownAt(path, value);
+        const shownList: unknown = Array.isArray(value) ? seen : [seen];
+        const shown = Array.isArray(shownList) ? kept.map((i) => shownList[i]) : shownList;
+        if (needsHidden(filter, real, shown, true)) {
+          // The line takes the whole loop's place: no body, and no `else`.
+          const line = notShown();
+          if (line !== '') out += template[loop.close!.to - 1] === '\n' ? `${line}\n` : line;
+          return 'whole';
+        }
+      }
+      kept = listIndices(filter.name, real, filter.args, filter.quoted)!.map((k) => kept[k]!);
+    }
+    if (kept.length === 0) return otherwise();
     const bodyEnd = (loop.orElse ?? loop.close!).from;
-    const stopAt = (kept: number): void => {
-      out += `…[cut: ${kept} of ${list.length} items]`;
+    const stopAt = (count: number): void => {
+      out += `…[cut: ${count} of ${kept.length} items]`;
       if (template.slice(loop.open.to, bodyEnd).endsWith('\n')) out += '\n';
     };
-    for (let i = 0; i < list.length; i++) {
+    for (let i = 0; i < kept.length; i++) {
       if (items === MAX_ITEMS_PER_TEXT) {
         stopAt(i);
         return 'stopped';
@@ -289,30 +338,31 @@ export function renderLoops<E extends { start: number; end: number }>(
         stopAt(i);
         break;
       }
-      const mark = { out: out.length, events: events.length, missed: missed.length };
+      const mark = { out: out.length, events: events.length, missed: missed.length, said };
       items += 1;
       const inner = range(loop.open.to, bodyEnd, loop.body, [
         ...scopes,
         {
           item: loop.item,
-          path: Array.isArray(value) ? `${path}.${i}` : path,
+          path: Array.isArray(value) ? `${path}.${kept[i]}` : path,
           counters: {
             index: i + 1,
             first: i === 0,
-            last: i === list.length - 1,
-            length: list.length,
+            last: i === kept.length - 1,
+            length: kept.length,
           },
         },
       ]);
       // An item whose inner loop was stopped while it had room stays, and is the last one.
       if (inner === 'stopped') {
-        if (i + 1 < list.length) stopAt(i + 1);
+        if (i + 1 < kept.length) stopAt(i + 1);
         return 'stopped';
       }
       if (tooLong()) {
         out = out.slice(0, mark.out);
         events.length = mark.events;
         missed.length = mark.missed;
+        said = mark.said;
         stopAt(i);
         return 'stopped';
       }
@@ -326,13 +376,14 @@ export function renderLoops<E extends { start: number; end: number }>(
 
 /**
  * Every part of a text as written, with what its paths read (an item's name standing for its list's
- * path, with no position), and every list a loop reads that is not an item's own.
+ * path, with no position), and every list a loop reads; `chosen`: a filter of its tag chooses or
+ * orders its items.
  */
 export function walkLoops(
   template: string,
   loops: readonly Loop[],
   visitText: (text: string, bind: Bind) => void,
-  visitSource: (path: string) => void = () => {},
+  visitSource: (path: string, bind: Bind, chosen: boolean) => void = () => {},
 ): void {
   const range = (
     lo: number,
@@ -344,7 +395,8 @@ export function walkLoops(
     for (const loop of children) {
       visitText(template.slice(at, loop.open.from), bindIn(scopes));
       const bound = bindIn(scopes)(loop.source);
-      if (bound === undefined) visitSource(loop.source);
+      const chosen = loop.filters.some((f) => f.name === 'where' || f.name === 'sort');
+      visitSource(loop.source, bindIn(scopes), chosen);
       const end = loop.close?.from ?? template.length;
       const inside = [
         ...scopes,

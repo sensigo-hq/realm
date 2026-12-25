@@ -7,7 +7,17 @@ import type { ContextWrapperFormat } from '../types/workflow-definition.js';
 import { discloseValueAt, shapeOf } from '../utils/disclosure-walk.js';
 import { WHOLE_NAMED_MARKER, type DisclosureSet, type DisclosureTier } from '../utils/redaction.js';
 import { splitOnUnquotedDelimiter } from './comparison-expr.js';
+import {
+  NOT_SHOWN,
+  listIndices,
+  needsHidden,
+  parseFilters,
+  shownAsIs,
+  type ParsedFilter,
+} from './list-filters.js';
 import { realmLoops, renderLoops, walkLoops, type Bind, type Rendered } from './template-blocks.js';
+
+export type { ParsedFilter };
 
 /**
  * Resolves a dot-path like "context.resources.review_security.findings"
@@ -169,20 +179,6 @@ export function applyFilter(
       return { ok: true, value: String(value.length) };
     }
 
-    case 'limit': {
-      if (!Array.isArray(value)) return { ok: false, reason: 'type_mismatch' };
-      const rawLimit = args[0];
-      if (rawLimit === undefined) return { ok: false, reason: 'type_mismatch' };
-      const n = parseInt(rawLimit, 10);
-      if (isNaN(n)) return { ok: false, reason: 'type_mismatch' };
-      return { ok: true, value: value.slice(0, n) };
-    }
-
-    case 'compact': {
-      if (!Array.isArray(value)) return { ok: false, reason: 'type_mismatch' };
-      return { ok: true, value: value.filter((item) => item !== null && item !== undefined) };
-    }
-
     case 'round': {
       if (typeof value !== 'number') return { ok: false, reason: 'type_mismatch' };
       const rawDecimals = args[0];
@@ -309,24 +305,16 @@ export function applyFilter(
       return { ok: true, value: value.split(delimiter) };
     }
 
-    case 'sort': {
+    // The filters that choose or order a list's items (list-filters.ts, shared with a loop's tag).
+    case 'limit':
+    case 'compact':
+    case 'sort':
+    case 'unique':
+    case 'where': {
       if (!Array.isArray(value)) return { ok: false, reason: 'type_mismatch' };
-      const sorted = [...value].sort((a, b) => String(a).localeCompare(String(b)));
-      return { ok: true, value: sorted };
-    }
-
-    case 'unique': {
-      if (!Array.isArray(value)) return { ok: false, reason: 'type_mismatch' };
-      const seen = new Set<string>();
-      const result: unknown[] = [];
-      for (const item of value) {
-        const key = JSON.stringify(item);
-        if (!seen.has(key)) {
-          seen.add(key);
-          result.push(item);
-        }
-      }
-      return { ok: true, value: result };
+      const kept = listIndices(filterName, value, args, quoted);
+      if (kept === undefined) return { ok: false, reason: 'type_mismatch' };
+      return { ok: true, value: kept.map((i): unknown => value[i]) };
     }
 
     case 'title': {
@@ -407,18 +395,6 @@ export function applyFilter(
   }
 }
 
-// Whether a single token is written in matching outer quotes.
-function isQuoted(token: string): boolean {
-  return (
-    (token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'"))
-  );
-}
-
-// Strip outer matching quotes from a single token.
-function stripOuterQuotes(token: string): string {
-  return isQuoted(token) ? token.slice(1, -1) : token;
-}
-
 /** A JSON number: no leading zero (`007` stays text), an optional fraction and exponent. */
 const JSON_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
 
@@ -432,44 +408,6 @@ function typedLiteral(text: string): unknown {
   return JSON_NUMBER.test(text) ? Number(text) : text;
 }
 
-// splitOnUnquotedDelimiter now lives in comparison-expr.ts (shared with condition splitting) and is
-// imported above — keeping one quote-aware primitive across template rendering and condition parsing.
-
-function splitOnUnquotedPipes(expr: string): string[] {
-  return splitOnUnquotedDelimiter(expr, '|');
-}
-
-// Parses a comma-separated filter argument list with quote awareness.
-// Calls splitOnUnquotedDelimiter, then strips outer quotes and trims each token; `quoted` says, per
-// argument, whether it was written in quotes (fix 1, the default piece).
-// An empty or whitespace-only raw string returns no argument.
-function parseFilterArgs(raw: string): { args: string[]; quoted: boolean[] } {
-  if (!raw.trim()) return { args: [], quoted: [] };
-  const tokens = splitOnUnquotedDelimiter(raw, ',').map((token) => token.trim());
-  return { args: tokens.map(stripOuterQuotes), quoted: tokens.map(isQuoted) };
-}
-
-/** One filter of a chain: its name, its arguments, and whether each was written in quotes. */
-export interface ParsedFilter {
-  name: string;
-  args: string[];
-  quoted: boolean[];
-}
-
-// Parse the filter chain from the pipe-separated expression tail.
-// Returns an array of { name, args, quoted } entries.
-function parseFilters(expr: string): ParsedFilter[] {
-  const segments = splitOnUnquotedPipes(expr).slice(1); // first segment is the path
-  return segments.map((seg) => {
-    const colonIdx = seg.indexOf(':');
-    if (colonIdx === -1) {
-      return { name: seg.trim(), args: [], quoted: [] };
-    }
-    const name = seg.slice(0, colonIdx).trim();
-    return { name, ...parseFilterArgs(seg.slice(colonIdx + 1)) };
-  });
-}
-
 /**
  * Fix 1, piece 3b: one placeholder's parts by the filter chain's own split — its path (the text
  * before the first unquoted `|`, trimmed) and its chain as {@link parseFilters} reads it. `display`
@@ -479,7 +417,7 @@ export function placeholderParts(expr: string): {
   path: string;
   filters: ParsedFilter[];
 } {
-  return { path: splitOnUnquotedPipes(expr)[0]!.trim(), filters: parseFilters(expr) };
+  return { path: splitOnUnquotedDelimiter(expr, '|')[0]!.trim(), filters: parseFilters(expr) };
 }
 
 // ─── renderTemplate ────────────────────────────────────────────────────────────
@@ -548,13 +486,23 @@ export function holdsFailureMessages(path: string): boolean {
  */
 export function templateReadsFailureMessages(template: string): boolean {
   let reads = false;
+  const see = (path: string, bind: Bind): void => {
+    if (holdsFailureMessages(bind(path)?.read ?? path)) reads = true;
+  };
   // A question's template: every loop is Realm's, and an item's name stands for its list's path.
-  walkLoops(template, realmLoops(template, true), (text, bind) => {
-    for (const m of text.matchAll(TEMPLATE_PLACEHOLDER)) {
-      const path = m[1]!.split('|')[0]!.trim();
-      if (holdsFailureMessages(bind(path)?.read ?? path)) reads = true;
-    }
-  });
+  walkLoops(
+    template,
+    realmLoops(template, true),
+    (text, bind) => {
+      for (const m of text.matchAll(TEMPLATE_PLACEHOLDER)) {
+        see(m[1]!.split('|')[0]!.trim(), bind);
+      }
+    },
+    // A list only looped over shows nothing of itself.
+    (source, bind, chosen) => {
+      if (chosen) see(source, bind);
+    },
+  );
   return reads;
 }
 
@@ -712,7 +660,12 @@ export function renderTemplate(
         )
       : value;
   // `rawPath`: the path read (inside a loop, the item's own); `counter`: a loop counter's value.
-  const replacementOf = (expr: string, rawPath: string, counter?: { value: unknown }): string => {
+  const replacementOf = (
+    expr: string,
+    rawPath: string,
+    notShown: () => string,
+    counter?: { value: unknown },
+  ): string => {
     const hasFilters = expr.includes('|');
     const fullExpr = expr.trim();
 
@@ -750,6 +703,9 @@ export function renderTemplate(
       }
     }
     let current: unknown = funnel(rawValue);
+    // The same chain over the value as it is, kept while the reader is shown something else: what
+    // `where` and a sort by a field would choose on it is what decides.
+    let real: unknown = shownAsIs(current, rawValue) ? undefined : rawValue;
 
     for (const { name, args, quoted } of filters) {
       // B1: a value that is wholly a marker (a member masked whole, or a shape) is shown as it is —
@@ -760,6 +716,13 @@ export function renderTemplate(
         WHOLE_NAMED_MARKER.test(current)
       ) {
         break;
+      }
+      if (real !== undefined) {
+        if (needsHidden({ name, args, quoted }, real, current, false)) {
+          return resolved(notShown(), rawPath);
+        }
+        const step = applyFilter(real, name, args, options?.time, quoted);
+        real = step.ok ? step.value : undefined;
       }
       const result = applyFilter(current, name, args, options?.time, quoted);
       if (!result.ok) {
@@ -794,7 +757,11 @@ export function renderTemplate(
   // literally (as `String.prototype.replace` inserts a replacer function's return): the output is
   // byte-identical to the former `template.replace(TEMPLATE_PLACEHOLDER, …)`, with or without an
   // observer.
-  const renderText = (part: string, bind?: Bind): Rendered<PlaceholderEvent> => {
+  const renderText = (
+    part: string,
+    bind?: Bind,
+    notShown: () => string = () => NOT_SHOWN,
+  ): Rendered<PlaceholderEvent> => {
     let out = '';
     let last = 0;
     const events: PlaceholderEvent[] = [];
@@ -808,7 +775,7 @@ export function renderTemplate(
       const written = expr.split('|')[0]!.trim();
       const bound = bind?.(written);
       const path = bound?.read ?? written;
-      const text = replacementOf(expr, path, bound?.counter);
+      const text = replacementOf(expr, path, notShown, bound?.counter);
       const start = out.length;
       out += text;
       last = m.index + m[0].length;
@@ -833,6 +800,7 @@ export function renderTemplate(
       ? renderText(template)
       : renderLoops(template, loops, {
           valueAt,
+          shownAt: (path, value) => masked(value, path),
           renderText,
           keepNotRun: true,
           ...(options?.onLoop !== undefined ? { onLoop: options.onLoop } : {}),
@@ -889,6 +857,7 @@ export const FILTER_STABILITY = {
   title: 'stable',
   code: 'stable',
   indent: 'stable',
+  where: 'stable',
   date: 'stable',
   from_now: 'unstable',
   duration: 'stable',
