@@ -5653,7 +5653,7 @@ describe('#729 PR-4 — the mint takes the host’s disclosure set', () => {
   });
 
   it('a caller passing no set (an embedder; the async child; the testing runner) stores the rendered text whole, uncut — the control', async () => {
-    const long = `${MESSAGE} ${'x'.repeat(700)}`;
+    const long = `${MESSAGE} ${'x'.repeat(12_000)}`;
     const d = def(long);
     const { record: run } = await store.create({
       workflowId: d.id,
@@ -5670,7 +5670,7 @@ describe('#729 PR-4 — the mint takes the host’s disclosure set', () => {
     // (a) red when the mint cuts without a set, or masks with one it was not given; (b) prints the
     //     length and booleans (the fake is a fake).
     expect({
-      whole: q === `Approve ${FAKE} for release ${'x'.repeat(700)}`,
+      whole: q === `Approve ${FAKE} for release ${'x'.repeat(12_000)}`,
       cut: endsWithCutSentence(q),
     }).toEqual({
       whole: true,
@@ -5683,9 +5683,9 @@ describe('#729 PR-4 — the mint takes the host’s disclosure set', () => {
     const { record: run } = await store.create({
       workflowId: d.id,
       workflowVersion: 1,
-      // The value straddles its cap's cut point (about 156 characters shown): masked first it
-      // shows whole as `[REDACTED]` at 140; cut first, its first characters would stand in clear.
-      params: { token: `${'y'.repeat(140)}${FAKE}${'y'.repeat(3000)}`, pad: 'z'.repeat(3000) },
+      // The value straddles its cap's cut point (about 4,860 characters shown): masked first it
+      // shows whole as `[REDACTED]` at 4,840; cut first, its first characters would stand in clear.
+      params: { token: `${'y'.repeat(4840)}${FAKE}${'y'.repeat(5000)}`, pad: 'z'.repeat(8000) },
     });
     await executeStep(store, d, {
       runId: run.id,
