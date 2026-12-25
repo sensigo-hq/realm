@@ -260,7 +260,12 @@ describe('one workflow id, two folders', { timeout: 120_000 }, () => {
     const entry = { path: '/support', definition, trigger: { auth: { mode: 'none' } } };
     await prepareListenWorkflows(new Map([['/support', entry as unknown as WorkflowEntry]]), {
       workflowStore: h.home.workflowStore,
-      logger: { info: () => {}, error: () => {}, warn: (l: string) => void listened.push(l) },
+      logger: {
+        debug: () => {},
+        info: () => {},
+        error: () => {},
+        warn: (l: string) => void listened.push(l),
+      },
     });
 
     // (1) red when any of the three registers without the comparison; (2) prints each one's lines.
