@@ -1972,8 +1972,8 @@ is asked before bareness):
    or the expiry that settled the question) or the reclaim audit entry (`output_summary.reclaimed`);
  - `definition_unavailable`: the workflow given has no step by the entry's name (or none was given),
    so whether the step is bare cannot be said;
- - `not_a_bare_step`: the step has a handler or a service, or is not an `auto` step — its output is
-   its own, and the field is never written for it;
+ - `not_a_bare_step`: the step has a handler, a service or `recall`, or is not an `auto` step — its
+   output is its own, and the field is never written for it;
  - `predates_output_source`: a bare `auto` step's entry written before the field existed.
 
 ```ts
@@ -2164,6 +2164,7 @@ Names this job reaches whose entry is on another page.
 - [`ProjectSource`](run-and-drive-a-run.md#projectsource): Where a project's module came from: how it was declared, and the hashes of its file and its folder, or a typed absence when they could not be read.
 - [`ProtocolConfig`](define-and-load-a-workflow.md#protocolconfig): A workflow's own words for the agent protocol: a quick-start paragraph that replaces the generated one, and rules added as they are written (`WorkflowDefinition.protocol`).
 - [`RateLimitConfig`](write-a-handler.md#ratelimitconfig): How fast Realm calls a service: requests per second, the burst it allows, and how long it waits after a 429 (`ServiceDefinition.rate_limit`).
+- [`RecallConfig`](define-and-load-a-workflow.md#recallconfig): What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`).
 - [`RememberConfig`](define-and-load-a-workflow.md#rememberconfig): What a step keeps for later runs of its workflow (`StepDefinition.remember`).
 - [`RetryConfig`](define-and-load-a-workflow.md#retryconfig): How a step is tried again after a failure: the most attempts, the backoff and its delays (`StepDefinition.retry`).
 - [`ServiceDefinition`](define-and-load-a-workflow.md#servicedefinition): A service a workflow declares under `services`: the adapter that calls it, its trust, and its rate limit (`WorkflowDefinition.services`).

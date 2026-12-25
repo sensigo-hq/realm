@@ -2,7 +2,7 @@
 
 <!-- description: Every field a step can have in workflow.yaml: which step kinds can use it, its type and default, what it does, and one example that uses them all. -->
 
-This page lists every field a step can have. There are 38, taken from the list the loader checks steps against. For each one it says which kinds of step can use it, its type and default, and what it does. One example file that uses all of them is at the end.
+This page lists every field a step can have. There are 39, taken from the list the loader checks steps against. For each one it says which kinds of step can use it, its type and default, and what it does. One example file that uses all of them is at the end.
 
 For the fields at the top of the file, see [Top-level fields](top-level-fields.md).
 
@@ -47,17 +47,19 @@ For the fields at the top of the file, see [Top-level fields](top-level-fields.m
 | `gate`                  | yes    | yes     | no      | no          |
 | `display`               | yes    | yes     | –       | –           |
 | `remember`              | yes    | yes     | no      | no          |
+| `recall`                | yes    | no      | no      | no          |
 | `abort_unless`          | no     | no      | yes     | no          |
 | `abort_message`         | no     | no      | yes     | no          |
 | `on_outcome`            | no     | no      | no      | yes         |
 
-Five fields have a further condition:
+Six fields have a further condition:
 
 - `tools` needs `input_schema` on the same step, and `mcp_servers` at the top of the file.
 - `tool_timeout` needs `tools` on the same step.
 - `structured_output` needs an `input_schema` or `output_schema` that the model provider can enforce.
 - `gate` needs `trust: human_confirmed` or `trust: human_reviewed` on the same step.
 - `remember` on an `auto` step needs `handler` or `uses_service` on the same step.
+- `recall` needs a step with no `handler`, `uses_service` or `remember`.
 
 ## What the step is
 
@@ -146,11 +148,80 @@ remember:
 | `remember.value`     | map, in `input_map`'s form | None     | What to keep, in `input_map`'s form. Without it, the step's output is kept.                                                                                                |
 | `remember.keep_days` | whole number               | Required | How many days to keep each entry, from 1 to 3650.                                                                                                                          |
 
-`remember` goes on an agent step, or an auto step with `handler` or `uses_service`; the step's own output is `context.resources.<this step>`. A gated step remembers when its question is answered, with the choice. A step that failed, took its default answer or whose question expired remembers nothing. When a key part is missing, empty, null, masked, over 1 KB, or not text or a number, or what it would keep is over 32 KB, the step remembers nothing: its entry says why, and an assistant's `execute_step` reply and `realm run advance` warn. A path that reads a step's failure message is refused, because a memory outlives the run. When the workflow loads, each `key` and `value` path is checked as an `input_map` path is: one that can never be found makes `validate`, `register` and `watch` refuse the file (running it prints a warning), one that may be absent gets a warning, and one into data the workflow declares no shape for is listed as not checked. Steps that remember one memory must use the same key names. The step's entry records what it remembered (`remembered`), with `expires_at`: when it was written plus `keep_days`. Nothing reads it back yet.
+`remember` goes on an agent step, or an auto step with `handler` or `uses_service`; the step's own output is `context.resources.<this step>`. A gated step remembers when its question is answered, with the choice. A step that failed, took its default answer or whose question expired remembers nothing. When a key part is missing, empty, null, masked, over 1 KB, or not text or a number, or what it would keep is over 32 KB, the step remembers nothing: its entry says why, and an assistant's `execute_step` reply and `realm run advance` warn. A path that reads a step's failure message is refused, because a memory outlives the run. When the workflow loads, each `key` and `value` path is checked as an `input_map` path is: one that can never be found makes `validate`, `register` and `watch` refuse the file (running it prints a warning), one that may be absent gets a warning, and one into data the workflow declares no shape for is listed as not checked. Steps that remember one memory must use the same key names. The step's entry records what it remembered (`remembered`), with `expires_at`: when it was written plus `keep_days`. A later run reads it back with [`recall`](#what-a-step-looks-up-from-earlier-runs).
 
 A name (`as`, and each part of `key`) is letters, digits and underscores, starts with a letter, and is at most 64 characters. See [The run record](../run-record-and-export.md) for the entry's `remembered`.
 
 `get_run_state`'s step view and `realm run inspect` show what each step remembered, under which key and until when, or why it remembered nothing. `realm agent`, `realm workflow run` and `realm run respond` print a line, with the reason, when a step with `remember` succeeds or takes an answer but keeps nothing.
+
+## What a step looks up from earlier runs
+
+A step can look up what earlier runs of its workflow saved with `remember`. Realm runs the step itself: it takes no handler and no service. In this workflow, the assistant sees what a returning customer was offered before it decides:
+
+```yaml
+id: support
+name: Support
+version: 1
+
+params_schema:
+  type: object
+  required: [customer_email]
+  properties:
+    customer_email: { type: string }
+
+steps:
+  recall_offers:
+    description: Look up what this customer was offered before.
+    execution: auto
+    recall:
+      memory: offers # required
+      key: { customer_email: run.params.customer_email } # required
+      within_days: 90 # required
+      limit: 20 # optional
+      on_missing_key: fail # optional
+
+  decide:
+    description: Decide the discount.
+    execution: agent
+    depends_on: [recall_offers]
+    prompt: |
+      Decide a discount for this customer. Earlier offers, newest first:
+
+      {{ context.resources.recall_offers.items }}
+    input_schema:
+      type: object
+      required: [percent]
+      properties:
+        percent: { type: number }
+    remember:
+      as: offers
+      key: { customer_email: run.params.customer_email }
+      keep_days: 365
+```
+
+| Field                   | Type                  | Default  | What it does                                                                                                              |
+| ----------------------- | --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `recall`                | map                   | None     | What the step looks up of what earlier runs of its workflow saved.                                                        |
+| `recall.memory`         | name                  | Required | The memory's name: the saving step's `remember.as`.                                                                       |
+| `recall.key`            | map of names to paths | Required | The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it.                |
+| `recall.within_days`    | whole number          | Required | How many days to look back, from 1 to 3650.                                                                               |
+| `recall.limit`          | whole number          | `20`     | The most entries returned, from 1 to 500. 20 unless set.                                                                  |
+| `recall.on_missing_key` | `fail` or `empty`     | `fail`   | What happens when a key part is not there, null or blank. `fail`, unless set, stops the step. `empty` returns no entries. |
+
+The step's output is what later steps and prompts read:
+
+| Field           | What it holds                                                                                                                                                                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory`, `key` | What was looked up.                                                                                                                                                                                                                                       |
+| `read_at`       | When it was looked up.                                                                                                                                                                                                                                    |
+| `items`         | The entries, newest first. Each has the `run_id`, `workflow_version` and `step` that saved it, `at` (when) and its `value`; `choice`, the answer chosen, when a person was asked; and `supplied_by: agent` when the step that saved it was an agent step. |
+| `truncated`     | `true` when more entries matched than `items` holds: past `limit`, or past 32 KB. The newest entry always comes back.                                                                                                                                     |
+
+An entry saved before the window, past its keep time, or by this same run is left out. An entry whose run was deleted still comes back. When nothing matches, `items` is `[]` and the step succeeds. A key part that is masked, over 1 KB, or not text or a number always stops the step. So does a lookup that fails, or a run store that keeps no memory: neither ever gives an empty list.
+
+`supplied_by: agent` says who the writing step was, not where its words came from: a handler step that saves an AI's text is not marked. Recalled text goes into a prompt like any step's result. A memory is private to its workflow: no other workflow can look it up.
+
+`recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm runs such a step without looking anything up.
 
 ## Guards
 
@@ -212,7 +283,7 @@ A `–` is accepted. Where the loader can tell that the field will do nothing, i
 
 ## A file that uses every field
 
-This file uses the 37 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates). The file was validated, registered and run to completion.
+This file uses the 38 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates). The file was validated, registered and run to completion.
 
 ```yaml
 id: every-step-field
@@ -262,16 +333,29 @@ steps:
     abort_unless: "read_note.content != ''"
     abort_message: The note is empty.
 
+  earlier:
+    description: Look up earlier summaries of this note.
+    execution: auto
+    depends_on: [not_empty]
+    recall:
+      memory: published
+      key: { note: run.params.path }
+      within_days: 30
+
   summarise:
     description: Summarise the note in one sentence.
     execution: agent
-    depends_on: [not_empty]
+    depends_on: [not_empty, earlier]
     agent_profile: editor
     instructions: Use British spelling.
     prompt: |
       Summarise this note in one sentence:
 
       {{ context.resources.read_note.content }}
+
+      Summaries published before:
+
+      {{ context.resources.earlier.items }}
     display: 'Summary: {{ summary }}'
     tools:
       - notes:read_text_file

@@ -3904,6 +3904,7 @@ async function executeStepBody(
             const { recall } = stepDef;
             const key = recallKeyOf(options.command, recall, pendingRun);
             effectiveInput = key.parts;
+            inputTokenEstimate = Math.ceil(JSON.stringify(key.parts).length / 4);
             return {
               output: await recalledEntries(
                 options.command,
