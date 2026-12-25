@@ -423,6 +423,7 @@ Leaving a prompt with Ctrl+D or Ctrl+C keeps the run and says how to carry on:
 
 ```text
 Prompt cancelled — detached from run '00ac2e9c-6728-4fb4-8ba0-234617eff305' at step 'note' (phase: running). The run is saved.
+  First:     realm workflow register ./workflow.yaml
   Drive it:  realm agent --run-id 00ac2e9c-6728-4fb4-8ba0-234617eff305 --provider <provider> --model <model>
              If a realm workflow run or realm agent is still waiting on this run, it goes on by itself; the line above is for when none is.
   Inspect:   realm run inspect 00ac2e9c-6728-4fb4-8ba0-234617eff305
@@ -433,6 +434,7 @@ The lines after the first are the ways on that fit the run as its record stands 
 
 ```text
 Prompt cancelled — detached from run '5b0c2f4e-8d1a-4e7b-9c63-2a7f1e9d4b80' at step 'fetch' (phase: running). The run is saved.
+  First:     realm workflow register ./workflow.yaml
   Advance:   realm run advance 5b0c2f4e-8d1a-4e7b-9c63-2a7f1e9d4b80 — for what the engine owes ('fetch'), with no model
              If a realm workflow run or realm agent is still waiting on this run, it goes on by itself; the line above is for when none is.
   Inspect:   realm run inspect 5b0c2f4e-8d1a-4e7b-9c63-2a7f1e9d4b80
@@ -441,11 +443,36 @@ Prompt cancelled — detached from run '5b0c2f4e-8d1a-4e7b-9c63-2a7f1e9d4b80' at
 
 With more than one step owed, the `Advance:` line says where that call stops, as the preview of `realm run advance` does: `— for what the engine owes ('approve', 'fetch'), with no model; it runs them until a step opens a question, fails or ends the run`. A question that can be answered gets `Respond:`, the answer command with the choices as a placeholder to replace, `realm run respond <id> --gate <gate-id> --choice <one of: ship, hold>` (bash and sh refuse to run it as printed), or with the choice itself when the question has only one. Added after version 0.46.0, whose `Respond` line gave the choices as `ship|hold`, which a shell runs as a pipe: pasted, it records the first choice.
 
-`realm run advance` reads the workflow from the registry, as `realm agent` does: register a workflow file never registered first.
+`realm run advance` reads the workflow from the registry, as `realm agent` does: register a workflow file never registered first. So do `realm run respond` and `realm run drain`. When the workflow is not registered, a `First:` line before the first command that needs it gives that command, with the path you gave `realm workflow run`: `  First:     realm workflow register ./workflow.yaml` (added after version 0.50.0). `reclaim` and `inspect` work without it.
 
 When neither holds: a run that cannot go on from here (an `auto` step whose input its schema refuses, left at its prompt, for one) gets the lines `realm run respond` prints for such a run, each step that cannot run and then the way out (for that step, `'<step>' cannot run (input_schema): <why>.`, then — for a step that builds no input from an `input_map` — `'<step>' takes its input from an operator, checked against its input_schema; no realm command supplies it.` (added after version 0.47.0), and `Run <id> stays open (phase 'running'): for '<step>', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run advance <id> — or end it: realm run abandon <id>`; for a step that builds its input with an `input_map`, `for '<step>', correct its input_map or its input_schema and register the workflow again`), then `Inspect`; a step in flight in another program gets the `Go on:` line shown above and `Inspect`; and a run with nothing ready gets `Inspect` and `Discard` alone, as when the command stalls with nothing ready (`Workflow stalled — detached from run …`; a first step whose `when` is never true, for one). When the engine owes work this command does not run — a guard, for one: the command runs only the steps it prompts — it is not stalled: it says `The engine owes '<step>', which this command does not run.`, and the map starts `Engine work owed — detached from run …` and gives the `Advance:` line (added after version 0.46.0). A run that has ended gets `Inspect`, after a `Resume:` line, `realm run resume <id> --from <step>` (`--from <one of: …>` for several), when a step failed that `realm run resume` takes. Before them, an `Ended:` line says how the run ended, as the last line does below, when nothing the command printed has said it (added after version 0.50.0). Added after version 0.46.0, whose map printed `Drive it` whenever no question was open and the run had not ended, and `Inspect` alone for a run that had ended.
 
 Ctrl+C typed at a prompt is a key the prompt reads, so it leaves the prompt as above, with exit code 1. A signal sent to the command, SIGINT (`kill -INT <pid>`) or SIGTERM, is not read by the prompt: the command ends at once and prints nothing, none of the lines above. The run is kept; the `Run ID:` line the command printed when it started names it. A shell shows 128 plus the signal's number as the command's exit code (130 for SIGINT).
+
+Ctrl+C or Ctrl+D while no question is open (a step or a cleanup step is running, or the command is waiting for another program's step) stops the command at once, prints what is left as the run's record holds it then, and sends the stop signal to what the running step started, as Ctrl+C in a terminal does. After Ctrl+C the command ends by SIGINT, which a shell shows as 130; after Ctrl+D its exit code is 1. A second press while the lines are being made ends it at once, without them. Text you type while no question is open is thrown away, as before, and Ctrl+D does nothing while such text is on the line. Added after version 0.50.0, whose command did nothing at the first press.
+
+When the stop cuts a cleanup step, the lines name it, and the cleanup steps that had not started. `realm run drain` finishes them, after the time the line gives when a step was running: until then that step is held.
+
+```text
+Stopped — detached from run '629a3f0e-1b7c-4d52-9f55-0c6a8e2d4b11' (phase: completed). The run is saved.
+  Cleanup not finished: 'tidy' was running and may have done part of its work. Not started: 'notify'.
+  First:     realm workflow register ./workflow.yaml
+  Clean up:  after 2026-12-24T22:58:36Z: realm run drain 629a3f0e-1b7c-4d52-9f55-0c6a8e2d4b11 --force
+  Inspect:   realm run inspect 629a3f0e-1b7c-4d52-9f55-0c6a8e2d4b11
+```
+
+When it cuts an ordinary step this command was running, the step stays marked as running until you free it:
+
+```text
+Stopped — detached from run 'dc62b7a4-90de-4a11-8c3f-5e2d7b9a1f04' at step 'work' (phase: running). The run is saved.
+  Cut off:   'work' was running and may have done part of its work. Realm keeps it marked as running until you free it.
+  First:     realm workflow register ./workflow.yaml
+  Free it:   realm run reclaim dc62b7a4-90de-4a11-8c3f-5e2d7b9a1f04 --step work --claimed-at 2026-12-24T22:58:06.114Z --force
+  Then:      realm run advance dc62b7a4-90de-4a11-8c3f-5e2d7b9a1f04
+  Inspect:   realm run inspect dc62b7a4-90de-4a11-8c3f-5e2d7b9a1f04
+```
+
+Otherwise the lines are those for leaving a prompt, above, with `Stopped` in place of `Prompt cancelled`: a step another program is running is never said to be cut, and gets the `Go on:` line.
 
 To drive the run with `realm agent`, fill in `<provider>` and `<model>` with the provider and model you want: a run started by `realm workflow run` has not been driven by a model. The `Drive it` line also repeats the `--extensions-module`, `--project` and `--mint-writer-nonce` you gave `realm workflow run` (none in this example), as you typed them: run it from the folder you started that command in. If the workflow file was never registered, register it first (`realm workflow register <file>`). Until then the command stops with `Error: Workflow '<id>' is not registered in this workflow store, and the store does not know the file it came from, so no path to it is recorded. …`, and after it the same command drives the run. Version 0.45.0 prints the `Drive it` line without `--provider <provider> --model <model>` and without those flags.
 
@@ -461,7 +488,7 @@ The last line is `Run complete. Phase: <phase>`. When an engine failure ended th
 
 [Install Realm and run a workflow](../../start/install-and-first-run.md) shows a whole session.
 
-**Exit code:** 0 if the run completed; 1 if it ended in any other way, if nothing else could run, if it stopped waiting for a step another program holds, if you left a prompt with Ctrl+C or Ctrl+D, or if there was no terminal. A signal sent to the command gives 128 plus the signal's number, as above.
+**Exit code:** 0 if the run completed; 1 if it ended in any other way, if nothing else could run, if it stopped waiting for a step another program holds, if you left a prompt with Ctrl+C or Ctrl+D, or if there was no terminal. A signal sent to the command gives 128 plus the signal's number, as above. Ctrl+C while no question is open gives 130 too, and Ctrl+D then gives 1.
 
 When its output goes to a file or a pipe, `realm workflow run` runs its work in a second process and keeps the first to mask what reaches the file or pipe, as `realm agent` does; `kill` on the first process stops both. Its prompts still reach your terminal when your error output is one; with both outputs in a file you type without seeing the prompt, as before. Ctrl-Z at a prompt and `fg` work as on a terminal.
 

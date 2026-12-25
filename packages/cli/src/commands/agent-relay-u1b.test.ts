@@ -856,7 +856,8 @@ describe('U1b — exits, signals and the drain', () => {
       code: ran.code,
       signal: ran.signal,
       workerGone: !alive(worker),
-      lastWords: ran.stderr.endsWith('last words, no newline'),
+      // The part line arrives whole, and the lines for the step the stop cut follow it.
+      lastWords: ran.stderr.includes('last words, no newline\nStopped — detached from run '),
     }).toEqual({ code: null, signal: 'SIGTERM', workerGone: true, lastWords: true });
   }, 60_000);
 

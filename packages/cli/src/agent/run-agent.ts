@@ -111,6 +111,8 @@ import { isToolCapable } from './providers/llm-provider.js';
 import type { McpClient, ToolDefinition, ToolExecutor } from './mcp/mcp-extensions.js';
 import { McpClient as McpClientImpl } from './mcp/mcp-client.js';
 import { scheduleGateExpiryTimer } from './gate/gate-expiry-timer.js';
+import { cutLines, registerFirstLine } from '../lib/stop-lines.js';
+import { anotherListens } from '../lib/stop-fallback.js';
 import {
   cannotRunClause,
   cannotRunEntries,
@@ -335,7 +337,12 @@ export interface AgentDeps {
    * run ended (its own answer's ending, a late answer's, its own timer's), so the drive's `Ended:`
    * line does not say it again.
    */
-  gateHandler?: (runId: string, gate: PendingGate) => Promise<boolean | void>;
+  gateHandler?: (
+    runId: string,
+    gate: PendingGate,
+    // Wraps each engine call the handler makes, so a stop knows one is in flight.
+    engineCall?: <T>(call: () => Promise<T>) => Promise<T>,
+  ) => Promise<boolean | void>;
   /**
    * Factory for creating an McpClient instance. Injected by tests for mock isolation.
    * Defaults to constructing a real McpClient when absent.
@@ -461,6 +468,8 @@ export function answerRecordedByCall(
 }
 
 export interface AgentRunOptions {
+  /** The workflow path as `--workflow` gave it, for the stop lines' `First:`. */
+  sourcePath?: string;
   /** Path to workflow.yaml file. Required when definition is not provided. */
   workflowPath?: string;
   /** Inline workflow definition — bypasses loadWorkflowFromFile when provided. */
@@ -1024,6 +1033,10 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
   let endSave: () => void = () => {};
   /** Correction 1: how long a signal waits for that save, inside the relay's 10 s SIGKILL. */
   const SAVE_WAIT_MS = 5_000;
+  /** Engine calls of this drive in flight that can run an ordinary step or a cleanup. */
+  let calls = 0;
+  /** The step the last of them said it started (`onStep`), for the stop lines. */
+  let ownStep: string | undefined;
   /** CW-5b's line (i), per step, until this drive's claim of that step answers. */
   const pendingTakeBack = new Map<string, ReturnType<typeof describeClaimHolder>>();
   /** A claim refused on the record's version: a second refusal there stops the drive (C85's bound). */
@@ -1049,12 +1062,39 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
       },
     };
   };
+  /**
+   * The signal handler is on while the drive holds a step or has an engine call in flight, and, once
+   * a signal stopped it, to the end. With neither, a signal ends the program as before.
+   */
+  let listening = false;
+  const listen = (): void => {
+    const wanted = held !== undefined || calls > 0 || stopCause !== undefined;
+    if (wanted === listening) return;
+    listening = wanted;
+    for (const signal of SIGNALS) {
+      if (wanted) process.on(signal, onSignal);
+      else process.removeListener(signal, onSignal);
+    }
+  };
+  /** An engine call of this drive; after a stop, the drive goes no further than the call. */
+  const engineCall = async <T>(call: () => Promise<T>): Promise<T> => {
+    calls += 1;
+    listen();
+    try {
+      return await call();
+    } finally {
+      calls -= 1;
+      if (calls === 0) ownStep = undefined;
+      if (stopCause !== undefined) await halt();
+      listen();
+    }
+  };
   /** Closes the hold, with the newest record (its file is kept while that record names it). */
   const closeHold = (record: RunRecord | undefined): void => {
     const h = held;
     if (h === undefined) return;
     held = undefined;
-    for (const signal of SIGNALS) process.removeListener(signal, onSignal);
+    listen();
     h.hold.close(record);
   };
   /**
@@ -1126,10 +1166,42 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
     // Reached only if the signal did not end this process.
     setTimeout(() => exitProcess(128 + (osConstants.signals[signal] ?? 0)), 1000);
   };
+  /** Resolves once the record no longer names the held claim: the step's save is in it. */
+  const saveRecorded = async (stopped: () => boolean): Promise<void> => {
+    for (;;) {
+      const h = held;
+      if (h !== undefined) {
+        const read = await deps.store.get(runId).catch(() => undefined);
+        if (read !== undefined && !namesHeldLease(read.record, h)) return;
+      }
+      if (stopped() || h === undefined) return new Promise<void>(() => undefined);
+      await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    }
+  };
+  /** The cleanup or ordinary step of this drive that the stop cuts, said as `realm workflow run` says it. */
+  const sayCut = async (step: string | undefined): Promise<void> => {
+    try {
+      const read = await deps.store.get(runId);
+      const first =
+        options.sourcePath !== undefined
+          ? await registerFirstLine(deps.workflowStore, definition.id, options.sourcePath)
+          : undefined;
+      const lines = cutLines(
+        read.record,
+        read.at,
+        { inCall: true, channel: 'agent', step },
+        { workflow: definition, first, endingSaid },
+      );
+      // On a new line: a terminal's echo of the key, or a handler's part line, is before the cursor.
+      if (lines !== undefined) console.error(`\n${lines}`);
+    } catch {
+      // The record cannot be read: nothing is said of what was cut.
+    }
+  };
   /**
-   * SIGINT, SIGTERM, SIGHUP while the drive holds a step: give the claim back by the record (after the
-   * held step's own save in flight, at most SAVE_WAIT_MS), then die by the same signal, so a shell
-   * sees it. A second signal of the same kind ends the drive at once, with no give-back: the claim
+   * SIGINT, SIGTERM, SIGHUP while the drive holds a step or runs an engine call: give a held claim
+   * back by the record (after the held step's own save in flight, at most SAVE_WAIT_MS), say what was
+   * cut, then die by the same signal, so a shell sees it. A second signal of the same kind ends the drive at once, with no give-back: the claim
    * then keeps a lease no program holds, which the next drive takes back once.
    */
   function onSignal(signal: NodeJS.Signals): void {
@@ -1137,17 +1209,28 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
       if (signal === stopCause) raiseAgain(signal);
       return;
     }
+    // With no step held, a project module that listens for the signal decides what it does, as
+    // before: the drive cuts nothing.
+    if (held === undefined && anotherListens(signal, onSignal)) return;
     stopCause = signal;
+    const inCall = calls > 0;
+    const step = ownStep;
     void (async () => {
       const inFlight = saving;
       if (inFlight !== undefined) {
         let bound: NodeJS.Timeout | undefined;
+        let over = false;
         await Promise.race([
           inFlight,
+          saveRecorded(() => over),
           new Promise<void>((resolve) => (bound = setTimeout(resolve, SAVE_WAIT_MS))),
         ]);
+        over = true;
         clearTimeout(bound);
       }
+      // Before the give-back: a program the step started got the signal too, and its end can be
+      // recorded at any moment from here.
+      if (inCall) await sayCut(step);
       // `releaseDriveClaim` reads the run: a step its save settled gives nothing back, and no line.
       await giveBack();
       raiseAgain(signal);
@@ -1358,7 +1441,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
           if (view.cut !== undefined) console.log(`   ${cutWayLine(runId, writerCtx())}\n`);
 
           if (deps.gateHandler !== undefined) {
-            if ((await deps.gateHandler(runId, gate)) === true) endingSaid = true;
+            if ((await deps.gateHandler(runId, gate, engineCall)) === true) endingSaid = true;
           } else {
             // Terminal fallback: print each choice as a command and poll. #729 PR-0 (Part C): the
             // answer commands are the CLI renderer's, from the gate's `respond` way.
@@ -1378,6 +1461,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
               onEndingSaid: () => {
                 endingSaid = true;
               },
+              onFiring: (fired) => void engineCall(() => fired),
             });
             try {
               await pollUntilGateResolved(
@@ -1389,6 +1473,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
             } finally {
               // #828 unit 3c: the cleanup its expiry started is waited for before the next read.
               await clearExpiryTimer();
+              if (stopCause !== undefined) await halt();
             }
           }
 
@@ -1404,62 +1489,66 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
         // line is printed when the next step starts, or after the call returns `ok` — the same line
         // the agent path prints for a step it completes (`realm agent`'s documented screen).
         let startedNotDone: string | undefined;
-        const advanced = await advanceRun(deps.store, definition, {
-          runId,
-          caller: 'agent',
-          // #729 PR-4 (01): a question this call opens is minted with the writer's private set.
-          ...((set) => (set !== undefined ? { disclosure: set } : {}))(writerSetFor('private')),
-          // decision C159: the line that says this call carried out an expired question, first.
-          onExpiry: (line) => console.log(`⚠ ${line}`),
-          registry: deps.registry,
-          ...(deps.traceBufferStore !== undefined
-            ? { traceBufferStore: deps.traceBufferStore }
-            : {}),
-          ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
-          onStep: (step) => {
-            // #729 PR-3 correction 6 (C6-2): the phase is realm's word, printed through the span.
-            if (startedNotDone !== undefined)
-              console.log(`  ✓ → ${writerCtx().word('running', RUN_PHASE_WORDS)}`);
-            startedNotDone = step;
-            console.log(`→ [auto] ${step}`);
-            // issue #401: a throw from here on mints with this engine step's name, and its
-            // elapsed time is measured from this step's start.
-            currentStepName = step;
-            attemptStartedAt = performance.now();
-            engineStep = step;
-          },
-          // D6.1: another process took an engine step — the same past-tense line as for an agent
-          // step; `advanceRun` re-reads and continues.
-          // #729 CW-1b part 2: the re-read snapshot core passes, its lease fact read for the claim.
-          onTaken: (step, record, snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT) => {
-            startedNotDone = undefined;
-            console.log(
-              takenLine(
-                step,
-                describeClaimHolder(
-                  record.claims?.[step],
-                  keepsClaims,
-                  leaseFactOf(snapshot, record.claims?.[step]),
+        const advanced = await engineCall(() =>
+          advanceRun(deps.store, definition, {
+            runId,
+            caller: 'agent',
+            // #729 PR-4 (01): a question this call opens is minted with the writer's private set.
+            ...((set) => (set !== undefined ? { disclosure: set } : {}))(writerSetFor('private')),
+            // decision C159: the line that says this call carried out an expired question, first.
+            onExpiry: (line) => console.log(`⚠ ${line}`),
+            registry: deps.registry,
+            ...(deps.traceBufferStore !== undefined
+              ? { traceBufferStore: deps.traceBufferStore }
+              : {}),
+            ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
+            onStep: (step) => {
+              // #729 PR-3 correction 6 (C6-2): the phase is realm's word, printed through the span.
+              if (startedNotDone !== undefined)
+                console.log(`  ✓ → ${writerCtx().word('running', RUN_PHASE_WORDS)}`);
+              startedNotDone = step;
+              ownStep = step;
+              console.log(`→ [auto] ${step}`);
+              // issue #401: a throw from here on mints with this engine step's name, and its
+              // elapsed time is measured from this step's start.
+              currentStepName = step;
+              attemptStartedAt = performance.now();
+              engineStep = step;
+            },
+            // D6.1: another process took an engine step — the same past-tense line as for an agent
+            // step; `advanceRun` re-reads and continues.
+            // #729 CW-1b part 2: the re-read snapshot core passes, its lease fact read for the claim.
+            onTaken: (step, record, snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT) => {
+              startedNotDone = undefined;
+              ownStep = undefined;
+              console.log(
+                takenLine(
+                  step,
+                  describeClaimHolder(
+                    record.claims?.[step],
+                    keepsClaims,
+                    leaseFactOf(snapshot, record.claims?.[step]),
+                  ),
+                  writerCtx(),
                 ),
-                writerCtx(),
-              ),
-            );
-          },
-          // F7: an engine step this call ran whose outcome another program's act kept from being
-          // recorded — the race is core's to name, and its loop goes on; the line is the one
-          // `realm run advance` prints, never `✓` and never `✗ … failed`.
-          onNotRecorded: (
-            step,
-            kind,
-            record,
-            snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT,
-          ) => {
-            startedNotDone = undefined;
-            console.log(
-              outcomeNotRecordedLine(kind, record, step, keepsClaims, writerCtx(), snapshot),
-            );
-          },
-        });
+              );
+            },
+            // F7: an engine step this call ran whose outcome another program's act kept from being
+            // recorded — the race is core's to name, and its loop goes on; the line is the one
+            // `realm run advance` prints, never `✓` and never `✗ … failed`.
+            onNotRecorded: (
+              step,
+              kind,
+              record,
+              snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT,
+            ) => {
+              startedNotDone = undefined;
+              console.log(
+                outcomeNotRecordedLine(kind, record, step, keepsClaims, writerCtx(), snapshot),
+              );
+            },
+          }),
+        );
         // #625 A1b-2: the ⚠ line of an expiry this call carried out said the run ended when that
         // expiry's write ended it — an `on_expiry: abort`, or a default whose guard then ended the
         // run (its sentence is on that line). The call then ran no step after it.
@@ -1580,22 +1669,25 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
               if (!preClaim) console.log(`→ [auto] ${first}`);
               currentStepName = first;
               attemptStartedAt = performance.now();
-              exitReply = await executeEngineStep(deps.store, definition, {
-                runId,
-                step: first,
-                // #729 PR-4 (01): a question this call opens is minted with the writer's private set.
-                ...((set) => (set !== undefined ? { disclosure: set } : {}))(
-                  writerSetFor('private'),
-                ),
-                // decision C151: an expiry this call carries out names `realm agent`.
-                caller: 'agent',
-                run: currentRun,
-                registry: deps.registry,
-                ...(deps.traceBufferStore !== undefined
-                  ? { traceBufferStore: deps.traceBufferStore }
-                  : {}),
-                ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
-              });
+              ownStep = first;
+              exitReply = await engineCall(() =>
+                executeEngineStep(deps.store, definition, {
+                  runId,
+                  step: first,
+                  // #729 PR-4 (01): a question this call opens is minted with the writer's private set.
+                  ...((set) => (set !== undefined ? { disclosure: set } : {}))(
+                    writerSetFor('private'),
+                  ),
+                  // decision C151: an expiry this call carries out names `realm agent`.
+                  caller: 'agent',
+                  run: currentRun,
+                  registry: deps.registry,
+                  ...(deps.traceBufferStore !== undefined
+                    ? { traceBufferStore: deps.traceBufferStore }
+                    : {}),
+                  ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
+                }),
+              );
             }
             // F7: the reply read by core's classifier against the record as it is now — a race
             // (another program took the step, ran it, ended the run, or opened a question, in the
@@ -1955,7 +2047,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
             pendingTakeBack.delete(stepName);
           if (claim.kind === 'claimed') {
             held = { step: stepName, hold: claim.hold, cause: 'error' };
-            for (const signal of SIGNALS) process.on(signal, onSignal);
+            listen();
             if (pending !== undefined) console.log(takenBackLine(stepName, pending, writerCtx()));
           } else if (claim.kind === 'held_by') {
             // CW-5b's watch, as for a step in flight elsewhere (the loop's top finds it held).
@@ -2786,109 +2878,113 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
           // the chain's first callback (the step's save is done before the chain runs anything after
           // it), at the call's return, or from the outer `finally` when the call throws.
           saving = new Promise<void>((resolve) => (endSave = resolve));
-          result = await executeChain(deps.store, definition, {
-            runId,
-            command: stepName,
-            // #729 CW-5a: saved under the claim this drive holds.
-            ...(held !== undefined && held.step === stepName
-              ? { heldClaim: { hold: held.hold } }
-              : {}),
-            // #625 A1a: the steps the chain runs after this one, printed as the advanceRun path
-            // prints them. `currentStepName` and `attemptStartedAt` stay this step's: chokepoint 3
-            // attaches this step's billed calls by them.
-            onStep: (step) => {
-              endSave();
-              if (chainStartedNotDone !== undefined)
-                console.log(`  ✓ → ${writerCtx().word('running', RUN_PHASE_WORDS)}`);
-              chainStartedNotDone = step;
-              console.log(`→ [auto] ${step}`);
-            },
-            onTaken: (step, record, snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT) => {
-              endSave();
-              chainStartedNotDone = undefined;
-              console.log(
-                takenLine(
-                  step,
-                  describeClaimHolder(
-                    record.claims?.[step],
-                    keepsClaims,
-                    leaseFactOf(snapshot, record.claims?.[step]),
+          result = await engineCall(() =>
+            executeChain(deps.store, definition, {
+              runId,
+              command: stepName,
+              // #729 CW-5a: saved under the claim this drive holds.
+              ...(held !== undefined && held.step === stepName
+                ? { heldClaim: { hold: held.hold } }
+                : {}),
+              // #625 A1a: the steps the chain runs after this one, printed as the advanceRun path
+              // prints them. `currentStepName` and `attemptStartedAt` stay this step's: chokepoint 3
+              // attaches this step's billed calls by them.
+              onStep: (step) => {
+                endSave();
+                if (chainStartedNotDone !== undefined)
+                  console.log(`  ✓ → ${writerCtx().word('running', RUN_PHASE_WORDS)}`);
+                chainStartedNotDone = step;
+                ownStep = step;
+                console.log(`→ [auto] ${step}`);
+              },
+              onTaken: (step, record, snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT) => {
+                endSave();
+                chainStartedNotDone = undefined;
+                ownStep = undefined;
+                console.log(
+                  takenLine(
+                    step,
+                    describeClaimHolder(
+                      record.claims?.[step],
+                      keepsClaims,
+                      leaseFactOf(snapshot, record.claims?.[step]),
+                    ),
+                    writerCtx(),
                   ),
-                  writerCtx(),
-                ),
-              );
-            },
-            onNotRecorded: (
-              step,
-              kind,
-              record,
-              snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT,
-            ) => {
-              endSave();
-              chainStartedNotDone = undefined;
-              console.log(
-                outcomeNotRecordedLine(kind, record, step, keepsClaims, writerCtx(), snapshot),
-              );
-            },
-            // #729 PR-4 (01): a question this call opens is minted with the writer's private set.
-            ...((set) => (set !== undefined ? { disclosure: set } : {}))(writerSetFor('private')),
-            // decision C151: an expiry this call carries out names `realm agent`.
-            caller: 'agent',
-            input: stepInput,
-            // Gap 2, unit (ii-b2): the step fails through its model request's failure.
-            ...(member !== undefined ? { modelFailure: member.modelFailure } : {}),
-            // #729 PR-3 (RECORD 01 #15): the input the ENGINE passes — `_debug` stripped (recorded
-            // apart as `debug_output`) — never the closed-over one (same key = same caller).
-            dispatcher: async (_command, input) => input,
-            registry: deps.registry,
-            ...(deps.traceBufferStore !== undefined
-              ? { traceBufferStore: deps.traceBufferStore }
-              : {}),
-            // issue #625 (holder slice): the program this driver runs in — the claim's `holder`,
-            // the evidence's `driven_by`. After `traceBufferStore`, as at every host call site.
-            ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
-            // issue #236: stepMeta now ALSO passes when structuredOutput exists (previously only
-            // passed when toolCalls existed) — the two are independent, either alone must thread.
-            // issue #600 PR 1a: `usage` is the THIRD independent member. A cs1-shaped step (no
-            // tools, no structured output) passed NO stepMeta at all before this, so its usage was
-            // computed and dropped right here at the boundary.
-            // Gap 2, unit (ii-b2): texts alone too (an unbilled failure under `modelFailure` keeps
-            // its unanswered request); a successful call's texts come with its usage.
-            ...(toolCallsForMeta !== undefined ||
-            structuredOutputMetaForStep !== undefined ||
-            usageForStep !== undefined ||
-            textsForStep !== undefined ||
-            triesOf(retryForStep) !== undefined
-              ? {
-                  stepMeta: {
-                    // Gap 2, unit (i-b): the step's failed model tries, when a try failed.
-                    ...((modelAttempts) => (modelAttempts !== undefined ? { modelAttempts } : {}))(
-                      triesOf(retryForStep),
-                    ),
-                    // Gap 1, unit A1: the texts of the calls whose usage is below, or the marker.
-                    ...((modelText) => (modelText !== undefined ? { modelText } : {}))(
-                      modelTextOf(textsForStep, deps.recordModelText !== false),
-                    ),
-                    ...(toolCallsForMeta !== undefined ? { toolCalls: toolCallsForMeta } : {}),
-                    ...(structuredOutputMetaForStep !== undefined
-                      ? { structuredOutput: structuredOutputMetaForStep }
-                      : {}),
-                    // issue #600 PR 2 (C4): each request carries the provider that served it,
-                    // stamped here from the drive's one provenance source, over anything an
-                    // adapter or a provider module wrote.
-                    ...(usageForStep !== undefined
-                      ? { usage: stampRequestProvider(usageForStep, providerForEvidence) }
-                      : {}),
-                  },
-                }
-              : {}),
-            // issue #197 PR-2: a FRESH nonce per step-attempt — resolved per call, never cached, so
-            // the strict-flip (checked inside shouldMintWriterNonce) is honored even if the env var
-            // changes mid-process (tests flip it). Also fresh per issue #217 repair attempt, since
-            // this call sits inside the repair loop.
-            ...(shouldMintWriterNonce(deps) ? { writerNonce: crypto.randomUUID() } : {}),
-          });
-          endSave();
+                );
+              },
+              onNotRecorded: (
+                step,
+                kind,
+                record,
+                snapshot: Pick<Snapshot, 'lease_facts'> = NO_SNAPSHOT,
+              ) => {
+                endSave();
+                chainStartedNotDone = undefined;
+                console.log(
+                  outcomeNotRecordedLine(kind, record, step, keepsClaims, writerCtx(), snapshot),
+                );
+              },
+              // #729 PR-4 (01): a question this call opens is minted with the writer's private set.
+              ...((set) => (set !== undefined ? { disclosure: set } : {}))(writerSetFor('private')),
+              // decision C151: an expiry this call carries out names `realm agent`.
+              caller: 'agent',
+              input: stepInput,
+              // Gap 2, unit (ii-b2): the step fails through its model request's failure.
+              ...(member !== undefined ? { modelFailure: member.modelFailure } : {}),
+              // #729 PR-3 (RECORD 01 #15): the input the ENGINE passes — `_debug` stripped (recorded
+              // apart as `debug_output`) — never the closed-over one (same key = same caller).
+              dispatcher: async (_command, input) => input,
+              registry: deps.registry,
+              ...(deps.traceBufferStore !== undefined
+                ? { traceBufferStore: deps.traceBufferStore }
+                : {}),
+              // issue #625 (holder slice): the program this driver runs in — the claim's `holder`,
+              // the evidence's `driven_by`. After `traceBufferStore`, as at every host call site.
+              ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
+              // issue #236: stepMeta now ALSO passes when structuredOutput exists (previously only
+              // passed when toolCalls existed) — the two are independent, either alone must thread.
+              // issue #600 PR 1a: `usage` is the THIRD independent member. A cs1-shaped step (no
+              // tools, no structured output) passed NO stepMeta at all before this, so its usage was
+              // computed and dropped right here at the boundary.
+              // Gap 2, unit (ii-b2): texts alone too (an unbilled failure under `modelFailure` keeps
+              // its unanswered request); a successful call's texts come with its usage.
+              ...(toolCallsForMeta !== undefined ||
+              structuredOutputMetaForStep !== undefined ||
+              usageForStep !== undefined ||
+              textsForStep !== undefined ||
+              triesOf(retryForStep) !== undefined
+                ? {
+                    stepMeta: {
+                      // Gap 2, unit (i-b): the step's failed model tries, when a try failed.
+                      ...((modelAttempts) =>
+                        modelAttempts !== undefined ? { modelAttempts } : {})(
+                        triesOf(retryForStep),
+                      ),
+                      // Gap 1, unit A1: the texts of the calls whose usage is below, or the marker.
+                      ...((modelText) => (modelText !== undefined ? { modelText } : {}))(
+                        modelTextOf(textsForStep, deps.recordModelText !== false),
+                      ),
+                      ...(toolCallsForMeta !== undefined ? { toolCalls: toolCallsForMeta } : {}),
+                      ...(structuredOutputMetaForStep !== undefined
+                        ? { structuredOutput: structuredOutputMetaForStep }
+                        : {}),
+                      // issue #600 PR 2 (C4): each request carries the provider that served it,
+                      // stamped here from the drive's one provenance source, over anything an
+                      // adapter or a provider module wrote.
+                      ...(usageForStep !== undefined
+                        ? { usage: stampRequestProvider(usageForStep, providerForEvidence) }
+                        : {}),
+                    },
+                  }
+                : {}),
+              // issue #197 PR-2: a FRESH nonce per step-attempt — resolved per call, never cached, so
+              // the strict-flip (checked inside shouldMintWriterNonce) is honored even if the env var
+              // changes mid-process (tests flip it). Also fresh per issue #217 repair attempt, since
+              // this call sits inside the repair loop.
+              ...(shouldMintWriterNonce(deps) ? { writerNonce: crypto.randomUUID() } : {}),
+            }).finally(() => endSave()),
+          );
           saving = undefined;
 
           // The follow-up to #625 PR-2a round 20's finding 3: `executeChain` answers a run it cannot read
