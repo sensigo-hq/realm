@@ -184,8 +184,9 @@ export const RUN_STATE_ADDED_AFTER: Record<
       ),
     },
     words: {
-      // #625 named keys unit 2: the code of a call outside the caller's limits.
-      'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      // #625 named keys unit 2: the code of a call outside the caller's limits; and a workflow id a
+      // named project holds.
+      'basis.enactor.error_code': { CALL_OUTSIDE_LIMITS: '0.50.0', STATE_WORKFLOW_HELD: '0.50.0' },
       // Watcher W2: why values were withheld.
       'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
       'steps.*.attempts[].started_at_absent': {
@@ -223,7 +224,7 @@ export const RUN_STATE_ADDED_AFTER: Record<
     // Watcher W2: why values were withheld, as on the ok arm.
     fields: { 'disclosure.values_cause': '0.50.0' },
     words: {
-      error_code: { CALL_OUTSIDE_LIMITS: '0.50.0' },
+      error_code: { CALL_OUTSIDE_LIMITS: '0.50.0', STATE_WORKFLOW_HELD: '0.50.0' },
       'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
     },
   },

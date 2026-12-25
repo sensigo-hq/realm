@@ -255,6 +255,14 @@ When the copy it replaces came from another folder that still exists, `register`
 
 The sentence about memory is printed when a step of either copy has [`remember`](../workflow/step-fields.md#what-a-step-remembers-for-later-runs). A second copy of one project gets the warning too: another clone, or a new folder for each release while the old ones stay. A new version registered from the same folder gets none, and neither does a project whose old folder is gone. The warning does not count for `--strict`. Added after version 0.50.0.
 
+A later version of Realm will let a project have a name, and its workflows then belong to it. `register` refuses such a workflow's `id` to any other folder, with the error [`STATE_WORKFLOW_HELD`](../error-codes.md#state), and stores nothing:
+
+```text
+Error: 'support' belongs to project shop-a (/home/me/shop-a), which needs a newer Realm. Update Realm in this project, then give it a name in realm.yaml. If this is an older release of shop-a, put its files in /home/me/shop-a.
+```
+
+`realm workflow watch`, `realm listen`, `realm agent --workflow`, `realm workflow run` and `realm callback key` refuse it with the same words. From the folder the registered copy came from, they go on as before. Added after version 0.50.0.
+
 The stored copy also holds the text of every agent profile the workflow names, and the folder of the workflow's project. See [Deploy a project](../../guides/deploy.md).
 
 **Exit code:** 0 if the workflow was stored, otherwise 1.

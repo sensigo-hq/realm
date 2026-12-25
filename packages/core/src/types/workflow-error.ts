@@ -104,6 +104,9 @@ export type ErrorCode =
   // what this version reads) — refused at read, since this version would ignore requirements it
   // cannot read. Its facts are typed (`NewerDefinitionFacts`); `details` is empty.
   | 'STATE_NEWER_FORMAT'
+  // the workflow's id is held by a project that a later Realm lets have a name (`project` on the
+  // registered copy), and the definition at hand comes from another folder. Nothing is registered.
+  | 'STATE_WORKFLOW_HELD'
   | 'STATE_STEP_ALREADY_CLAIMED'
   | 'STATE_STEP_NOT_ELIGIBLE'
   // issue #279 (increment 1, PR-B): a settle_step delta refused because the step's settled entry
@@ -338,6 +341,7 @@ export const ERROR_CODES = [
   'STATE_TRANSITION_DENIED',
   'STATE_LEGACY_FORMAT',
   'STATE_NEWER_FORMAT',
+  'STATE_WORKFLOW_HELD',
   'STATE_STEP_ALREADY_CLAIMED',
   'STATE_STEP_NOT_ELIGIBLE',
   'STATE_STEP_ALREADY_SETTLED',

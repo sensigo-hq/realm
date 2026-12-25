@@ -32,7 +32,7 @@ export interface MemoryRow {
   readonly run_id: string;
   /** The entry's place in the run's evidence, from 0; with `run_id`, the row's identity. */
   readonly seq: number;
-  /** The run's workflow. */
+  /** The workflow whose memory it is: the run's. */
   readonly workflow_id: string;
   /** The run's workflow version. */
   readonly workflow_version: number;
@@ -55,6 +55,8 @@ export interface MemoryRow {
    * the entry its question opened on. A later Realm may write another word.
    */
   readonly supplied_by?: string;
+  /** The workflow whose run saved it. Today it is always `workflow_id`. */
+  readonly saved_by: string;
   /** What is remembered: the stamp's `value`, or the entry's own output when the stamp has none. */
   readonly value: Readonly<Record<string, unknown>>;
 }
@@ -255,6 +257,7 @@ function readableRow(
     expires_at: expiresAt,
     ...(choice !== undefined ? { choice } : {}),
     ...(supplier !== undefined ? { supplied_by: supplier } : {}),
+    saved_by: input.workflowId,
     value,
   };
 }

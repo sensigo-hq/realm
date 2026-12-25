@@ -1150,6 +1150,7 @@ interface MemoryRow {
     readonly expires_at: string;
     readonly choice?: string;
     readonly supplied_by?: string;
+    readonly saved_by: string;
     readonly value: Readonly<Record<string, unknown>>;
 }
 ```
@@ -1896,6 +1897,7 @@ interface WorkflowRegistrar {
     list(): Promise<WorkflowDefinition[]>;
     listWithDiagnostics?(): Promise<RegistryListing>;
     getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
+    checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
 }
 ```
 
