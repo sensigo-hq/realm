@@ -3047,6 +3047,7 @@ REDACTED_EMAIL_MARKER · value · internal
 REDACTED_MARKER · value · internal
 RELEASE_LINE_KEY · value · internal
 REMEMBERED_ABSENT_CAUSES · value · internal
+REMEMBER_VALUE_MAX_BYTES · value · internal
 REMINDER_BASIS_CLAUSE · value · internal
 REPLY_KINDS · value · public
   const REPLY_KINDS: readonly [
@@ -4926,6 +4927,7 @@ clockErrorSink · value · public
   function clockErrorSink(): ((err: unknown) => void) | undefined;
 
 closeModelAttempts · value · internal
+closestKey · value · internal
 codeDefinitionFor · value · internal
 codeRequirementForStep · value · internal
 codeSourceOf · value · beta
@@ -5204,6 +5206,7 @@ judgedSnapshotOf · value · public
   function judgedSnapshotOf(reply: object): Snapshot | undefined;
 
 keptCacheGaps · value · internal
+keyPartOf · value · internal
 knownSchemaKeywords · value · internal
 lastExecutionIdentity · value · internal
 lastFailedEntries · value · internal

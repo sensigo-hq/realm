@@ -770,6 +770,8 @@ export {
 // Gap 3, unit 1b-ii: why a step remembered nothing, in words — the one table, which never throws.
 export { rememberedNothingWords, rememberedNothingSentence } from './engine/remember-words.js';
 export type { RememberedNothing } from './engine/remember-words.js';
+// Gap 3, unit 3c: the rules for a key part and a value, which a test file's `remembered` entry follows.
+export { keyPartOf, REMEMBER_VALUE_MAX_BYTES } from './engine/remember-stamp.js';
 export type {
   CostFigure,
   CostView,
@@ -1294,6 +1296,7 @@ export {
   DEFAULT_POLICY,
   resolveSeverity,
   findUnknownKeys,
+  closestKey,
   renderLoaderWarning,
   EXTENSION_KEY_PREFIX,
   RESERVED_EXTENSION_PREFIX,
