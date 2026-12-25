@@ -33,6 +33,7 @@ import {
   memoryLeafKey,
   type MemoryBlockAt,
   type MemoryLeaf,
+  type MemoryLeafFindings,
 } from './remember-paths.js';
 import {
   INPUT_MAP_SURFACE,
@@ -61,6 +62,7 @@ export interface NotCheckedPath {
   /**
    * The map's dotted key chain; `when` for a condition; the field's name for a template;
    * `key.<name>` or `value.<key>` for `remember`, `key.<name>` for `recall`.
+   * In a `recall` list of keys: `key.<n>.<name>`, `n` counted from 1.
    */
   key: string;
   /** The path as written, trimmed: for a condition, its left-hand path. */
@@ -230,8 +232,8 @@ export function checkInputMapPaths(
     if (judged.note !== undefined) findings.notes.push(judged.note);
   }
   // Gap 3: every `remember:` and `recall:` path, over the same index and under the same catch.
-  for (const leaf of memoryLeaves) {
-    let judged: LeafFindings | undefined;
+  const judgedLeaves = memoryLeaves.map((leaf) => {
+    let judged: MemoryLeafFindings | undefined;
     if (index !== undefined) {
       try {
         judged = judgeMemoryLeaf(index, leaf, positionOf);
@@ -239,6 +241,10 @@ export function checkInputMapPaths(
         judged = undefined;
       }
     }
+    return { leaf, judged };
+  });
+  const sure = stepsWithASureKey(judgedLeaves);
+  for (const { leaf, judged } of judgedLeaves) {
     if (judged === undefined) {
       findings.notChecked.push({
         surface: leaf.kind,
@@ -250,17 +256,32 @@ export function checkInputMapPaths(
       continue;
     }
     if (judged.notChecked !== undefined) findings.notChecked.push(judged.notChecked);
-    if (judged.warning !== undefined) findings.warnings.push(judged.warning);
+    const normal = judged.normalInList === true && sure.has(leaf.step);
+    if (judged.warning !== undefined && !normal) findings.warnings.push(judged.warning);
     const fromAgent = memoryKeyFromAgent(steps, leaf, positionOf);
     if (fromAgent !== undefined) findings.warnings.push(fromAgent);
   }
   return findings;
 }
 
+/** Unit 4: the steps whose list of keys has one that is sure to be there: every part of it was found. */
+function stepsWithASureKey(
+  judged: readonly { leaf: MemoryLeaf; judged: MemoryLeafFindings | undefined }[],
+): Set<string> {
+  const sure = new Map<string, { step: string; found: boolean }>();
+  for (const { leaf, judged: j } of judged) {
+    if (leaf.nth === undefined) continue;
+    const key = JSON.stringify([leaf.step, leaf.nth]);
+    const found = j !== undefined && j.warning === undefined && j.notChecked === undefined;
+    sure.set(key, { step: leaf.step, found: found && sure.get(key)?.found !== false });
+  }
+  return new Set([...sure.values()].filter((k) => k.found).map((k) => k.step));
+}
+
 /**
  * Gap 3: a `remember:` or `recall:` block's paths in the order written: each `key` part that is text,
- * then each of `remember:`'s `value` leaves, walked as an `input_map` is (`walkMap`). A part that is
- * not a map gives no leaf: the loader's own check refuses it.
+ * then each of `remember:`'s `value` leaves, walked as an `input_map` is (`walkMap`). `recall:`'s `key`
+ * may be a list of keys. A part that is not a map gives no leaf: the loader's own check refuses it.
  */
 function memoryLeavesOf({ step, kind, block }: MemoryBlockAt): MemoryLeaf[] {
   const out: MemoryLeaf[] = [];
@@ -274,10 +295,13 @@ function memoryLeavesOf({ step, kind, block }: MemoryBlockAt): MemoryLeaf[] {
     as: kind === 'remember' ? fields['as'] : fields['memory'],
     emptyWhenMissing: fields['on_missing_key'] === 'empty',
   };
-  if (typeof key === 'object' && key !== null && !Array.isArray(key)) {
-    for (const [name, rawPath] of Object.entries(key)) {
+  const list = kind === 'recall' && Array.isArray(key);
+  for (const [i, one] of ((list ? key : [key]) as unknown[]).entries()) {
+    if (typeof one !== 'object' || one === null || Array.isArray(one)) continue;
+    const at = list ? { ...base, nth: i + 1 } : base;
+    for (const [name, rawPath] of Object.entries(one)) {
       if (typeof rawPath === 'string' && rawPath.trim() !== '') {
-        out.push({ ...base, part: 'key', keys: [name], rawPath });
+        out.push({ ...at, part: 'key', keys: [name], rawPath });
       }
     }
   }

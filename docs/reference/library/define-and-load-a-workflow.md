@@ -347,15 +347,19 @@ interface · public
 What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`). `memory`
 and `key` are the saving step's `remember.as` and `remember.key`, each key part a path in this run;
 `within_days`, from 1 to 3650, is how far back to look; `limit` is the most entries returned, from 1
-to 500 (20 when absent). `on_missing_key`: when a key part is not there, null or blank, `fail` (the
-default) stops the step and `empty` returns no entries. `reserve`: this run also asks to be the one
-that saves under the key, for `for_days` days, from 1 to 30.
+to 500 (20 when absent). `key` may also be a list of 2 to 5 such keys, for one list of what is saved
+under any of them; a key of the list that is missing is left out. `newest_per` names one saved field:
+of the entries that share its value, only the newest is returned. `on_missing_key`: when a key part is
+not there, null or blank (in a list: when every key is missing), `fail` (the default) stops the step
+and `empty` returns no entries. `reserve`, with one key: this run also asks to be the one that saves
+under it, for `for_days` days, from 1 to 30.
 
 ```ts
 interface RecallConfig {
     memory: string;
-    key: Record<string, string>;
+    key: Record<string, string> | Record<string, string>[];
     within_days: number;
+    newest_per?: string;
     limit?: number;
     on_missing_key?: 'fail' | 'empty';
     reserve?: {

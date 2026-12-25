@@ -28,6 +28,13 @@ const RECALL_WITHIN_DAYS_MAX = 3650;
 const RECALL_LIMIT_MAX = 500;
 export const RECALL_LIMIT_DEFAULT = 20;
 
+/** How many entries `newest_per` goes through: as many as one step may ever return. */
+export const NEWEST_PER_REACH = RECALL_LIMIT_MAX;
+
+/** How many keys a list of them holds. */
+const RECALL_KEYS_MIN = 2;
+const RECALL_KEYS_MAX = 5;
+
 /** The longest one run may hold a memory's key. */
 const RESERVE_FOR_DAYS_MAX = 30;
 
@@ -38,8 +45,20 @@ export const RECALL_JSON_SCHEMA = {
   additionalProperties: false,
   properties: {
     memory: { type: 'string', pattern: NAME_PATTERN },
-    key: KEY_PARTS_JSON_SCHEMA,
+    // One key, or a list of them.
+    key: {
+      if: { type: 'array' },
+      then: {
+        type: 'array',
+        minItems: RECALL_KEYS_MIN,
+        maxItems: RECALL_KEYS_MAX,
+        items: KEY_PARTS_JSON_SCHEMA,
+      },
+      else: KEY_PARTS_JSON_SCHEMA,
+    },
     within_days: { type: 'integer', minimum: 1, maximum: RECALL_WITHIN_DAYS_MAX },
+    // A saved field's name, whatever it is, but never a path into one.
+    newest_per: { type: 'string', pattern: '^[^.]*[^.\\s][^.]*$' },
     limit: { type: 'integer', minimum: 1, maximum: RECALL_LIMIT_MAX },
     on_missing_key: { type: 'string', enum: ['fail', 'empty'] },
     reserve: {
@@ -49,9 +68,11 @@ export const RECALL_JSON_SCHEMA = {
       properties: { for_days: { type: 'integer', minimum: 1, maximum: RESERVE_FOR_DAYS_MAX } },
     },
   },
-  // What is reserved is a key, so there must be one.
+  // What is reserved is a key, so there must be one, and one only.
   if: { properties: { reserve: true }, required: ['reserve'] },
-  then: { properties: { on_missing_key: { not: { const: 'empty' } } } },
+  then: {
+    properties: { on_missing_key: { not: { const: 'empty' } }, key: { type: 'object' } },
+  },
 } as const;
 
 const validateBlock = new Ajv({ allErrors: true, strict: true }).compile(RECALL_JSON_SCHEMA);
@@ -90,12 +111,31 @@ function reserveWordsOf(err: ErrorObject, block: unknown): string {
   return `'recall.reserve.for_days' is ${printed(written)}; it must be ${range}.`;
 }
 
+const SETTINGS = 'memory, key, within_days, newest_per, limit, on_missing_key and reserve';
+
+/** A breach inside `recall.key`, in its words. */
+function keyWordsOf(err: ErrorObject, block: unknown): string {
+  const { key } = block as { key: unknown };
+  if (err.keyword === 'propertyNames') {
+    return `'recall.key.${String(err.params['propertyName'])}' ${FIELD_NAME_RULE}`;
+  }
+  if (!Array.isArray(key)) return keyPartsRule('recall');
+  if (err.instancePath !== '/key') {
+    return "each key in 'recall.key' must name at least one part, each a path such as context.resources.<step>.<field>.";
+  }
+  if (err.keyword === 'type') {
+    return "'reserve' holds one key, and this step has a list of keys. Give it the key the memory is saved under, and look up the others in a second step without 'reserve'.";
+  }
+  return `'recall.key' is a list of ${key.length}; it must be one key, or a list of ${RECALL_KEYS_MIN} to ${RECALL_KEYS_MAX}.`;
+}
+
 /** One schema breach in its words, after `Step '<step>': `; `undefined` for the inner `pattern`
- *  error Ajv adds at `/key` beside a key name's own `propertyNames` error. */
+ *  error Ajv adds at the key beside a key name's own `propertyNames` error. */
 function wordsOf(err: ErrorObject, block: unknown): string | undefined {
   const params = (err.params ?? {}) as Record<string, unknown>;
   const at = err.instancePath;
-  if ((at === '/key' && err.keyword === 'pattern') || err.keyword === 'if') return undefined;
+  if (err.keyword === 'if' || (err.keyword === 'pattern' && 'propertyName' in err))
+    return undefined;
   if (at === '') {
     if (err.keyword === 'required') {
       const missing = String(params['missingProperty']);
@@ -104,17 +144,13 @@ function wordsOf(err: ErrorObject, block: unknown): string | undefined {
         : `'recall' needs '${missing}'.`;
     }
     if (err.keyword === 'additionalProperties') {
-      return `'recall' has no '${String(params['additionalProperty'])}'. It takes memory, key, within_days, limit, on_missing_key and reserve.`;
+      return `'recall' has no '${String(params['additionalProperty'])}'. It takes ${SETTINGS}.`;
     }
-    return "'recall' must be a map of memory, key, within_days, limit, on_missing_key and reserve.";
+    return `'recall' must be a map of ${SETTINGS}.`;
   }
   const field = at.split('/')[1]!;
   if (field === 'memory') return `'recall.memory' ${FIELD_NAME_RULE}`;
-  if (field === 'key') {
-    return err.keyword === 'propertyNames'
-      ? `'recall.key.${String(params['propertyName'])}' ${FIELD_NAME_RULE}`
-      : keyPartsRule('recall');
-  }
+  if (field === 'key') return keyWordsOf(err, block);
   if (field === 'reserve') return reserveWordsOf(err, block);
   if (err.keyword === 'not') {
     return "'reserve' needs a key, so it doesn't go with 'on_missing_key: empty'. Remove one of them.";
@@ -122,6 +158,9 @@ function wordsOf(err: ErrorObject, block: unknown): string | undefined {
   const written = printed((block as Record<string, unknown>)[field]);
   if (field === 'on_missing_key') {
     return `'recall.on_missing_key' is ${written}; it must be fail or empty.`;
+  }
+  if (field === 'newest_per') {
+    return `'recall.newest_per' is ${written}; it must be the name of one saved field, without a dot.`;
   }
   const max = field === 'limit' ? RECALL_LIMIT_MAX : RECALL_WITHIN_DAYS_MAX;
   return `'recall.${field}' is ${written}; it must be a whole number from 1 to ${max}.`;
@@ -208,38 +247,41 @@ const quoted = (names: Iterable<string>): string =>
 
 /**
  * What is wrong with what a `recall` step asks for, held against the steps that save: no step saves
- * the memory, or they save it under other key names (order ignored). `undefined` when nothing is.
+ * the memory, or they save it under other key names (order ignored), said once for each key of a list.
  *
  * @param saved Every memory name a step's `remember.as` gives, a refused block's included: its own
  *   refusal is the error to fix, not a second one here.
  * @param writers The accepted `remember:` blocks. Key names are judged only when the memory's
  *   writers agree with each other; when they don't, that is already refused.
  */
-export function recallNamesProblem(
+export function recallNamesProblems(
   stepName: string,
   block: RecallConfig,
   saved: ReadonlySet<string>,
   writers: readonly RememberWriter[],
-): string | undefined {
-  const { memory } = block;
+): string[] {
+  const { memory, key } = block;
   if (!saved.has(memory)) {
-    return (
+    return [
       `Step '${stepName}': no step in this workflow saves a memory called '${memory}'. ` +
-      (saved.size === 0
-        ? "Add 'remember' to the step that should save it."
-        : `Saved here: ${quoted(saved)}. Correct 'recall.memory', or add 'remember' to the step that should save it.`)
-    );
+        (saved.size === 0
+          ? "Add 'remember' to the step that should save it."
+          : `Saved here: ${quoted(saved)}. Correct 'recall.memory', or add 'remember' to the step that should save it.`),
+    ];
   }
   const setOf = (names: readonly string[]): string => JSON.stringify([...names].sort());
   const [first, ...others] = writers.filter((w) => w.as === memory);
-  if (first === undefined || others.some((w) => setOf(w.names) !== setOf(first.names)))
-    return undefined;
-  const asked = Object.keys(block.key);
-  if (setOf(asked) === setOf(first.names)) return undefined;
-  return (
-    `Step '${stepName}': 'recall.key' uses ${quoted(asked)}, but '${memory}' is saved under ` +
-    `${quoted(first.names)}. Use the same names, or the lookup never finds anything.`
-  );
+  if (first === undefined || others.some((w) => setOf(w.names) !== setOf(first.names))) return [];
+  const list = Array.isArray(key);
+  return (list ? key : [key]).flatMap((one, i) => {
+    const asked = Object.keys(one);
+    if (setOf(asked) === setOf(first.names)) return [];
+    return (
+      `Step '${stepName}': ${list ? `key ${i + 1} of 'recall.key'` : "'recall.key'"} uses ` +
+      `${quoted(asked)}, but '${memory}' is saved under ${quoted(first.names)}. Use the same ` +
+      `names, or ${list ? 'that key' : 'the lookup'} never finds anything.`
+    );
+  });
 }
 
 /** A step as the loader read it, for {@link reserveProblems}: its `remember:` block an accepted one. */
@@ -291,7 +333,7 @@ export function reserveProblems(
         );
       }
       for (const [name, path] of Object.entries(remember!.key)) {
-        const reserved = block.key[name];
+        const reserved = (block.key as Record<string, string>)[name]; // never a list beside `reserve`
         if (reserved === undefined || reserved === path) continue;
         refuse(
           `it saves '${memory}' under ${name} from '${path}', but '${step}' reserves it from '${reserved}'. Two spellings of one address would count as two keys. Use the same path in both.`,

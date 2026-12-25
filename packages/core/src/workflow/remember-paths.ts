@@ -43,16 +43,27 @@ export interface MemoryLeaf {
   as: unknown;
   /** `recall` with `on_missing_key: empty`: a missing key gives an empty list, not a stop. */
   emptyWhenMissing: boolean;
+  /** The key's place in `recall`'s list of keys, from 1; absent with one key. */
+  nth?: number;
   part: 'key' | 'value';
   /** The key part's name, or the value leaf's key chain. */
   keys: readonly string[];
   rawPath: string;
 }
 
-/** A leaf's `key` in `not_checked` and in its finding: `key.<name>` or `value.<chain>`. */
+/** A leaf's `key` in `not_checked` and in its finding: `key.<name>`, `key.<nth>.<name>` in a list of
+ *  keys, or `value.<chain>`. */
 export function memoryLeafKey(leaf: MemoryLeaf): string {
-  return `${leaf.part}.${leaf.keys.join('.')}`;
+  const place = leaf.nth !== undefined ? [leaf.nth] : [];
+  return [leaf.part, ...place, ...leaf.keys].join('.');
 }
+
+/** One path's findings; `normalInList` when its warning says only that the data may be missing, which
+ *  is normal for a key of a list while another key is sure to be there. */
+export type MemoryLeafFindings = LeafFindings & { normalInList?: true };
+
+/** The causes that say how the steps are ordered: warned about in a list too. */
+const ORDER_CAUSES: ReadonlySet<AbsentCause['rule']> = new Set(['not_a_dependency', 'runs_after']);
 
 /**
  * Judges one path of a `remember:` or `recall:` block over the workflow's shared index; `positionOf`
@@ -62,7 +73,7 @@ export function judgeMemoryLeaf(
   index: PathIndex,
   leaf: MemoryLeaf,
   positionOf: (segments: readonly string[]) => SourcePosition | undefined,
-): LeafFindings {
+): MemoryLeafFindings {
   const recalls = leaf.kind === 'recall';
   const surface = recalls ? INPUT_MAP_SURFACE : REMEMBER_SURFACE;
   const UNRESOLVABLE = recalls ? 'RECALL_PATH_UNRESOLVABLE' : 'REMEMBER_PATH_UNRESOLVABLE';
@@ -70,19 +81,22 @@ export function judgeMemoryLeaf(
   const judgement = resolveReference(leaf.rawPath, surface, leaf.step, index);
   const path = leaf.rawPath.trim();
   const key = memoryLeafKey(leaf);
-  const findings: LeafFindings = {};
+  const findings: MemoryLeafFindings = {};
 
   let cause: { code: WarningCode; text: string; didYouMean?: string } | undefined;
+  let absent: AbsentCause | undefined;
   if (judgement.verdict === 'never') {
     cause = { code: UNRESOLVABLE, ...neverText(leaf, path, judgement.cause) };
   } else if (judgement.verdict === 'may_be_absent') {
-    cause = { code: UNCERTAIN, text: absentText(leaf, path, judgement.cause) };
+    absent = judgement.cause;
   } else if (judgement.verdict === 'not_checked') {
     findings.notChecked = { surface: leaf.kind, step: leaf.step, key, path, why: judgement.why };
     // The step read may not have run: its words, beside the entry (as `input_map` does).
-    if (judgement.stepCause !== undefined) {
-      cause = { code: UNCERTAIN, text: absentText(leaf, path, judgement.stepCause) };
-    }
+    absent = judgement.stepCause;
+  }
+  if (absent !== undefined) {
+    cause = { code: UNCERTAIN, text: absentText(leaf, path, absent) };
+    if (leaf.nth !== undefined && !ORDER_CAUSES.has(absent.rule)) findings.normalInList = true;
   }
   if (cause === undefined) return findings;
   findings.warning = warningAt(leaf, key, cause, positionOf);
@@ -121,7 +135,12 @@ function warningAt(
   positionOf: (segments: readonly string[]) => SourcePosition | undefined,
 ): LoaderWarning {
   // The key's own line, else the step's: the loader's two-rung cite (#420).
-  const keyPos = positionOf(['steps', leaf.step, leaf.kind, leaf.part, ...leaf.keys]);
+  // An entry of a list written `- { … }` has no place of its own: the list's stands for it.
+  const block = ['steps', leaf.step, leaf.kind, leaf.part];
+  const keyPos =
+    leaf.nth === undefined
+      ? positionOf([...block, ...leaf.keys])
+      : (positionOf([...block, String(leaf.nth - 1), ...leaf.keys]) ?? positionOf(block));
   const stepLine = positionOf(['steps', leaf.step])?.line;
   const at =
     keyPos !== undefined
@@ -148,10 +167,11 @@ function warningAt(
 }
 
 /** Words 1: `Step '<s>': remember '<as>' key '<name>'`, or `… value '<key>'` for a value leaf; a
- *  lookup's starts `recall '<memory>'`. */
+ *  lookup's starts `recall '<memory>'`, and in a list of keys says which: `… key 2 '<name>'`. */
 function opening(leaf: MemoryLeaf): string {
   const as = typeof leaf.as === 'string' ? ` '${capText(leaf.as)}'` : '';
-  return `Step '${leaf.step}': ${leaf.kind}${as} ${leaf.part} '${capText(leaf.keys.join('.'))}'`;
+  const part = leaf.nth !== undefined ? `${leaf.part} ${leaf.nth}` : leaf.part;
+  return `Step '${leaf.step}': ${leaf.kind}${as} ${part} '${capText(leaf.keys.join('.'))}'`;
 }
 
 /** Words 2: `input_map`'s sentence, with this opening; the two own-output causes have their own. */
@@ -185,10 +205,11 @@ function absentText(leaf: MemoryLeaf, path: string, cause: AbsentCause): string 
   const p = capText(path);
   const recalls = leaf.kind === 'recall';
   const when = recalls ? 'runs' : 'remembers';
+  const noKey = leaf.emptyWhenMissing ? 'the lookup gives an empty list' : 'the step stops';
   const then = recalls
-    ? leaf.emptyWhenMissing
-      ? 'the lookup gives an empty list'
-      : 'the step stops'
+    ? leaf.nth === undefined
+      ? noKey
+      : `the lookup leaves this key out, and when every key is missing, ${noKey}`
     : leaf.part === 'key'
       ? 'the step remembers nothing'
       : `the remembered value has no '${capText(leaf.keys.join('.'))}'`;
