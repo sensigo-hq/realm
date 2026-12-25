@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { Command } from 'commander';
 import {
   callbackCommands,
+  memoryCommands,
   workflowCommands,
   runCommands,
   dbCommands,
@@ -120,6 +121,7 @@ function derived(): Map<Pair, Command[]> {
     storeTopLevelCommands,
     topLevelCommands,
     callbackCommands,
+    memoryCommands,
   ])
     for (const c of list) visit(c);
   return out;
@@ -164,7 +166,9 @@ describe('#920 C-2 — every value-taking option is classified exactly once', ()
       inTwo: [],
       unclassified: [],
       notInTree: [],
-      shared: [],
+      // Gap 3: `realm run purge` and `realm memory purge`. Both options are of one class in both:
+      // `--older-than` goes through `parseDuration`, and `--workflow` takes any word, so it is guarded.
+      shared: ['purge --older-than', 'purge --workflow'],
     });
   });
 });

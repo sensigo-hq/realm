@@ -42,6 +42,10 @@ export interface CliHome {
   /** Deletes the runs the caller selected, each at the version it was selected at (#616 PR-2c c9):
    *  the home's own purge, in batches, then the free pages and the log. */
   purge(selection: readonly PurgeSelection[]): Promise<PurgeReport>;
+  /** The home's saved memory: its counts, what a purge of it would delete, and that purge. */
+  readonly listMemory: RealmHome['listMemory'];
+  readonly previewMemoryPurge: RealmHome['previewMemoryPurge'];
+  readonly purgeMemory: RealmHome['purgeMemory'];
   /** Closes the home for every caller in this process that opened it. A second call does nothing. */
   close(): Promise<void>;
 }
@@ -92,6 +96,9 @@ export async function openCliHome(
     replayStore: realmHome.replayStore,
     dedupStoreFor: (workflowId) => realmHome.dedupStoreFor(workflowId),
     purge: (selection) => realmHome.purge(selection),
+    listMemory: () => realmHome.listMemory(),
+    previewMemoryPurge: (rule) => realmHome.previewMemoryPurge(rule),
+    purgeMemory: (rule) => realmHome.purgeMemory(rule),
     close: () => {
       realmHome.close();
       return Promise.resolve();

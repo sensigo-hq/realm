@@ -22,7 +22,7 @@
 //
 // THE REGISTRY: `commands-registry.ts`'s six exports, read as Commander objects (`.name()`), never a
 // hand-written list (#616 R3: `storeTopLevelCommands`, top-level like `topLevelCommands`); the groups are `workflow`, `run`, `db` and `callback`, as `buildRealmProgram` names the
-// commands that hold `workflowCommands`, `runCommands`, `dbCommands` and `callbackCommands` (callback K2a-2). Valid: `realm` alone; `realm
+// commands that hold `workflowCommands`, `runCommands`, `dbCommands`, `callbackCommands` (callback K2a-2) and `memoryCommands` (gap 3). Valid: `realm` alone; `realm
 // <top>` (words after it are arguments); `realm <group>` alone; `realm <group> <sub>` (words after it are
 // arguments). Anything else is red.
 //
@@ -43,6 +43,7 @@ import { describe, expect, it } from 'vitest';
 import {
   callbackCommands,
   dbCommands,
+  memoryCommands,
   runCommands,
   storeTopLevelCommands,
   topLevelCommands,
@@ -58,6 +59,7 @@ const GROUPS = new Map<string, Set<string>>([
   ['db', new Set(dbCommands.map((c) => c.name()))],
   // Commander's implicit help command
   ['callback', new Set([...callbackCommands.map((c) => c.name()), 'help'])],
+  ['memory', new Set([...memoryCommands.map((c) => c.name()), 'help'])],
 ]);
 
 interface Phrase {

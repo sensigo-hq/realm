@@ -38,6 +38,7 @@ const SAMPLES: Record<string, string> = {
   flatten: '{{ run.params.nested | flatten }}',
   split: '{{ run.params.csv | split: ";" }}',
   unique: '{{ run.params.repeats | unique }}',
+  where: '{{ run.params.objects | where: "x", "two" }}',
   title: '{{ run.params.text | title }}',
   code: '{{ run.params.word | code }}',
   indent: '{{ run.params.lines | indent: 2 }}',
