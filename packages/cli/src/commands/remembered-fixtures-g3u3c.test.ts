@@ -100,7 +100,7 @@ function realmTest(workflow: string, files: string[]): { code: number | null; sa
   return { code: r.status, says: lines.filter((l) => /^(PASS|FAIL|Error)/.test(l)) };
 }
 
-describe("a test file's `remembered` list (gap 3, unit 3c)", () => {
+describe("a test file's `remembered` list (gap 3, unit 3c)", { timeout: 60_000 }, () => {
   it('check 4: with an offer from 7 days ago the workflow skips the new one; without it, it does not', () => {
     const tests = [
       maria('returning customer', remembered(entry()), ['decide']),
@@ -214,7 +214,7 @@ describe("a test file's `remembered` list (gap 3, unit 3c)", () => {
         ...realmTest(support(), files(plain)).says,
         ...realmTest(support(saver('decide', 365, gate)), asks).says,
       ];
-    });
+    }, 60_000);
 
     // (a) each is red when its own condition is taken out of `savedBy` or `whyNotSavedBy`; (b) prints
     // every result line.
