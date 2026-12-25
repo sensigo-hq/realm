@@ -23,12 +23,7 @@
 // text. Whether `| default` fills a missing value is the renderer's own filter code's answer: the
 // placeholder's filters run in order on a missing value (`applyFilter`, `'stored'`), as
 // `renderTemplate` and `display` run them, never a rule about filter names.
-import {
-  TEMPLATE_PLACEHOLDER,
-  applyFilter,
-  holdsFailureMessages,
-  placeholderParts,
-} from '../engine/render-template.js';
+import { applyFilter, holdsFailureMessages } from '../engine/render-template.js';
 import { isGateTrust } from '../types/workflow-definition.js';
 import { capText } from '../utils/redaction.js';
 import { resolveSeverity, type LoaderWarning, type WarningCode } from './diagnostics.js';
@@ -37,38 +32,56 @@ import { absentWhy } from './path-reasons.js';
 import {
   DISPLAY_SURFACE,
   GATE_MESSAGE_SURFACE,
+  LIST_ITEM,
   PROMPT_SURFACE,
   resolveReference,
-  startsWithStepName,
+  withoutItems,
   type AbsentCause,
   type NeverCause,
   type PathIndex,
 } from './path-resolver.js';
 import type { SourcePosition } from './source-positions.js';
-import { hasFilterFinding } from './template-check.js';
+import { typeWord } from './template-check.js';
+import { fieldLeaves } from './template-leaves.js';
 
 /** A field whose paths this piece judges. */
 export type TemplateField = 'gate.message' | 'prompt' | 'instructions' | 'display';
 
-/** Realm's own roots: a placeholder in a prompt or instructions starting with one is judged. */
-const ENGINE_ROOTS: readonly string[] = ['context', 'run', 'workflow'];
+/** What a tag does with what it reads, or the finding its reader already has. */
+export type TagUse =
+  /** A loop's list; `orElse`: the loop has an `{% else %}`, which stands for a missing one. */
+  | { of: 'list'; orElse: boolean }
+  /** A name of a condition, or a field of a list filter: missing is an answer, never a finding. */
+  | { of: 'condition' }
+  | { of: 'filter'; name: string }
+  /** A name that keeps its block from running. */
+  | { of: 'block' }
+  /** In `display`, a bare word a condition compares with: a field, or a text without quotes. */
+  | { of: 'word' }
+  | { of: 'fault'; code: WarningCode; text: string; didYouMean?: string };
 
-/** One placeholder of one judged field. */
+/** One placeholder of one judged field, or one thing a tag of it reads. */
 export interface TemplateLeaf {
   step: string;
   field: TemplateField;
-  /** The placeholder's inside, trimmed. */
+  /** The placeholder's inside, trimmed; for a tag, the tag as written. */
   expr: string;
-  /** Its path, before the first filter. */
+  /** Its path as written, before the first filter. */
   path: string;
   filters: ReadonlyArray<{ name: string; args: string[]; quoted: boolean[] }>;
+  /** Text loops: the path to judge, an item's name standing for the item of its list. */
+  read?: string;
+  /** Text loops: an `if` around it has tested that its path is there. */
+  guarded?: boolean;
+  /** Absent: a placeholder. */
+  use?: TagUse;
 }
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
- * Every placeholder this piece judges, in the steps' file order, each step's fields in 3a-i's order
+ * Every placeholder and tag judged, in the steps' file order, each step's fields in 3a-i's order
  * (`gate.message`, `prompt`, `instructions`, `display`). A placeholder piece 3a-i reports, a field
  * that is not text, and text for the model in a prompt or instructions, are left out.
  */
@@ -88,27 +101,10 @@ export function templateLeaves(stepsRaw: unknown): TemplateLeaf[] {
     if (kind === 'agent' || gated) fields.push(['display', raw['display']]);
     for (const [field, value] of fields) {
       if (typeof value !== 'string') continue;
-      for (const match of value.matchAll(TEMPLATE_PLACEHOLDER)) {
-        const expr = match[1]!.trim();
-        if (hasFilterFinding(expr)) continue;
-        const parts = placeholderParts(expr);
-        if (modelText(field, parts.path, stepsRaw)) continue;
-        leaves.push({ step, field, expr, path: parts.path, filters: parts.filters });
-      }
+      leaves.push(...fieldLeaves(step, field, value, stepsRaw));
     }
   }
   return leaves;
-}
-
-/**
- * Piece 3a-ii-b: whether a placeholder in a prompt or instructions is text for the model. Realm has
- * no `\{{` escape and leaves an unknown placeholder as written, so one that starts with none of
- * Realm's own roots, nor a wrong start naming a step of the workflow, is not judged.
- */
-function modelText(field: TemplateField, path: string, stepsRaw: Obj): boolean {
-  if (field !== 'prompt' && field !== 'instructions') return false;
-  const first = path.trim().split('.')[0]!;
-  return !ENGINE_ROOTS.includes(first) && !startsWithStepName(path, stepsRaw);
 }
 
 /**
@@ -134,7 +130,7 @@ function filledByDefault(filters: TemplateLeaf['filters']): boolean {
 }
 
 /** What a run does with a placeholder that finds nothing, by the placeholder's form. */
-const CONSEQUENCE: Record<TemplateField, Record<'none' | 'default' | 'other', string>> = {
+export const CONSEQUENCE: Record<TemplateField, Record<'none' | 'default' | 'other', string>> = {
   'gate.message': {
     none: 'the gate does not open, and the run stays open with the step not done',
     default: "the question always shows what '| default' gives",
@@ -181,6 +177,14 @@ const SURFACE = {
   display: DISPLAY_SURFACE,
 } as const;
 
+/** What a run does with a block it cannot run. */
+export const BLOCK_LEFT: Record<TemplateField, string> = {
+  'gate.message': 'the gate does not open, and the run stays open with the step not done',
+  prompt: 'the model is sent the block as written',
+  instructions: 'the instructions show the block as written',
+  display: "nothing is shown in the block's place",
+};
+
 const DEFAULT_FIX =
   "Add '| default: <value>' as its first filter, keeping after it only filters that take that value";
 const NOT_FILLED =
@@ -195,18 +199,55 @@ export function judgeTemplateLeaf(
   leaf: TemplateLeaf,
   positionOf: (segments: readonly string[]) => SourcePosition | undefined,
 ): LeafFindings {
-  const judgement = resolveReference(leaf.path, SURFACE[leaf.field], leaf.step, index);
-  const filled = filledByDefault(leaf.filters);
+  const { use } = leaf;
+  if (use?.of === 'fault') {
+    const text = `Step '${capText(leaf.step)}': ${leaf.field} ${use.text}`;
+    return { warning: mint(leaf, { ...use, text }, positionOf) };
+  }
+  const judge = (path: string) => resolveReference(path, SURFACE[leaf.field], leaf.step, index);
+  const read = leaf.read ?? leaf.path;
+  // Text loops: an item's path says something only where its list is found, or its shape is not
+  // known; a list that is wrong or may be missing gets the finding of its own loop's tag.
+  const segments = read.split('.');
+  const item = segments.lastIndexOf(LIST_ITEM);
+  if (item !== -1) {
+    const list = judge(segments.slice(0, item + 1).join('.'));
+    if (list.verdict === 'never' || list.verdict === 'may_be_absent') return {};
+  }
+  const judgement = judge(read);
+  if (use?.of === 'word') {
+    const undeclared =
+      judgement.verdict === 'never' ||
+      (judgement.verdict === 'may_be_absent' && judgement.cause.rule === 'undeclared_field');
+    if (!undeclared) return {};
+    const word = capText(leaf.path);
+    const text =
+      `${opening(leaf)}: step '${capText(leaf.step)}' declares no field '${word}', so the run ` +
+      `finds nothing there to compare with. For the text, write '${word}' in quotes.`;
+    return { warning: mint(leaf, { code: 'TEMPLATE_BLOCK_INVALID', text }, positionOf) };
+  }
+  const filled =
+    use === undefined ? filledByDefault(leaf.filters) : use.of === 'list' && use.orElse;
   const form = leaf.filters.length === 0 ? 'none' : filled ? 'default' : 'other';
   const findings: LeafFindings = {};
 
-  let finding: { code: WarningCode; text: string; didYouMean?: string } | undefined;
+  // What the run does when the path finds nothing.
+  const consequence =
+    use === undefined
+      ? CONSEQUENCE[leaf.field][form]
+      : use.of === 'condition'
+        ? 'the condition reads it as missing on every run'
+        : use.of === 'filter'
+          ? `'${use.name}' finds it in no item`
+          : use.of === 'list' && use.orElse
+            ? "the loop prints its '{% else %}' part"
+            : BLOCK_LEFT[leaf.field];
+  let finding: Finding | undefined;
   const never = (reason: Reason): void => {
     finding = {
       code: 'TEMPLATE_PATH_UNRESOLVABLE',
       text:
-        `${opening(leaf)}, which can never be found: ${reason.text}, so ` +
-        `${CONSEQUENCE[leaf.field][form]}.` +
+        `${opening(leaf)}, which can never be found: ${reason.text}, so ${consequence}.` +
         (reason.fix !== undefined ? ` Write it as '${capText(reason.fix)}'.` : ''),
       ...(reason.didYouMean !== undefined ? { didYouMean: reason.didYouMean } : {}),
     };
@@ -223,20 +264,37 @@ export function judgeTemplateLeaf(
       });
       return;
     }
-    if (filled) return;
+    // Only a placeholder and a loop's list ask for a value; an `if` around either asked first.
+    if (filled || leaf.guarded === true || (use !== undefined && use.of !== 'list')) return;
     const words = absentWords(cause);
-    const fix = leaf.filters[0]?.name === 'default' ? NOT_FILLED : words.fix;
+    let fix = leaf.filters[0]?.name === 'default' ? NOT_FILLED : words.fix;
+    if (use !== undefined && fix !== undefined) {
+      fix = fix.replace(
+        DEFAULT_FIX,
+        `Add an '{% else %}' part to the loop, or put it inside '{% if ${capText(leaf.path)} %}'`,
+      );
+    }
     finding = {
       code: leaf.field === 'gate.message' ? 'TEMPLATE_PATH_NO_DEFAULT' : 'TEMPLATE_PATH_UNCERTAIN',
       text:
         `${opening(leaf)}, which may be missing${WHEN_READ[leaf.field]} (${words.why}), so then ` +
-        `${CONSEQUENCE[leaf.field][form]}.` +
+        `${consequence}.` +
         (fix !== undefined ? ` ${fix}` : ''),
       ...(words.didYouMean !== undefined ? { didYouMean: words.didYouMean } : {}),
     };
   };
 
-  if (judgement.verdict === 'never') {
+  // A list is asked for its item too: the schema may rule a list out.
+  const listed = use?.of === 'list' ? judge(`${read}.${LIST_ITEM}`) : undefined;
+  if (listed?.verdict === 'never' && listed.cause.rule === 'not_a_list') {
+    finding = {
+      code: 'TEMPLATE_BLOCK_INVALID',
+      text:
+        `${opening(leaf)}, but the schema says it is ` +
+        `${listed.cause.types.map(typeName).join(' or ')}, so it can never be a list, and a loop ` +
+        `needs a list: the loop would run once, with the whole value as its item.`,
+    };
+  } else if (judgement.verdict === 'never') {
     never(neverReason(judgement.cause, leaf.field));
   } else if (judgement.verdict === 'may_be_absent') {
     mayBeMissing(judgement.cause);
@@ -254,7 +312,8 @@ export function judgeTemplateLeaf(
   // loader refuses the placeholder.
   if (
     (leaf.field === 'prompt' || leaf.field === 'instructions') &&
-    holdsFailureMessages(leaf.path) &&
+    use === undefined &&
+    holdsFailureMessages(withoutItems(read)) &&
     (finding === undefined || resolveSeverity(finding.code) !== 'error')
   ) {
     findings.note = {
@@ -267,8 +326,22 @@ export function judgeTemplateLeaf(
         `Realm's own), so it can carry anything the failed request echoed back.`,
     };
   }
-  if (finding === undefined) return findings;
+  if (finding !== undefined) findings.warning = mint(leaf, finding, positionOf);
+  return findings;
+}
 
+interface Finding {
+  code: WarningCode;
+  text: string;
+  didYouMean?: string;
+}
+
+/** A finding as the loader's warning, placed at the field's key line, else the step's. */
+function mint(
+  leaf: TemplateLeaf,
+  finding: Finding,
+  positionOf: (segments: readonly string[]) => SourcePosition | undefined,
+): LoaderWarning {
   // The field's key line, else the step's: the loader's two-rung cite (#420).
   const keyPos = positionOf([
     'steps',
@@ -282,33 +355,35 @@ export function judgeTemplateLeaf(
       : stepLine !== undefined
         ? ` (step at line ${stepLine})`
         : '';
-  const f: { code: WarningCode; text: string; didYouMean?: string } = finding;
   const out: LoaderWarning = {
-    code: f.code,
-    severity: resolveSeverity(f.code),
+    code: finding.code,
+    severity: resolveSeverity(finding.code),
     message:
-      f.text + (f.didYouMean !== undefined ? ` Did you mean '${capText(f.didYouMean)}'?` : '') + at,
+      finding.text +
+      (finding.didYouMean !== undefined ? ` Did you mean '${capText(finding.didYouMean)}'?` : '') +
+      at,
     scope: 'step',
     step: leaf.step,
     key: leaf.field,
   };
-  if (f.didYouMean !== undefined) out.did_you_mean = f.didYouMean;
+  if (finding.didYouMean !== undefined) out.did_you_mean = finding.didYouMean;
   if (keyPos !== undefined) {
     out.line = keyPos.line;
     out.column = keyPos.column;
     out.endLine = keyPos.endLine;
     out.endColumn = keyPos.endColumn;
   }
-  findings.warning = out;
-  return findings;
+  return out;
 }
+
+/** A schema type as the words say it. */
+const typeName = (type: string): string =>
+  type === 'string' ? 'text' : typeWord(type === 'object' ? {} : type === 'boolean' ? true : 0);
 
 /** The finding's opening, every part bounded. */
 function opening(leaf: TemplateLeaf): string {
-  return (
-    `Step '${capText(leaf.step)}': ${leaf.field} reads '${capText(leaf.path)}' in ` +
-    `'{{ ${capText(leaf.expr)} }}'`
-  );
+  const written = leaf.use === undefined ? `{{ ${capText(leaf.expr)} }}` : capText(leaf.expr);
+  return `Step '${capText(leaf.step)}': ${leaf.field} reads '${capText(leaf.path)}' in '${written}'`;
 }
 
 interface Reason {
@@ -364,6 +439,9 @@ function neverReason(cause: NeverCause, field: TemplateField): Reason {
       return {
         text: `'choice' is the answer to this question, so it is not there when the gate opens`,
       };
+    // Asked of a loop's list only, which words it itself.
+    case 'not_a_list':
+      return { text: 'it is not a list' };
     case 'no_context_entry':
       return cause.name === ''
         ? { text: `'workflow.context' must be followed by the name of a workflow_context entry` }

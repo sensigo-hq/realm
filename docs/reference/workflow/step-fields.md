@@ -94,7 +94,7 @@ See [Conditions](conditions.md) for how conditions are written, and [Order and r
 | `retry`           | map                                     | None                 | Tries the step again after an error marked as retryable; on an agent step under realm agent or realm listen, a model request that failed for a reason another try can fix. |
 | `idempotent`      | true or false                           | false                | States that the step is safe to run again. Needed for `retry.on_timeout` and for `realm run reclaim --all`.                                                                |
 
-See [Input maps, template expressions and filters](input-map-and-templates.md) and [Retry and timeouts](retry-and-timeouts.md).
+See [Input maps, template expressions and filters](input-map-and-templates.md) (with [loops and conditions](input-map-and-templates.md#loops-and-conditions) for `prompt` and `display`) and [Retry and timeouts](retry-and-timeouts.md).
 
 ## What an agent step is given and must return
 
