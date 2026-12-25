@@ -31,6 +31,7 @@ import {
   renderExtensionKeysClause,
 } from '../lib/loader-warnings.js';
 import { openCliHome } from '../lib/home.js';
+import { registerNamingTakeover } from '../lib/two-projects.js';
 
 /**
  * issue #425: watch's own lines are timestamped and its warnings block was not, so on a busy
@@ -100,8 +101,9 @@ async function registerFile(
       console.error(`[${timestamp}] ${renderEscalationLine(warnings)} — refusing to register.`);
       return;
     }
-    await store.register(definition);
+    const takeover = await registerNamingTakeover(store, definition);
     printWarningsBlock(timestamp, warnings);
+    if (takeover !== undefined) console.warn(`[${timestamp}] ${takeover}`);
     const stepCount = Object.keys(definition.steps).length;
     // issue #559 — the SAME tail register composes, through the SAME helper. watch is the third
     // member of the trio the escalation line is already shared with (#451), and the disclosure's

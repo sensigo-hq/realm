@@ -141,7 +141,7 @@ The same as `--callback-allow`, for a receiver that may also be on an address of
 2. Checks each `--callback-allow` and `--callback-allow-private` entry, and refuses to start at the first that is not one or can never be used (added after version 0.50.0).
 3. Loads each workflow file. A workflow without a `trigger` block is skipped.
 4. Reads the environment variable named by each `secret_from`.
-5. Registers each workflow it mounts, as `realm workflow register` does.
+5. Registers each workflow it mounts, as `realm workflow register` does. When that replaces a copy registered from another folder that still exists, it logs the [warning `register` prints](realm-workflow.md#register) at level `warn`. Added after version 0.50.0.
 6. Loads each workflow's code files.
 7. Starts listening, logs what the agents it starts ask each provider to cache (`listen: caching`, added after version 0.47.0), with an allow-list flag logs the callback lines (below, added after version 0.50.0), with an allow-list flag starts the callback sender (below), and logs the address.
 

@@ -247,6 +247,14 @@ anthropic: the cache is kept per workspace (per organization on Bedrock and Goog
 
 It prints the [cache lines](#the-cache-lines) after the description line.
 
+When the copy it replaces came from another folder that still exists, `register` stores the new copy and prints a warning that names both folders:
+
+```text
+⚠ Workflow 'support' was registered from /home/me/shop-a. It is now registered from /home/me/shop-b, and runs use this copy. Both share the memory saved under this name. If these are two projects, give one of them another id.
+```
+
+The sentence about memory is printed when a step of either copy has [`remember`](../workflow/step-fields.md#what-a-step-remembers-for-later-runs). A second copy of one project gets the warning too: another clone, or a new folder for each release while the old ones stay. A new version registered from the same folder gets none, and neither does a project whose old folder is gone. The warning does not count for `--strict`. Added after version 0.50.0.
+
 The stored copy also holds the text of every agent profile the workflow names, and the folder of the workflow's project. See [Deploy a project](../../guides/deploy.md).
 
 **Exit code:** 0 if the workflow was stored, otherwise 1.
@@ -281,6 +289,8 @@ Watching invoice-check/workflow.yaml — press Ctrl+C to stop
 ```
 
 A file that is refused is reported, and the copy registered before it stays in place. `watch` keeps running.
+
+When `watch` replaces a copy registered from another folder that still exists, it prints the warning [`register`](#register) prints. Added after version 0.50.0.
 
 `watch` prints the lines for each provider once, in the first block that shows a size for that provider or a step that calls tools. After that block, a block carries the step lines only, so a log read from the middle can show step lines without them. A block is printed only when its lines differ from the last block printed. A save that leaves them as they were prints `Registered:` and no cache lines, and so does a repair that returns them to the block printed before a refused save. Lines that change and then change back are printed again. With `--model`, `watch` reads your economics file on each save of the workflow file or of one of its profile files, not when the economics file itself changes: an edit to it prints nothing until the next such save.
 
