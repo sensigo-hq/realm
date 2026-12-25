@@ -156,7 +156,7 @@ A name (`as`, and each part of `key`) is letters, digits and underscores, starts
 
 `get_run_state`'s step view and `realm run inspect` show what each step remembered, under which key and until when, or why it remembered nothing. `realm agent`, `realm workflow run` and `realm run respond` print a line, with the reason, when a step with `remember` succeeds or takes an answer but keeps nothing.
 
-An entry past its `keep_days` is no longer looked up, but Realm deletes nothing by itself: `realm memory list` counts what each workflow has saved, and `realm memory purge --expired --force` deletes what is past its time. Deleting an entry does not delete the run that saved it. See [`realm memory`](../cli/realm-memory.md). Added after version 0.50.0.
+An entry past its `keep_days` is no longer looked up, but Realm deletes nothing by itself: `realm memory list` counts what each workflow has saved, and `realm memory purge --expired --force` deletes what is past its time. To forget one customer, `realm memory forget <workflow>` deletes what is saved under one key. Deleting an entry does not delete the run that saved it. See [`realm memory`](../cli/realm-memory.md). Added after version 0.50.0.
 
 ## What a step looks up from earlier runs
 
@@ -352,6 +352,7 @@ What frees the offer for another run:
 - `send_offer` can no longer run: you answered "no", or a step before it failed.
 - The run ended, or was abandoned, before the send.
 - `for_days` have passed since the lookup, or since the send began.
+- You ran `realm memory forget` for this customer. It deletes the reservation too.
 - The step's handler answered `abort` the first time it was called. So on a step like this, `abort` must mean "nothing was sent".
 
 A send that fails does not free it: the mail may have left all the same. The offer stays reserved until the limit.

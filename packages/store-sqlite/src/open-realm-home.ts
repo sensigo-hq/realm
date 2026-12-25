@@ -19,7 +19,8 @@
 //
 // The handle carries the home's run store (unit 12a), its duplicate-webhook memory (B8), its workflow
 // registry (B3), its failed-attempt store and replay store (B7), its trace buffer (B4), its purge
-// (PR-2c c9, `home-purge.ts`), its saved memory's list and purge (gap 3, `home-memory.ts`), and `close()`.
+// (PR-2c c9, `home-purge.ts`), its saved memory's list and purge (gap 3, `home-memory.ts`) and
+// the forgetting of one key (`home-forget.ts`), and `close()`.
 // A caller that shares an open home checks, once the open has resolved, that the cache still holds it:
 // a `close()` while the caller waited (MA 2, #998) removed it and closed the connection, so the caller
 // looks the home up once more and opens it afresh instead of receiving a closed handle.
@@ -49,6 +50,13 @@ import {
   type MemoryPurgeRule,
   type MemorySummary,
 } from './home-memory.js';
+import {
+  forgetMemory,
+  previewMemoryForget,
+  type MemoryForgetFound,
+  type MemoryForgetReport,
+  type MemoryForgetRequest,
+} from './home-forget.js';
 import { purgeHome, type PurgeReport, type PurgeSelection } from './home-purge.js';
 import type { OpenSeams } from './open-file.js';
 import { SqliteReplayStore } from './replay-store.js';
@@ -76,8 +84,8 @@ export interface OpenRealmHomeOptions {
 
 /**
  * An open Realm home: its run store, its duplicate-webhook memory, its workflow registry, its
- * failed-attempt store, its replay store, its trace buffer, its purge, its saved memory's list and
- * purge, and `close()`, all on the home's one connection.
+ * failed-attempt store, its replay store, its trace buffer, its purge, its saved memory's list,
+ * purge and forgetting, and `close()`, all on the home's one connection.
  */
 export interface RealmHome {
   /** The home's run store: creates, reads and lists its runs. */
@@ -127,6 +135,15 @@ export interface RealmHome {
    * with what it really deleted, also when an error stopped it. After `close()`, it rejects.
    */
   purgeMemory(rule: MemoryPurgeRule): Promise<MemoryPurgeReport>;
+  /** What `forgetMemory` with this request would delete now. It writes nothing. After `close()`, it rejects. */
+  previewMemoryForget(request: MemoryForgetRequest): Promise<MemoryForgetFound>;
+  /**
+   * Forgets one key of one workflow: in one write transaction it deletes the entries saved under exactly
+   * these parts and the reservations of the key, and leaves a marker, so an import of an older export
+   * doesn't bring them back. Then it returns the free pages and resets the log, also when nothing
+   * matched. It deletes no run: it names those that saved the entries. After `close()`, it rejects.
+   */
+  forgetMemory(request: MemoryForgetRequest): Promise<MemoryForgetReport>;
   /**
    * Closes the home's connection; a later `openRealmHome` opens the home afresh. Every caller in this
    * process that opened the home shares this handle, so a `close()` by any of them ends it for all.
@@ -244,6 +261,8 @@ async function lookUp(
       listMemory: () => whileOpen(() => listMemory(db)),
       previewMemoryPurge: (rule) => whileOpen(() => previewMemoryPurge(db, rule)),
       purgeMemory: (rule) => whileOpen(() => purgeMemory(db, rule)),
+      previewMemoryForget: (request) => whileOpen(() => previewMemoryForget(db, request)),
+      forgetMemory: (request) => whileOpen(() => forgetMemory(db, request)),
       close(): void {
         if (closed) return;
         closed = true;
