@@ -16,9 +16,11 @@ interface TwoFolders {
   readonly memory: boolean;
 }
 
-/** Whether a workflow uses memory: a step has `remember`. */
+/** Whether a workflow uses memory: a step has `remember` or `recall`. */
 export function usesMemory(definition: Pick<WorkflowDefinition, 'steps'>): boolean {
-  return Object.values(definition.steps).some((step) => step.remember !== undefined);
+  return Object.values(definition.steps).some(
+    (step) => step.remember !== undefined || step.recall !== undefined,
+  );
 }
 
 /** A folder's real path, or `undefined` when it no longer exists. */
