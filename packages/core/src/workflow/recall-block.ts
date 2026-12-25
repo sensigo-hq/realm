@@ -28,6 +28,9 @@ const RECALL_WITHIN_DAYS_MAX = 3650;
 const RECALL_LIMIT_MAX = 500;
 export const RECALL_LIMIT_DEFAULT = 20;
 
+/** The longest one run may hold a memory's key. */
+const RESERVE_FOR_DAYS_MAX = 30;
+
 /** JSON Schema (draft-07) for a step's `recall:` block. */
 export const RECALL_JSON_SCHEMA = {
   type: 'object',
@@ -39,7 +42,16 @@ export const RECALL_JSON_SCHEMA = {
     within_days: { type: 'integer', minimum: 1, maximum: RECALL_WITHIN_DAYS_MAX },
     limit: { type: 'integer', minimum: 1, maximum: RECALL_LIMIT_MAX },
     on_missing_key: { type: 'string', enum: ['fail', 'empty'] },
+    reserve: {
+      type: 'object',
+      required: ['for_days'],
+      additionalProperties: false,
+      properties: { for_days: { type: 'integer', minimum: 1, maximum: RESERVE_FOR_DAYS_MAX } },
+    },
   },
+  // What is reserved is a key, so there must be one.
+  if: { properties: { reserve: true }, required: ['reserve'] },
+  then: { properties: { on_missing_key: { not: { const: 'empty' } } } },
 } as const;
 
 const validateBlock = new Ajv({ allErrors: true, strict: true }).compile(RECALL_JSON_SCHEMA);
@@ -66,12 +78,24 @@ export function isRecallStep(
   );
 }
 
+/** A breach inside `recall.reserve`, in its words. */
+function reserveWordsOf(err: ErrorObject, block: unknown): string {
+  const range = `a whole number from 1 to ${RESERVE_FOR_DAYS_MAX}`;
+  const needs = `needs 'for_days': how many days one run may hold the key, ${range}.`;
+  if (err.keyword === 'additionalProperties') {
+    return `'recall.reserve' has no '${String(err.params['additionalProperty'])}'. It takes only for_days.`;
+  }
+  if (err.instancePath === '/reserve') return `'recall.reserve' ${needs}`;
+  const written = (block as { reserve: { for_days: unknown } }).reserve.for_days;
+  return `'recall.reserve.for_days' is ${printed(written)}; it must be ${range}.`;
+}
+
 /** One schema breach in its words, after `Step '<step>': `; `undefined` for the inner `pattern`
  *  error Ajv adds at `/key` beside a key name's own `propertyNames` error. */
 function wordsOf(err: ErrorObject, block: unknown): string | undefined {
   const params = (err.params ?? {}) as Record<string, unknown>;
   const at = err.instancePath;
-  if (at === '/key' && err.keyword === 'pattern') return undefined;
+  if ((at === '/key' && err.keyword === 'pattern') || err.keyword === 'if') return undefined;
   if (at === '') {
     if (err.keyword === 'required') {
       const missing = String(params['missingProperty']);
@@ -80,9 +104,9 @@ function wordsOf(err: ErrorObject, block: unknown): string | undefined {
         : `'recall' needs '${missing}'.`;
     }
     if (err.keyword === 'additionalProperties') {
-      return `'recall' has no '${String(params['additionalProperty'])}'. It takes memory, key, within_days, limit and on_missing_key.`;
+      return `'recall' has no '${String(params['additionalProperty'])}'. It takes memory, key, within_days, limit, on_missing_key and reserve.`;
     }
-    return "'recall' must be a map of memory, key, within_days, limit and on_missing_key.";
+    return "'recall' must be a map of memory, key, within_days, limit, on_missing_key and reserve.";
   }
   const field = at.split('/')[1]!;
   if (field === 'memory') return `'recall.memory' ${FIELD_NAME_RULE}`;
@@ -90,6 +114,10 @@ function wordsOf(err: ErrorObject, block: unknown): string | undefined {
     return err.keyword === 'propertyNames'
       ? `'recall.key.${String(params['propertyName'])}' ${FIELD_NAME_RULE}`
       : keyPartsRule('recall');
+  }
+  if (field === 'reserve') return reserveWordsOf(err, block);
+  if (err.keyword === 'not') {
+    return "'reserve' needs a key, so it doesn't go with 'on_missing_key: empty'. Remove one of them.";
   }
   const written = printed((block as Record<string, unknown>)[field]);
   if (field === 'on_missing_key') {
@@ -212,4 +240,64 @@ export function recallNamesProblem(
     `Step '${stepName}': 'recall.key' uses ${quoted(asked)}, but '${memory}' is saved under ` +
     `${quoted(first.names)}. Use the same names, or the lookup never finds anything.`
   );
+}
+
+/** A step as the loader read it, for {@link reserveProblems}: its `remember:` block an accepted one. */
+type StepAsRead = {
+  execution?: unknown;
+  trust?: unknown;
+  remember?: { key: Record<string, string> };
+};
+
+/**
+ * What stops the steps that save a reserved memory from being checked just before they send, each with
+ * the step and the setting it is about: a step that asks a person, or an AI, saves it; or it is saved
+ * under another path than it is reserved under. And a memory that two steps reserve.
+ *
+ * @param recalls The accepted `recall:` blocks, in the file's order.
+ * @param writers The accepted `remember:` blocks: a refused one has its own refusal.
+ */
+export function reserveProblems(
+  recalls: readonly { step: string; block: RecallConfig }[],
+  writers: readonly RememberWriter[],
+  steps: Readonly<Record<string, unknown>>,
+): { step: string; key: 'recall' | 'remember'; message: string }[] {
+  const problems: ReturnType<typeof reserveProblems> = [];
+  const reservedBy = new Map<string, string>();
+  for (const { step, block } of recalls) {
+    if (block.reserve === undefined) continue;
+    const { memory } = block;
+    const first = reservedBy.get(memory);
+    if (first !== undefined) {
+      const message = `Steps '${first}' and '${step}' both reserve '${memory}'. Let one reserve it, and remove 'reserve' from the other.`;
+      problems.push({ step, key: 'recall', message });
+      continue;
+    }
+    reservedBy.set(memory, step);
+    for (const { step: saver, as } of writers) {
+      if (as !== memory) continue;
+      const { execution, trust, remember } = steps[saver] as StepAsRead;
+      const refuse = (why: string): void => {
+        problems.push({ step: saver, key: 'remember', message: `Step '${saver}': ${why}` });
+      };
+      if (isGateTrust(trust)) {
+        refuse(
+          `it asks a person and also saves '${memory}', which '${step}' reserves. A "no" would then be saved as if it were a yes. Move 'remember' to the step that acts on the answer.`,
+        );
+      }
+      if (execution === 'agent') {
+        refuse(
+          `an AI step can't save '${memory}', which '${step}' reserves: it could act before Realm checks that this run still has it. Move 'remember' to an auto step with 'handler' or 'uses_service' that does the work.`,
+        );
+      }
+      for (const [name, path] of Object.entries(remember!.key)) {
+        const reserved = block.key[name];
+        if (reserved === undefined || reserved === path) continue;
+        refuse(
+          `it saves '${memory}' under ${name} from '${path}', but '${step}' reserves it from '${reserved}'. Two spellings of one address would count as two keys. Use the same path in both.`,
+        );
+      }
+    }
+  }
+  return problems;
 }

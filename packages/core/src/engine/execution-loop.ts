@@ -146,7 +146,7 @@ import {
   templateReadsFailureMessages,
   UnknownFilterError,
 } from './render-template.js';
-import { realmLoops } from './template-blocks.js';
+import { realmBlocks } from './template-blocks.js';
 import {
   composeQuestionView,
   mintQuestionView,
@@ -162,6 +162,7 @@ import { loadWorkflowContext } from './workflow-context-loader.js';
 import { gateChoicesOf } from '../workflow/yaml-loader.js';
 import { withRememberedStamp } from './remember-stamp.js';
 import { recalledEntries, recallKeyOf } from './recall.js';
+import { checkBeforeSendOf } from './reserve.js';
 import { isRecallStep } from '../workflow/recall-block.js';
 import {
   findEligibleSteps,
@@ -637,6 +638,7 @@ async function callAdapter(
   rateLimiterRegistry: ExtensionRegistry,
   chosen: ChosenCodeSlot,
   signal?: AbortSignal,
+  checkBeforeSend?: (signal?: AbortSignal) => Promise<void>,
 ): Promise<{
   output: Record<string, unknown>;
   resolvedParams: Record<string, unknown> | undefined;
@@ -723,6 +725,8 @@ async function callAdapter(
       .acquire(signal);
   }
 
+  // The last act before the call, so a step that never sent never counts as one that may have.
+  await checkBeforeSend?.(signal);
   let response: ServiceResponse;
   try {
     response = await (adapterMethod as ServiceAdapter['fetch']).call(
@@ -866,6 +870,7 @@ async function callHandler(
   evidenceByStep: Record<string, Record<string, unknown>>,
   chosen: ChosenCodeSlot,
   signal?: AbortSignal,
+  checkBeforeSend?: (signal?: AbortSignal) => Promise<void>,
 ): Promise<HandlerCallResult> {
   const handlerName = stepDef.handler!;
   const lookupRegistry = options.registry ?? createDefaultRegistry();
@@ -896,6 +901,8 @@ async function callHandler(
       : options.input;
   const handlerResolvedParams = stepDef.input_map !== undefined ? resolvedInput : undefined;
 
+  // The last act before the call, as in `callAdapter`.
+  await checkBeforeSend?.(signal);
   let result: Awaited<ReturnType<typeof handler.execute>>;
   try {
     result = await handler.execute(
@@ -3772,6 +3779,14 @@ async function executeStepBody(
   const settledByDefault = exhaustionDefault || modelFailureDefault;
   let attemptsUsed = 0;
   const allEvidence: EvidenceSnapshot[] = [];
+  // A step that saves a memory this workflow reserves asks for its key again before each call.
+  const checkBeforeSend = checkBeforeSendOf(
+    definition,
+    options.command,
+    pendingRun,
+    store.memory,
+    () => store.clock.now(),
+  );
   let currentWarn: string | undefined;
 
   // issue #220: once exhaustion is armed by an earlier Step 2b/2c/enforce-gate rejection, bypass
@@ -3874,6 +3889,7 @@ async function executeStepBody(
               rateLimiterRegistry,
               chosen,
               signal,
+              checkBeforeSend,
             );
           } else if (stepDef?.execution === 'auto' && stepDef.handler !== undefined) {
             const result = await callHandler(
@@ -3883,6 +3899,7 @@ async function executeStepBody(
               evidenceByStep,
               chosen,
               signal,
+              checkBeforeSend,
             );
             if (result.kind === 'abort') {
               return {
@@ -3912,6 +3929,7 @@ async function executeStepBody(
                 recall,
                 key,
                 pendingRun,
+                definition,
                 store.memory,
                 startedAt,
               ),
@@ -5004,10 +5022,10 @@ async function executeStepBody(
       // DETECTED as an unresolved placeholder here, not silently left unmatched by this regex
       // (renderTemplate itself already leaves an unresolved ref's placeholder text verbatim in
       // `raw` — this is purely a detection-side widening, no change to render behavior).
-      // A question with a loop: the renderer says what it did not find, filtered loops included, and a
+      // A question with a block: the renderer says what it did not find, filtered loops included, and a
       // finding's own `{{ … }}` is not searched.
       const unresolved =
-        realmLoops(stepDef!.gate.message, true).length > 0
+        realmBlocks(stepDef!.gate.message, true).length > 0
           ? notFound
           : [...raw.matchAll(/\{\{\s*([\w.$-]+)\s*\}\}/g)].map((m) => m[1]);
       if (unresolved.length > 0) {

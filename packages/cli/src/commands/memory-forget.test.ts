@@ -2,7 +2,7 @@
 // plans/memory-commands/brief-forget.md, checks 1–4), through the BUILT `realm` command.
 //
 // Each test has a shop's machine of its own (`memory-shop.ts`): a throwaway home on a test clock.
-// No workflow can hold an offer yet, so check 3 asks the store for it, as a workflow's run will.
+// Check 3 asks the store for a held offer itself, as a lookup with `reserve` does.
 //
 // Every assertion carries (a) the change that turns it red and (b) what it prints. Fake values only.
 import { join } from 'node:path';
@@ -131,7 +131,7 @@ ${OTHERS}`,
     ];
     const home = await openRealmHome({ home: shop.home });
     onTestFinished(() => home.close());
-    /** Asks, as the run's lookup will, to be the one run that makes this customer an offer. */
+    /** Asks, as a lookup with `reserve` does, to be the one run that makes this customer an offer. */
     const ask = async (run_id: string, customer_email: string) => {
       const now = await shop.location.clock.now();
       const since = new Date(now.getTime() - 90 * DAY_MS);

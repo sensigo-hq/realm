@@ -82,28 +82,31 @@ remembered:
     days_ago: 7
 ```
 
-| Field      | Required | Holds                                                                                                         |
-| ---------- | -------- | ------------------------------------------------------------------------------------------------------------- |
-| `memory`   | Yes      | The memory's name: the saving step's `remember.as`.                                                           |
-| `key`      | Yes      | The saving step's key names, each with its value: text or a number.                                           |
-| `value`    | Yes      | What was saved.                                                                                               |
-| `choice`   | No       | The answer a person chose. Needed when the step that saves it asks a person, and refused when it asks no one. |
-| `days_ago` | Yes      | How many days before the test began it was saved: a whole number from 0 to 3650.                              |
+| Field      | Required         | Holds                                                                                                                                                                                                                                   |
+| ---------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory`   | Yes              | The memory's name: the saving step's `remember.as`.                                                                                                                                                                                     |
+| `key`      | Yes              | The saving step's key names, each with its value: text or a number.                                                                                                                                                                     |
+| `value`    | Unless `waiting` | What was saved.                                                                                                                                                                                                                         |
+| `choice`   | No               | The answer a person chose. Needed when the step that saves it asks a person, and refused when it asks no one.                                                                                                                           |
+| `days_ago` | Unless `waiting` | How many days before the test began it was saved: a whole number from 0 to 3650.                                                                                                                                                        |
+| `waiting`  | No               | `true`: another run has [reserved](workflow/step-fields.md#make-one-offer-when-two-runs-overlap) the memory under the key and hasn't saved it. It holds it for the whole test. The entry then takes no `value`, `choice` or `days_ago`. |
 
-Each entry is an earlier run of its own. It counts as saved by the first step in the file that could have saved it, and that step gives it its keep time and, for an agent step, `supplied_by: agent`. An entry past its keep time does not come back, and neither does one exactly as old as `within_days` or `keep_days`: to test one that still does, use one day less.
+Each entry is another run of its own. One without `waiting` counts as saved by the first step in the file that could have saved it, and that step gives it its keep time and, for an agent step, `supplied_by: agent`. An entry past its keep time does not come back, and neither does one exactly as old as `within_days` or `keep_days`: to test one that still does, use one day less.
 
-An entry that no step could have saved fails its test before the run starts, with one of these as the `error`:
+An entry that no other run could have left fails its test before the run starts, with one of these as the `error`:
 
-| The entry                                                   | `error`, after `'remembered' entry 1: `                                                            |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Names a memory no step saves                                | `no step in this workflow saves a memory called 'offer'. Saved here: 'offers'.`                    |
-| Has other key names                                         | `its key uses 'email', but 'offers' is saved under 'customer_email'.`                              |
-| Has a key that is blank, over 1 KB, or not text or a number | `its key 'customer_email' was empty.`                                                              |
-| Has a value over 32 KB                                      | `its value is over 32 KB, the most a step can save.`                                               |
-| Has a value the step's `remember.value` does not name       | `step 'decide' saves no 'discount'; it saves 'percent'.`                                           |
-| Has a choice, and the step asks no one                      | `step 'decide' asks no person, so what it saves has no 'choice'.`                                  |
-| Has no choice, and every step that saves it asks a person   | `step 'decide' saves when a person has answered, so the entry needs the 'choice': 'send', 'drop'.` |
-| Has a choice the question does not offer                    | `step 'decide' offers no choice 'sent'; it offers 'send', 'drop'.`                                 |
+| The entry                                                   | `error`, after `'remembered' entry 1: `                                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Names a memory no step saves                                | `no step in this workflow saves a memory called 'offer'. Saved here: 'offers'.`                                                            |
+| Has other key names                                         | `its key uses 'email', but 'offers' is saved under 'customer_email'.`                                                                      |
+| Has a key that is blank, over 1 KB, or not text or a number | `its key 'customer_email' was empty.`                                                                                                      |
+| Has a value over 32 KB                                      | `its value is over 32 KB, the most a step can save.`                                                                                       |
+| Has a value the step's `remember.value` does not name       | `step 'decide' saves no 'discount'; it saves 'percent'.`                                                                                   |
+| Has a choice, and the step asks no one                      | `step 'decide' asks no person, so what it saves has no 'choice'.`                                                                          |
+| Has no choice, and every step that saves it asks a person   | `step 'decide' saves when a person has answered, so the entry needs the 'choice': 'send', 'drop'.`                                         |
+| Has a choice the question does not offer                    | `step 'decide' offers no choice 'sent'; it offers 'send', 'drop'.`                                                                         |
+| Has `waiting` and also `value`, `choice` or `days_ago`      | `'waiting' says that another run hasn't saved 'offers' yet, so the entry takes no 'value', 'days_ago'.`                                    |
+| Has `waiting`, and no step reserves the memory              | `no step in this workflow reserves 'offers', so no run can be waiting. Add 'reserve' to the step that looks it up, or take the entry out.` |
 
 ### `loadFixtureFromFile(filePath)`, `loadFixtureFromString(content)`
 

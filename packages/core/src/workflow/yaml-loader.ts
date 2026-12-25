@@ -70,6 +70,7 @@ import {
   isRecallBlock,
   recallBlockProblems,
   recallNamesProblem,
+  reserveProblems,
 } from './recall-block.js';
 import type { MemoryBlockAt } from './remember-paths.js';
 import {
@@ -3870,10 +3871,16 @@ function parseWorkflowString(
     // Gap 3, unit 1b-i: steps that remember one memory use one set of key names (Words 4).
     errors.push(...keyNamesProblems(rememberWriters));
     // Unit 3c: and each `recall` asks for a memory a step saves, under the names it is saved under.
-    for (const { step, kind, block } of memoryBlocks) {
-      if (kind !== 'recall' || !isRecallBlock(block)) continue;
+    const recalls = memoryBlocks.flatMap(({ step, kind, block }) =>
+      kind === 'recall' && isRecallBlock(block) ? [{ step, block }] : [],
+    );
+    for (const { step, block } of recalls) {
       const problem = recallNamesProblem(step, block, savedMemories, rememberWriters);
       if (problem !== undefined) errors.push(withKeyLine(step, 'recall', problem));
+    }
+    // And a memory one step reserves is saved only by steps Realm can check just before they send.
+    for (const { step, key, message } of reserveProblems(recalls, rememberWriters, stepsRaw)) {
+      errors.push(withKeyLine(step, key, message));
     }
 
     // Validate mcp_servers: ids must be unique (workflow-level check).

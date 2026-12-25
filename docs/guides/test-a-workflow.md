@@ -258,6 +258,58 @@ An entry that no step could have saved fails its test, so a misspelled name can'
   FAIL a returning customer gets no second offer: 'remembered' entry 1: no step in this workflow saves a memory called 'offer'. Saved here: 'offers'.
 ```
 
+When the lookup [reserves the offer](../reference/workflow/step-fields.md#make-one-offer-when-two-runs-overlap), a test can also start while another run has it. These three tests cover that page's workflow, one for each answer of its lookup. A customer nobody has made an offer to:
+
+```yaml
+name: a new customer is made an offer
+params: { sender: maria@shop.com, message: Do you have a discount? }
+mocks:
+  mail:
+    messages: { status: 200, data: { id: m1 } }
+agent_responses:
+  draft_offer: { percent: 20, reply: 'Yes: 20% off today.' }
+gate_responses:
+  draft_offer: approve
+expected:
+  final_state: completed
+  skipped_steps: [reply_without_offer]
+```
+
+One whose offer waits in another run. `waiting: true` stands in for `value`, `choice` and `days_ago`, as nothing is saved yet:
+
+```yaml
+name: a customer whose offer is waiting gets a reply without one
+params: { sender: maria@shop.com, message: Hello again! }
+remembered:
+  - memory: offers
+    key: { customer_email: maria@shop.com }
+    waiting: true
+agent_responses:
+  reply_without_offer: { reply: 'We will write to you soon.' }
+expected:
+  final_state: completed
+  skipped_steps: [draft_offer, send_offer]
+```
+
+And one who was made an offer a week ago:
+
+```yaml
+name: a customer who was made an offer last week gets no second one
+params: { sender: maria@shop.com, message: Another discount? }
+remembered:
+  - memory: offers
+    key: { customer_email: maria@shop.com }
+    value: { percent: 20 }
+    days_ago: 7
+agent_responses:
+  reply_without_offer: { reply: 'Your 20% still counts.' }
+expected:
+  final_state: completed
+  skipped_steps: [draft_offer, send_offer]
+```
+
+The other run holds the offer for the whole test. A test can't reach the `for_days` limit.
+
 `remembered` was added after version 0.50.0. An older Realm ignores the list.
 
 ## Test that bad answers are refused

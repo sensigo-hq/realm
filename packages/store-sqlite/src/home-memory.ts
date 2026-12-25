@@ -36,7 +36,7 @@ export interface MemorySummary {
   readonly keys: number;
   /** The entries whose keep time had ended at the list's one reading of the clock. */
   readonly expired: number;
-  /** How many keys a run's reservation still holds: another run that asked would be told to wait. */
+  /** How many keys a run's reservation still holds: another run that asked would be told `waiting`. */
   readonly held: number;
   /** The oldest and the newest entry's time (ISO 8601, UTC); absent when there is no entry. */
   readonly oldest?: string;

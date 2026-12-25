@@ -215,7 +215,7 @@ describe('CP-3a-ii check 4(b) — the eight parts partition the document', () =>
         named: Object.fromEntries(WORKFLOW_SCHEMA_PARTS.map((p) => [p, p])),
         perPart: Object.fromEntries(WORKFLOW_SCHEMA_PARTS.map((p) => [p, true])),
         leaves: leaves(file).length,
-        fileLeaves: 835,
+        fileLeaves: 846,
         rebuilt: true,
       });
     },
