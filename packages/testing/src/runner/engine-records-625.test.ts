@@ -72,7 +72,7 @@ describe('#625 PR-2a, F10 — realm-testing’s runner records what the engine r
   it('a bare HEAD step: it records the run’s params, so the step that reads them runs — the fixture passes, as the run completes', async () => {
     claim(
       PAGE,
-      "The engine's work — guards, `auto` steps, and an expired question's declared `on_expiry` — runs through `advanceRun` with the fixture's registry, as in a real run: an `auto` step with no handler and no service records what the engine records (the output of the one step it depends on, or the run's params when it depends on none), and the steps run in the engine's order: every step that can run, then one attempt of a step whose handler or adapter has no stand-in.",
+      "The engine's work — guards, `auto` steps, and an expired question's declared `on_expiry` — runs through `advanceRun` with the fixture's registry, as in a real run: an `auto` step with no handler, no service and no `recall` records what the engine records (the output of the one step it depends on, or the run's params when it depends on none), and the steps run in the engine's order: every step that can run, then one attempt of a step whose handler or adapter has no stand-in.",
     );
     const result = await runOne(
       [

@@ -1990,7 +1990,7 @@ const OUTPUT_SOURCE_ABSENT_CAUSES: readonly [
 const · public
 
 Where a bare `auto` step's recorded output came from (`EvidenceSnapshot.output_source`).
-A bare `auto` step has no handler and no service.
+A bare `auto` step has no handler, no service and no `recall`.
  - `driven_step`: what the caller that named the step returned through its dispatcher;
  - `dependency`: its single `depends_on` step's recorded output (the engine ran it);
  - `run_params`: the run's params (the step has no `depends_on`);

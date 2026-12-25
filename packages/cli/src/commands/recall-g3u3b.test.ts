@@ -57,6 +57,15 @@ ${options.onMissingKey !== undefined ? `      on_missing_key: ${options.onMissin
       as: offers
       key: { customer_email: run.params.customer_email }
       keep_days: ${options.keepDays ?? 365}
+  look_again:
+    description: Look up the earlier offers again, after this run saved its own.
+    execution: auto
+    depends_on: [decide]
+    recall:
+      memory: offers
+      key: { customer_email: run.params.customer_email }
+      within_days: 90
+${options.onMissingKey !== undefined ? `      on_missing_key: ${options.onMissingKey}\n` : ''}\
 `,
   );
   return dir;
@@ -90,12 +99,14 @@ async function message(dir: string, params: Record<string, unknown>, percent = 0
   const id = /Run ID: (\S+)/.exec(out)?.[1] ?? `no run: ${out}`;
   const { record } = await located.home.runStore.get(id);
   const entry = record.evidence.find((e) => e.step_id === 'recall_offers') as EvidenceSnapshot;
+  const again = record.evidence.find((e) => e.step_id === 'look_again');
   const items = entry.output_summary['items'] as Array<Record<string, unknown>> | undefined;
   return {
     id,
     code,
     out,
     entry,
+    again: again?.output_summary['items'],
     items,
     offers: items?.map((i) => (i['value'] as { percent: number }).percent),
     prompt: stub.requests.slice(asked).map((r) => String(r.messages?.at(-1)?.content))[0],
@@ -134,7 +145,7 @@ describe('gap 3 (3b) — a returning customer', () => {
     const newest = item(second.id, '2026-03-02T09:00:00.000Z', 10);
     const oldest = item(first.id, '2026-03-01T09:00:00.000Z', 20);
     // (a) red when the engine has no branch for `recall` (the step then succeeds with the run's
-    //     params), its own run is not left out, or it asks for another key; (b) prints the output.
+    //     params), or it asks for another key; (b) prints the output.
     expect(third.entry.output_summary).toEqual({
       memory: 'offers',
       key: MARIA,
@@ -142,6 +153,9 @@ describe('gap 3 (3b) — a returning customer', () => {
       items: [newest, oldest],
       truncated: false,
     });
+    // (a) red when the lookup after `decide` also returns the offer this run has just saved; (b)
+    //     prints the items.
+    expect(third.again).toEqual([newest, oldest]);
     // (a) red when the entry records the run's params, not the key, or says its output was copied
     //     from somewhere; (b) prints both fields.
     expect([third.entry.input_summary, third.entry.output_source]).toEqual([MARIA, undefined]);
