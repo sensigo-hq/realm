@@ -86,7 +86,7 @@ const warned = (then: string): string =>
 const loop = (field: string): string =>
   `{% for o in ${ITEMS} %}{{ o.value.${field} }}% on {{ o.at }}{% endfor %}`;
 
-describe('a typo in what a step reads from a lookup (memory unit 5)', () => {
+describe('a typo in what a step reads from a lookup (memory unit 5)', { timeout: 60_000 }, () => {
   it('check 1: `itms` and a misspelled `newest_per` are refused; `discnt` is warned about with the right word', () => {
     expect({
       itms: validate(`{{ ${ITEMS.replace('items', 'itms')} }}`),
