@@ -23,6 +23,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`leaseFactsOf`](#leasefactsof) | function | What the lease port `port` finds about the leases of `record`'s in-progress claims: one probe per distinct lease id, and nothing else. |
 | [`refuseUnsharedMemory`](#refuseunsharedmemory) | function | Refuses a request from a workflow that does not own the memory it asks for (`STATE_MEMORY_NOT_SHARED`). |
 | [`releaseLineOf`](#releaselineof) | function | The release line an object carries: Realm's own classes through their release mark, a host's class or object through `declareReleaseLine`. |
+| [`reservationDecision`](#reservationdecision) | function | The one rule of `MemoryStore.reserve`: the answer, and the reservation to store under the key when something is to be written. |
 | [`setClockErrorSink`](#setclockerrorsink) | function | Sets the process's waiter-error sink: where the shared `systemClock`, and a test location's clock, pass a failing waiter's error. |
 | [`takeRawReading`](#takerawreading) | function | Takes the raw reading of `clock`: exactly one `clock.now()` call, validated, as a fresh `Date`. |
 | [`takeReading`](#takereading) | function | Takes a write's reading: one `clock.now()` call and no other time source, floored by `record` when it is given (`floorAtRecord`). |
@@ -61,6 +62,9 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`Listing`](#listing) | interface | What `JsonFileStore.listWithDiagnostics` returns beside its diagnostics: every record with the reading it is judged at, and the listing's own reading. |
 | [`MarkFinalizerDelta`](#markfinalizerdelta) | interface | Record a finalizer handler's outcome against the lease that authorized running it. |
 | [`MemoryKeyRequest`](#memorykeyrequest) | interface | What `MemoryStore.rowsForKey` is asked for: the rows earlier runs of a workflow saved in one memory under one key. |
+| [`MemoryReservation`](#memoryreservation) | interface | A reservation as a store keeps it: one per workflow, memory and key hash. |
+| [`MemoryReservationFound`](#memoryreservationfound) | interface | What a store read, inside its write transaction, for one `reserve`. |
+| [`MemoryReserveRequest`](#memoryreserverequest) | interface | What `MemoryStore.reserve` is asked for: the right of one run to save in one memory under one key. |
 | [`MemoryRow`](#memoryrow) | interface | One memory row: what one evidence entry remembered for later runs, as a store keeps it. |
 | [`MemoryStore`](#memorystore) | interface | A store's memory: the rows it derived from its runs' `remembered` stamps. |
 | [`OpenGateDelta`](#opengatedelta) | interface | Opens a human gate on a claimed step. |
@@ -132,6 +136,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`ListedScanItem`](#listedscanitem) | type | One item of a listing of runs (`RunStore.scanListed`): a run as a `ListedSnapshot`, or a tombstone. |
 | [`LoadBearingRunRecordField`](#loadbearingrunrecordfield) | type | The `RunRecord` fields the engine relies on enough that a store must declare which of them it round-trips (`RunStore.persistedRunRecordFields`). |
 | [`MarkFinalizerResult`](#markfinalizerresult) | type | The result a `mark_finalizer` delta reports for one finalizer's handler: `completed` or `failed`. |
+| [`MemoryReserveAnswer`](#memoryreserveanswer) | type | What `MemoryStore.reserve` answers. |
 | [`OpeningGate`](#openinggate) | type | The gate an `open_gate` delta opens, without its instants: everything a `PendingGate` holds but `opened_at` and `expires_at`. |
 | [`OutboundEntryView`](#outboundentryview) | type | A ledger row as the port returns it: the row without its lease token. |
 | [`OutboundResult`](#outboundresult) | type | What a lease or a mark answers. |
@@ -398,7 +403,7 @@ function leaseFactsOf(port: LeasePort | null | undefined, record: RunRecord): Pr
 function · beta: may change in a minor release until it settles
 
 Refuses a request from a workflow that does not own the memory it asks for
-(`STATE_MEMORY_NOT_SHARED`). Every store's `rowsForKey` calls it before it reads.
+(`STATE_MEMORY_NOT_SHARED`). Every store's `rowsForKey` and `reserve` call it before they read.
 
 ```ts
 function refuseUnsharedMemory(request: Pick<MemoryKeyRequest, 'workflow_id' | 'asked_by'>): void;
@@ -415,6 +420,21 @@ inside a `try`; total.
 
 ```ts
 function releaseLineOf(value: unknown): RealmBrand | undefined;
+```
+
+### reservationDecision
+
+function · beta: may change in a minor release until it settles
+
+The one rule of `MemoryStore.reserve`: the answer, and the reservation to store under the key when
+something is to be written. Every store calls it inside its write transaction with what it read
+there, so no store decides by itself which run holds a key. Pure: it reads only its arguments.
+
+```ts
+function reservationDecision(request: MemoryReserveRequest, found: MemoryReservationFound): {
+    readonly answer: MemoryReserveAnswer;
+    readonly write?: MemoryReservation;
+};
 ```
 
 ### setClockErrorSink
@@ -1138,6 +1158,58 @@ interface MemoryKeyRequest {
 }
 ```
 
+### MemoryReservation
+
+interface · beta: may change in a minor release until it settles
+
+A reservation as a store keeps it: one per workflow, memory and key hash.
+
+```ts
+interface MemoryReservation {
+    readonly run_id: string;
+    readonly saving_steps: readonly string[];
+    readonly started_step?: string;
+    readonly starts: number;
+    readonly since: string;
+    readonly until: string;
+}
+```
+
+### MemoryReservationFound
+
+interface · beta: may change in a minor release until it settles
+
+What a store read, inside its write transaction, for one `reserve`.
+
+```ts
+interface MemoryReservationFound {
+    readonly made?: Pick<MemoryRow, 'run_id' | 'at'>;
+    readonly held?: MemoryReservation;
+    readonly holder?: Pick<RunRecord, 'terminal_state' | 'completed_steps' | 'failed_steps' | 'skipped_steps' | 'skip_details'>;
+}
+```
+
+### MemoryReserveRequest
+
+interface · beta: may change in a minor release until it settles
+
+What `MemoryStore.reserve` is asked for: the right of one run to save in one memory under one key.
+
+```ts
+interface MemoryReserveRequest {
+    readonly workflow_id: string;
+    readonly asked_by: string;
+    readonly memory: string;
+    readonly key_hash: string;
+    readonly run_id: string;
+    readonly saving_steps: readonly string[];
+    readonly since: Date;
+    readonly now: Date;
+    readonly until: Date;
+    readonly starting_step?: string;
+}
+```
+
 ### MemoryRow
 
 interface · beta: may change in a minor release until it settles
@@ -1178,6 +1250,7 @@ A store's memory: the rows it derived from its runs' `remembered` stamps.
 interface MemoryStore {
     rowsOfRun(runId: string): Promise<MemoryRow[]>;
     rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
+    reserve?(request: MemoryReserveRequest): Promise<MemoryReserveAnswer>;
 }
 ```
 
@@ -2495,6 +2568,31 @@ this delta never writes them.
 
 ```ts
 type MarkFinalizerResult = 'completed' | 'failed';
+```
+
+### MemoryReserveAnswer
+
+type · beta: may change in a minor release until it settles
+
+What `MemoryStore.reserve` answers. `made`: run `run_id` saved an entry under the key, at `at` (the
+newest one inside the window and its keep time). `waiting`: run `run_id` holds the key. `reserved`:
+the asking run holds it. Times are ISO 8601 in `toISOString()`'s form.
+
+```ts
+type MemoryReserveAnswer = {
+    readonly outcome: 'made';
+    readonly run_id: string;
+    readonly at: string;
+} | {
+    readonly outcome: 'waiting';
+    readonly run_id: string;
+    readonly since: string;
+    readonly until: string;
+} | {
+    readonly outcome: 'reserved';
+    readonly since: string;
+    readonly until: string;
+};
 ```
 
 ### OpeningGate
