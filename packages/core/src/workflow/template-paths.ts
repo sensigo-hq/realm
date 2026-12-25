@@ -130,7 +130,7 @@ function filledByDefault(filters: TemplateLeaf['filters']): boolean {
 }
 
 /** What a run does with a placeholder that finds nothing, by the placeholder's form. */
-const CONSEQUENCE: Record<TemplateField, Record<'none' | 'default' | 'other', string>> = {
+export const CONSEQUENCE: Record<TemplateField, Record<'none' | 'default' | 'other', string>> = {
   'gate.message': {
     none: 'the gate does not open, and the run stays open with the step not done',
     default: "the question always shows what '| default' gives",

@@ -289,7 +289,7 @@ A condition is a name, or a name, one of `==`, `!=`, `>`, `>=`, `<`, `<=`, and a
 - A text goes in quotes. A word without quotes is a name.
 - A missing value is false, and so is a comparison with one; `== null` is true for it. A condition never stops a question from opening.
 
-A name alone counts as it does in `when`, so an empty list counts as true: to print something when a list has no items, use a loop's `{% else %}`.
+A name alone counts as it does in `when`, except that an empty list or an empty map counts as false in a text, while `when` counts it as true.
 
 ### Which tags Realm runs
 

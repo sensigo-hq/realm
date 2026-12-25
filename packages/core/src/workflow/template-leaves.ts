@@ -26,6 +26,7 @@ import { LIST_ITEM, startsWithStepName } from './path-resolver.js';
 import { hasFilterFinding } from './template-check.js';
 import {
   BLOCK_LEFT,
+  CONSEQUENCE,
   type TagUse,
   type TemplateField,
   type TemplateLeaf,
@@ -137,13 +138,13 @@ function fault(
 }
 
 /** A `loop.` name that is no counter: it reads nothing on any run. */
-function counterFault(walk: Walk, tag: Pick<Tag, 'written'>, path: string): void {
+function counterFault(walk: Walk, tag: Pick<Tag, 'written'>, path: string, left: string): void {
   const near = closestKey(path.slice('loop.'.length), COUNTERS);
   fault(
     walk,
     tag,
     `reads '${capText(path)}' in '${capText(tag.written)}', which can never be found: 'loop' has ` +
-      `'index', 'first', 'last' and 'length'.`,
+      `'index', 'first', 'last' and 'length', so ${left}.`,
     'TEMPLATE_PATH_UNRESOLVABLE',
     near !== undefined ? `loop.${near}` : undefined,
   );
@@ -158,7 +159,7 @@ function placeholders(walk: Walk, text: string, place: Place): void {
     const bound = bind(path);
     if (bound?.counter !== undefined) {
       if (bound.counter.value === undefined) {
-        counterFault(walk, { written: `{{ ${expr} }}` }, path);
+        counterFault(walk, { written: `{{ ${expr} }}` }, path, CONSEQUENCE[walk.field].none);
       }
       continue;
     }
@@ -209,7 +210,9 @@ function conditionTags(walk: Walk, block: Block, place: Place): void {
     for (const name of conditionNames(part.condition)) {
       const bound = bind(name);
       if (bound?.counter !== undefined) {
-        if (bound.counter.value === undefined) counterFault(walk, part.tag, name);
+        if (bound.counter.value === undefined) {
+          counterFault(walk, part.tag, name, 'the condition reads it as missing on every run');
+        }
         continue;
       }
       const unknown = block.unknown.includes(name);
