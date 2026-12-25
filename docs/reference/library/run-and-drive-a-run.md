@@ -3053,6 +3053,8 @@ Names this job reaches whose entry is on another page.
 - [`McpServerConfig`](define-and-load-a-workflow.md#mcpserverconfig): An MCP server a workflow's tool-enabled steps may call: its id and the command that starts it (`WorkflowDefinition.mcp_servers`).
 - [`MemberKind`](embed-the-mcp-server.md#memberkind): Where a value a disclosure set hides came from: the environment, or the values declared to it; the declared kind wins where two overlap (`DisclosureSet.forms`).
 - [`MemoryKeyRequest`](implement-a-store.md#memorykeyrequest): What `MemoryStore.rowsForKey` is asked for: the rows earlier runs of a workflow saved in one memory under one key.
+- [`MemoryReserveAnswer`](implement-a-store.md#memoryreserveanswer): What `MemoryStore.reserve` answers.
+- [`MemoryReserveRequest`](implement-a-store.md#memoryreserverequest): What `MemoryStore.reserve` is asked for: the right of one run to save in one memory under one key.
 - [`MemoryRow`](implement-a-store.md#memoryrow): One memory row: what one evidence entry remembered for later runs, as a store keeps it.
 - [`MemoryStore`](implement-a-store.md#memorystore): A store's memory: the rows it derived from its runs' `remembered` stamps.
 - [`MODEL_FAILURE_KINDS`](read-a-runs-record.md#model_failure_kinds): What a failed model request can need before it succeeds: another try (`transient`), an operator's fix first (`setup`), or nothing, because it will fail the same way again (`permanent`).

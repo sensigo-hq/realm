@@ -10,16 +10,22 @@
 // derives every row, and this module writes what it returns with a plain INSERT (the table's
 // triggers refuse a second row at a run's `seq` and any change). A run's purge leaves its rows:
 // memory outlives runs. The forget markers and horizons are read here; unit 6's commands write them.
+// `reserve` keeps which run may save under a key (`memory_reservations`), by core's one rule.
 import {
   brandClass,
   canonicalJson,
   memoryRowsOf,
   refuseUnsharedMemory,
+  reservationDecision,
   type MemoryForgetMarker,
   type MemoryHorizon,
   type MemoryKeyRequest,
+  type MemoryReservation,
+  type MemoryReserveAnswer,
+  type MemoryReserveRequest,
   type MemoryRow,
   type MemoryStore,
+  type RunRecord,
 } from '@sensigo/realm';
 import { REALM_STORE_SQLITE_BRAND } from './brand.js';
 import type { RealmDb } from './connection.js';
@@ -56,6 +62,19 @@ const SELECT_FORGOTTEN =
 
 const SELECT_HORIZONS = 'SELECT memory, through FROM memory_horizons WHERE workflow_id = ?';
 
+/** A reservation's place: the table's primary key. */
+const HERE = 'workflow_id = ? AND memory = ? AND key_hash = ?';
+
+const SELECT_RESERVATION = `SELECT run_id, saving_steps, started_step, starts, since, until FROM memory_reservations WHERE ${HERE}`;
+
+/** One row per key: a new holder's row takes the place of one that no longer holds it. */
+const PUT_RESERVATION =
+  'INSERT OR REPLACE INTO memory_reservations (workflow_id, memory, key_hash, run_id, saving_steps, started_step, starts, since, until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+const DELETE_PAST_RESERVATIONS = 'DELETE FROM memory_reservations WHERE until <= ?';
+
+const DELETE_HOLDERS_RESERVATION = `DELETE FROM memory_reservations WHERE ${HERE} AND run_id = ?`;
+
 /** What a write of a run's evidence gives the row writer: the run, its evidence, and where it grew. */
 export interface MemoryWrite {
   readonly runId: string;
@@ -84,7 +103,8 @@ function carriesStamp(evidence: readonly unknown[], fromSeq: number): boolean {
  * Writes the memory rows core's `memoryRowsOf` derives from a write's new entries, in the caller's
  * transaction (inside the writer's own savepoint): the run's workflow's forget markers and horizons
  * are read, and only when a new entry carries `remembered`, so a write that remembers nothing reads
- * nothing more. Synchronous; reads no clock; throws what SQLite and the table's triggers throw.
+ * nothing more. A row the run saves under a key it holds a reservation of deletes the reservation:
+ * from then on the row counts. Synchronous; reads no clock; throws what SQLite and the table's triggers throw.
  */
 export function storeMemoryRows(db: DatabaseLike, write: MemoryWrite): void {
   if (!carriesStamp(write.evidence, write.fromSeq)) return;
@@ -103,7 +123,9 @@ export function storeMemoryRows(db: DatabaseLike, write: MemoryWrite): void {
   const { rows } = memoryRowsOf({ ...write, forgotten, horizons });
   if (rows.length === 0) return;
   const insert = db.prepare(INSERT_ROW);
+  const release = db.prepare(DELETE_HOLDERS_RESERVATION);
   for (const row of rows) {
+    release.run(row.workflow_id, row.memory, row.key_hash, row.run_id);
     insert.run(
       row.run_id,
       row.seq,
@@ -145,6 +167,24 @@ function rowOf(row: Readonly<Record<string, unknown>>): MemoryRow {
   };
 }
 
+/** The reservation stored under a request's key, or `undefined`. */
+function reservationAt(
+  db: DatabaseLike,
+  key: Pick<MemoryReserveRequest, 'workflow_id' | 'memory' | 'key_hash'>,
+): MemoryReservation | undefined {
+  const row = db.prepare(SELECT_RESERVATION).get(key.workflow_id, key.memory, key.key_hash);
+  if (row === undefined) return undefined;
+  const started = row['started_step'];
+  return {
+    run_id: String(row['run_id']),
+    saving_steps: JSON.parse(String(row['saving_steps'])) as string[],
+    ...(started !== null && started !== undefined ? { started_step: String(started) } : {}),
+    starts: Number(row['starts']),
+    since: String(row['since']),
+    until: String(row['until']),
+  };
+}
+
 /** Core's memory store on a SQLite home (see the module comment): the run store's `memory`. */
 export class SqliteMemoryStore implements MemoryStore {
   readonly #db: RealmDb;
@@ -183,6 +223,58 @@ export class SqliteMemoryStore implements MemoryStore {
           .map(rowOf),
       { takesReading: false },
     );
+  }
+
+  /**
+   * `MemoryStore.reserve`, whole in one write transaction (`BEGIN IMMEDIATE`): everything it judges is
+   * read after the write lock, so of two processes that ask at the same moment the second reads what
+   * the first wrote. The store takes no reading of its own.
+   */
+  async reserve(request: MemoryReserveRequest): Promise<MemoryReserveAnswer> {
+    refuseUnsharedMemory(request);
+    const { workflow_id, memory, key_hash, run_id } = request;
+    const now = request.now.toISOString();
+    const { answer } = await this.#db.immediate(
+      (db) => {
+        const made = db
+          .prepare(SELECT_KEY)
+          .get(workflow_id, memory, key_hash, request.since.toISOString(), now, run_id, 1);
+        const held = reservationAt(db, request);
+        const holder =
+          held === undefined
+            ? undefined
+            : db.prepare('SELECT record FROM runs WHERE id = ?').get(held.run_id);
+        const decision = reservationDecision(request, {
+          ...(made !== undefined ? { made: rowOf(made) } : {}),
+          ...(held !== undefined ? { held } : {}),
+          ...(holder !== undefined
+            ? { holder: JSON.parse(String(holder['record'])) as RunRecord }
+            : {}),
+        });
+        const { write } = decision;
+        if (write !== undefined) {
+          db.prepare(DELETE_PAST_RESERVATIONS).run(now);
+          db.prepare(PUT_RESERVATION).run(
+            workflow_id,
+            memory,
+            key_hash,
+            write.run_id,
+            JSON.stringify(write.saving_steps),
+            write.started_step ?? null,
+            write.starts,
+            write.since,
+            write.until,
+          );
+        }
+        return decision;
+      },
+      // After an error at the COMMIT: the write is there when the stored reservation is the one written.
+      (db, { write }) =>
+        write === undefined ||
+        canonicalJson(reservationAt(db, request) ?? null) === canonicalJson(write),
+      { takesReading: false },
+    );
+    return answer;
   }
 }
 

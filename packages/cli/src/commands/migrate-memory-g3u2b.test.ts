@@ -2,7 +2,8 @@
 // `realm db migrate --to 2` on a version-3 file that holds memory. The file is made by the store
 // package's own open: one run whose two remembered entries the store wrote as two memory rows (by
 // `update`, as the store kit writes stamps), one forget marker inserted by hand (unit 6's commands
-// write them), and one undelivered callback row (a raw insert, as the callback cells plant one). The
+// write them), one undelivered callback row (a raw insert, as the callback cells plant one), and one
+// reservation the store wrote. The
 // step back says what each feature loses, each with its own count, on the 3→2 line; the run's
 // entries stay; a migrate forward again creates the memory tables empty. The home is
 // `<scratch>/.realm` with HOME set to the scratch folder, so its backups folder is never shared.
@@ -68,7 +69,7 @@ function remembered(email: string, minute: number): EvidenceSnapshot {
   };
 }
 
-/** The file: one run with two remembered entries, one forget marker, one undelivered callback. */
+/** The file: one run with two remembered entries, one forget marker, one undelivered callback, one reservation. */
 async function homeWithMemory(): Promise<string> {
   const h = await openRealmHome({ home });
   const { record } = await h.runStore.create({
@@ -81,6 +82,17 @@ async function homeWithMemory(): Promise<string> {
     evidence: [remembered('jane@example.com', 1), remembered('ali@example.com', 2)],
   });
   const rows = (await h.runStore.memory.rowsOfRun(record.id)).length;
+  await h.runStore.memory.reserve({
+    workflow_id: 'offers-g3u2b',
+    asked_by: 'offers-g3u2b',
+    memory: 'offers',
+    key_hash: memoryKeyHashOf({ customer_email: 'dan@example.com' }),
+    run_id: record.id,
+    saving_steps: ['record_offer'],
+    since: new Date('2030-01-01T00:00:00.000Z'),
+    now: new Date('2030-02-01T00:00:00.000Z'),
+    until: new Date('2030-02-08T00:00:00.000Z'),
+  });
   h.close();
   expect(rows).toBe(2);
   const c = await openForeignConnection(home);
@@ -119,6 +131,9 @@ async function readFile(runId: string): Promise<Record<string, unknown>> {
         ? count('SELECT count(*) FROM memory_forgotten')
         : 'no table',
       horizons: has('memory_horizons') ? count('SELECT count(*) FROM memory_horizons') : 'no table',
+      reservations: has('memory_reservations')
+        ? count('SELECT count(*) FROM memory_reservations')
+        : 'no table',
     };
   } finally {
     c.close();
@@ -131,9 +146,11 @@ const MEMORY_2 =
   "The memory tables were dropped: 2 remembered value(s) that later runs could recall are no longer in the file. The runs' own evidence is kept. Migrating forward again starts memory empty.";
 const FORGOTTEN_1 =
   "1 record(s) of what was forgotten are no longer in the file: an import made after this can bring a forgotten customer's memory back.";
+const RESERVATION_1 =
+  'The memory_reservations table was dropped: 1 reservation(s) held by runs are no longer in the file.';
 
 describe('gap 3 (2b), check 8 — the step back to 2 drops the memory tables and says what each feature loses', () => {
-  it('migrate --to 2: the three loss sentences on the 3→2 line, each with its own count; the entries kept; migrate again: the tables back, empty', async () => {
+  it('migrate --to 2: the four loss sentences on the 3→2 line, each with its own count; the entries kept; migrate again: the tables back, empty', async () => {
     const runId = await homeWithMemory();
     const back = realm(['db', 'migrate', '--to', '2', '--no-backup']);
     const stepped = back.stdout.split('\n').filter((l) => l.startsWith('Stepped '));
@@ -153,10 +170,16 @@ describe('gap 3 (2b), check 8 — the step back to 2 drops the memory tables and
       afterForward,
     }).toEqual({
       back: { code: 0, stderr: '' },
-      stepped: [`${CALLBACKS_1} ${MEMORY_2} ${FORGOTTEN_1}`],
-      afterBack: { entries: 2, memory: 'no table', forgotten: 'no table', horizons: 'no table' },
+      stepped: [`${CALLBACKS_1} ${MEMORY_2} ${FORGOTTEN_1} ${RESERVATION_1}`],
+      afterBack: {
+        entries: 2,
+        memory: 'no table',
+        forgotten: 'no table',
+        horizons: 'no table',
+        reservations: 'no table',
+      },
       forward: { code: 0, stderr: '' },
-      afterForward: { entries: 2, memory: 0, forgotten: 0, horizons: 0 },
+      afterForward: { entries: 2, memory: 0, forgotten: 0, horizons: 0, reservations: 0 },
     });
   }, 60_000); // two cold starts of the built CLI
 });
