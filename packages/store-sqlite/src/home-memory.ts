@@ -12,6 +12,8 @@
 // deleted. An expired entry needs none: an import skips it by its own keep time.
 //
 // After the batches the deleted text leaves the disk as a purged run's does: `home-purge.ts`'s own steps.
+// They run also when nothing was selected: the same purge, run again once the program that kept the log
+// busy is done, clears the text the first one left there.
 import type { RealmDb } from './connection.js';
 import type { DatabaseLike } from './driver.js';
 import { resetLog, returnFreePages, type PurgeCheckpoint, type PurgeVacuum } from './home-purge.js';
@@ -56,7 +58,7 @@ export interface MemoryPurgeCount {
 export interface MemoryPurgeReport {
   /** What it deleted, per workflow and memory, sorted by both. */
   readonly deleted: readonly MemoryPurgeCount[];
-  /** The free pages' return and the log's reset, as `PurgeReport` has them; absent when nothing was deleted. */
+  /** The free pages' return and the log's reset, as `PurgeReport` has them; absent when stopped before the first delete. */
   readonly vacuum?: PurgeVacuum;
   readonly checkpoint?: PurgeCheckpoint;
   /** The error that stopped the purge before its last batch; the batches before it stand. */
@@ -166,7 +168,7 @@ export async function purgeMemory(db: RealmDb, rule: MemoryPurgeRule): Promise<M
     }
   }
   const after = stopped === undefined ? {} : { stopped };
-  if (deleted.length === 0) return { deleted: [], ...after };
+  if (stopped !== undefined && deleted.length === 0) return { deleted: [], stopped };
   const vacuum = await returnFreePages(db);
   const checkpoint = await resetLog(db);
   return { deleted: counted(deleted), vacuum, checkpoint, ...after };

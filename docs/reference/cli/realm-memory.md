@@ -61,7 +61,14 @@ Deleted 4 entries older than 90 days: support · offers 4, 2 of them still insid
 
 **Importing an old run.** When `--older-than --force` has deleted from a memory, a later import of an exported run does not bring back an entry of that memory from before the cut-off. An entry past its keep time is never imported.
 
-**The text on disk.** After deleting, `purge` returns the store's free pages and resets its log, as `realm run purge` does, so the deleted text is in neither `realm.db` nor `realm.db-wal`. When another process keeps the log busy, one more line says `realm.db's log was not reset: another process was using it. The space is returned at a later checkpoint; the deleted text may stay readable in realm.db-wal until a later purge resets the log.` Another line says when the free pages could not all be returned, and why.
+**The text on disk.** With `--force`, `purge` returns the store's free pages and resets its log, so the deleted text is in neither `realm.db` nor `realm.db-wal`. Another process that is using the store at that moment can prevent it. Then one or both of these lines follow:
+
+```text
+realm.db's free pages were not all returned: another process was using the store. Deleted text may stay readable in realm.db. Run the same command again to return them.
+realm.db's log was not reset: another process was using it. Deleted text may stay readable in realm.db-wal. Run the same command again to clear it.
+```
+
+Run the same command again when that process is done, until neither line appears. It clears the text also when it has nothing left to delete.
 
 A large purge deletes in batches, so runs can go on saving meanwhile. If it stops halfway, what it deleted stays deleted, and running it again deletes the rest.
 

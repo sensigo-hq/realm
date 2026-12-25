@@ -9,7 +9,7 @@ import { Command } from 'commander';
 import type { MemoryPurgeCount, MemoryPurgeRule, MemorySummary } from '@sensigo/realm-store-sqlite';
 import { openCliHome, type CliHome } from '../lib/home.js';
 import { parseDuration } from '../lib/parse-duration.js';
-import { logNotResetLine, pagesNotReturnedLine, vacuumReason } from './purge.js';
+import { vacuumReason } from './purge.js';
 
 const entriesOf = (n: number): string => `${n} ${n === 1 ? 'entry' : 'entries'}`;
 const nameOf = (m: { workflow_id: string; memory: string }): string =>
@@ -60,6 +60,16 @@ function countWords(counts: readonly MemoryPurgeCount[]): string {
 
 const total = (counts: readonly MemoryPurgeCount[]): number =>
   counts.reduce((sum, c) => sum + c.entries, 0);
+
+/** The free pages were not all returned. A forced purge returns them also when it deletes nothing. */
+const pagesNotReturnedLine = (reason: string): string =>
+  `realm.db's free pages were not all returned: ${reason}. ` +
+  'Deleted text may stay readable in realm.db. Run the same command again to return them.';
+
+/** The log was not reset. A forced purge resets it also when it deletes nothing. */
+const logNotResetLine = (reason = 'another process was using it'): string =>
+  `realm.db's log was not reset: ${reason}. ` +
+  'Deleted text may stay readable in realm.db-wal. Run the same command again to clear it.';
 
 /** Why there is nothing to delete: the named workflow saved nothing, or nothing it saved is selected. */
 async function nothingLine(home: CliHome, rule: MemoryPurgeRule, age?: string): Promise<string> {

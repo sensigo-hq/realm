@@ -198,10 +198,12 @@ steps:
     });
   });
 
-  it("check 4: with `realm listen` running, a deleted entry's email is in none of the store's files", async () => {
+  it("check 4: with `realm listen` running, a deleted entry's email is in none of the store's files; kept there by a reader, it goes when the same command runs again", async () => {
     const shop = await machine('shop');
     const support = workflow(shop, 'support', 30);
-    const run = await offerTo(shop, support, MARIA);
+    const runs = [await offerTo(shop, support, MARIA)];
+    await forward(shop, 5);
+    runs.push(await offerTo(shop, support, DAN));
     const listen = spawn(
       process.execPath,
       [CLI, 'listen', support, '--provider', 'anthropic', '--model', 'm', '--port', '0'],
@@ -218,26 +220,46 @@ steps:
       listen.stderr.on('data', read);
       listen.on('close', () => up());
     });
-    const purgedRun = await realm(shop, 'run', 'purge', run, '--force');
-    await forward(shop, 31);
-    /** The store's files that hold Maria's email. */
-    const holding = (): string[] =>
+    for (const run of runs) said += (await realm(shop, 'run', 'purge', run, '--force')).out;
+    /** The store's files that hold a customer's email. */
+    const holding = (email: string): string[] =>
       ['realm.db', 'realm.db-wal'].filter((name) => {
         const file = join(shop.root, '.realm', name);
-        return existsSync(file) && readFileSync(file).includes(MARIA);
+        return existsSync(file) && readFileSync(file).includes(email);
       });
-    const before = holding();
-    const purged = await realm(shop, 'memory', 'purge', '--expired', '--force');
-    // (a) red when the log is not reset after the delete, or the free pages are not returned: the file
-    //     then still holds her email, which ends her letter; (b) prints the files that hold it, and what
-    //     each command said.
-    expect(
-      { before, out: purged.out, after: holding(), listening: listen.exitCode },
-      `${said}\n${purgedRun.out}\n${purged.err}`,
-    ).toEqual({
-      before: ['realm.db'],
-      out: 'Deleted 1 entry past its keep time: support · offers 1.',
-      after: [],
+    const purge = () => realm(shop, 'memory', 'purge', '--expired', '--force');
+
+    await forward(shop, 26);
+    const maria = { before: holding(MARIA), said: (await purge()).out, after: holding(MARIA) };
+    await forward(shop, 5);
+    const reader = await openForeignConnection(join(shop.root, '.realm'));
+    onTestFinished(() => reader.close());
+    reader.exec('BEGIN');
+    reader.prepare('SELECT count(*) FROM memory').get();
+    const dan = { said: (await purge()).out, kept: holding(DAN).includes('realm.db-wal') };
+    reader.exec('COMMIT');
+    const again = { ...(await purge()), after: holding(DAN) };
+    // (a) red when the log is not reset after a delete, or the free pages are not returned: the file
+    //     then still holds Maria's email, which ends her letter; when a busy log is not said; or when
+    //     the second run, with nothing left to delete, leaves Dan's email in the log; (b) prints the
+    //     files that hold each email, and what each command said.
+    expect({ maria, dan, again, listening: listen.exitCode }, said).toEqual({
+      maria: {
+        before: ['realm.db'],
+        said: 'Deleted 1 entry past its keep time: support · offers 1.',
+        after: [],
+      },
+      dan: {
+        said: `Deleted 1 entry past its keep time: support · offers 1.
+realm.db's log was not reset: another process was using it. Deleted text may stay readable in realm.db-wal. Run the same command again to clear it.`,
+        kept: true,
+      },
+      again: {
+        code: 0,
+        out: 'No saved entry is past its keep time. Nothing to delete.',
+        err: '',
+        after: [],
+      },
       listening: null,
     });
   });

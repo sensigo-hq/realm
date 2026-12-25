@@ -672,23 +672,6 @@ async function changedSinceSelected(
   return { kind: 'blocked', reason: 'changed_since_selected' };
 }
 
-/** What a purge says when the store's free pages were not all returned (`realm memory purge` too). */
-export function pagesNotReturnedLine(reason: string): string {
-  return (
-    `realm.db's free pages were not all returned: ${reason}. ` +
-    'The next purge that deletes a run returns them.'
-  );
-}
-
-/** What a purge says when the store's log was not reset (`realm memory purge` too). */
-export function logNotResetLine(reason = 'another process was using it'): string {
-  return (
-    `realm.db's log was not reset: ${reason}. The space is returned at a later ` +
-    'checkpoint; the deleted text may stay readable in realm.db-wal until a later purge resets ' +
-    'the log.'
-  );
-}
-
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
@@ -783,13 +766,20 @@ export function printPurgeReport(result: PurgeRunsResult, dryRun: boolean): void
       `${result.already_purged.length} already gone, ${result.blocked.length} blocked, ${result.failed.length} failed.`,
   );
   if (storeFile?.pages_not_returned !== undefined) {
-    console.log(pagesNotReturnedLine(storeFile.pages_not_returned));
+    console.log(
+      `realm.db's free pages were not all returned: ${storeFile.pages_not_returned}. ` +
+        'The next purge that deletes a run returns them.',
+    );
   }
   if (storeFile !== undefined && result.purged.length > 0) {
     console.log('Copies of the deleted runs in backups made before this purge are not touched.');
   }
   if (storeFile?.checkpoint_busy === true) {
-    console.log(logNotResetLine());
+    console.log(
+      "realm.db's log was not reset: another process was using it. The space is returned at a later " +
+        'checkpoint; the deleted text may stay readable in realm.db-wal until a later purge resets ' +
+        'the log.',
+    );
   }
   for (const c of result.selected) {
     if (c.overriddenClaimStep !== undefined) {
