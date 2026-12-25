@@ -100,6 +100,7 @@ const VALID_FORMS: Record<string, string> = {
   split: 'split: ","',
   sort: 'sort',
   unique: 'unique',
+  where: 'where: "title", "x"',
   title: 'title',
   code: 'code',
   indent: 'indent: 2',
@@ -196,7 +197,7 @@ steps:
     ]);
   });
 
-  it('check 1: all 34 filters Realm has, each in a valid form, give no finding', () => {
+  it('check 1: all 35 filters Realm has, each in a valid form, give no finding', () => {
     // (1) red when the known names come from a list that lacks one (that filter is then unknown), or
     // when a filter Realm adds has no valid form here; (2) prints the names and the findings.
     expect(Object.keys(VALID_FORMS).sort()).toEqual(Object.keys(FILTER_STABILITY).sort());
@@ -206,7 +207,7 @@ steps:
     expect({
       count: Object.keys(VALID_FORMS).length,
       findings: messages(agentPrompt(prompt)),
-    }).toEqual({ count: 34, findings: [] });
+    }).toEqual({ count: 35, findings: [] });
   });
 
   it('check 2: an argument no value accepts — out of range on a number or a text, or accepted by no value', () => {
