@@ -78,11 +78,11 @@ describe('gap 3 (2b), check 10 — the words', () => {
     );
     claim(
       'packages/core/src/store/store-interface.ts',
-      "The SQLite store keeps one, and so does `InMemoryStore` unless it is built with `memory: null`; the store kit's memory laws check it, and nothing in the engine reads it yet.",
+      "The SQLite store keeps one, and so does `InMemoryStore` unless it is built with `memory: null`; the store kit's memory laws check it. A step with `recall` reads it, and fails (`ENGINE_MEMORY_UNAVAILABLE`) on a store that keeps none.",
     );
     claim(
       'packages/core/src/store/memory-store.ts',
-      "The SQLite store implements the port (gap 3 unit 2b), as does the testing package's `InMemoryStore` (unit 3), and the store kit's memory laws check it (units 2c and 3); nothing in the engine reads a row yet.",
+      "The SQLite store implements the port (gap 3 unit 2b), as does the testing package's `InMemoryStore` (unit 3), and the store kit's memory laws check it (units 2c and 3). A step with `recall:` reads the rows (`engine/recall.ts`).",
     );
     claim(
       'packages/cli/src/commands/run-import-core.ts',
