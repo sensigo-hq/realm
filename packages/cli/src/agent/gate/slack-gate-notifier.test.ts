@@ -1483,7 +1483,9 @@ describe('#729 PR-4 — the asked person in Slack: the opening post', () => {
     });
     const uncut = Object.keys(SLACK_ESCAPES).filter((input) => {
       const s = input + 'a'.repeat(VIEW_BUDGET + 1 - slackEscape(input).length);
-      const gate = discloseGate(pr4Gate({ preview: { s } }), set, 'private');
+      // No message: the preview alone is held to the room.
+      const { resolved_message: _m, ...noMessage } = pr4Gate({ preview: { s } });
+      const gate = discloseGate(noMessage, set, 'private');
       return composeQuestionView(gate, '{{ s }}').cut === undefined;
     });
     expect(uncut).toEqual([]);
