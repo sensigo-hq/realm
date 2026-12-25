@@ -90,7 +90,7 @@ remembered:
 | `choice`   | No       | The answer a person chose. Needed when the step that saves it asks a person, and refused when it asks no one. |
 | `days_ago` | Yes      | How many days before the test began it was saved: a whole number from 0 to 3650.                              |
 
-Each entry is an earlier run of its own. It counts as saved by the first step in the file that could have saved it, and that step gives it its keep time and, for an agent step, `supplied_by: agent`. An entry past its keep time does not come back.
+Each entry is an earlier run of its own. It counts as saved by the first step in the file that could have saved it, and that step gives it its keep time and, for an agent step, `supplied_by: agent`. An entry past its keep time does not come back, and neither does one exactly as old as `within_days` or `keep_days`: to test one that still does, use one day less.
 
 An entry that no step could have saved fails its test before the run starts, with one of these as the `error`:
 

@@ -186,7 +186,9 @@ export function rememberedRunsOf(
       entries.map((entry, i) => {
         const step_id = steps[i]!;
         const step = definition.steps[step_id]!;
-        const saved = now.getTime() - entry.days_ago * DAY_MS;
+        // One millisecond more than `days_ago` days: an entry exactly as old as the window or the keep
+        // time is then always past it, however soon after `now` the lookup runs.
+        const saved = now.getTime() - entry.days_ago * DAY_MS - 1;
         const own = {
           step_id,
           completed_at: new Date(saved).toISOString(),

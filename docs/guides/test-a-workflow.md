@@ -250,7 +250,7 @@ Realm Test — ./
 
 Take the `remembered` list out, and the test fails with `Invalid input for step 'offer'`: the workflow goes on to make her an offer, and the test gives no answer for that step.
 
-Each entry counts as saved by an earlier run of its own, `days_ago` days before the test began, by the first step in the file that could have saved it. That step's `keep_days` applies: an entry past it does not come back. When a person confirms what the step saves, the entry also needs the `choice` they made.
+Each entry counts as saved by an earlier run of its own, `days_ago` days before the test began, by the first step in the file that could have saved it. That step's `keep_days` applies: an entry past it does not come back. An entry exactly as old as `within_days` or `keep_days` does not come back either: to test one that still does, use one day less. When a person confirms what the step saves, the entry also needs the `choice` they made.
 
 An entry that no step could have saved fails its test, so a misspelled name can't hide:
 
