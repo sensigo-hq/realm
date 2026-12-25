@@ -194,6 +194,12 @@ export interface LoopHost<E> {
   onLoop?: (lineStart: number) => void;
 }
 
+/**
+ * How a part came out against the limits of the whole text: `stopped`, one stopped a loop in it that
+ * had room when it started; `no_room`, a loop in it started past the character limit.
+ */
+type Fit = 'whole' | 'stopped' | 'no_room';
+
 /** The whole text, its loops expanded as the text is made, within the limits. */
 export function renderLoops<E extends { start: number; end: number }>(
   template: string,
@@ -207,15 +213,18 @@ export function renderLoops<E extends { start: number; end: number }>(
   let made = 0;
   let outermostAt: number | undefined;
 
-  /** Renders `template[lo, hi)`; true when a loop in it was cut at a limit. */
+  const tooLong = (): boolean =>
+    outermostAt !== undefined && made + out.length - outermostAt > MAX_LOOP_CHARS;
+
+  /** Renders `template[lo, hi)`. */
   const range = (
     lo: number,
     hi: number,
     children: readonly Loop[],
     scopes: readonly Scope[],
-  ): boolean => {
+  ): Fit => {
     let at = lo;
-    let cut = false;
+    let fit: Fit = 'whole';
     const text = (to: number): void => {
       const part = host.renderText(template.slice(at, to), bindIn(scopes));
       const shift = out.length;
@@ -232,7 +241,9 @@ export function renderLoops<E extends { start: number; end: number }>(
         host.onLoop?.(out.lastIndexOf('\n') + 1);
         outermostAt = out.length;
       }
-      cut = run(loop, scopes) || cut;
+      const noRoom = tooLong();
+      const ran = run(loop, scopes);
+      if (fit === 'whole') fit = noRoom ? 'no_room' : ran;
       if (outermost) {
         made += out.length - outermostAt!;
         outermostAt = undefined;
@@ -240,35 +251,44 @@ export function renderLoops<E extends { start: number; end: number }>(
       at = loop.close?.to ?? template.length;
     }
     text(hi);
-    return cut;
+    return fit;
   };
 
-  const notRun = (loop: Loop, ref: string): boolean => {
+  const notRun = (loop: Loop, ref: string): Fit => {
     missed.push([ref, ref]);
     if (host.keepNotRun) out += template.slice(loop.open.from, loop.close?.to ?? template.length);
-    return false;
+    return 'whole';
   };
 
-  const run = (loop: Loop, scopes: readonly Scope[]): boolean => {
+  /** `stopped`: a limit of the whole text stopped it, or a loop in it; the loops around it stop. */
+  const run = (loop: Loop, scopes: readonly Scope[]): Fit => {
     if (!loop.runnable) return notRun(loop, loop.open.written);
     const bound = bindIn(scopes)(loop.source);
     const path = bound?.read ?? loop.source;
     const value = bound?.counter !== undefined ? bound.counter.value : host.valueAt(path);
-    const otherwise = (): boolean =>
-      loop.orElse !== undefined && range(loop.orElse.to, loop.close!.from, loop.other, scopes);
+    const otherwise = (): Fit =>
+      loop.orElse !== undefined
+        ? range(loop.orElse.to, loop.close!.from, loop.other, scopes)
+        : 'whole';
     if (value === undefined) return loop.orElse !== undefined ? otherwise() : notRun(loop, path);
     // A value that is no list is one item, read at the loop's own path; null is an empty list.
     const list: unknown[] = Array.isArray(value) ? value : value === null ? [] : [value];
     if (list.length === 0) return otherwise();
     const bodyEnd = (loop.orElse ?? loop.close!).from;
-    const stopAt = (kept: number): boolean => {
+    const stopAt = (kept: number): void => {
       out += `…[cut: ${kept} of ${list.length} items]`;
       if (template.slice(loop.open.to, bodyEnd).endsWith('\n')) out += '\n';
-      return true;
     };
-    let cut = false;
     for (let i = 0; i < list.length; i++) {
-      if (i === MAX_ITEMS_PER_LOOP || items === MAX_ITEMS_PER_TEXT) return stopAt(i);
+      if (items === MAX_ITEMS_PER_TEXT) {
+        stopAt(i);
+        return 'stopped';
+      }
+      // The loop's own limit: the loops around it go on.
+      if (i === MAX_ITEMS_PER_LOOP) {
+        stopAt(i);
+        break;
+      }
       const mark = { out: out.length, events: events.length, missed: missed.length };
       items += 1;
       const inner = range(loop.open.to, bodyEnd, loop.body, [
@@ -284,16 +304,20 @@ export function renderLoops<E extends { start: number; end: number }>(
           },
         },
       ]);
-      // An item whose own inner loop was cut stays, with that loop's sentence.
-      if (!inner && made + out.length - outermostAt! > MAX_LOOP_CHARS) {
+      // An item whose inner loop was stopped while it had room stays, and is the last one.
+      if (inner === 'stopped') {
+        if (i + 1 < list.length) stopAt(i + 1);
+        return 'stopped';
+      }
+      if (tooLong()) {
         out = out.slice(0, mark.out);
         events.length = mark.events;
         missed.length = mark.missed;
-        return stopAt(i);
+        stopAt(i);
+        return 'stopped';
       }
-      cut ||= inner;
     }
-    return cut;
+    return 'whole';
   };
 
   range(0, template.length, loops, []);
