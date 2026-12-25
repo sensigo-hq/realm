@@ -221,7 +221,7 @@ An entry saved before the window, past its keep time, or by this same run is lef
 
 `supplied_by: agent` says who the writing step was, not where its words came from: a handler step that saves an AI's text is not marked. Recalled text goes into a prompt like any step's result. A memory is private to its workflow: no other workflow can look it up.
 
-`recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm runs such a step without looking anything up.
+`recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm warns that `recall` is an unknown key and runs the step without looking anything up; its `validate` and `register` refuse the file.
 
 ## Guards
 
@@ -420,8 +420,8 @@ steps:
 `realm workflow validate ./` prints two advisories, then:
 
 ```text
-Valid: every-step-field v1 (6 steps)
-Not checked: 1 template reference(s) on data the workflow declares no shape for, or a context entry only a file adds: summarise.prompt: context.resources.read_note.content
+Valid: every-step-field v1 (7 steps)
+Not checked: 2 template reference(s) on data the workflow declares no shape for, or a context entry only a file adds: summarise.prompt: context.resources.read_note.content, summarise.prompt: context.resources.earlier.items
 Extensions: ./registry.mjs (adapters: 0, handlers: 2, processors: 0)
 ℹ Step 'summarise': structured_output caveat — this step declares tools — strict applies to tool-call arguments here, not to the step output; tool schemas are third-party and are assessed per tool at runtime (a tool whose schema is not strict-compatible simply rides unconstrained), and this step output stays post-hoc validated by realm
 cache: summarise — uses tools: each tool's definition comes from its MCP server at run time, so the request cannot be measured before a run: not judged

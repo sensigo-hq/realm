@@ -84,7 +84,7 @@ async function message(dir: string, params: Record<string, unknown>, percent = 0
   answer.percent = percent;
   const asked = stub.requests.length;
   const { code, out } = await realm([
-    ...['agent', '--workflow', dir, '--params', JSON.stringify(params)],
+    ...['agent', '--workflow', dir, '--params', JSON.stringify({ ticket: 'T-1', ...params })],
     ...['--provider', 'openai', '--model', 'gpt-x', '--base-url', stub.baseUrl],
   ]);
   const id = /Run ID: (\S+)/.exec(out)?.[1] ?? `no run: ${out}`;

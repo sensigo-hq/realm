@@ -24,19 +24,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** The reasons `on_missing_key: empty` answers with an empty list; any other always stops the step. */
 const MISSING: ReadonlySet<NotRememberedReason> = new Set(['key_absent', 'key_null', 'key_empty']);
 
-/** One saved entry, as the step returns it. */
-interface RecalledItem {
-  run_id: string;
-  workflow_version: number;
-  step: string;
-  at: string;
-  /** The answer chosen, when a person was asked. */
-  choice?: string;
-  /** `agent` when the step that saved the entry was an agent step: supplied by the writing step. */
-  supplied_by?: string;
-  value: MemoryRow['value'];
-}
-
 /** A key read from the run: the parts that can be used, and what is wrong with the first that can't. */
 export interface RecallKey {
   parts: Record<string, string>;
@@ -87,7 +74,9 @@ export function recallKeyOf(step: string, block: RecallConfig, run: RunRecord): 
   return key;
 }
 
-function itemOf(row: MemoryRow): RecalledItem {
+/** One saved entry, as the step returns it: `choice` when a person was asked; `supplied_by` (`agent`)
+ *  when the step that saved it was an agent step, so it means supplied by the writing step. */
+function itemOf(row: MemoryRow) {
   return {
     run_id: row.run_id,
     workflow_version: row.workflow_version,
@@ -100,7 +89,7 @@ function itemOf(row: MemoryRow): RecalledItem {
 }
 
 /** The first items whose JSON list stays within the cap; the newest always, whatever its size. */
-function withinCap(items: RecalledItem[]): RecalledItem[] {
+function withinCap<T>(items: T[]): T[] {
   let bytes = 1; // `[`, then each item with the `,` or `]` after it
   let count = 0;
   for (const item of items) {
