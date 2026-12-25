@@ -59,6 +59,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`ListedSnapshot`](#listedsnapshot) | interface | One run and the reading it is judged at, as a listing of runs gives it: a `Snapshot` whose record is a `ListedRecord`, with the model calls' texts left out. |
 | [`Listing`](#listing) | interface | What `JsonFileStore.listWithDiagnostics` returns beside its diagnostics: every record with the reading it is judged at, and the listing's own reading. |
 | [`MarkFinalizerDelta`](#markfinalizerdelta) | interface | Record a finalizer handler's outcome against the lease that authorized running it. |
+| [`MemoryKeyRequest`](#memorykeyrequest) | interface | What `MemoryStore.rowsForKey` is asked for: the rows earlier runs of a workflow saved in one memory under one key. |
 | [`MemoryRow`](#memoryrow) | interface | One memory row: what one evidence entry remembered for later runs, as a store keeps it. |
 | [`MemoryStore`](#memorystore) | interface | A store's memory: the rows it derived from its runs' `remembered` stamps. |
 | [`OpenGateDelta`](#opengatedelta) | interface | Opens a human gate on a claimed step. |
@@ -1105,6 +1106,25 @@ interface MarkFinalizerDelta {
 }
 ```
 
+### MemoryKeyRequest
+
+interface · beta: may change in a minor release until it settles
+
+What `MemoryStore.rowsForKey` is asked for: the rows earlier runs of a workflow saved in one memory
+under one key.
+
+```ts
+interface MemoryKeyRequest {
+    readonly workflow_id: string;
+    readonly memory: string;
+    readonly key_hash: string;
+    readonly since: Date;
+    readonly now: Date;
+    readonly exclude_run_id: string;
+    readonly limit: number;
+}
+```
+
 ### MemoryRow
 
 interface · beta: may change in a minor release until it settles
@@ -1143,6 +1163,7 @@ A store's memory: the rows it derived from its runs' `remembered` stamps.
 ```ts
 interface MemoryStore {
     rowsOfRun(runId: string): Promise<MemoryRow[]>;
+    rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
 }
 ```
 

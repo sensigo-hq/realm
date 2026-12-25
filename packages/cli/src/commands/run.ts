@@ -62,6 +62,7 @@ import {
 import { IN_FLIGHT_WATCH_MS } from '../agent/run-agent.js';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { rememberedNothingLines } from '../lib/remembered-lines.js';
+import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import type {
   WorkflowDefinition,
@@ -917,6 +918,12 @@ export const runCommand = new Command('run')
       const sayRememberedNothing = (): void => {
         for (const line of rememberedNothing(run)) console.log(`  ${line}\n`);
       };
+      // #828 unit 3c: and, at the same places, the line for each new entry whose code replaced a
+      // built-in.
+      const replacedBuiltIn = replacedBuiltInReader(run);
+      const sayReplaced = (): void => {
+        for (const line of replacedBuiltIn(run)) console.warn(`⚠ ${line}`);
+      };
       // #625 A1b-2 (the owner's one-note rule): "have I already printed how this run ended?" — set by
       // every line this command prints that says it (the `✗` line of the step that ended the run, an
       // answer's guard-ending lines, the ⏰ line of the timer whose write ended it, an answer's refusal
@@ -940,6 +947,7 @@ export const runCommand = new Command('run')
       try {
         while (!run.terminal_state) {
           sayRememberedNothing();
+          sayReplaced();
           // Handle open gate
           if (run.pending_gate !== undefined) {
             const g = run.pending_gate;
@@ -993,14 +1001,19 @@ export const runCommand = new Command('run')
             } catch (err) {
               // Not this close: the operator's cancel (#447), handled below as before.
               if (!settledElsewhere.signal.aborted) throw err;
+              // #828 unit 3c: the cleanup the timer started is waited for before this read.
+              await clearExpiryTimer();
               holdSnapshot(await store.get(runId));
               // readline ends the prompt's line when the question is closed.
               console.log(`  ${questionClosedLine(run, g.step_name, writerCtx())}`);
               continue;
             } finally {
-              clearExpiryTimer();
+              // Never waited for here: an operator's cancel passes through and exits as before.
+              void clearExpiryTimer();
               stopWatching();
             }
+            // #828 unit 3c: an answer typed while the timer's cleanup ran waits for it too.
+            await clearExpiryTimer();
             const choice = raw.trim();
             // decision C146: the answer the composer speaks for — this gate, named as this command.
             // decision C211: the workflow — the way back in after a late answer whose expiry ended
@@ -1587,6 +1600,7 @@ export const runCommand = new Command('run')
       // decision C211 (walk c14 W3-4's class): cleanup steps the ending left pending — the command
       // that runs them, under the last line.
       sayRememberedNothing();
+      sayReplaced();
       const cleanup = pendingCleanupLine(run, runAt);
       if (deriveRunPhase(run) === 'completed') {
         console.log(`Run complete. Phase: ${writerCtx().word(run.run_phase, RUN_PHASE_WORDS)}`);
