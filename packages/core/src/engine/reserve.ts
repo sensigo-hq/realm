@@ -120,6 +120,9 @@ const NOT_STARTED = 'was not started';
  * The check just before a step that saves a reserved memory calls its handler or service: resolves when
  * this run holds the key and the call may be made, throws when it may not. `undefined` for a step that
  * saves no reserved memory, so nothing is read or written for it. `nowOf` is read when the check runs.
+ * The store can be busy for longer than the step's timeout. The step has then failed already, so the check
+ * throws once its `signal` is aborted, whatever the store answered: a call made now would be one the
+ * record says did not happen, and a resumed run would make a second.
  */
 export function checkBeforeSendOf(
   definition: Steps,
@@ -127,11 +130,11 @@ export function checkBeforeSendOf(
   run: RunRecord,
   memory: MemoryStore | null | undefined,
   nowOf: () => Date,
-): (() => Promise<void>) | undefined {
+): ((signal?: AbortSignal) => Promise<void>) | undefined {
   const saves = definition.steps[step]?.remember;
   const block = saves !== undefined ? reservingRecallOf(definition, saves.as) : undefined;
   if (saves === undefined || block === undefined) return undefined;
-  return async () => {
+  return async (signal) => {
     const read = resolveInputMap(saves.key, {}, run);
     const key: Record<string, string> = {};
     for (const name of Object.keys(saves.key)) {
@@ -149,6 +152,7 @@ export function checkBeforeSendOf(
       step,
       NOT_STARTED,
     );
+    signal?.throwIfAborted();
     if (answer.outcome === 'reserved') return;
     const why =
       answer.outcome === 'made'

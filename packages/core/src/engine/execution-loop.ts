@@ -638,7 +638,7 @@ async function callAdapter(
   rateLimiterRegistry: ExtensionRegistry,
   chosen: ChosenCodeSlot,
   signal?: AbortSignal,
-  checkBeforeSend?: () => Promise<void>,
+  checkBeforeSend?: (signal?: AbortSignal) => Promise<void>,
 ): Promise<{
   output: Record<string, unknown>;
   resolvedParams: Record<string, unknown> | undefined;
@@ -726,7 +726,7 @@ async function callAdapter(
   }
 
   // The last act before the call, so a step that never sent never counts as one that may have.
-  await checkBeforeSend?.();
+  await checkBeforeSend?.(signal);
   let response: ServiceResponse;
   try {
     response = await (adapterMethod as ServiceAdapter['fetch']).call(
@@ -870,7 +870,7 @@ async function callHandler(
   evidenceByStep: Record<string, Record<string, unknown>>,
   chosen: ChosenCodeSlot,
   signal?: AbortSignal,
-  checkBeforeSend?: () => Promise<void>,
+  checkBeforeSend?: (signal?: AbortSignal) => Promise<void>,
 ): Promise<HandlerCallResult> {
   const handlerName = stepDef.handler!;
   const lookupRegistry = options.registry ?? createDefaultRegistry();
@@ -902,7 +902,7 @@ async function callHandler(
   const handlerResolvedParams = stepDef.input_map !== undefined ? resolvedInput : undefined;
 
   // The last act before the call, as in `callAdapter`.
-  await checkBeforeSend?.();
+  await checkBeforeSend?.(signal);
   let result: Awaited<ReturnType<typeof handler.execute>>;
   try {
     result = await handler.execute(
