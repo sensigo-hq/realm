@@ -177,7 +177,9 @@ export type NeverCause =
   /** Piece 3a-ii-a: the reading step's own gate's `choice`, read before the gate is answered. */
   | { readonly rule: 'own_choice'; readonly step: string }
   /** Piece 3a-ii-a: a `workflow.context.<name>` the workflow does not declare (`''`: no name). */
-  | { readonly rule: 'no_context_entry'; readonly name: string; readonly didYouMean?: string };
+  | { readonly rule: 'no_context_entry'; readonly name: string; readonly didYouMean?: string }
+  /** Text loops: an item ({@link LIST_ITEM}) of a value whose schema can never be a list or `null`. */
+  | { readonly rule: 'not_a_list'; readonly types: readonly string[] };
 
 /** Why a path may find nothing when the step runs. */
 export type AbsentCause =
@@ -249,6 +251,20 @@ const SETTLEMENT_FIELDS: readonly string[] = [
 ];
 
 const SETTLEMENT = '$settlement';
+
+/**
+ * Text loops: the segment that stands for an item of the list before it, as a `{% for %}` reads one.
+ * The item is always there, so it is no list position, and what may be missing is judged from the
+ * item down: the list's own path says whether the list is there. No author can write it.
+ */
+export const LIST_ITEM = '\u0000item';
+
+/** A path as the words print it: the item segments left out. */
+export const withoutItems = (path: string): string =>
+  path
+    .split('.')
+    .filter((segment) => segment !== LIST_ITEM)
+    .join('.');
 const FOUND: PathJudgement = { verdict: 'found' };
 const SCALAR_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null']);
 /** The keywords that keep a level from being closed: each can let the value carry other fields. */
@@ -415,7 +431,8 @@ type Walk =
       readonly index: number;
       readonly didYouMean?: string;
     }
-  | { readonly kind: 'open_miss'; readonly field: string; readonly didYouMean?: string };
+  | { readonly kind: 'open_miss'; readonly field: string; readonly didYouMean?: string }
+  | { readonly kind: 'not_a_list'; readonly types: readonly string[] };
 
 /** The judgement of the field part of a path, before the step cause is added. */
 type FieldJudgement =
@@ -712,7 +729,10 @@ class Context {
    * dots. `schema`, when not declared, is the entry the file loader adds from a `schema.json`.
    */
   private judgeContextEntry(rest: readonly string[]): PathJudgement {
-    const name = (rest[rest.length - 1] === 'raw' ? rest.slice(0, -1) : rest).join('.');
+    // An entry is a text, so a loop's one item of it is the entry itself.
+    const at = rest.indexOf(LIST_ITEM);
+    const written = at === -1 ? rest : rest.slice(0, at);
+    const name = (written[written.length - 1] === 'raw' ? written.slice(0, -1) : written).join('.');
     if (name !== '' && this.index.contextNames.includes(name)) return FOUND;
     if (name === 'schema') return { verdict: 'not_checked', why: 'added_from_file' };
     const didYouMean = name !== '' ? closestKey(name, this.index.contextNames) : undefined;
@@ -759,9 +779,12 @@ class Context {
     // The run's params may be a list (CLI `--params`, AA-AUC1U-11): the top level follows the rule
     // for a level that can hold one.
     const walk = walkSchema(schema, rest, true);
+    if (walk.kind === 'not_a_list') {
+      return { kind: 'never', cause: { rule: 'not_a_list', types: walk.types } };
+    }
     if (walk.kind === 'closed_miss') {
       // The parameter named is the path below `run.params` down to the missing field.
-      const param = rest.slice(0, walk.index + 1).join('.');
+      const param = withoutItems(rest.slice(0, walk.index + 1).join('.'));
       return {
         kind: 'never',
         cause: {
@@ -798,7 +821,7 @@ class Context {
         return never({ rule: 'own_settlement', step: t });
       }
       const fields = rest.slice(2);
-      if (fields.length > 0 && !SETTLEMENT_FIELDS.includes(fields[0]!)) {
+      if (fields.length > 0 && fields[0] !== LIST_ITEM && !SETTLEMENT_FIELDS.includes(fields[0]!)) {
         const didYouMean = closestKey(fields[0]!, SETTLEMENT_FIELDS);
         return never({
           rule: 'no_settlement_field',
@@ -849,7 +872,9 @@ class Context {
     const field: FieldJudgement =
       fields.length === 0 ? { kind: 'found' } : this.judgeShape(s, fields, own);
     if (field.kind === 'never') return never(field.cause);
-    const stepCause = own ? undefined : this.index.stepCause(this.reader, s, false);
+    // An item is read only once its list is there, so its step has run.
+    const stepCause =
+      own || fields.includes(LIST_ITEM) ? undefined : this.index.stepCause(this.reader, s, false);
     if (field.kind === 'not_checked') {
       return {
         verdict: 'not_checked',
@@ -961,6 +986,12 @@ function judgeAnswer(
 ): FieldJudgement {
   // An agent answer is always a record (AA-AUC1U-11): its top level never holds a list.
   const walks = shape.schemas.map((schema) => walkSchema(schema, fields, false));
+  // The answer fits every schema, so one that rules a list out settles it.
+  for (const walk of walks) {
+    if (walk.kind === 'not_a_list') {
+      return { kind: 'never', cause: { rule: 'not_a_list', types: walk.types } };
+    }
+  }
   const refused = walks.find(
     (w): w is Extract<Walk, { kind: 'closed_miss' }> => w.kind === 'closed_miss',
   );
@@ -1019,6 +1050,17 @@ function walkSchema(root: Obj, fields: readonly string[], topCanBeList: boolean)
   let cause: AbsentCause | undefined;
   for (const [index, field] of fields.entries()) {
     if (!isObj(level)) return { kind: 'open_miss', field };
+    if (field === LIST_ITEM) {
+      const types = typesOf(level);
+      if (types !== undefined && types.length > 0) {
+        if (!types.includes('array') && !types.includes('null')) {
+          return { kind: 'not_a_list', types };
+        }
+      }
+      level = level['items'];
+      cause = undefined;
+      continue;
+    }
     if (isScalarLevel(level)) break;
     if (isArrayLevel(level)) {
       if (field === 'length') break;

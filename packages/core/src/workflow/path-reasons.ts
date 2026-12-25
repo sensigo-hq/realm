@@ -61,6 +61,7 @@ export function neverWords(
     case 'own_settlement':
     case 'own_choice':
     case 'no_context_entry':
+    case 'not_a_list':
       return { text: `${opening} reads '${p}', which can never be found.` };
   }
 }

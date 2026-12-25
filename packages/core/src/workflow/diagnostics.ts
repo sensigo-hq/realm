@@ -89,6 +89,10 @@ export type WarningCode =
   | 'TEMPLATE_PATH_UNRESOLVABLE'
   | 'TEMPLATE_PATH_NO_DEFAULT'
   | 'TEMPLATE_PATH_UNCERTAIN'
+  // Text loops: a `{% … %}` block Realm cannot run, or one a schema says cannot work, and a tag in a
+  // prompt or instructions that is not Realm's and is sent as written (`template-leaves.ts`).
+  | 'TEMPLATE_BLOCK_INVALID'
+  | 'TEMPLATE_BLOCK_AS_WRITTEN'
   // gap 3, unit 1b-i: a `remember:` key or value path that can never be found, and one that may be
   // absent when the step remembers (`remember-paths.ts`).
   | 'REMEMBER_PATH_UNRESOLVABLE'
@@ -219,6 +223,9 @@ export const DEFAULT_POLICY: Record<WarningCode, 'warn' | 'error'> = {
   TEMPLATE_PATH_UNRESOLVABLE: 'error',
   TEMPLATE_PATH_NO_DEFAULT: 'error',
   TEMPLATE_PATH_UNCERTAIN: 'warn',
+  // Text loops — the error refused by validate, register and watch; printed elsewhere.
+  TEMPLATE_BLOCK_INVALID: 'error',
+  TEMPLATE_BLOCK_AS_WRITTEN: 'warn',
   // gap 3, unit 1b-i — the error refused by validate, register and watch, as
   // INPUT_MAP_PATH_UNRESOLVABLE; printed elsewhere.
   REMEMBER_PATH_UNRESOLVABLE: 'error',
