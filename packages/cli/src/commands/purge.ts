@@ -595,7 +595,7 @@ async function purgeThroughHome(
  * store's own messages say "Nothing was written" and name paths; neither is right here, the deletes
  * stood. A plain error is SQLite's own message, without its trailing period.
  */
-function vacuumReason(error: unknown): string {
+export function vacuumReason(error: unknown): string {
   if (error instanceof WorkflowError) {
     if (error.code === 'STATE_RUN_BUSY') return 'another process was using the store';
     if (error.code === 'STATE_STORE_FULL') return 'the disk is full';

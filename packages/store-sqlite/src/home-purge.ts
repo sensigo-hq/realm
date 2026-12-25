@@ -262,7 +262,7 @@ async function purgeBatch(
  * two statements moves that count (correction 1). A step's statement that fails ends the return with
  * its error, carried.
  */
-async function returnFreePages(db: RealmDb): Promise<PurgeVacuum> {
+export async function returnFreePages(db: RealmDb): Promise<PurgeVacuum> {
   let steps = 0;
   let returned = 0;
   try {
@@ -283,7 +283,7 @@ async function returnFreePages(db: RealmDb): Promise<PurgeVacuum> {
 }
 
 /** One TRUNCATE checkpoint, with no transaction: its answer, or its error. Tried once. */
-async function resetLog(db: RealmDb): Promise<PurgeCheckpoint> {
+export async function resetLog(db: RealmDb): Promise<PurgeCheckpoint> {
   try {
     const row = await db.autocommit((tx) => tx.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get());
     return {

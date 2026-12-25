@@ -9,7 +9,8 @@
 // land together or not at all. The store re-implements none of the rule: core's pure `memoryRowsOf`
 // derives every row, and this module writes what it returns with a plain INSERT (the table's
 // triggers refuse a second row at a run's `seq` and any change). A run's purge leaves its rows:
-// memory outlives runs. The forget markers and horizons are read here; unit 6's commands write them.
+// memory outlives runs. The forget markers and horizons are read here; `realm memory purge` writes horizons
+// (`home-memory.ts`), and the forget command, not built yet, will write markers.
 // `reserve` keeps which run may save under a key (`memory_reservations`), by core's one rule.
 import {
   brandClass,

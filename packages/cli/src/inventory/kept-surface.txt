@@ -103,6 +103,18 @@ realm mcp --form-wait-seconds — option, takes a value
 realm mcp --gate-answers — option, takes a value
 realm mcp --help — option, short -h, no value
 realm mcp --project — option, takes a value
+realm memory — command
+realm memory --help — option, short -h, no value
+realm memory help — command, Commander's help
+realm memory help <command> — argument 1, optional
+realm memory list — command
+realm memory list --help — option, short -h, no value
+realm memory purge — command
+realm memory purge --expired — option, no value
+realm memory purge --force — option, no value
+realm memory purge --help — option, short -h, no value
+realm memory purge --older-than — option, takes a value
+realm memory purge --workflow — option, takes a value
 realm rollback — command
 realm rollback --help — option, short -h, no value
 realm run — command
