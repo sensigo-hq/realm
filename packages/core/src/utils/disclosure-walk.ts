@@ -700,8 +700,8 @@ export function rememberDisclosed(shown: unknown, real: unknown): void {
 }
 
 /**
- * The output a disclosed copy was made from, else the value itself. `display` judges a list filter
- * on it and prints only from the copy.
+ * The output a disclosed copy was made from, else the value itself. `display` judges a condition
+ * and a list filter on it and prints only from the copy.
  */
 export function beforeDisclosure<T>(shown: T): T {
   return typeof shown === 'object' && shown !== null && disclosedFrom.has(shown)

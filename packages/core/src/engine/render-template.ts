@@ -15,7 +15,13 @@ import {
   shownAsIs,
   type ParsedFilter,
 } from './list-filters.js';
-import { realmLoops, renderLoops, walkLoops, type Bind, type Rendered } from './template-blocks.js';
+import {
+  realmBlocks,
+  renderBlocks,
+  walkBlocks,
+  type Bind,
+  type Rendered,
+} from './template-blocks.js';
 
 export type { ParsedFilter };
 
@@ -489,18 +495,18 @@ export function templateReadsFailureMessages(template: string): boolean {
   const see = (path: string, bind: Bind): void => {
     if (holdsFailureMessages(bind(path)?.read ?? path)) reads = true;
   };
-  // A question's template: every loop is Realm's, and an item's name stands for its list's path.
-  walkLoops(
+  // A question's template: every block is Realm's, and an item's name stands for its list's path.
+  walkBlocks(
     template,
-    realmLoops(template, true),
+    realmBlocks(template, true),
     (text, bind) => {
       for (const m of text.matchAll(TEMPLATE_PLACEHOLDER)) {
         see(m[1]!.split('|')[0]!.trim(), bind);
       }
     },
     // A list only looped over shows nothing of itself.
-    (source, bind, chosen) => {
-      if (chosen) see(source, bind);
+    (name, bind, use) => {
+      if (use !== 'list') see(name, bind);
     },
   );
   return reads;
@@ -574,14 +580,14 @@ export interface RenderTemplateOptions {
    * ({@link onSubstitution} still sees the final string). Without it, values render as before.
    */
   disclosure?: RenderDisclosure;
-  /** Text loops: an approval question's render, where every loop is Realm's (`realmLoops`). */
+  /** Text loops: an approval question's render, where every block is Realm's (`realmBlocks`). */
   everyLoop?: boolean;
   /**
-   * Only for a template with a loop of Realm's: the path first read by each reference that found
+   * Only for a template with a block of Realm's: the path first read by each reference that found
    * nothing (a loop not run, an unfiltered placeholder left), once per reference as written.
    */
   onUnresolved?: (path: string) => void;
-  /** Text loops: called at each loop of Realm's with the output offset where its line starts. */
+  /** Text loops: called at each block of Realm's outside a loop, with where its line starts. */
   onLoop?: (lineStart: number) => void;
 }
 
@@ -794,19 +800,19 @@ export function renderTemplate(
     }
     return { text: out + part.slice(last), events, missed };
   };
-  const loops = realmLoops(template, options?.everyLoop === true);
+  const blocks = realmBlocks(template, options?.everyLoop === true);
   const rendered =
-    loops.length === 0
+    blocks.length === 0
       ? renderText(template)
-      : renderLoops(template, loops, {
+      : renderBlocks(template, blocks, {
           valueAt,
           shownAt: (path, value) => masked(value, path),
           renderText,
           keepNotRun: true,
-          ...(options?.onLoop !== undefined ? { onLoop: options.onLoop } : {}),
+          ...(options?.onLoop !== undefined ? { onBlock: options.onLoop } : {}),
         });
   for (const event of rendered.events) options?.onPlaceholder?.(event);
-  if (loops.length > 0 && options?.onUnresolved !== undefined) {
+  if (blocks.length > 0 && options?.onUnresolved !== undefined) {
     // One per reference as written: a field missing from every item is one reference.
     const found = new Map<string, string>();
     for (const [reference, path] of rendered.missed) {
@@ -904,7 +910,7 @@ export function renderTemplateWithBoundary(
   options?: RenderTemplateOptions,
 ): { text: string; stable: StableBoundary } {
   let firstUnstable: number | undefined;
-  // A loop's text depends on run data: the head ends where the first loop's line starts, at the latest.
+  // A block's text depends on run data: the head ends where the first one's line starts, at the latest.
   let firstLoop: number | undefined;
   const text = renderTemplate(template, context, {
     ...options,

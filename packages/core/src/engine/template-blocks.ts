@@ -1,7 +1,7 @@
-// template-blocks.ts — the one reader of `{% … %}` tags, and the walk that expands `{% for %}`. A
-// body is rendered once per item, the item's name standing for its full path in the source list, so
-// masking, filters and path rules stay the placeholder renderer's. A value is never read for a tag;
-// which items a tag's filters keep is `list-filters.ts`'s.
+// template-blocks.ts — the one reader of `{% … %}` tags, and the walk that expands `{% for %}` and
+// `{% if %}`. A loop's body is rendered once per item, the item's name standing for its full path in
+// the source list, so masking, filters and path rules stay the placeholder renderer's. A value is
+// never read for a tag; what a condition or a list filter may not see is in their own modules.
 import { splitOnUnquotedDelimiter } from './comparison-expr.js';
 import {
   NOT_SHOWN,
@@ -11,6 +11,14 @@ import {
   parseFilters,
   type ParsedFilter,
 } from './list-filters.js';
+import {
+  conditionNames,
+  conditionWords,
+  evaluateCondition,
+  parseCondition,
+  type Condition,
+  type NameRead,
+} from './template-condition.js';
 
 /** One `{% … %}` tag. `from`/`to` take in its whole line when the line holds nothing else. */
 interface Tag {
@@ -23,20 +31,27 @@ interface Tag {
   written: string;
 }
 
-/** One `{% for %}`. */
-export interface Loop {
-  open: Tag;
-  orElse?: Tag;
+/** A tag that starts a part of a block (`for`, `if`, `elif`, `else`), and the blocks written in it. */
+interface Part {
+  tag: Tag;
+  /** An `if` or `elif` part's condition; a part without one is a loop's body, or an `else`. */
+  condition?: Condition | undefined;
+  children: Block[];
+}
+
+/** One `{% for %}` or `{% if %}`. */
+export interface Block {
+  kind: 'for' | 'if';
+  parts: Part[];
   close?: Tag;
-  /** The item's name, the list's path and its filters, as written. */
+  /** False: something in its own tags Realm cannot read. */
+  readable: boolean;
+  /** Set by {@link realmBlocks}: readable, closed, and so is every block of Realm's inside it. */
+  runnable: boolean;
+  /** A loop's: the item's name, the list's path and its filters, as written. */
   item: string;
   source: string;
   filters: ParsedFilter[];
-  /** False: no `endfor`, a header Realm cannot read, or a tag inside that Realm does not have. */
-  runnable: boolean;
-  /** The loops written in the body, and in the `else` part. */
-  body: Loop[];
-  other: Loop[];
 }
 
 const MAX_ITEMS_PER_LOOP = 1_000;
@@ -81,80 +96,127 @@ function readTags(template: string): Tag[] {
   }
 }
 
-function openLoop(open: Tag): Loop {
-  const at = open.words.indexOf('in');
-  const item = at === -1 ? '' : open.words.slice(1, at).join(' ');
-  const header = at === -1 ? '' : open.body.replace(/^for\s[\s\S]*?\sin\s+/, '');
-  const source = splitOnUnquotedDelimiter(header, '|')[0]!.trim();
-  const filters = parseFilters(header);
-  return {
-    open,
-    item,
-    source,
-    filters,
-    runnable:
-      ITEM_NAME.test(item) &&
-      !RESERVED_NAMES.includes(item) &&
-      SOURCE_PATH.test(source) &&
-      loopFiltersRun(filters),
-    body: [],
-    other: [],
+function openBlock(tag: Tag, kind: 'for' | 'if'): Block {
+  const block: Block = {
+    kind,
+    parts: [{ tag, children: [] }],
+    readable: true,
+    runnable: false,
+    item: '',
+    source: '',
+    filters: [],
   };
+  if (kind === 'if') {
+    block.parts[0]!.condition = parseCondition(tag.body.slice(2));
+    block.readable = block.parts[0]!.condition !== undefined;
+    return block;
+  }
+  const at = tag.words.indexOf('in');
+  block.item = at === -1 ? '' : tag.words.slice(1, at).join(' ');
+  const header = at === -1 ? '' : tag.body.replace(/^for\s[\s\S]*?\sin\s+/, '');
+  block.source = splitOnUnquotedDelimiter(header, '|')[0]!.trim();
+  block.filters = parseFilters(header);
+  block.readable =
+    ITEM_NAME.test(block.item) &&
+    !RESERVED_NAMES.includes(block.item) &&
+    SOURCE_PATH.test(block.source) &&
+    loopFiltersRun(block.filters);
+  return block;
 }
 
-/** Every `for` of a text, nested as written. `if` is read only to know whose `else` is whose. */
-function parseLoops(template: string): Loop[] {
-  const top: Loop[] = [];
-  const open: Array<Loop | 'if'> = [];
-  const loops = (): Loop[] => open.filter((frame): frame is Loop => frame !== 'if');
-  const spoil = (): void => loops().forEach((loop) => (loop.runnable = false));
+/** Every `for` and `if` of a text, nested as written. */
+function parseBlocks(template: string): Block[] {
+  const top: Block[] = [];
+  const open: Block[] = [];
+  // What cannot be read belongs to the block it is written in.
+  const spoil = (): void => {
+    const inner = open.at(-1);
+    if (inner !== undefined) inner.readable = false;
+  };
   for (const tag of readTags(template)) {
     const word = tag.words[0];
-    if (word === 'for') {
-      const loop = openLoop(tag);
-      const parent = loops().at(-1);
-      if (parent === undefined) top.push(loop);
-      else (parent.orElse === undefined ? parent.body : parent.other).push(loop);
-      open.push(loop);
-    } else if (word === 'endfor') {
-      if (loops().length === 0) continue;
-      let loop = open.pop();
-      while (loop === 'if') loop = open.pop();
-      loop!.close = tag;
-      // A loop that cannot run takes the loops around it with it.
-      if (!loop!.runnable) spoil();
-    } else if (word === 'else') {
-      const frame = open.at(-1);
-      if (frame === 'if' || frame === undefined) continue;
-      if (frame.orElse === undefined) frame.orElse = tag;
-      else spoil();
+    if (word === 'for' || word === 'if') {
+      const block = openBlock(tag, word);
+      (open.at(-1)?.parts.at(-1)!.children ?? top).push(block);
+      open.push(block);
+    } else if (word === 'endfor' || word === 'endif') {
+      const at = open.map((b) => b.kind).lastIndexOf(word === 'endfor' ? 'for' : 'if');
+      if (at === -1) {
+        spoil();
+        continue;
+      }
+      // What was opened inside and not closed stays without an end.
+      open.length = at + 1;
+      open.pop()!.close = tag;
+    } else if (word === 'else' || word === 'elif') {
+      const block = open.at(-1);
+      if (block === undefined) continue;
+      const last = block.parts.at(-1)!;
+      const closedByElse = block.parts.length > 1 && last.condition === undefined;
+      if (closedByElse || (word === 'elif' && block.kind === 'for')) {
+        block.readable = false;
+        continue;
+      }
+      const condition = word === 'elif' ? parseCondition(tag.body.slice(4)) : undefined;
+      if (word === 'elif' && condition === undefined) block.readable = false;
+      block.parts.push({ tag, condition, children: [] });
     } else {
-      if (word === 'if') open.push('if');
-      else if (word === 'endif' && open.at(-1) === 'if') open.pop();
       spoil();
     }
   }
-  // What is still open has no `endfor`.
-  loops().forEach((loop) => (loop.runnable = false));
   return top;
 }
 
+const isRealmPath = (path: string): boolean => REALM_ROOTS.includes(path.split('.')[0]!);
+
+const namesRealm = (block: Block): boolean =>
+  block.kind === 'for'
+    ? isRealmPath(block.source)
+    : block.parts.some((part) => conditionWords(part.tag.body).some(isRealmPath));
+
 /**
- * The loops of a text that are Realm's, outermost first. In an approval question and `display`
- * (`everyLoop`) all are. In a prompt or instructions: one whose path starts at a root of Realm's,
- * and every loop inside one; a loop that is not Realm's stays as written, and the loops inside it
- * are judged on their own.
+ * The blocks of a text that are Realm's, outermost first. In an approval question and `display`
+ * (`everyBlock`) all are. In a prompt or instructions: a loop whose path starts at a root of Realm's,
+ * a condition with a name that does, and every block inside a loop of Realm's; a block that is not
+ * Realm's stays as written, and the blocks inside it are judged on their own. A condition's names
+ * must be an item's, `loop`'s or a root of Realm's, else it cannot be read (`anyName`, `display`,
+ * reads the output's own fields too).
  */
-export function realmLoops(template: string, everyLoop: boolean): Loop[] {
+export function realmBlocks(template: string, everyBlock: boolean, anyName = false): Block[] {
   if (!template.includes('{%')) return [];
-  const own = (loops: Loop[]): Loop[] =>
-    loops.flatMap((loop) =>
-      everyLoop || REALM_ROOTS.includes(loop.source.split('.')[0]!)
-        ? [loop]
-        : own([...loop.body, ...loop.other]),
-    );
-  return own(parseLoops(template));
+  const own = (blocks: Block[], inLoop: boolean, items: readonly string[]): Block[] =>
+    blocks.flatMap((block) => {
+      if (!(everyBlock || inLoop || namesRealm(block))) {
+        return own(
+          block.parts.flatMap((part) => part.children),
+          false,
+          items,
+        );
+      }
+      const known = (name: string): boolean =>
+        anyName || isRealmPath(name) || ['loop', ...items].includes(name.split('.')[0]!);
+      let runnable = block.readable && block.close !== undefined;
+      block.parts.forEach((part, i) => {
+        const inBody = block.kind === 'for' && i === 0;
+        part.children = own(
+          part.children,
+          inLoop || block.kind === 'for',
+          inBody ? [...items, block.item] : items,
+        );
+        if (part.children.some((child) => !child.runnable)) runnable = false;
+        if (part.condition !== undefined && !conditionNames(part.condition).every(known)) {
+          runnable = false;
+        }
+      });
+      block.runnable = runnable;
+      return [block];
+    });
+  return own(parseBlocks(template), false, []);
 }
+
+/** Where the text of a block's part ends: at the next part's tag, or at its end tag. */
+const partEnd = (block: Block, i: number, template: string): number =>
+  block.parts[i + 1]?.tag.from ?? block.close?.from ?? template.length;
 
 /** What `loop.` reads. */
 interface Counters {
@@ -204,16 +266,16 @@ export interface Rendered<E> {
   missed: Array<[string, string]>;
 }
 
-export interface LoopHost<E> {
+export interface BlockHost<E> {
   valueAt: (path: string) => unknown;
   /** The value at `path` as the reader is shown it, `value` being what it is. */
   shownAt: (path: string, value: unknown) => unknown;
   /** `notShown`: what to print where a placeholder's answer needs a hidden value. */
   renderText: (text: string, bind: Bind, notShown: () => string) => Rendered<E>;
-  /** A loop that cannot run, or whose missing list has no `else`: kept as written, else dropped. */
+  /** A block that cannot run, or a missing list with no `else`: kept as written, else dropped. */
   keepNotRun: boolean;
-  /** Called at each outermost loop with the offset in the output where its line starts. */
-  onLoop?: (lineStart: number) => void;
+  /** Called at each block outside a loop with the offset in the output where its line starts. */
+  onBlock?: (lineStart: number) => void;
 }
 
 /**
@@ -222,11 +284,11 @@ export interface LoopHost<E> {
  */
 type Fit = 'whole' | 'stopped' | 'no_room';
 
-/** The whole text, its loops expanded as the text is made, within the limits. */
-export function renderLoops<E extends { start: number; end: number }>(
+/** The whole text, its blocks expanded as the text is made, within the limits. */
+export function renderBlocks<E extends { start: number; end: number }>(
   template: string,
-  loops: readonly Loop[],
-  host: LoopHost<E>,
+  blocks: readonly Block[],
+  host: BlockHost<E>,
 ): Rendered<E> {
   let out = '';
   const events: E[] = [];
@@ -247,11 +309,28 @@ export function renderLoops<E extends { start: number; end: number }>(
     return NOT_SHOWN;
   };
 
+  /** A whole block's place taken by the line. */
+  const sayInstead = (block: Block): Fit => {
+    const line = notShown();
+    if (line !== '') out += template[block.close!.to - 1] === '\n' ? `${line}\n` : line;
+    return 'whole';
+  };
+
+  /** A name in a condition. */
+  const read = (name: string, scopes: readonly Scope[]): NameRead => {
+    const bound = bindIn(scopes)(name);
+    const counter = bound?.counter;
+    if (counter !== undefined) return { value: counter.value, shown: () => counter.value };
+    const path = bound?.read ?? name;
+    const value = host.valueAt(path);
+    return { value, shown: () => host.shownAt(path, value) };
+  };
+
   /** Renders `template[lo, hi)`. */
   const range = (
     lo: number,
     hi: number,
-    children: readonly Loop[],
+    children: readonly Block[],
     scopes: readonly Scope[],
   ): Fit => {
     let at = lo;
@@ -265,97 +344,113 @@ export function renderLoops<E extends { start: number; end: number }>(
       missed.push(...part.missed);
       out += part.text;
     };
-    for (const loop of children) {
-      text(loop.open.from);
-      const outermost = outermostAt === undefined;
+    for (const block of children) {
+      const open = block.parts[0]!.tag;
+      text(open.from);
+      const outside = outermostAt === undefined;
+      if (outside) host.onBlock?.(out.lastIndexOf('\n') + 1);
+      // A condition alone makes no items, and its text is not counted.
+      const outermost = outside && block.kind === 'for';
       if (outermost) {
-        host.onLoop?.(out.lastIndexOf('\n') + 1);
         outermostAt = out.length;
         said = false;
       }
-      const noRoom = tooLong();
-      const ran = run(loop, scopes);
+      const noRoom = block.kind === 'for' && tooLong();
+      const ran = block.kind === 'for' ? loop(block, scopes) : condition(block, scopes);
       if (fit === 'whole') fit = noRoom ? 'no_room' : ran;
       if (outermost) {
         made += out.length - outermostAt!;
         outermostAt = undefined;
       }
-      at = loop.close?.to ?? template.length;
+      at = block.close?.to ?? template.length;
     }
     text(hi);
     return fit;
   };
 
-  const notRun = (loop: Loop, ref: string): Fit => {
+  const part = (block: Block, i: number, scopes: readonly Scope[]): Fit =>
+    range(block.parts[i]!.tag.to, partEnd(block, i, template), block.parts[i]!.children, scopes);
+
+  const notRun = (block: Block, ref: string): Fit => {
     missed.push([ref, ref]);
-    if (host.keepNotRun) out += template.slice(loop.open.from, loop.close?.to ?? template.length);
+    if (host.keepNotRun) {
+      out += template.slice(block.parts[0]!.tag.from, block.close?.to ?? template.length);
+    }
+    return 'whole';
+  };
+
+  const condition = (block: Block, scopes: readonly Scope[]): Fit => {
+    if (!block.runnable) return notRun(block, block.parts[0]!.tag.written);
+    for (const [i, { condition: test }] of block.parts.entries()) {
+      if (test !== undefined) {
+        const answer = evaluateCondition(test, (name) => read(name, scopes));
+        if (answer === null) return sayInstead(block);
+        if (!answer) continue;
+      }
+      return part(block, i, scopes);
+    }
     return 'whole';
   };
 
   /** `stopped`: a limit of the whole text stopped it, or a loop in it; the loops around it stop. */
-  const run = (loop: Loop, scopes: readonly Scope[]): Fit => {
-    if (!loop.runnable) return notRun(loop, loop.open.written);
-    const bound = bindIn(scopes)(loop.source);
-    const path = bound?.read ?? loop.source;
+  const loop = (block: Block, scopes: readonly Scope[]): Fit => {
+    if (!block.runnable) return notRun(block, block.parts[0]!.tag.written);
+    const bound = bindIn(scopes)(block.source);
+    const path = bound?.read ?? block.source;
     const value = bound?.counter !== undefined ? bound.counter.value : host.valueAt(path);
-    const otherwise = (): Fit =>
-      loop.orElse !== undefined
-        ? range(loop.orElse.to, loop.close!.from, loop.other, scopes)
-        : 'whole';
-    if (value === undefined) return loop.orElse !== undefined ? otherwise() : notRun(loop, path);
+    const otherwise = (): Fit => (block.parts.length > 1 ? part(block, 1, scopes) : 'whole');
+    if (value === undefined) {
+      return block.parts.length > 1 ? otherwise() : notRun(block, path);
+    }
     // A value that is no list is one item, read at the loop's own path; null is an empty list.
     const list: unknown[] = Array.isArray(value) ? value : value === null ? [] : [value];
     // The source positions of the items the filters keep, in their order.
     let kept = list.map((_, i) => i);
-    for (const filter of loop.filters) {
+    for (const filter of block.filters) {
       const real = kept.map((i) => list[i]);
       if (filter.name !== 'limit') {
         const seen = bound?.counter !== undefined ? value : host.shownAt(path, value);
         const shownList: unknown = Array.isArray(value) ? seen : [seen];
         const shown = Array.isArray(shownList) ? kept.map((i) => shownList[i]) : shownList;
-        if (needsHidden(filter, real, shown, true)) {
-          // The line takes the whole loop's place: no body, and no `else`.
-          const line = notShown();
-          if (line !== '') out += template[loop.close!.to - 1] === '\n' ? `${line}\n` : line;
-          return 'whole';
-        }
+        if (needsHidden(filter, real, shown, true)) return sayInstead(block);
       }
       kept = listIndices(filter.name, real, filter.args, filter.quoted)!.map((k) => kept[k]!);
     }
     if (kept.length === 0) return otherwise();
-    const bodyEnd = (loop.orElse ?? loop.close!).from;
+    const bodyFrom = block.parts[0]!.tag.to;
+    const bodyEnd = partEnd(block, 0, template);
     const stopAt = (count: number): void => {
       out += `…[cut: ${count} of ${kept.length} items]`;
-      if (template.slice(loop.open.to, bodyEnd).endsWith('\n')) out += '\n';
+      if (template.slice(bodyFrom, bodyEnd).endsWith('\n')) out += '\n';
     };
-    for (let i = 0; i < kept.length; i++) {
+    for (let k = 0; k < kept.length; k++) {
       if (items === MAX_ITEMS_PER_TEXT) {
-        stopAt(i);
+        stopAt(k);
         return 'stopped';
       }
       // The loop's own limit: the loops around it go on.
-      if (i === MAX_ITEMS_PER_LOOP) {
-        stopAt(i);
+      if (k === MAX_ITEMS_PER_LOOP) {
+        stopAt(k);
         break;
       }
       const mark = { out: out.length, events: events.length, missed: missed.length, said };
       items += 1;
-      const inner = range(loop.open.to, bodyEnd, loop.body, [
+      const inner = part(block, 0, [
         ...scopes,
         {
-          item: loop.item,
-          path: Array.isArray(value) ? `${path}.${kept[i]}` : path,
+          item: block.item,
+          path: Array.isArray(value) ? `${path}.${kept[k]}` : path,
           counters: {
-            index: i + 1,
-            first: i === 0,
-            last: i === kept.length - 1,
+            index: k + 1,
+            first: k === 0,
+            last: k === kept.length - 1,
             length: kept.length,
           },
         },
       ]);
       // An item whose inner loop was stopped while it had room stays, and is the last one.
       if (inner === 'stopped') {
-        if (i + 1 < kept.length) stopAt(i + 1);
+        if (k + 1 < kept.length) stopAt(k + 1);
         return 'stopped';
       }
       if (tooLong()) {
@@ -363,54 +458,66 @@ export function renderLoops<E extends { start: number; end: number }>(
         events.length = mark.events;
         missed.length = mark.missed;
         said = mark.said;
-        stopAt(i);
+        stopAt(k);
         return 'stopped';
       }
     }
     return 'whole';
   };
 
-  range(0, template.length, loops, []);
+  range(0, template.length, blocks, []);
   return { text: out, events, missed };
 }
 
 /**
- * Every part of a text as written, with what its paths read (an item's name standing for its list's
- * path, with no position), and every list a loop reads; `chosen`: a filter of its tag chooses or
- * orders its items.
+ * Why a walked name is read: a loop's `list`; a list whose items a filter of the loop's chooses or
+ * orders (`chosen`); a `condition`.
  */
-export function walkLoops(
+export type NameUse = 'list' | 'chosen' | 'condition';
+
+/**
+ * Every part of a text as written, with what its paths read (an item's name standing for its list's
+ * path, with no position), and every name a tag of Realm's reads.
+ */
+export function walkBlocks(
   template: string,
-  loops: readonly Loop[],
+  blocks: readonly Block[],
   visitText: (text: string, bind: Bind) => void,
-  visitSource: (path: string, bind: Bind, chosen: boolean) => void = () => {},
+  visitName: (name: string, bind: Bind, use: NameUse) => void = () => {},
 ): void {
   const range = (
     lo: number,
     hi: number,
-    children: readonly Loop[],
+    children: readonly Block[],
     scopes: readonly Scope[],
   ): void => {
+    const bind = bindIn(scopes);
     let at = lo;
-    for (const loop of children) {
-      visitText(template.slice(at, loop.open.from), bindIn(scopes));
-      const bound = bindIn(scopes)(loop.source);
-      const chosen = loop.filters.some((f) => f.name === 'where' || f.name === 'sort');
-      visitSource(loop.source, bindIn(scopes), chosen);
-      const end = loop.close?.from ?? template.length;
-      const inside = [
-        ...scopes,
-        {
-          item: loop.item,
-          path: bound?.read ?? loop.source,
-          counters: { index: 1, first: true, last: true, length: 1 },
-        },
-      ];
-      range(loop.open.to, loop.orElse?.from ?? end, loop.body, inside);
-      if (loop.orElse !== undefined) range(loop.orElse.to, end, loop.other, scopes);
-      at = loop.close?.to ?? template.length;
+    for (const block of children) {
+      visitText(template.slice(at, block.parts[0]!.tag.from), bind);
+      let inside = scopes;
+      if (block.kind === 'for') {
+        const chosen = block.filters.some((f) => f.name === 'where' || f.name === 'sort');
+        visitName(block.source, bind, chosen ? 'chosen' : 'list');
+        inside = [
+          ...scopes,
+          {
+            item: block.item,
+            path: bind(block.source)?.read ?? block.source,
+            counters: { index: 1, first: true, last: true, length: 1 },
+          },
+        ];
+      }
+      block.parts.forEach((part, i) => {
+        if (part.condition !== undefined) {
+          conditionNames(part.condition).forEach((name) => visitName(name, bind, 'condition'));
+        }
+        const inBody = block.kind === 'for' && i === 0;
+        range(part.tag.to, partEnd(block, i, template), part.children, inBody ? inside : scopes);
+      });
+      at = block.close?.to ?? template.length;
     }
-    visitText(template.slice(at, hi), bindIn(scopes));
+    visitText(template.slice(at, hi), bind);
   };
-  range(0, template.length, loops, []);
+  range(0, template.length, blocks, []);
 }
