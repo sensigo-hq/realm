@@ -363,8 +363,21 @@ describe('text loops through realm agent', () => {
   }, 60_000);
 
   it('check 6: a prompt that teaches Jinja reaches the AI exactly as written', async () => {
-    const lesson =
-      'Write a template like this:\n{% for item in items %}\n  {% if item.ok %}\n  {{ item.name }}\n  {% endif %}\n{% endfor %}';
+    // The second loop has an `else`: run, it would print that part; the first one's `if` alone would
+    // keep it as written whoever's it is.
+    const lesson = [
+      'Write a template like this:',
+      '{% for item in items %}',
+      '  {% if item.ok %}',
+      '  {{ item.name }}',
+      '  {% endif %}',
+      '{% endfor %}',
+      '{% for tag in tags %}',
+      '  {{ tag }}',
+      '{% else %}',
+      '  none',
+      '{% endfor %}',
+    ].join('\n');
     const run = await drive([step('write', { prompt: lesson })], {});
     // (a) red when every loop is run; (b) prints the prompt the AI got.
     expect(run.prompts['WRITE']).toBe(`WRITE\n${lesson}`);
