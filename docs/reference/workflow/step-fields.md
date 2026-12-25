@@ -253,6 +253,8 @@ The warning, `MEMORY_FIELD_NOT_SAVED`, comes wherever a path reads the field: a 
 
 Realm can say this only when it knows what is saved. It knows when each step that saves the memory either has a `value` map, or is an agent step that saves its whole answer and whose schema takes no other fields (`additionalProperties: false`). When one of them saves a handler's or a service's whole output, or an answer that may hold more, `validate` lists the field as not checked. A field that one of several steps saves counts as saved.
 
+An entry saved before you added a field doesn't have it, and Realm doesn't warn about that. In an approval question, give such a field a `| default`, or the question doesn't open for that customer.
+
 Only the field's own name is checked. What is inside it (`value.order.id`) is listed as not checked, and a field read in a handler's code is not looked at. Added after version 0.50.0.
 
 ### Take the key from a field the customer can't write
