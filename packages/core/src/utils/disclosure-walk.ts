@@ -692,6 +692,23 @@ export function discloseValueAt(value: unknown, set: DisclosureSet, tier: Disclo
   return walkValue(value, '', 0, { tier, shape: false, shapedAt: '' }, ctx);
 }
 
+/** Each disclosed copy of a step's output, and the output it was made from. */
+const disclosedFrom = new WeakMap<object, unknown>();
+
+export function rememberDisclosed(shown: unknown, real: unknown): void {
+  if (typeof shown === 'object' && shown !== null) disclosedFrom.set(shown, real);
+}
+
+/**
+ * The output a disclosed copy was made from, else the value itself. `display` judges a list filter
+ * on it and prints only from the copy.
+ */
+export function beforeDisclosure<T>(shown: T): T {
+  return typeof shown === 'object' && shown !== null && disclosedFrom.has(shown)
+    ? (disclosedFrom.get(shown) as T)
+    : shown;
+}
+
 const VALUE_ONLY: ClassTable = { value: 'value' };
 
 /**
@@ -705,7 +722,9 @@ export function discloseValue(
   audience: DisclosureAudience,
 ): { value: unknown; tally: DisclosureTally } {
   const walked = discloseByTable({ value }, VALUE_ONLY, set, audience);
-  return { value: (walked.value as { value: unknown }).value, tally: walked.tally };
+  const shown = (walked.value as { value: unknown }).value;
+  rememberDisclosed(shown, value);
+  return { value: shown, tally: walked.tally };
 }
 
 // ── The receipt (RECORD 01 #7; D1 §3.7) ───────────────────────────────────────────────────────

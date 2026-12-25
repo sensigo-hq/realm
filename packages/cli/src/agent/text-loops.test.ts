@@ -1,8 +1,9 @@
-// text-loops.test.ts — text loops, piece 1: `{% for %}` through a real run of the built `realm agent`,
+// text-loops.test.ts — text loops: `{% for %}` and its list filters through a real run of the built `realm agent`,
 // with a stand-in for the AI (a `--provider-module` that answers each agent step and keeps every
 // prompt it was sent). A gate is read while `realm agent` waits at it; the process is then ended.
 // Fake texts and fake secrets only: every assertion prints them.
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -88,8 +89,35 @@ function step(
   );
 }
 
+/** A stand-in for Slack's webhook: every message posted to it, as its JSON text. */
+async function slackStandIn(): Promise<{ url: string; posts: string[]; close: () => void }> {
+  const posts: string[] = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (c: Buffer) => (body += c.toString()));
+    request.on('end', () => {
+      posts.push(body);
+      response.end('ok');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  return {
+    url: `http://127.0.0.1:${port}/hook`,
+    posts,
+    close: () => {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}
+
 /** `realm agent` on a workflow of the given steps, to its end or to the first gate. */
-async function drive(steps: string[], answers: Record<string, unknown>): Promise<Drive> {
+async function drive(
+  steps: string[],
+  answers: Record<string, unknown>,
+  slack?: { url: string; posts: string[] },
+): Promise<Drive> {
   const project = mkdtempSync(join(tmpdir(), 'realm-loops-'));
   dirs.push(project);
   const home = await makeTempHome();
@@ -114,6 +142,15 @@ async function drive(steps: string[], answers: Record<string, unknown>): Promise
       '    use: ./handlers.mjs#boom',
       '    config:',
       "      token: '${secret:LOOPS_TOKEN}'",
+      ...(slack !== undefined
+        ? [
+            'notifiers:',
+            '  slack_gate:',
+            '    type: slack',
+            '    config:',
+            `      webhook_url: ${slack.url}`,
+          ]
+        : []),
       '',
     ].join('\n'),
   );
@@ -157,10 +194,17 @@ async function drive(steps: string[], answers: Record<string, unknown>): Promise
     child.stdout.on('data', (c: Buffer) => {
       stdout += c.toString();
       // At a gate, the answer command is printed after the question: end the waiting drive there.
-      if (stdout.includes('⏸  Gate:') && stdout.includes('--choice')) child.kill('SIGKILL');
+      if (slack === undefined && stdout.includes('⏸  Gate:') && stdout.includes('--choice')) {
+        child.kill('SIGKILL');
+      }
     });
     child.stderr.on('data', (c: Buffer) => (stderr += c.toString()));
+    // With Slack, the drive is ended once the gate's post has arrived.
+    const posted = setInterval(() => {
+      if (slack !== undefined && slack.posts.length > 0) child.kill('SIGKILL');
+    }, 50);
     child.on('close', () => {
+      clearInterval(posted);
       clearTimeout(timer);
       resolve();
     });
@@ -235,6 +279,45 @@ describe('text loops through realm agent', () => {
       question: `Approve?\n${EXPANDED}\nDone.`,
       display: 'Shown:\n* a.ts:1\n* b.ts:2\n* c.ts:3\nEnd.',
     });
+  }, 60_000);
+
+  it('check 2: where, sort and limit on a loop give the fifth finding only; the same display in Slack says it is not shown', async () => {
+    const findings = [1, 2, 3, 4, 5, 6].map((id) => ({
+      id,
+      severity: id === 3 || id === 5 ? 'high' : 'low',
+      score: id === 3 ? 9 : id === 5 ? 10 : 1,
+    }));
+    const loop = (list: string): string =>
+      [
+        `{% for f in ${list} | where: "severity", "high" | sort: "score", "down" | limit: 1 %}`,
+        '- finding {{ f.id }}',
+        '{% else %}',
+        'none',
+        '{% endfor %}',
+      ].join('\n');
+    const slack = await slackStandIn();
+    try {
+      const run = await drive(
+        [
+          step('review'),
+          step('write', { after: 'review', prompt: loop('context.resources.review.findings') }),
+          step('approve', { after: 'write', message: 'Approve?', display: loop('findings') }),
+        ],
+        { REVIEW: { findings }, APPROVE: { findings } },
+        slack,
+      );
+      const post = slack.posts.join('\n');
+      // (a) red when numbers are sorted as text (finding 3), the filtered list is numbered instead
+      //     of the source (finding 1), or the shown value is judged ('none' in Slack); (b) prints
+      //     the prompt, and whether the post says it (fake values only).
+      expect({
+        prompt: run.prompts['WRITE'],
+        notShown: post.includes('[not shown: this depends on a hidden value]'),
+        judged: /none|finding \d/.exec(post)?.[0],
+      }).toEqual({ prompt: 'WRITE\n- finding 5\n', notShown: true, judged: undefined });
+    } finally {
+      slack.close();
+    }
   }, 60_000);
 
   it('check 3: an empty list gives the else part; a missing list with no else opens no question, filtered placeholders included', async () => {
