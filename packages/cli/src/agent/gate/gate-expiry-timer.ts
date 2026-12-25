@@ -48,6 +48,8 @@ export interface GateExpiryTimerDeps {
    * cleanup steps run: a host that sees the question close during them must already know.
    */
   onEndingSaid?: () => void;
+  /** Called with the firing under way, so a host knows an engine call of its own is in flight. */
+  onFiring?: (firing: Promise<void>) => void;
 }
 
 /**
@@ -149,6 +151,7 @@ export function scheduleGateExpiryTimer(
 
   const cancelWaiter = deps.store.clock.at(new Date(expiresAtMs), () => {
     firing = fire();
+    deps.onFiring?.(firing);
     return firing;
   });
 

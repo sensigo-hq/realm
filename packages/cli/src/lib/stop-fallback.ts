@@ -32,6 +32,12 @@ function signalExitCopies(): number {
   return copies;
 }
 
+/** Whether something besides `own`, this fallback and signal-exit listens for `signal`. */
+export function anotherListens(signal: NodeJS.Signals, own: NodeJS.SignalsListener): boolean {
+  const others = process.listeners(signal).filter((l) => l !== own && l !== stopFallback);
+  return others.length - signalExitCopies() > 0;
+}
+
 function stopFallback(signal: NodeJS.Signals): void {
   if (process.listenerCount(signal) - 1 - signalExitCopies() > 0) return;
   closeEveryStore();

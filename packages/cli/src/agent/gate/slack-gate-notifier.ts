@@ -985,6 +985,8 @@ export function checkDeadNotificationAdvisory(
 
 /** Parameters for the bidirectional gate handler. Exported for testing. */
 export interface BidirectionalGateParams {
+  /** Wraps the engine calls made here (the answer, the timer), so a stop knows one is in flight. */
+  engineCall?: <T>(call: () => Promise<T>) => Promise<T>;
   gate: PendingGate;
   runId: string;
   definition: WorkflowDefinition;
@@ -1216,26 +1218,29 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
         // answer's ending ran or left pending. A record this read could not get leaves every
         // cleanup step's line (the answer's own call then reads it, or refuses).
         const before = await store.get(runId).catch(() => undefined);
-        const result = await submitHumanResponse(store, definition, {
-          runId,
-          gateId: gate.gate_id,
-          choice: exactMatch,
-          // #819 (item 28): the answer records how it arrived — a Slack thread.
-          route: 'slack',
-          // decision C151: an expiry this late answer carries out names `realm agent`.
-          caller: 'agent',
-          // #603 A3a: who sent it, as Slack reports it; the write compares it with the question.
-          channelEvidence: {
-            user: event.user,
-            forms,
-            ...(event.team !== undefined ? { team: event.team } : {}),
-            ts: event.ts,
-            thread_ts: event.thread_ts,
-          },
-          ...(projectAnswerers !== undefined ? { projectAnswerers } : {}),
-          ...(registry !== undefined ? { registry } : {}),
-          ...(driver !== undefined ? { driver } : {}),
-        });
+        const engineCall = params.engineCall ?? (<T>(call: () => Promise<T>) => call());
+        const result = await engineCall(() =>
+          submitHumanResponse(store, definition, {
+            runId,
+            gateId: gate.gate_id,
+            choice: exactMatch,
+            // #819 (item 28): the answer records how it arrived — a Slack thread.
+            route: 'slack',
+            // decision C151: an expiry this late answer carries out names `realm agent`.
+            caller: 'agent',
+            // #603 A3a: who sent it, as Slack reports it; the write compares it with the question.
+            channelEvidence: {
+              user: event.user,
+              forms,
+              ...(event.team !== undefined ? { team: event.team } : {}),
+              ts: event.ts,
+              thread_ts: event.thread_ts,
+            },
+            ...(projectAnswerers !== undefined ? { projectAnswerers } : {}),
+            ...(registry !== undefined ? { registry } : {}),
+            ...(driver !== undefined ? { driver } : {}),
+          }),
+        );
         if (result.answer_recorded === false) {
           // decision C146: an answer that came after the question's time was up was not recorded —
           // the expiry settled the gate (or ended the run), so there is nothing to try again. The
@@ -1517,6 +1522,7 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
     onEndingSaid: () => {
       endingSaid = true;
     },
+    onFiring: (fired) => void params.engineCall?.(() => fired),
   });
 
   // #729 PR-6b (A): the question post's edit once the question closed — its state for the drain.
@@ -1790,8 +1796,12 @@ async function questionPost(
  */
 export function createSlackGateHandler(
   config: SlackGateHandlerConfig,
-): (runId: string, gate: PendingGate) => Promise<boolean> {
-  return async (runId, gate) => {
+): (
+  runId: string,
+  gate: PendingGate,
+  engineCall?: BidirectionalGateParams['engineCall'],
+) => Promise<boolean> {
+  return async (runId, gate, engineCall) => {
     // Bidirectional path (bot token + channel).
     if (config.botToken !== undefined && config.channelId !== undefined) {
       const listens = config.appToken !== undefined || config.signingSecret !== undefined;
@@ -1803,6 +1813,7 @@ export function createSlackGateHandler(
       );
       const gateThreadTs = post.ts;
       return handleBidirectionalGate({
+        ...(engineCall !== undefined ? { engineCall } : {}),
         gate,
         runId,
         definition: config.definition,
