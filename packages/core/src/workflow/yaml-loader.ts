@@ -65,6 +65,7 @@ import {
   rememberReadPaths,
   type RememberWriter,
 } from './remember-block.js';
+import { judgeLookups } from './lookup-checks.js';
 import {
   besideRecallProblems,
   isRecallBlock,
@@ -3879,6 +3880,11 @@ function parseWorkflowString(
         errors.push(withKeyLine(step, 'recall', problem));
       }
     }
+    // Memory unit 5: and `newest_per` names a field they save, for at least as long as it looks back.
+    const lookups = judgeLookups(recalls, stepsRaw);
+    for (const { step, message } of lookups.refused) {
+      errors.push(withKeyLine(step, 'recall', message));
+    }
     // And a memory one step reserves is saved only by steps Realm can check just before they send.
     for (const { step, key, message } of reserveProblems(recalls, rememberWriters, stepsRaw)) {
       errors.push(withKeyLine(step, key, message));
@@ -4137,8 +4143,8 @@ function parseWorkflowString(
     return {
       definition,
       warnings,
-      notChecked: inputMapPaths.notChecked,
-      notes: inputMapPaths.notes,
+      notChecked: [...inputMapPaths.notChecked, ...lookups.notChecked],
+      notes: [...inputMapPaths.notes, ...lookups.notes],
     };
   } catch (err) {
     if (err instanceof WorkflowError) attachLoaderWarnings(err, warnings);

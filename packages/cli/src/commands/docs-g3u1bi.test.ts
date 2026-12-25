@@ -67,7 +67,7 @@ describe('gap 3 (1b-i), check 9 — the words', () => {
     );
     claim(
       types,
-      "The map's dotted key chain; `when` for a condition; the field's name for a template; `key.<name>` or `value.<key>` for `remember`, `key.<name>` for `recall`.",
+      "The map's dotted key chain; `when` for a condition; the field's name for a template; `key.<name>` or `value.<key>` for `remember`, `key.<name>` or `newest_per` for `recall`.",
     );
     // The interface's own line, which the library page prints.
     claim(

@@ -24,7 +24,7 @@ import { consumesInputMap, type InputMapStep } from '../engine/input-map.js';
 import { holdsFailureMessages } from '../engine/render-template.js';
 import { capText } from '../utils/redaction.js';
 import { resolveSeverity, type LoaderWarning, type WarningCode } from './diagnostics.js';
-import { absentWhy, neverWords } from './path-reasons.js';
+import { absentWhy, neverWords, notSavedWords } from './path-reasons.js';
 import { judgeWhenLeaf, whenLeafPath, type WhenLeaf } from './when-paths.js';
 import { judgeTemplateLeaf, type TemplateLeaf } from './template-paths.js';
 import {
@@ -61,7 +61,7 @@ export interface NotCheckedPath {
   step: string;
   /**
    * The map's dotted key chain; `when` for a condition; the field's name for a template;
-   * `key.<name>` or `value.<key>` for `remember`, `key.<name>` for `recall`.
+   * `key.<name>` or `value.<key>` for `remember`, `key.<name>` or `newest_per` for `recall`.
    * In a `recall` list of keys: `key.<n>.<name>`, `n` counted from 1.
    */
   key: string;
@@ -78,14 +78,16 @@ export interface NotCheckedPath {
  * A placeholder or an `input_map` leaf that puts a step's failure message
  * (`$settlement.<step>.message`, or a path that holds it) into a `prompt`, a gated step's
  * `instructions` or a step's `input_map`. Information for the author, never a warning: it moves no
- * exit code and never counts toward `--strict` (`validate --json`'s `notes`).
+ * exit code and never counts toward `--strict` (`validate --json`'s `notes`). A `recall` that looks
+ * back further than its memory is kept is noted too.
  * @public
  */
 export interface LoaderNote {
-  /** The step whose `prompt`, `instructions` or `input_map` holds it. */
+  /** The step whose `prompt`, `instructions`, `input_map` or `recall` holds it. */
   step: string;
-  placement: 'prompt' | 'instructions' | 'input_map';
-  /** The path as written, trimmed: the field, or a shorter path that holds it. */
+  placement: 'prompt' | 'instructions' | 'input_map' | 'recall';
+  /** The path as written, trimmed: the field, or a shorter path that holds it. For `recall`, the
+   *  memory's name. */
   reads: string;
   /** The note's sentence; `realm workflow validate` prints it after `ℹ `. */
   message: string;
@@ -367,17 +369,11 @@ function judgeLeaf(
       ...neverWords(head(stepName, key), path, judgement.cause, 'input_map'),
     };
   } else if (judgement.verdict === 'may_be_absent') {
-    cause = {
-      code: 'INPUT_MAP_PATH_UNCERTAIN',
-      text: absentWords(stepName, key, path, judgement.cause),
-    };
+    cause = absentWords(stepName, key, path, judgement.cause);
   } else if (judgement.verdict === 'not_checked') {
     findings.notChecked = { surface: 'input_map', step: stepName, key, path, why: judgement.why };
     if (judgement.stepCause !== undefined) {
-      cause = {
-        code: 'INPUT_MAP_PATH_UNCERTAIN',
-        text: absentWords(stepName, key, path, judgement.stepCause),
-      };
+      cause = absentWords(stepName, key, path, judgement.stepCause);
     }
   }
   // Gap 2, unit (iv-a3), Words 1: a failure message handed to the step, unless the loader refuses
@@ -432,7 +428,25 @@ function head(stepName: string, key: string): string {
   return `Step '${stepName}': input_map '${capText(key)}'`;
 }
 
-function absentWords(stepName: string, key: string, path: string, cause: AbsentCause): string {
+function absentWords(
+  stepName: string,
+  key: string,
+  path: string,
+  cause: AbsentCause,
+): { code: WarningCode; text: string; didYouMean?: string } {
+  if (cause.rule === 'not_saved') {
+    const then = `the step receives no value for '${capText(key)}'`;
+    return notSavedWords(head(stepName, key), cause, then);
+  }
+  return { code: 'INPUT_MAP_PATH_UNCERTAIN', text: uncertainText(stepName, key, path, cause) };
+}
+
+function uncertainText(
+  stepName: string,
+  key: string,
+  path: string,
+  cause: Exclude<AbsentCause, { rule: 'not_saved' }>,
+): string {
   const opening = head(stepName, key);
   const p = capText(path);
   const k = capText(key);

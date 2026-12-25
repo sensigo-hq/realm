@@ -281,12 +281,13 @@ interface · public
 A placeholder or an `input_map` leaf that puts a step's failure message
 (`$settlement.<step>.message`, or a path that holds it) into a `prompt`, a gated step's
 `instructions` or a step's `input_map`. Information for the author, never a warning: it moves no
-exit code and never counts toward `--strict` (`validate --json`'s `notes`).
+exit code and never counts toward `--strict` (`validate --json`'s `notes`). A `recall` that looks
+back further than its memory is kept is noted too.
 
 ```ts
 interface LoaderNote {
     step: string;
-    placement: 'prompt' | 'instructions' | 'input_map';
+    placement: 'prompt' | 'instructions' | 'input_map' | 'recall';
     reads: string;
     message: string;
 }

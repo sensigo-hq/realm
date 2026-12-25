@@ -11,13 +11,14 @@
 // 'remember'`). Unit 3c: a `recall:` block's key parts are judged the same way, with codes and words of
 // their own (RECALL_PATH_UNRESOLVABLE, RECALL_PATH_UNCERTAIN); it reads them before it runs, so its
 // surface is `input_map`'s. And a key part of either block that reads an AI step's output directly
-// loads with MEMORY_KEY_FROM_AGENT (policy 'warn'). `checkInputMapPaths` walks the blocks the loader passes (the steps `remember` goes
+// loads with MEMORY_KEY_FROM_AGENT (policy 'warn'). One that reads a looked-up field no step saves loads
+// with MEMORY_FIELD_NOT_SAVED, the code every surface shares. `checkInputMapPaths` walks the blocks the loader passes (the steps `remember` goes
 // on, a block its own checks refuse included) and judges each leaf here, over the workflow's one
 // index and under its one catch.
 import { capText } from '../utils/redaction.js';
 import { resolveSeverity, type LoaderWarning, type WarningCode } from './diagnostics.js';
 import type { LeafFindings } from './input-map-paths.js';
-import { absentWhy, neverWords } from './path-reasons.js';
+import { absentWhy, neverWords, notSavedWords } from './path-reasons.js';
 import {
   INPUT_MAP_SURFACE,
   REMEMBER_SURFACE,
@@ -95,8 +96,12 @@ export function judgeMemoryLeaf(
     absent = judgement.stepCause;
   }
   if (absent !== undefined) {
-    cause = { code: UNCERTAIN, text: absentText(leaf, path, absent) };
-    if (leaf.nth !== undefined && !ORDER_CAUSES.has(absent.rule)) findings.normalInList = true;
+    if (absent.rule === 'not_saved') {
+      cause = notSavedWords(opening(leaf), absent, thenOf(leaf));
+    } else {
+      cause = { code: UNCERTAIN, text: absentText(leaf, path, absent) };
+      if (leaf.nth !== undefined && !ORDER_CAUSES.has(absent.rule)) findings.normalInList = true;
+    }
   }
   if (cause === undefined) return findings;
   findings.warning = warningAt(leaf, key, cause, positionOf);
@@ -199,20 +204,28 @@ function neverText(
   }
 }
 
-/** Words 3: why the path may be absent, and what the step then remembers, or the lookup does. */
-function absentText(leaf: MemoryLeaf, path: string, cause: AbsentCause): string {
-  const o = opening(leaf);
-  const p = capText(path);
-  const recalls = leaf.kind === 'recall';
-  const when = recalls ? 'runs' : 'remembers';
+/** What the step then remembers, or the lookup does, when a path finds nothing. */
+function thenOf(leaf: MemoryLeaf): string {
   const noKey = leaf.emptyWhenMissing ? 'the lookup gives an empty list' : 'the step stops';
-  const then = recalls
+  return leaf.kind === 'recall'
     ? leaf.nth === undefined
       ? noKey
       : `the lookup leaves this key out, and when every key is missing, ${noKey}`
     : leaf.part === 'key'
       ? 'the step remembers nothing'
       : `the remembered value has no '${capText(leaf.keys.join('.'))}'`;
+}
+
+/** Words 3: why the path may be absent, and what then happens. */
+function absentText(
+  leaf: MemoryLeaf,
+  path: string,
+  cause: Exclude<AbsentCause, { rule: 'not_saved' }>,
+): string {
+  const o = opening(leaf);
+  const p = capText(path);
+  const when = leaf.kind === 'recall' ? 'runs' : 'remembers';
+  const then = thenOf(leaf);
   switch (cause.rule) {
     case 'undeclared_field':
       return `${o} reads '${p}', which step '${cause.step}' does not declare; when it is absent, ${then}.`;
