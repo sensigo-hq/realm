@@ -203,14 +203,16 @@ steps:
       keep_days: 365
 ```
 
-| Field                   | Type                  | Default  | What it does                                                                                                              |
-| ----------------------- | --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `recall`                | map                   | None     | What the step looks up of what earlier runs of its workflow saved.                                                        |
-| `recall.memory`         | name                  | Required | The memory's name: the saving step's `remember.as`. A step in this workflow must save it.                                 |
-| `recall.key`            | map of names to paths | Required | The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it.                |
-| `recall.within_days`    | whole number          | Required | How many days to look back, from 1 to 3650.                                                                               |
-| `recall.limit`          | whole number          | `20`     | The most entries returned, from 1 to 500. 20 unless set.                                                                  |
-| `recall.on_missing_key` | `fail` or `empty`     | `fail`   | What happens when a key part is not there, null or blank. `fail`, unless set, stops the step. `empty` returns no entries. |
+| Field                     | Type                  | Default  | What it does                                                                                                                                     |
+| ------------------------- | --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `recall`                  | map                   | None     | What the step looks up of what earlier runs of its workflow saved.                                                                               |
+| `recall.memory`           | name                  | Required | The memory's name: the saving step's `remember.as`. A step in this workflow must save it.                                                        |
+| `recall.key`              | map of names to paths | Required | The saving step's key names, each with a path in this run. A part is read as text, as `remember` keeps it.                                       |
+| `recall.within_days`      | whole number          | Required | How many days to look back, from 1 to 3650.                                                                                                      |
+| `recall.limit`            | whole number          | `20`     | The most entries returned, from 1 to 500. 20 unless set.                                                                                         |
+| `recall.on_missing_key`   | `fail` or `empty`     | `fail`   | What happens when a key part is not there, null or blank. `fail`, unless set, stops the step. `empty` returns no entries.                        |
+| `recall.reserve`          | map                   | None     | Makes this run the only one that may save under the key, until it is done with it or `for_days` have passed. The output then says which run may. |
+| `recall.reserve.for_days` | whole number          | Required | How many days one run may hold the key, from 1 to 30.                                                                                            |
 
 The step's output is what later steps and prompts read:
 
@@ -242,6 +244,141 @@ The warning looks at the key's own path only. An address that an agent step read
 Save only small facts, such as a discount, and never private details. Whatever is saved can come back in the next reply to anyone who writes under that key.
 
 `recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm warns that `recall` is an unknown key and runs the step without looking anything up; its `validate` and `register` refuse the file.
+
+### Make one offer when two runs overlap
+
+Maria writes to support. The run drafts her a 20% offer and waits for your approval. An hour later she writes again. The first offer isn't sent yet, so the lookup finds nothing, and the second run asks you to approve another one.
+
+With `reserve`, the second run is told at once that an offer is waiting, and answers her without one:
+
+```yaml
+id: support-offers
+name: Answer a customer, with one offer at most
+version: 1
+
+params_schema:
+  type: object
+  required: [sender, message]
+  properties:
+    sender: { type: string }
+    message: { type: string }
+
+services:
+  mail:
+    adapter: http
+
+steps:
+  check_offers:
+    description: Is this customer's offer free, waiting or made?
+    execution: auto
+    recall:
+      memory: offers
+      key: { customer_email: run.params.sender }
+      within_days: 90
+      reserve: { for_days: 3 }
+
+  draft_offer:
+    description: Draft a reply with a discount, for a person to approve.
+    execution: agent
+    depends_on: [check_offers]
+    when: check_offers.reserved == true
+    prompt: |
+      Offer this customer a discount. Their message:
+
+      {{ run.params.message }}
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [percent, reply]
+      properties:
+        percent: { type: number }
+        reply: { type: string }
+    trust: human_confirmed
+    gate:
+      choices: [approve, reject]
+
+  send_offer:
+    description: Send the offer, and remember it.
+    execution: auto
+    depends_on: [draft_offer]
+    when: draft_offer.choice == 'approve'
+    uses_service: mail
+    service_method: create
+    operation: messages
+    input_map:
+      to: run.params.sender
+      text: context.resources.draft_offer.reply
+    remember:
+      as: offers
+      key: { customer_email: run.params.sender }
+      value: { percent: context.resources.draft_offer.percent }
+      keep_days: 365
+
+  reply_without_offer:
+    description: Write a reply that makes no offer.
+    execution: agent
+    depends_on: [check_offers]
+    when: check_offers.reserved == false
+    prompt: |
+      Answer this customer without a new offer. Their message:
+
+      {{ run.params.message }}
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [reply]
+      properties:
+        reply: { type: string }
+```
+
+`check_offers` looks for an earlier offer and, if there is none, reserves the right to make one, in one move: of two runs that ask at the same moment, one gets it. It never waits. Its output has the fields of any lookup, and these:
+
+| `state`    | `reserved` | What it means                                                                                                                                      |
+| ---------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reserved` | `true`     | The offer is this run's to make.                                                                                                                   |
+| `waiting`  | `false`    | Another run has reserved it and hasn't saved it. `holder` gives its `run_id`, and from when (`since`) to when at the latest (`until`) it holds it. |
+| `made`     | `false`    | An earlier run saved one in the last `within_days` days. It is in `items`.                                                                         |
+
+Just before `send_offer` calls the mail service, Realm asks once more. If you approve the first offer after the three days, and another run has made one by then, the service is not called. The step fails at once, without a retry, with [`STATE_MEMORY_HELD`](../error-codes.md), and names that run:
+
+```text
+Step 'send_offer' was not started: run 0b7c5a52-6f0e-4b0f-9d53-2f6f3c1c9d11 already saved 'offers' for this key at 2026-03-05T09:00:00.000Z.
+```
+
+The run then goes on or ends as it does after any failed step.
+
+What frees the offer for another run:
+
+- `send_offer` can no longer run: you answered "no", or a step before it failed.
+- The run ended, or was abandoned, before the send.
+- `for_days` have passed since the lookup, or since the send began.
+- You ran `realm memory forget` for this customer. It deletes the reservation too.
+- The step's handler answered `abort` the first time it was called. So on a step like this, `abort` must mean "nothing was sent".
+
+A send that fails does not free it: the mail may have left all the same. The offer stays reserved until the limit.
+
+What you can do:
+
+- **See who has it.** `realm run inspect` on the second run names it in the output of `check_offers`, and `realm run export` gives its times too.
+- **Free it before the send.** Answer the first run's question "no". If it has no open question, use `realm run abandon`.
+- **Send again after a failed send.** `realm run resume <run-id> --from send_offer`, then `realm run advance <run-id>`. Otherwise the limit frees it.
+
+What it doesn't do:
+
+- It guards one step: the step that sends must be the step that saves. A workflow that sends in one step and saves in the next can still send twice.
+- After the limit, you can still be asked about an offer that can no longer go out.
+- It can't see a mail service that sends one message twice, or one person who writes from two addresses.
+- Without a sender address no offer goes out: the lookup stops, and so does the send.
+- A step after both branches needs `trigger_rule: none_failed`. One of the two is always skipped, so by default that step would be skipped too.
+
+When the workflow loads, every command refuses a file in which a second offer could slip through, and the message says what to change:
+
+- The step that saves the memory asks a person itself. A "no" would then be saved too.
+- An agent step saves it. The agent could act before Realm checks.
+- The memory is saved under another path than it is reserved under. `Maria@shop.com` from one and `maria@shop.com` from the other are two keys.
+- `reserve` is used with `on_missing_key: empty`, or two steps reserve the same memory.
+
+To test each branch, see [Test a returning customer](../../guides/test-a-workflow.md#test-a-returning-customer).
 
 ## Guards
 

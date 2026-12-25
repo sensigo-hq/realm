@@ -21,7 +21,7 @@ support · offers (key: customer_email)
 
 The first line names the workflow, the memory and the names of the key's parts. When the workflow's key changed over time, each set of names is shown: `(key: customer_email, or customer_email + order_id)`. The dates are in UTC. A workflow that is no longer registered is listed too.
 
-`1 held for a run` after the counts means that a run holds a key it is about to save under: another run that asked for the same key would be told to wait. A memory where a key is held and nothing is saved yet shows `no entries, 1 held for a run`, without the names of the key's parts.
+`1 held for a run` after the counts means that a run has [reserved a key](../workflow/step-fields.md#make-one-offer-when-two-runs-overlap) and hasn't saved under it yet: another run that asks for the same key is told that this one has it. A memory where a key is held and nothing is saved yet shows `no entries, 1 held for a run`, without the names of the key's parts.
 
 The list never shows a key's text, such as a customer's email address, or a saved value. With nothing saved it prints `No workflow has saved memory.`
 
@@ -60,7 +60,7 @@ realm memory forget support --force < key.txt
 
 Don't use `echo … |` for it: that leaves the address in the shell's history. The command never prints a key's value, also not in an error.
 
-**What it deletes,** in one step: the entries saved under exactly this key, and the hold a run has on it. A run that was about to save there is named: `offers 2 entries and the hold of run <id>`. It also records that the key was forgotten, so a later import of an exported run does not bring the entries back.
+**What it deletes,** in one step: the entries saved under exactly this key, and the hold a run has on it. A hold is a [reservation](../workflow/step-fields.md#make-one-offer-when-two-runs-overlap) that a workflow with `reserve` makes; the run that has it is named: `offers 2 entries and the hold of run <id>`. Deleting the hold does not stop that run: it can still send and save, unless another run has reserved the key or saved under it by then. It also records that the key was forgotten, so a later import of an exported run does not bring the entries back.
 
 **What stays:**
 

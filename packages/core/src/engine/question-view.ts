@@ -14,10 +14,11 @@ import {
   WHOLE_NAMED_MARKER,
   type DisclosureSet,
 } from '../utils/redaction.js';
-import { withheldCauseOf } from '../utils/disclosure-walk.js';
+import { beforeDisclosure, withheldCauseOf } from '../utils/disclosure-walk.js';
 import { discloseGate, type ShownGate } from '../utils/disclosure-tables.js';
 import { TEMPLATE_PLACEHOLDER, applyFilter, placeholderParts } from './render-template.js';
-import { realmLoops, renderLoops, walkLoops, type Bind } from './template-blocks.js';
+import { NOT_SHOWN, needsHidden, shownAsIs, type ParsedFilter } from './list-filters.js';
+import { realmBlocks, renderBlocks, walkBlocks, type Bind } from './template-blocks.js';
 
 /**
  * The view budget: what agent output feeds into a question's view — the question as shown, a blank
@@ -90,13 +91,22 @@ function displayValueAt(path: string, vars: Record<string, unknown>): unknown {
  */
 function displayChain(
   value: unknown,
-  filters: ReadonlyArray<{ name: string; args: string[]; quoted: boolean[] }>,
-): { ok: true; value: unknown } | { ok: false } {
+  before: unknown,
+  filters: ReadonlyArray<ParsedFilter>,
+): { ok: true; value: unknown } | { ok: false } | 'not_shown' {
   let current = value;
-  for (const { name, args, quoted } of filters) {
+  // The same chain over the value as it was before disclosure, while it is shown as something else.
+  let real = shownAsIs(value, before) ? undefined : before;
+  for (const filter of filters) {
+    const { name, args, quoted } = filter;
     if (typeof current === 'string' && WHOLE_NAMED_MARKER.test(current)) break;
     let result: ReturnType<typeof applyFilter>;
     try {
+      if (real !== undefined) {
+        if (needsHidden(filter, real, current, false)) return 'not_shown';
+        const step = applyFilter(real, name, args, 'stored', quoted);
+        real = step.ok ? step.value : undefined;
+      }
       result = applyFilter(current, name, args, 'stored', quoted);
     } catch {
       return { ok: false };
@@ -117,22 +127,27 @@ function displayChain(
  * string. Never throws.
  */
 export function renderDisplay(template: string, vars: Record<string, unknown>): string {
+  // The output as it was, when `vars` is its disclosed copy: a condition and a filter that chooses
+  // items are judged on it, never printed from it.
+  const real = beforeDisclosure(vars);
   // renderTemplate's own placeholder rule: one quantifier between the braces, and no brace inside —
   // `\s*([^}]+?)\s*` let three quantifiers match the same spaces, and a `[^}]+` that admits `{`
   // rescans from every `{{` (CodeQL js/polynomial-redos). A display is author text, and an agent
   // can author a workflow.
-  const renderText = (part: string, bind?: Bind): string =>
+  const renderText = (part: string, bind?: Bind, notShown = (): string => NOT_SHOWN): string =>
     part.replace(TEMPLATE_PLACEHOLDER, (_, expr: string) => {
       const { path, filters } = placeholderParts(expr);
       const bound = bind?.(path);
-      const found =
+      const at = (of: Record<string, unknown>): unknown =>
         bound?.counter !== undefined
           ? bound.counter.value
-          : displayValueAt(bound?.read ?? path, vars);
+          : displayValueAt(bound?.read ?? path, of);
+      const found = at(vars);
       if (filters.length === 0) {
         return found === undefined ? '' : typeof found === 'string' ? found : JSON.stringify(found);
       }
-      const chained = displayChain(found, filters);
+      const chained = displayChain(found, at(real), filters);
+      if (chained === 'not_shown') return notShown();
       if (!chained.ok) return found === undefined ? '' : `{{ ${expr.trim()} }}`;
       const shown = chained.value;
       return shown === undefined || shown === null
@@ -141,12 +156,17 @@ export function renderDisplay(template: string, vars: Record<string, unknown>): 
           ? shown
           : JSON.stringify(shown);
     });
-  // Text loops: every loop in a `display` is Realm's, and its paths are the output's own fields.
-  const loops = realmLoops(template, true);
-  if (loops.length === 0) return renderText(template);
-  return renderLoops(template, loops, {
-    valueAt: (path) => displayValueAt(path, vars),
-    renderText: (part, bind) => ({ text: renderText(part, bind), events: [], missed: [] }),
+  // Text loops: every block in a `display` is Realm's, and its paths are the output's own fields.
+  const blocks = realmBlocks(template, true, true);
+  if (blocks.length === 0) return renderText(template);
+  return renderBlocks(template, blocks, {
+    valueAt: (path) => displayValueAt(path, real),
+    shownAt: (path) => displayValueAt(path, vars),
+    renderText: (part, bind, notShown) => ({
+      text: renderText(part, bind, notShown),
+      events: [],
+      missed: [],
+    }),
     keepNotRun: false,
   }).text;
 }
@@ -157,17 +177,20 @@ export function renderDisplay(template: string, vars: Record<string, unknown>): 
  */
 export function displayPaths(template: string): string[][] {
   const paths: string[][] = [];
-  // Text loops: a loop's list is a field `display` reads; its items' paths are inside it.
-  walkLoops(
+  const see = (path: string, bind: Bind): void => {
+    if (bind(path) === undefined) paths.push(path.split('.'));
+  };
+  // Text loops: a loop's list and a condition's names are fields `display` reads; an item's paths
+  // are inside its list.
+  walkBlocks(
     template,
-    realmLoops(template, true),
+    realmBlocks(template, true, true),
     (part, bind) => {
       for (const m of part.matchAll(TEMPLATE_PLACEHOLDER)) {
-        const { path } = placeholderParts(m[1]!);
-        if (bind(path) === undefined) paths.push(path.split('.'));
+        see(placeholderParts(m[1]!).path, bind);
       }
     },
-    (source) => paths.push(source.split('.')),
+    see,
   );
   return paths;
 }
@@ -375,7 +398,7 @@ export interface MintSubstitutions {
   /** The fixed text's {@link viewLength}, stripped and masked — counted with renderTemplate's own placeholder
    *  rule, so a filtered `{{ x | f }}` is a substitution, not fixed text. */
   readonly fixed: number;
-  /** Text loops: the message runs a loop, so it is cut as a whole at its end, never value by value. */
+  /** Text loops: the message runs a loop or a condition, so it is cut as a whole at its end, never value by value. */
   readonly whole?: boolean;
 }
 
@@ -397,7 +420,7 @@ export function mintSubstitutions(
   return {
     lengths,
     fixed,
-    whole: realmLoops(template, true).length > 0,
+    whole: realmBlocks(template, true).length > 0,
     onSubstitution: (rendered) => {
       const masked = disclose(stripSpanMarks(rendered), set, 'declared').text;
       lengths.push(viewLength(masked));

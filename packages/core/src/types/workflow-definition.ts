@@ -715,7 +715,8 @@ export interface RememberConfig {
  * and `key` are the saving step's `remember.as` and `remember.key`, each key part a path in this run;
  * `within_days`, from 1 to 3650, is how far back to look; `limit` is the most entries returned, from 1
  * to 500 (20 when absent). `on_missing_key`: when a key part is not there, null or blank, `fail` (the
- * default) stops the step and `empty` returns no entries.
+ * default) stops the step and `empty` returns no entries. `reserve`: this run also asks to be the one
+ * that saves under the key, for `for_days` days, from 1 to 30.
  * @public
  */
 export interface RecallConfig {
@@ -724,6 +725,7 @@ export interface RecallConfig {
   within_days: number;
   limit?: number;
   on_missing_key?: 'fail' | 'empty';
+  reserve?: { for_days: number };
 }
 
 /**

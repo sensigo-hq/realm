@@ -53,6 +53,7 @@ import {
   type KeysOfUnion,
   type WalkOptions,
   deriveOf,
+  rememberDisclosed,
 } from './disclosure-walk.js';
 
 type Row<T> = Record<keyof T, DisclosureClass>;
@@ -1068,7 +1069,9 @@ export function discloseGate<G extends PendingGate | GateInfo>(
   const { onTally, ...walk } = options;
   const walked = discloseByTable(gate, table, set, audience, walk);
   onTally?.(walked.tally);
-  return walked.value as ShownGate<G>;
+  const shown = walked.value as ShownGate<G>;
+  rememberDisclosed(shown.preview, gate.preview);
+  return shown;
 }
 
 /** A stored run for `audience` (inspect, export), with its receipt. The record is not changed. */
