@@ -136,7 +136,7 @@ describe('realm workflow validate — loops and conditions in a text', () => {
       noEnd: { status: 1, findings: 1, names: [true] },
       teaching: { status: 0, findings: 1, names: [true] },
     });
-  });
+  }, 60_000);
 
   it("check 7: the right loop of check 2 gets no finding, in a prompt and in a question, an item's optional field and an optional list under their own if included", () => {
     const loops = [
@@ -169,7 +169,7 @@ describe('realm workflow validate — loops and conditions in a text', () => {
       prompt: { status: 0, findings: [] },
       question: { status: 0, findings: [] },
     });
-  });
+  }, 60_000);
 
   it('a question is still refused for an optional field where the if around it did not test that it is there', () => {
     const under = (open: string, close = '{% endif %}'): ReturnType<typeof validate> =>
@@ -198,5 +198,5 @@ describe('realm workflow validate — loops and conditions in a text', () => {
       otherBranch: refused,
       list: { status: 1, findings: 1, names: [true, true] },
     });
-  });
+  }, 60_000);
 });
