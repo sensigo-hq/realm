@@ -146,6 +146,7 @@ import {
   templateReadsFailureMessages,
   UnknownFilterError,
 } from './render-template.js';
+import { realmLoops } from './template-blocks.js';
 import {
   composeQuestionView,
   mintQuestionView,
@@ -4938,6 +4939,7 @@ async function executeStepBody(
         : undefined;
     if (stepDef!.gate?.message !== undefined) {
       let raw: string;
+      const notFound: string[] = [];
       try {
         raw = renderTemplate(
           stepDef!.gate.message,
@@ -4948,6 +4950,8 @@ async function executeStepBody(
           },
           {
             strict: true,
+            everyLoop: true,
+            onUnresolved: (reference) => notFound.push(reference),
             // #715 (b) (02 §D.4): the message is stored on the record — time in it is absolute.
             time: 'stored',
             ...(messageSubstitutions?.onSubstitution !== undefined
@@ -4980,7 +4984,12 @@ async function executeStepBody(
       // DETECTED as an unresolved placeholder here, not silently left unmatched by this regex
       // (renderTemplate itself already leaves an unresolved ref's placeholder text verbatim in
       // `raw` — this is purely a detection-side widening, no change to render behavior).
-      const unresolved = [...raw.matchAll(/\{\{\s*([\w.$-]+)\s*\}\}/g)].map((m) => m[1]);
+      // A question with a loop: the renderer says what it did not find, filtered loops included, and a
+      // finding's own `{{ … }}` is not searched.
+      const unresolved =
+        realmLoops(stepDef!.gate.message, true).length > 0
+          ? notFound
+          : [...raw.matchAll(/\{\{\s*([\w.$-]+)\s*\}\}/g)].map((m) => m[1]);
       if (unresolved.length > 0) {
         return makeErrorEnvelope(
           store,
@@ -5017,7 +5026,13 @@ async function executeStepBody(
                   runParams: run.params,
                   ...wfCtxSpreadEarly,
                 },
-                { strict: true, onSubstitution, time: 'stored', ...questionDisclosure },
+                {
+                  strict: true,
+                  everyLoop: true,
+                  onSubstitution,
+                  time: 'stored',
+                  ...questionDisclosure,
+                },
               ),
           }
         : {}),
@@ -5039,6 +5054,7 @@ async function executeStepBody(
         { evidenceByStep: gateEvidenceCtxEarly, runParams: run.params, ...wfCtxSpreadEarly },
         {
           strict: true,
+          everyLoop: true,
           time: 'stored',
           ...(onSubstitution !== undefined ? { onSubstitution } : {}),
           disclosure: {

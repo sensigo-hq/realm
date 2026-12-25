@@ -7,6 +7,7 @@ import type { ContextWrapperFormat } from '../types/workflow-definition.js';
 import { discloseValueAt, shapeOf } from '../utils/disclosure-walk.js';
 import { WHOLE_NAMED_MARKER, type DisclosureSet, type DisclosureTier } from '../utils/redaction.js';
 import { splitOnUnquotedDelimiter } from './comparison-expr.js';
+import { realmLoops, renderLoops, walkLoops, type Bind, type Rendered } from './template-blocks.js';
 
 /**
  * Resolves a dot-path like "context.resources.review_security.findings"
@@ -546,9 +547,15 @@ export function holdsFailureMessages(path: string): boolean {
  * whose template has none is never rendered a second time for its twin.
  */
 export function templateReadsFailureMessages(template: string): boolean {
-  return [...template.matchAll(TEMPLATE_PLACEHOLDER)].some((m) =>
-    holdsFailureMessages(m[1]!.split('|')[0]!),
-  );
+  let reads = false;
+  // A question's template: every loop is Realm's, and an item's name stands for its list's path.
+  walkLoops(template, realmLoops(template, true), (text, bind) => {
+    for (const m of text.matchAll(TEMPLATE_PLACEHOLDER)) {
+      const path = m[1]!.split('|')[0]!.trim();
+      if (holdsFailureMessages(bind(path)?.read ?? path)) reads = true;
+    }
+  });
+  return reads;
 }
 
 /** Where a condition reads a failure message: `$settlement.<step>.message`, on the bare root a
@@ -619,6 +626,15 @@ export interface RenderTemplateOptions {
    * ({@link onSubstitution} still sees the final string). Without it, values render as before.
    */
   disclosure?: RenderDisclosure;
+  /** Text loops: an approval question's render, where every loop is Realm's (`realmLoops`). */
+  everyLoop?: boolean;
+  /**
+   * Only for a template with a loop of Realm's: the path first read by each reference that found
+   * nothing (a loop not run, an unfiltered placeholder left), once per reference as written.
+   */
+  onUnresolved?: (path: string) => void;
+  /** Text loops: called at each loop of Realm's with the output offset where its line starts. */
+  onLoop?: (lineStart: number) => void;
 }
 
 /**
@@ -695,12 +711,9 @@ export function renderTemplate(
           disclosure.tier,
         )
       : value;
-  const replacementOf = (expr: string): string => {
-    const pipeIdx = expr.indexOf('|');
-    const hasFilters = pipeIdx !== -1;
-
-    // Extract just the path (the part before the first pipe, or the whole expr).
-    const rawPath = (hasFilters ? expr.slice(0, pipeIdx) : expr).trim();
+  // `rawPath`: the path read (inside a loop, the item's own); `counter`: a loop counter's value.
+  const replacementOf = (expr: string, rawPath: string, counter?: { value: unknown }): string => {
+    const hasFilters = expr.includes('|');
     const fullExpr = expr.trim();
 
     // Workflow context namespace — handled before the generic path resolver.
@@ -713,20 +726,15 @@ export function renderTemplate(
       }
     }
 
-    // Generic path resolution — context.resources.* and run.params.*
-    const root: Record<string, unknown> = {
-      context: { resources: context.evidenceByStep },
-      run: { params: context.runParams },
-    };
-    const rawValue =
-      rawPath.startsWith('workflow.context.') && context.workflowContext
-        ? resolveWorkflowContextRef(rawPath, context.workflowContext)
-        : resolvePath(rawPath, root);
+    const rawValue = counter !== undefined ? counter.value : valueAt(rawPath);
+    // A counter is Realm's own number, not run data: it is not masked.
+    const funnel = (value: unknown): unknown =>
+      counter !== undefined ? value : masked(value, rawPath);
 
     if (!hasFilters) {
       // Original coercion behaviour.
       if (rawValue === undefined) return `{{ ${fullExpr} }}`;
-      const value = masked(rawValue, rawPath);
+      const value = funnel(rawValue);
       if (typeof value === 'string') return resolved(value, rawPath);
       return resolved(JSON.stringify(value, null, 2), rawPath);
     }
@@ -741,7 +749,7 @@ export function renderTemplate(
         return `{{ ${fullExpr} }}`;
       }
     }
-    let current: unknown = masked(rawValue, rawPath);
+    let current: unknown = funnel(rawValue);
 
     for (const { name, args, quoted } of filters) {
       // B1: a value that is wholly a marker (a member masked whole, or a shape) is shown as it is —
@@ -773,32 +781,72 @@ export function renderTemplate(
     if (typeof current === 'string') return resolved(current, rawPath);
     return resolved(JSON.stringify(current, null, 2), rawPath);
   };
+  // Generic path resolution — context.resources.* and run.params.*
+  const root: Record<string, unknown> = {
+    context: { resources: context.evidenceByStep },
+    run: { params: context.runParams },
+  };
+  const valueAt = (path: string): unknown =>
+    path.startsWith('workflow.context.') && context.workflowContext
+      ? resolveWorkflowContextRef(path, context.workflowContext)
+      : resolvePath(path, root);
   // The text between placeholders is copied as is, and each placeholder's replacement is inserted
   // literally (as `String.prototype.replace` inserts a replacer function's return): the output is
   // byte-identical to the former `template.replace(TEMPLATE_PLACEHOLDER, …)`, with or without an
   // observer.
-  let out = '';
-  let last = 0;
-  for (const m of template.matchAll(TEMPLATE_PLACEHOLDER)) {
-    const expr = m[1]!;
-    out += template.slice(last, m.index);
-    came = false;
-    const text = replacementOf(expr);
-    const start = out.length;
-    out += text;
-    last = m.index + m[0].length;
-    if (options?.onPlaceholder !== undefined) {
-      const pipeIdx = expr.indexOf('|');
-      options.onPlaceholder({
-        path: (pipeIdx === -1 ? expr : expr.slice(0, pipeIdx)).trim(),
-        filters: pipeIdx === -1 ? [] : parseFilters(expr).map((f) => f.name),
-        resolved: came,
-        start,
-        end: out.length,
-      });
+  const renderText = (part: string, bind?: Bind): Rendered<PlaceholderEvent> => {
+    let out = '';
+    let last = 0;
+    const events: PlaceholderEvent[] = [];
+    const missed: Array<[string, string]> = [];
+    for (const m of part.matchAll(TEMPLATE_PLACEHOLDER)) {
+      const expr = m[1]!;
+      out += part.slice(last, m.index);
+      came = false;
+      // The path is the text before the first pipe; inside a loop, an item's name reads the item's
+      // own path, and `loop.` reads a counter.
+      const written = expr.split('|')[0]!.trim();
+      const bound = bind?.(written);
+      const path = bound?.read ?? written;
+      const text = replacementOf(expr, path, bound?.counter);
+      const start = out.length;
+      out += text;
+      last = m.index + m[0].length;
+      // Only an unfiltered reference counts as not found, as in the gate's own search of a text.
+      if (!came && /^\s*[\w.$-]+\s*$/.test(expr)) missed.push([expr.trim(), path]);
+      if (options?.onPlaceholder !== undefined) {
+        const pipeIdx = expr.indexOf('|');
+        events.push({
+          path,
+          filters: pipeIdx === -1 ? [] : parseFilters(expr).map((f) => f.name),
+          resolved: came,
+          start,
+          end: out.length,
+        });
+      }
     }
+    return { text: out + part.slice(last), events, missed };
+  };
+  const loops = realmLoops(template, options?.everyLoop === true);
+  const rendered =
+    loops.length === 0
+      ? renderText(template)
+      : renderLoops(template, loops, {
+          valueAt,
+          renderText,
+          keepNotRun: true,
+          ...(options?.onLoop !== undefined ? { onLoop: options.onLoop } : {}),
+        });
+  for (const event of rendered.events) options?.onPlaceholder?.(event);
+  if (loops.length > 0 && options?.onUnresolved !== undefined) {
+    // One per reference as written: a field missing from every item is one reference.
+    const found = new Map<string, string>();
+    for (const [reference, path] of rendered.missed) {
+      if (!found.has(reference)) found.set(reference, path);
+    }
+    for (const path of found.values()) options.onUnresolved(path);
   }
-  return out + template.slice(last);
+  return rendered.text;
 }
 
 /**
@@ -887,14 +935,20 @@ export function renderTemplateWithBoundary(
   options?: RenderTemplateOptions,
 ): { text: string; stable: StableBoundary } {
   let firstUnstable: number | undefined;
+  // A loop's text depends on run data: the head ends where the first loop's line starts, at the latest.
+  let firstLoop: number | undefined;
   const text = renderTemplate(template, context, {
     ...options,
     onPlaceholder: (event) => {
       options?.onPlaceholder?.(event);
       if (firstUnstable === undefined && !isStablePlaceholder(event)) firstUnstable = event.start;
     },
+    onLoop: (lineStart) => {
+      firstLoop ??= lineStart;
+    },
   });
-  return { text, stable: { chars: firstUnstable ?? text.length, unit: 'utf16' } };
+  const chars = Math.min(firstUnstable ?? text.length, firstLoop ?? text.length);
+  return { text, stable: { chars, unit: 'utf16' } };
 }
 
 function resolveWorkflowContextRef(
