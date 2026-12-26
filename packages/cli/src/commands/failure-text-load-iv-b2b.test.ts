@@ -61,7 +61,7 @@ import { pathToFileURL } from 'node:url';
 export function createJiti() {
   return {
     async import(path) {
-      const js = path + '.' + Date.now() + '.stub.mjs';
+      const js = path + '.' + process.pid + '.' + Date.now() + '.stub.mjs';
       writeFileSync(js, readFileSync(path));
       return await import(pathToFileURL(js).href);
     },
