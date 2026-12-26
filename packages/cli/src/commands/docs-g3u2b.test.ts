@@ -34,7 +34,7 @@ describe('gap 3 (2b), check 10 — the words', () => {
   it('CHANGELOG.md: the new entry, the upgrade step, and 2a\'s entry without its "No store" sentence', () => {
     for (const sentence of [
       '- The SQLite store keeps memory: a remembered entry gets one row when it is written, in the same transaction, and keeps it when its run is purged (an import skips an entry already past its keep time, or one forgotten). `realm db migrate --to 2` drops the memory tables with the callback tables and says what each loses.',
-      '`realm db migrate --to 2` steps a version-3 file back and drops the callback tables and the memory tables.',
+      '`realm db migrate --to 2` steps a version-3 file back and drops the callback tables, the memory tables and the reservations.',
       '`MemoryRow`. A step whose key part is over 1 KB remembers nothing',
     ])
       claim('CHANGELOG.md', sentence);

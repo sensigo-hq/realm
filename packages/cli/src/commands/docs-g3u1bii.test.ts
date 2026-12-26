@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -62,17 +63,9 @@ describe('gap 3 (1b-ii), check 9 — the words', () => {
     );
   });
 
-  it('CHANGELOG.md: the bullet under [Unreleased] ### Added (Words 6)', () => {
+  it('CHANGELOG.md: the bullet under ### Added (Words 6)', () => {
     // Executed by checks 1–8.
     const text = readFileSync(join(ROOT, CHANGELOG), 'utf8');
-    const unreleased = text.slice(
-      text.indexOf('## [Unreleased]'),
-      text.indexOf('\n## [', text.indexOf('## [Unreleased]') + 1),
-    );
-    const added = unreleased.slice(
-      unreleased.indexOf('### Added'),
-      unreleased.indexOf('### Changed'),
-    );
-    expect(added).toContain(CHANGELOG_BULLET);
+    expect(changelogAbove(text, '0.50.0', 'Added')).toContain(CHANGELOG_BULLET);
   });
 });

@@ -93,25 +93,29 @@ git diff <prev-tag>..main -- ':(glob)packages/*/src/**' | grep -cE '^\+'
 
 **A review gate, never a zero-hits gate.** Print the hit count BESIDE the total added lines — a zero-hit sweep over a zero-line diff is self-refuting, and reporting only the numerator hides that. Realm's own render code legitimately writes to the console, so hits are expected. ENUMERATE them and adjudicate each as intentional production output; an unadjudicated hit blocks the release.
 
-**The sudo corpus (issue #819).** When a new sudo version ships in a supported image (Ubuntu 20.04, 22.04 and 24.04, Debian stable, Fedora, Rocky Linux 9), re-run `scripts/capture-sudo-corpus.sh` (`DOCKER=docker.exe` on WSL) and commit its captures in `packages/cli/src/lib/separation/fixtures/corpus/`, so `sudo-corpus.test.ts` reads the new printouts and verdicts.
+**The sudo corpus (issue #819).** When a new sudo version ships in a supported image (Ubuntu 20.04, 22.04 and 24.04, Debian stable, Fedora, Rocky Linux 9), re-run `scripts/capture-sudo-corpus.sh` (`DOCKER=docker.exe` on WSL) and commit its captures in `packages/cli/src/lib/separation/fixtures/corpus/`, so `sudo-corpus.test.ts` reads the new printouts and verdicts. A new version number counts; a patched package of the same version counts only when its changelog changes what `sudo -l` prints.
 
 **No accepted risk at tag time.** `audit-ci.jsonc` and `audit-ci.tier2.jsonc` must hold no entry
 recorded under SECURITY.md's triage item 4 (an accepted risk). If one is present, the tag waits for
 the change that removes it.
 
-**0a. A package's first release** (once per new package; this release: `@sensigo/realm-store-sqlite`)
+**0a. A package's first release** (once per new package)
 
-A package that has never been published cannot go through trusted publishing on its first version: the trusted-publisher setting lives on the package's settings page on npmjs.com, so the package has to exist on the registry first — and a new trusted-publisher configuration must complete its first successful publish within two days of being created. Check first whether the package is already there: `npm view @sensigo/realm-store-sqlite version` answers an `E404` error for a package that has never been published; if it answers a version, skip item 1.
+A package that has never been published cannot go through trusted publishing on its first version: the trusted-publisher setting lives on the package's settings page on npmjs.com, so the package has to exist on the registry first — and a new trusted-publisher configuration must complete its first successful publish within two days of being created. Check first whether the package is already there: `npm view @sensigo/<package> version` answers an `E404` error for a package that has never been published; if it answers a version, skip item 1.
 
-1. **Publish a bootstrap version by hand, from your own machine.** `npm login`; at the repository root `npm run build`; then in `packages/store-sqlite`: `npm publish --tag bootstrap`. This publishes the tree's development version (`0.48.1-dev.0` today) under the `bootstrap` tag (`npm dist-tag ls @sensigo/realm-store-sqlite` shows the tags; the release's own publish sets `latest`), and never the release's version: the publish guard refuses a version already published from another commit, and the release would stop at the store's step after core's.
+1. **Publish a bootstrap version by hand, from your own machine.** `npm login`; at the repository root `npm run build`; then in the package's folder: `npm publish --tag bootstrap`. This publishes the tree's development version (`<version>-dev.0`) under the `bootstrap` tag (`npm dist-tag ls @sensigo/<package>` shows the tags; the release's own publish sets `latest`), and never the release's version: the publish guard refuses a version already published from another commit, and the release would stop at that package's step, after core's.
 2. **Add the trusted publisher** on the package's settings page on npmjs.com: repository `sensigo-hq/realm`, workflow `publish.yml`. Do this at most two days before step 5 pushes the tag, so the tag's publish is the configuration's first.
-3. **After step 6 shows the Publish workflow green,** retire the bootstrap: `npm deprecate @sensigo/realm-store-sqlite@<bootstrap version> "bootstrap version; install the release"`.
+3. **After step 6 shows the Publish workflow green,** retire the bootstrap: `npm deprecate @sensigo/<package>@<bootstrap version> "bootstrap version; install the release"`.
 
 **1. Create a release branch**
 
+In a worktree of its own, so the shared checkout stays on `main`; every later step runs there:
+
 ```bash
-git switch main && git pull
-git switch -c release/v<version>
+git fetch origin
+git worktree add ../realm-release-<version> -b release/v<version> origin/main
+cd ../realm-release-<version>
+npm ci && npm run build
 ```
 
 **2. Update CHANGELOG.md**
@@ -130,6 +134,10 @@ Commit:
 git add CHANGELOG.md docs/start/install-and-first-run.md docs/reference/cli/realm-mcp-and-serve.md docs/README.md docs/reference/compatibility.md packages/cli/src/inventory/kept-surface.frozen.txt packages/cli/src/corpus/<version>/PENDING packages/core/src/inventory/api-report.frozen.txt packages/mcp-server/src/inventory/api-report.frozen.txt
 git commit -m "docs: update changelog for v<version>"
 ```
+
+When this release ships a new store format, add `packages/core/src/store/store-schema-versions.test.ts` and `packages/core/src/store/store-schema-versions.ts` to that `git add` as well.
+
+**Then run the whole test suite twice, before step 3.** First on this commit: `npm run build && npm test`. Then once more with a new `## [Unreleased]` on top of the changelog that holds an entry under each of `### Upgrading`, `### Added`, `### Changed` and `### Fixed`; undo that edit afterwards (`git checkout -- CHANGELOG.md`). The first run finds a test that looks its changelog line up only under `## [Unreleased]`, the second one that looks only in the topmost section: the release renames that heading, and the next change opens a new one. Do not make the release commit before both runs are green.
 
 **3. Run the release script**
 
@@ -245,7 +253,7 @@ Until the branch exists, `npm run build:deploy` in `website/` stops and prints t
 
 **6. Verify the publish workflow**
 
-Go to https://github.com/sensigo-hq/realm/actions and confirm the **Publish** workflow triggered and completed successfully on the `v<version>` tag. Each publish step should be green.
+Go to https://github.com/sensigo-hq/realm/actions and confirm the **Publish** workflow triggered and completed successfully on the `v<version>` tag. Each publish step should be green. Then wait until npm shows all five packages at `<version>` (`npm view @sensigo/<package>@<version> version`, for `realm`, `realm-store-sqlite`, `realm-mcp`, `realm-testing` and `realm-cli`): they can appear minutes apart, and steps 7 and 7a need them all.
 
 **7. Verify the published artifact**
 
@@ -337,7 +345,7 @@ node -e '
 gh release create v<version> --repo sensigo-hq/realm --title "v<version>" --notes-file /tmp/realm-v<version>-notes.md --verify-tag
 ```
 
-Before you run the second, check the file: its first line is the opening paragraph of the release notes, its last line is the last entry of the section (not the next version's heading and not `---`), and each list item is one line.
+Before you run the second, check the file: its first line is the section's first heading (`### Upgrading` when the release has one), its last line is the last entry of the section (not the next version's heading and not `---`), and each list item is one line.
 
 `--verify-tag` makes `gh` refuse when `v<version>` is not on GitHub: push the tag (step 5) and run it again. Without `--verify-tag`, `gh` would create a new tag `v<version>` from the latest commit of `main`, which is not the release commit, and a pushed `v*` tag starts the Publish workflow. If a release for the tag already exists (a second run), `gh release view v<version>` shows it; to replace its text, run `gh release edit v<version> --notes-file /tmp/realm-v<version>-notes.md`. Create no release for a version whose publish did not finish: if the publish needs a new version (step 10), create the release for the new version instead.
 

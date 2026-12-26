@@ -254,11 +254,11 @@ describe('C2c — the words, each held to its page', () => {
       "| `--callback-allow` or `--callback-allow-private` is followed by a flag in place of an entry (added after version 0.50.0) | `error: option '--callback-allow <entry>' argument is ambiguous: '--send-reminders' looks like a flag.` |",
     );
   });
-  it('34. - realm listen takes the callback addresses you allow (R1.3). realm li', () => {
+  it('34. - realm listen takes the callback addresses you allow. realm li', () => {
     // Pinned by: listen-switch-c2c 'the flags and their refusals'; the the start lines, each from a real start cells of listen-switch-c2c.
     claim(
       CHANGELOG,
-      '- **`realm listen` takes the callback addresses you allow (R1.3).** `realm listen --callback-allow` and `realm listen --callback-allow-private` name the receivers a request may give as its callback address in its `realm-callback-url` header: the first for receivers on public addresses, the second for one that may also be on a private, local or shared address. Each entry is a host name, with a port if it is not 443 (`http://` before it for plain http); a bad entry, or an address that could never be used, stops `realm listen` at start with the reason. Without either flag every callback address is refused. At start it says which hosts are allowed, which master key is in use, and for each workflow and host whether its signing key can be read. When the run ends, `realm listen` sends its result there, signed: see [Receive a callback](docs/guides/webhooks.md#receive-a-callback). See [`realm listen`](docs/reference/cli/realm-listen.md).',
+      '- **`realm listen` takes the callback addresses you allow.** `realm listen --callback-allow` and `realm listen --callback-allow-private` name the receivers a request may give as its callback address in its `realm-callback-url` header: the first for receivers on public addresses, the second for one that may also be on a private, local or shared address. Each entry is a host name, with a port if it is not 443 (`http://` before it for plain http); a bad entry, or an address that could never be used, stops `realm listen` at start with the reason. Without either flag every callback address is refused. At start it says which hosts are allowed, which master key is in use, and for each workflow and host whether its signing key can be read. When the run ends, `realm listen` sends its result there, signed: see [Receive a callback](docs/guides/webhooks.md#receive-a-callback). See [`realm listen`](docs/reference/cli/realm-listen.md).',
     );
   });
 });

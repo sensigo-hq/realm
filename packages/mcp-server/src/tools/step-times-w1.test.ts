@@ -247,14 +247,13 @@ describe('watcher W1 — the words', () => {
 
   it('7. the CHANGELOG line, under [Unreleased] → Added', () => {
     // (a) red when the line changes or moves out of `### Added`; (b) prints the section's matches.
-    // #871's form: `[Unreleased]` until a release renames it, then the first release section above
-    // `[0.50.0]`, so the cell still finds the line after the release that ships it.
+    // Every section above 0.50.0: a release renames [Unreleased], and the next change opens a new one.
     const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
-    const start = changelog.includes('## [Unreleased]')
-      ? changelog.indexOf('## [Unreleased]')
-      : changelog.indexOf('\n## [') + 1;
-    const section = changelog.slice(start, changelog.indexOf('\n## [0.50.0]'));
-    const added = section.split('\n### Added\n')[1]?.split('\n### ')[0] ?? '';
+    const added = changelog
+      .slice(0, changelog.indexOf('\n## [0.50.0]'))
+      .split(/\n(?=##)/)
+      .filter((part) => part.startsWith('### Added'))
+      .join('\n');
     expect(
       added.split('\n').filter((l) => l.includes('step view shows when each attempt')),
     ).toStrictEqual([CHANGELOG_LINE]);

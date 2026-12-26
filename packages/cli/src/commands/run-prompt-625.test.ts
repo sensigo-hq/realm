@@ -1620,7 +1620,7 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
             .join(since)
             .split(PAGE_DEADLINE)
             .join(deadline)
-            .split('mihai@host (from the OS user, via advance)')
+            .split('dana@host (from the OS user, via advance)')
             .join(ADVANCE_WORDS)
             .replace('changed for 60s', `changed for ${watchWords}`),
         );
