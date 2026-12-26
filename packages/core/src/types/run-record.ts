@@ -2132,8 +2132,7 @@ void _everyClaimableClassListed;
  * What a failed model request can need before it succeeds: another try (`transient`), an operator's
  * fix first (`setup`), or nothing, because it will fail the same way again (`permanent`). An
  * operator's fix is a key, a permission, a model name, a workspace, credit or an MCP tool.
- * `classifyModelFailure` files a failure into one of them from the failure's own values (gap 2,
- * unit i-a).
+ * `classifyModelFailure` files a failure into one of them from the failure's own values.
  * @public
  */
 export const MODEL_FAILURE_KINDS = ['transient', 'setup', 'permanent'] as const;
@@ -2147,7 +2146,7 @@ export type ModelFailureKind = (typeof MODEL_FAILURE_KINDS)[number];
 /**
  * One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry
  * and on a drive-failure entry. Numbers, closed words, `null` and the try's send time only: never a
- * text, never usage (gap 2, unit i-a).
+ * text, never usage.
  * @public
  */
 export interface ModelAttempt {

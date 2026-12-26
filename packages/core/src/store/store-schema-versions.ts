@@ -236,8 +236,7 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
           none: 'The outbound table was dropped; it held no record of a reminder or escalation sent.',
         },
       ],
-      // Callback B1a: closed by version 3. The bound is the release after 0.50.0, the one v3 ships
-      // in (INFERRED: its release cut corrects both ranges).
+      // Callback B1a: closed by version 3, which 0.51.0 ships.
       writtenBy: '>=0.50.0 <0.51.0',
     },
   ],

@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resumeCommand } from './resume.js';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..', '..');
@@ -16,13 +17,9 @@ const flat = (t: string): string => t.replace(/\s+/g, ' ');
 const read = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
 const ACTING = 'docs/reference/cli/realm-run-acting.md';
 
-/** The CHANGELOG's `[Unreleased]` section (#871's form). */
-function unreleased(): string {
-  const text = read('CHANGELOG.md');
-  const start = text.includes('## [Unreleased]')
-    ? text.indexOf('## [Unreleased]')
-    : text.indexOf('\n## [') + 1;
-  return text.slice(start, text.indexOf('\n## [', start + 1));
+/** The CHANGELOG's sections above 0.50.0, also once a release has renamed `[Unreleased]`. */
+function changelog(): string {
+  return changelogAbove(read('CHANGELOG.md'), '0.50.0');
 }
 
 type Cell = readonly [file: string, title: string];
@@ -63,11 +60,11 @@ describe('#729 CW-3a — resume’s refusal of a lease that cannot be checked', 
 describe('#729 CW-3a — the CHANGELOG’s line', () => {
   it('Added, under [Unreleased], with its cells', () => {
     const line =
-      "**A held step's state reads its claim's lease.** `Cond` gains `lease_held`: a claim whose lease its program holds, which `force` discharges. A claim whose lease no program holds is reported like a claim past its deadline; on the CLI, an agent step's lines also name `realm agent` (see below). `realm run cleanup` keeps, and `realm run resume` and `realm run purge` refuse even with `--force`, a run whose leased claim's lease cannot be checked. `realm agent` takes a leased claim for every agent step it drives (see \"`realm agent` holds its step under a lease while its model works\"). (#729)";
+      "**A held step's state reads its claim's lease.** `Cond` gains `lease_held`: a claim whose lease its program holds, which `force` discharges. A claim whose lease no program holds is reported like a claim past its deadline; on the CLI, an agent step's lines also name `realm agent` (see \"`realm agent` takes back, once, a step whose claim's lease no program holds\"). `realm run cleanup` keeps, and `realm run resume` and `realm run purge` refuse even with `--force`, a run whose leased claim's lease cannot be checked. `realm agent` takes a leased claim for every agent step it drives (see \"`realm agent` holds its step under a lease while its model works\"). (#729)";
     // (a) red when the line is dropped, reworded or moved out of [Unreleased], or a cell is gone;
     //     (b) prints the line's presence and the cells missing.
     expect({
-      line: flat(unreleased()).includes(flat(line)),
+      line: flat(changelog()).includes(flat(line)),
       cells: [STATE, JUDGE, NOT_HELD, CLEANUP, RESUME_PURGE].filter((c) => !cellExists(c)),
     }).toEqual({ line: true, cells: [] });
   });

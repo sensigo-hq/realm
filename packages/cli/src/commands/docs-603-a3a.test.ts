@@ -110,7 +110,7 @@ describe('#603 A3a — who may answer in Slack: the words', () => {
     // the same shape): check 5.
     claim(
       'docs/reference/compatibility.md',
-      "(so far 0.42.0's `trust` check, and the Slack answerer rule: a gate whose `owner` is not a Slack member ID can no longer be answered in its Slack thread, in a registered workflow as in a question open when you upgrade)",
+      "(so far 0.42.0's `trust` check, and the Slack answerer rule: a gate whose `owner` is not a Slack member ID can no longer be answered in its Slack thread, in a registered workflow as in a question open when you upgrade;",
     );
     // By member ID: checks 1–4; a handle closed: check 5; validate names it and --strict fails:
     // validate-slack-answerers-603 check 12.

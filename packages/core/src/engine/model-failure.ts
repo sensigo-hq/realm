@@ -18,7 +18,7 @@ import { normalizeRequestStart } from './request-facts.js';
 
 /**
  * The values `classifyModelFailure` reads from one failed model request. A value that is absent,
- * `null` or of another type counts as none (gap 2, unit i-a).
+ * `null` or of another type counts as none.
  * @public
  */
 export interface ModelFailureFacts {
@@ -89,8 +89,8 @@ function textOf(value: unknown): string | null {
 /**
  * Says what a failed model request needs before it can succeed, from the request's own values only.
  * It returns `transient` (another try can fix it), `setup` (an operator must fix something first),
- * `permanent` (it will fail the same way again), or `null` when it cannot place the failure (gap 2,
- * unit i-a). The rules run in this order, and the first that applies wins:
+ * `permanent` (it will fail the same way again), or `null` when it cannot place the failure. The
+ * rules run in this order, and the first that applies wins:
  * 1. Realm code `MCP_TOOL_NOT_FOUND` or `MCP_TOOL_NAME_COLLISION`: `setup`, in any phase.
  * 2. Phase `mcp_discovery`: `null` (not a model call).
  * 3. Phase `after_response`: `permanent`.

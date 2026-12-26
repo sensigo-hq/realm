@@ -203,7 +203,7 @@ describe('651-L, check 7 — the words', () => {
   it('CHANGELOG.md: the Upgrading item and the library line', () => {
     claim(
       'CHANGELOG.md',
-      '**8. A value whose type is not the one its reference page gives it (`id: 5`, `idempotent: "yes"`), a tool server without `command` or with a `transport` other than `stdio`, now gets a warning that names the line and the release that will refuse it, 0.52.0.** Write the documented type — quote a number meant as text (`id: "5"`).',
+      '**9. A value whose type is not the one its reference page gives it (`id: 5`, `idempotent: "yes"`), a tool server without `command` or with a `transport` other than `stdio`, now gets a warning that names the line and the release that will refuse it, 0.52.0.** Write the documented type — quote a number meant as text (`id: "5"`).',
     );
     claim('CHANGELOG.md', '- In the library, `WarningCode` gains `FIELD_TYPE_MISMATCH`.');
   });
