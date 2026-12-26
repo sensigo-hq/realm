@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 
 ---
 
+## [Unreleased]
+
+### Upgrading
+
+**1. Probe.**
+
+### Added
+
+- probe
+
+### Changed
+
+- probe
+
+### Fixed
+
+- probe
+
 ## [0.51.0] — 2026-12-26
 
 ### Upgrading
