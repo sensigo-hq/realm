@@ -114,6 +114,9 @@
       "type": "array",
       "items": {
         "type": "object",
+        "required": [
+          "command"
+        ],
         "properties": {
           "id": {
             "description": "The name steps use for the server, as in `tools: [notes:read_text_file]`.",
@@ -121,7 +124,7 @@
           },
           "transport": {
             "description": "`stdio`, the only value.",
-            "type": "string"
+            "const": "stdio"
           },
           "command": {
             "description": "The program to start.",

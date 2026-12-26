@@ -4,11 +4,12 @@
 // tables sits one value shape per authorable key; each shapes table `satisfies` its key list, so a
 // known key without a shape fails `tsc`. A shape's keys and words are never stricter than the
 // loader's: a refusal the loader makes (a positive integer, a non-empty list) is mirrored, never
-// exceeded. Its type is the field's documented type, which the loader does not check for every key
-// (#651; `id: 5` loads in Realm and fails here). Each key's `description` is its row in the docs'
-// field tables, word for word (`ROWS`; a test holds them equal). The loader's rules that tie one
-// key to another sit beside the shapes (`RULES`), each mirroring one check of the loader and never
-// stricter; a step's `execution` picks its variant, so a wrong key or word is named at its place.
+// exceeded. Its type is the field's documented type: the loader refuses the same for most fields
+// (#651, `field-types.ts`; `id: 5` is refused by both) and still loads a few, such as a
+// `gate.choices` that is not a list. Each key's `description` is its row in the docs' field tables,
+// word for word (`ROWS`; a test holds them equal). The loader's rules that tie one key to another sit
+// beside the shapes (`RULES`), each mirroring one check of the loader and never stricter; a step's
+// `execution` picks its variant, so a wrong key or word is named at its place.
 // `scripts/generate-workflow-schema.mjs` writes the file from the BUILT module, as `workflowSchemaText`
 // serializes it; CP-3a-ii: the internal entry exports both, for `realm workflow schema` and the MCP
 // tool `get_workflow_schema`.
@@ -455,15 +456,16 @@ const WORKFLOW_SHAPES = {
       ),
     },
   },
-  // The loader checks only that two servers do not share an id: the entry stays open, its keys the
-  // type's primitives, none required.
+  // The loader's two rules for an entry (#651): it has a `command`, and a `transport` it writes is
+  // `stdio`. The entry stays open, and its other keys, `id` among them, are not required.
   mcp_servers: {
     type: 'array',
     items: object(
       described(
-        { id: text, transport: text, command: text, args: texts, env: textMap },
+        { id: text, transport: { const: 'stdio' }, command: text, args: texts, env: textMap },
         ROWS.mcp_server,
       ),
+      { required: ['command'] },
     ),
   },
   // A template is read only when an entry uses it (#648): its steps are open objects, and `steps`

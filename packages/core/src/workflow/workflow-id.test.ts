@@ -1,5 +1,5 @@
 // workflow-id.test.ts — the reserved `/` in a workflow's `id`: one warning with its own code and
-// position, and an `id` that is not text gets only the type warning.
+// position, and an `id` that is not text gets only the type finding.
 import { describe, expect, it } from 'vitest';
 import { loadWorkflowFromStringWithDiagnostics } from './yaml-loader.js';
 
@@ -29,7 +29,7 @@ describe("the reserved character in a workflow's id", () => {
       list: [
         {
           code: 'FIELD_TYPE_MISMATCH',
-          severity: 'warn',
+          severity: 'error',
           scope: 'workflow',
           key: 'id',
           line: 2,

@@ -13,7 +13,7 @@ import {
 } from './diagnostics.js';
 
 describe('DEFAULT_POLICY / resolveSeverity', () => {
-  it('exactly fifteen codes are "error" — the issue #170 flip, the input_map path that can never be found (fix 1, unit 1), the two `when` codes (piece 2a), the two `params_map` codes (piece 2b), the three template codes (piece 3a-i), the two template path codes (piece 3a-ii-a) and the remember and recall paths that can never be found (gap 3, units 1b-i and 3c) and the blocks of a text Realm cannot run (text loops), and nothing rode along with them', () => {
+  it('exactly sixteen codes are "error" — the issue #170 flip, the input_map path that can never be found (fix 1, unit 1), the two `when` codes (piece 2a), the two `params_map` codes (piece 2b), the three template codes (piece 3a-i), the two template path codes (piece 3a-ii-a) and the remember and recall paths that can never be found (gap 3, units 1b-i and 3c) and the blocks of a text Realm cannot run (text loops) and the value of the wrong type (#651), and nothing rode along with them', () => {
     // Written as a whole-table assertion rather than spot checks: the risk this guards is another
     // code quietly acquiring 'error' severity, which no per-code test would ever see.
     const errored = Object.entries(DEFAULT_POLICY)
@@ -21,6 +21,7 @@ describe('DEFAULT_POLICY / resolveSeverity', () => {
       .map(([code]) => code)
       .sort();
     expect(errored).toEqual([
+      'FIELD_TYPE_MISMATCH',
       'INPUT_MAP_PATH_UNRESOLVABLE',
       'PARAMS_MAP_REQUIRED_UNMAPPED',
       'PARAMS_MAP_UNKNOWN_PARAM',

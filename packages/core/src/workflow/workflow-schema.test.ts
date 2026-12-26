@@ -8,8 +8,7 @@
 // (d) each refusal the lists express is refused by both the loader and the schema ("refuses a key
 //     exactly where the loader refuses one");
 // (e) where the schema must stay looser, both accept ("accepts every key and every word the loader
-//     accepts"); and the one named exception: a value's type follows the field's documented type,
-//     which the loader does not check everywhere (`id: 5` loads in Realm and fails the schema);
+//     accepts");
 // (f) every key's description is its row in the docs' field tables, word for word, and every
 //     description a key carries is such a row.
 // D adds the loader's 18 rules that tie one key to another:
@@ -238,6 +237,11 @@ const REFUSED: Record<string, (doc: Doc) => void> = {
   'X-note at the top (not lowercase x-)': (d) => (d['X-note'] = 'n'),
   'a template entry without prefix': (d) => delete d.steps.spelling.prefix,
   'version as text': (d) => (d['version'] = '1'),
+  // #651: the loader's own type check, and its two rules for a tool server.
+  'id as a number': (d) => (d['id'] = 5),
+  'a tool server without command': (d) => (d.mcp_servers = [{ id: 's' }]),
+  'a tool server with transport: tcp': (d) =>
+    (d.mcp_servers = [{ id: 's', transport: 'tcp', command: 'x' }]),
   'output_schema as text': (d) => (d.steps.review.output_schema = 'x'),
   'retry.max_attempts 0': (d) => (d.steps.fetch.retry.max_attempts = 0),
   'a filter condition without path or header, after the rewrite': (d) =>
@@ -248,6 +252,9 @@ const REFUSED: Record<string, (doc: Doc) => void> = {
 
 // (e): where the schema must stay looser than a closed object, both accept.
 const ACCEPTED: Record<string, (doc: Doc) => void> = {
+  'a tool server with transport: stdio and a command (#651)': (d) =>
+    (d.mcp_servers = [{ id: 's', transport: 'stdio', command: 'x' }]),
+  'a tool server without id or transport (#651)': (d) => (d.mcp_servers = [{ command: 'x' }]),
   'an x- key at the top': (d) => (d['x-owner'] = 'payments'),
   'an unknown key inside retry (the loader warns)': (d) => (d.steps.fetch.retry.jitter = true),
   'an unknown key inside gate (the loader warns)': (d) => (d.steps.review.gate.colour = 'red'),
@@ -270,7 +277,7 @@ const ACCEPTED: Record<string, (doc: Doc) => void> = {
 // D: the loader's 18 rules that tie one key to another (each one check of yaml-loader.ts). Each
 // broken case: the loader's own message, and Ajv's entries for it once its wrapper entries are
 // dropped (`<path> <keyword> <the key it names>`). `loads`: the rule with its companion present.
-const MCP = [{ id: 's' }];
+const MCP = [{ id: 's', command: 'x' }];
 const CLOSED = {
   type: 'object',
   properties: { answer: { type: 'string' } },
@@ -596,6 +603,15 @@ const SHAPES: Record<string, Case> = {
     (d) => delete d.steps.review.execution,
     ['/steps/review required execution'],
   ],
+  'an id written as a number (#651)': [(d) => (d['id'] = 5), ['/id type']],
+  'a tool server without command (#651)': [
+    (d) => (d.mcp_servers = [{ id: 's' }]),
+    ['/mcp_servers/0 required command'],
+  ],
+  'a tool server with a transport other than stdio (#651)': [
+    (d) => (d.mcp_servers = [{ id: 's', transport: 'tcp', command: 'x' }]),
+    ['/mcp_servers/0/transport const'],
+  ],
   // Amendment 1: the expander drops every key beside use_template, and the loader loads it.
   'a template reference carrying execution: manual': [
     (d) => (d.steps.spelling.execution = 'manual'),
@@ -860,7 +876,7 @@ describe('CP-3a-i B — the published schema of workflow.yaml', () => {
       .filter(([, r]) => r.loader !== 'refused' || r.schema !== 'invalid')
       .map(([name, r]) => `${name}: loader ${r.loader}, schema ${r.schema} (${r.why})`);
     // Red when the builder drops a closure, the per-kind prohibition, a word list's closure, a
-    // required list, a type rule or the `remember` block's own schema; prints each break both did
+    // required list, a type rule, a tool server's rule or the `remember` block's own schema; prints each break both did
     // not refuse.
     expect({
       base: [base.loader, base.schema],
@@ -883,21 +899,6 @@ describe('CP-3a-i B — the published schema of workflow.yaml', () => {
     // an object only, drops the one-condition filter, or makes the `remember` block stricter than
     // the loader's; prints each that one of them refused.
     expect(notBoth).toEqual([]);
-  });
-
-  it("(e) the one named exception: a value's type the loader does not check (`id: 5`)", () => {
-    const doc = planted((d) => (d['id'] = 5));
-    const loader = loaderOn(() => loadWorkflowFromStringWithDiagnostics(yaml.dump(doc)));
-    compiled ??= new Ajv2020({ strict: true, allErrors: true }).compile(
-      JSON.parse(committed()) as Json,
-    );
-    compiled(doc);
-    // Red when the schema stops typing `id` (then the docs sentence names a case that is not one),
-    // or when the loader starts refusing it (then the sentence is out of date): rewrite it.
-    expect({
-      loader: loader.verdict,
-      schema: (compiled.errors ?? []).map((e) => `${e.instancePath} ${e.message}`),
-    }).toEqual({ loader: 'loads', schema: ['/id must be string'] });
   });
 
   it("(d) each of the loader's 18 rules that tie one key to another: broken, both refuse; with its companion, both load", () => {

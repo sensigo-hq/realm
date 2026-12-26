@@ -141,6 +141,50 @@ steps:
     vi.restoreAllMocks();
   }, 20_000);
 
+  it('refuses a file with two values of the wrong type (#651), and keeps watching', async () => {
+    const mistyped = VALID_YAML.replace('name: Watch Test', 'name: 5').replace(
+      'execution: agent',
+      'execution: auto\n    handler: check_quotes\n    idempotent: "yes"',
+    );
+    const filePath = makeTempFile(mistyped);
+    const store = makeStore();
+    const controller = new AbortController();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const texts = (spy: typeof errSpy): string[] => spy.mock.calls.map((c) => String(c[0]));
+
+    const watchPromise = watchWorkflow(filePath, store, controller.signal);
+    // (1) red when the code goes back to a warning: the file is registered, and no refusal prints;
+    // (2) prints what was registered and the lines.
+    await until(() => texts(errSpy).length + store.registered.length > 0);
+    expect({
+      registered: store.registered.map((d) => d.id),
+      warnings: texts(warnSpy),
+      errors: texts(errSpy),
+    }).toEqual({
+      registered: [],
+      warnings: [
+        expect.stringMatching(/^\[[^\]]+\] 2 warnings:$/),
+        "⚠ 'name' must be a string, not a number (line 3)",
+        "⚠ Step 'step-one': 'idempotent' must be true or false, not a string (step at line 6)",
+      ],
+      errors: [
+        expect.stringMatching(
+          /^\[[^\]]+\] Invalid: 2 warnings, 2 escalated to an error by policy: FIELD_TYPE_MISMATCH 'name', FIELD_TYPE_MISMATCH 'idempotent' — refusing to register\.$/,
+        ),
+      ],
+    });
+
+    atomicSave(filePath, VALID_YAML);
+    await until(() => store.registered.length >= 1);
+    expect(store.registered.map((d) => d.name)).toEqual(['Watch Test']);
+
+    controller.abort();
+    await watchPromise;
+    vi.restoreAllMocks();
+  }, 20_000);
+
   it('CONTROL: the same workflow with the stray key removed registers normally', async () => {
     // The key is DELETED rather than corrected to `depends_on`, because `[nothing]` names no real
     // step — correcting the spelling would trade the policy refusal for a structural one and the
