@@ -79,8 +79,8 @@ alongside the definition.
 Opt-in for callers that want to surface warnings
 themselves (validate/register/watch/`--strict`) instead of the default console.warn behavior.
 `notChecked` lists the `input_map` paths into data the workflow declares no shape for, which
-`validate` reports; `notes` the placeholders and `input_map` leaves that put a step's failure message into a prompt, a gated step's instructions
-or an `input_map`, which `validate` prints.
+`validate` reports; `notes` the placeholders and `input_map` leaves that put a step's failure
+message into a prompt, a gated step's instructions or an `input_map`, which `validate` prints.
 
 ```ts
 function loadWorkflowFromFileWithDiagnostics(filePath: string, registry?: ExtensionRegistry, declared?: DeclaredNames): {
