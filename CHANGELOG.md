@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 
 ---
 
-## [Unreleased]
+## [0.51.0] — 2026-12-26
 
 ### Upgrading
 

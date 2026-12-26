@@ -25,7 +25,7 @@ realm --version
 It prints the version number, for example:
 
 ```text
-0.50.0
+0.51.0
 ```
 
 ## 2. Create a workflow
