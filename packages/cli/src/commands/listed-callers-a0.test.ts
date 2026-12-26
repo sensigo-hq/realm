@@ -21,6 +21,7 @@ import { makeReminderPass } from './listen-reminders.js';
 import { purgeCommand } from './purge.js';
 import { reclaimCommand } from './reclaim.js';
 import { migrateStampSeals } from './run-migrate.js';
+import { changelogAbove } from '../test-support/changelog.js';
 
 describe('gap 1, unit A0 — the eight callers list runs through scanListed', () => {
   let h: TempHome;
@@ -142,9 +143,8 @@ describe('gap 1, unit A0 — the words (check 9)', () => {
   const flat = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8').replace(/\s+/g, ' ');
 
   it('the CHANGELOG lines, the store-interface row and the law row', () => {
-    const log = flat('CHANGELOG.md');
-    const unreleased = log.slice(log.indexOf('## [Unreleased]'), log.indexOf('## [0.'));
-    const changed = unreleased.slice(unreleased.indexOf('### Changed'));
+    const log = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
+    const changed = changelogAbove(log, '0.50.0', 'Changed').replace(/\s+/g, ' ');
     // (1) red when a line or row is missing or reworded; (2) prints each check.
     expect({
       changelog: changed.includes(

@@ -166,7 +166,7 @@ A workflow registered from a project folder remembers that folder. When an assis
 ## If you see something else
 
 - **`Error: REALM_SERVE_TOKEN is not set and there is no named key.`** `realm serve` refuses to start without a token or a named key. Set `REALM_SERVE_TOKEN`, add a key with `realm serve key add <name>`, or use `--dev` on your own machine.
-- **The assistant says it has no Realm tools.** The client did not start `realm mcp`. Check that `realm` is on the path the client uses, and restart the client.
+- **The assistant says it has no Realm tools.** The client did not start `realm mcp`, or had not connected to it yet when it asked the model. Check that `realm` is on the path the client uses, and restart the client. In a scripted session, such as `claude -p`, send the request only once the client reports the Realm server as connected.
 
 ## See also
 

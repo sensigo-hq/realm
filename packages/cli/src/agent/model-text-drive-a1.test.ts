@@ -34,6 +34,7 @@ import type { ModelTextReport } from './providers/model-text.js';
 import { runAgent, type AgentDeps } from './run-agent.js';
 import { agentCommand, buildReattachFlags } from '../commands/agent.js';
 import { listenCommand, makeAgentSpawner } from '../commands/listen.js';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const SCHEMA = {
   type: 'object',
@@ -348,17 +349,17 @@ describe('gap 1, unit A1 — the words (check 13)', () => {
     "--no-record-model-text Do not keep the text of each model call on the run's record. The step notes that recording was off.";
 
   it('the flag help on realm agent and realm listen, and the CHANGELOG lines', () => {
-    const log = flat(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'));
-    const unreleased = log.slice(log.indexOf('## [Unreleased]'), log.indexOf('## [0.'));
+    const log = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
+    const lines = flat(changelogAbove(log, '0.50.0'));
     // (1) red when a sentence is missing or reworded; (2) prints each check.
     expect({
       agent: flat(agentCommand.helpInformation()).includes(HELP),
       listen: flat(listenCommand.helpInformation()).includes(HELP),
       // Gap 1, unit B: gap 1's two Added lines became one, which names both flags.
-      added: unreleased.includes(
-        "- **The text of each model call is kept on the run's record** (gap 1). Under `realm agent` and `realm listen`, each model request a step makes that gets an answer keeps the text Realm sent, its tool list and the reply, on the step's evidence entry (`model_text`). A drive that fails keeps, on its drive-failure entry, the requests its failure covers, including a last request that got no answer. Known secret values are replaced by `[REDACTED]`. Each text is cut at 64 KB, and a failure keeps at most 64 KB in all, each cut marked with the text's full size. `realm run inspect --verbose` prints the texts under each step and failure, says why there are none, and checks each request's system text, tool list and prompt against the hashes Realm kept when it sent it (for a prompt built from a template, its text up to the first value the run fills in). On by default; `realm agent --no-record-model-text` or `realm listen --no-record-model-text` turns it off. `get_run_state` never shows the texts, and a listing of runs leaves them out.",
+      added: lines.includes(
+        "- **The text of each model call is kept on the run's record**. Under `realm agent` and `realm listen`, each model request a step makes that gets an answer keeps the text Realm sent, its tool list and the reply, on the step's evidence entry (`model_text`). A drive that fails keeps, on its drive-failure entry, the requests its failure covers, including a last request that got no answer. Known secret values are replaced by `[REDACTED]`. Each text is cut at 64 KB, and a failure keeps at most 64 KB in all, each cut marked with the text's full size. `realm run inspect --verbose` prints the texts under each step and failure, says why there are none, and checks each request's system text, tool list and prompt against the hashes Realm kept when it sent it (for a prompt built from a template, its text up to the first value the run fills in). On by default; `realm agent --no-record-model-text` or `realm listen --no-record-model-text` turns it off. `get_run_state` never shows the texts, and a listing of runs leaves them out.",
       ),
-      rows: unreleased.includes(
+      rows: lines.includes(
         "- In the library, `EvidenceSnapshot` gains `model_text`, a `ModelText`: the texts of each model call of the attempt, or a marker saying why there are none. `StepMeta` gains `modelText`, which the engine writes on the attempt's entry as `model_text`.",
       ),
     }).toEqual({ agent: true, listen: true, added: true, rows: true });

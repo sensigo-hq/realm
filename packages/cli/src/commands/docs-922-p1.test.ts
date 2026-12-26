@@ -23,20 +23,16 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { cliOperatorRoute } from './ways-renderer.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..', '..');
 const flat = (t: string): string => t.replace(/\s+/g, ' ');
 const read = (page: string): string => readFileSync(join(ROOT, page), 'utf8');
 
-/** The CHANGELOG's `[Unreleased]` section (#871's form): `[Unreleased]` until a release renames it,
- *  then the first section (the release's). */
-function unreleased(): string {
-  const text = read('CHANGELOG.md');
-  const start = text.includes('## [Unreleased]')
-    ? text.indexOf('## [Unreleased]')
-    : text.indexOf('\n## [') + 1;
-  return text.slice(start, text.indexOf('\n## [', start + 1));
+/** The CHANGELOG's sections above 0.50.0, also once a release has renamed `[Unreleased]`. */
+function changelog(): string {
+  return changelogAbove(read('CHANGELOG.md'), '0.50.0');
 }
 
 /** P1a's CHANGELOG lines, word for word (the Upgrading item without its number, which a merge moves). */
@@ -47,7 +43,7 @@ const CHANGED =
 
 /** P1b's CHANGELOG lines, word for word (the Upgrading item without its number). */
 const UPGRADING_P1B =
-  '`realm run reclaim` asks for `--claimed-at <stamp>` when the claim carries a stamp and its deadline is ahead or unknown, unless no program holds its lease, and prints the command to run; on a claim past its deadline, or whose lease no program holds, the old form still works. `not_a_step` and `claim_changed` exit 1.';
+  "When the step's claim may still be alive, it now wants `--claimed-at <stamp>` too, and prints the whole command to run. A script that frees steps has to read that command. A wrong or outdated stamp, or a step name the workflow does not have, exits 1; when there is nothing to free it still exits 0. `realm run reclaim --all --force` asks for nothing more, but it frees only steps declared `idempotent: true` whose claim is past its deadline or whose program no longer holds it.";
 const ADDED_P1B =
   "**`realm run reclaim --claimed-at`** `<stamp>`: with `--step`, the time the step's claim was taken. The step is freed only while that is still its claim, and a reclaim refused for want of it prints the command to run.";
 const CHANGED_P1B =
@@ -96,13 +92,13 @@ function cellExists([file, title]: Cell): boolean {
 describe('#922 P1a — the CHANGELOG lines, each with the cell that executes it', () => {
   it('Upgrading: the MCP reply on a run whose every blocker is a step past its deadline', () => {
     // (a) red when the line is dropped or reworded, or its executing cells are gone; (b) prints it.
-    expect(flat(unreleased()).includes(flat(UPGRADING)), UPGRADING).toBe(true);
+    expect(flat(changelog()).includes(flat(UPGRADING)), UPGRADING).toBe(true);
     expect([MCP_C1, MCP_C2C].filter((c) => !cellExists(c))).toEqual([]);
   });
 
   it('Changed: the reclaim way and the public rows it changes', () => {
     // (a) red when the line is dropped or reworded, or its executing cell is gone; (b) prints it.
-    expect(flat(unreleased()).includes(flat(CHANGED)), CHANGED).toBe(true);
+    expect(flat(changelog()).includes(flat(CHANGED)), CHANGED).toBe(true);
     expect(cellExists(CORE_WAY)).toBe(true);
   });
 });
@@ -210,7 +206,7 @@ describe('#922 P1b — the CHANGELOG lines and realm-run-acting.md’s reclaim s
   it('the CHANGELOG: Upgrading, Added and Changed', () => {
     // (a) red when a line is dropped or reworded, or its executing cells are gone; (b) prints it.
     for (const line of [UPGRADING_P1B, ADDED_P1B, CHANGED_P1B]) {
-      expect(flat(unreleased()).includes(flat(line)), line).toBe(true);
+      expect(flat(changelog()).includes(flat(line)), line).toBe(true);
     }
     expect([PAST, WINDOW, REFUSALS, ORDER, RACE, OLD_CALL].filter((c) => !cellExists(c))).toEqual(
       [],

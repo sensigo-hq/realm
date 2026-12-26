@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const flat = (rel: string): string =>
@@ -94,16 +95,8 @@ describe('watcher W1b — the words (acceptance 8)', () => {
   });
 
   it('Words 7: the CHANGELOG line, under [Unreleased] → Added', () => {
-    // #871's form: from `[Unreleased]`, else the first release heading, up to the heading of
-    // 0.50.0, so a release that renames `[Unreleased]` still finds the line.
     const log = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
-    const from = log.includes('## [Unreleased]')
-      ? log.indexOf('## [Unreleased]')
-      : log.search(/\n## \[\d/);
-    const section = log.slice(from, log.indexOf('\n## [0.50.0]'));
-    const fromAdded = section.slice(section.indexOf('### Added') + 1);
-    const nextHeading = fromAdded.search(/\n### /);
-    const added = nextHeading === -1 ? fromAdded : fromAdded.slice(0, nextHeading);
+    const added = changelogAbove(log, '0.50.0', 'Added');
     const line =
       "- Each failed try in `model_attempts` records when it was sent (`sent_at`), and a request re-sent after a refusal keeps its first send's time in `request_start`, so `get_run_state`'s step view shows a retried step's true start. `ModelAttempt` gains `sent_at`.";
     // (a) red when the line is missing, or sits outside `### Added`; (b) prints the section's

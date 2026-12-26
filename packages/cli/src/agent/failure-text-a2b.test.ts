@@ -39,6 +39,7 @@ import {
 } from './providers/model-text.js';
 import { buildEntry } from './drive-failure.js';
 import type { McpClient, McpTool } from './mcp/mcp-extensions.js';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const anthropicCreate = vi.fn();
 vi.mock('@anthropic-ai/sdk', () => ({
@@ -794,19 +795,19 @@ describe('gap 1, unit A2b — the words (check 13)', () => {
   const flat = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8').replace(/\s+/g, ' ');
 
   it('the CHANGELOG lines, the drive_failures row and the field’s description', () => {
-    const log = flat('CHANGELOG.md');
-    const unreleased = log.slice(log.indexOf('## [Unreleased]'), log.indexOf('## [0.'));
+    const log = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
+    const lines = changelogAbove(log, '0.50.0').replace(/\s+/g, ' ');
     const source = flat('packages/core/src/types/run-record.ts').replace(/ \* /g, ' ');
     // (1) red when a line or row is missing or reworded; (2) prints each check.
     expect({
       // Gap 1, unit B: gap 1's two Added lines became one, which names the failure's texts.
-      added: unreleased.includes(
-        "- **The text of each model call is kept on the run's record** (gap 1). Under `realm agent` and `realm listen`, each model request a step makes that gets an answer keeps the text Realm sent, its tool list and the reply, on the step's evidence entry (`model_text`). A drive that fails keeps, on its drive-failure entry, the requests its failure covers, including a last request that got no answer. Known secret values are replaced by `[REDACTED]`. Each text is cut at 64 KB, and a failure keeps at most 64 KB in all, each cut marked with the text's full size. `realm run inspect --verbose` prints the texts under each step and failure, says why there are none, and checks each request's system text, tool list and prompt against the hashes Realm kept when it sent it (for a prompt built from a template, its text up to the first value the run fills in). On by default; `realm agent --no-record-model-text` or `realm listen --no-record-model-text` turns it off. `get_run_state` never shows the texts, and a listing of runs leaves them out.",
+      added: lines.includes(
+        "- **The text of each model call is kept on the run's record**. Under `realm agent` and `realm listen`, each model request a step makes that gets an answer keeps the text Realm sent, its tool list and the reply, on the step's evidence entry (`model_text`). A drive that fails keeps, on its drive-failure entry, the requests its failure covers, including a last request that got no answer. Known secret values are replaced by `[REDACTED]`. Each text is cut at 64 KB, and a failure keeps at most 64 KB in all, each cut marked with the text's full size. `realm run inspect --verbose` prints the texts under each step and failure, says why there are none, and checks each request's system text, tool list and prompt against the hashes Realm kept when it sent it (for a prompt built from a template, its text up to the first value the run fills in). On by default; `realm agent --no-record-model-text` or `realm listen --no-record-model-text` turns it off. `get_run_state` never shows the texts, and a listing of runs leaves them out.",
       ),
-      a2aLine: unreleased.includes(
+      a2aLine: lines.includes(
         '- In the library, `DriveFailureRecord` gains an optional `model_text`, a `DriveFailureModelText`. Stores list runs',
       ),
-      notYet: unreleased.includes('which Realm does not write yet'),
+      notYet: lines.includes('which Realm does not write yet'),
       row: flat('docs/reference/run-record-and-export.md').includes(
         "| `model_text` | No | The text of the model requests this failure covers, kept by `realm agent` and `realm listen`: the answered requests whose `usage` is on this entry and, when the last request got no answer, that request as sent (its `request_id` and `reply` are `null`). The shape is the evidence entry's `model_text`, plus `dropped_messages`. Known secret values are replaced by `[REDACTED]`. The entry keeps at most 64 KB of text: first the system text and the prompt of the request that failed, or the last request's system text, its reply and then its prompt, then that request's tool list, then the newest other messages. A text left out keeps its place, empty, with a `cut` that gives its full size, and `dropped_messages` counts the messages left out. `requests: []` means no model request belongs to this entry: the drive failed before any, or the step's requests are on its evidence entry. A marker says why there are none: `switched_off` or `provider_did_not_report`. `get_run_state` never shows it. Added after version 0.50.0. |",
       ),

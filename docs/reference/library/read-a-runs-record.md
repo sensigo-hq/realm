@@ -158,8 +158,8 @@ function · public
 
 Says what a failed model request needs before it can succeed, from the request's own values only.
 It returns `transient` (another try can fix it), `setup` (an operator must fix something first),
-`permanent` (it will fail the same way again), or `null` when it cannot place the failure (gap 2,
-unit i-a). The rules run in this order, and the first that applies wins:
+`permanent` (it will fail the same way again), or `null` when it cannot place the failure. The
+rules run in this order, and the first that applies wins:
 1. Realm code `MCP_TOOL_NOT_FOUND` or `MCP_TOOL_NAME_COLLISION`: `setup`, in any phase.
 2. Phase `mcp_discovery`: `null` (not a model call).
 3. Phase `after_response`: `permanent`.
@@ -503,7 +503,7 @@ interface · public
 
 One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry
 and on a drive-failure entry. Numbers, closed words, `null` and the try's send time only: never a
-text, never usage (gap 2, unit i-a).
+text, never usage.
 
 ```ts
 interface ModelAttempt {
@@ -524,7 +524,7 @@ interface ModelAttempt {
 interface · public
 
 The values `classifyModelFailure` reads from one failed model request. A value that is absent,
-`null` or of another type counts as none (gap 2, unit i-a).
+`null` or of another type counts as none.
 
 ```ts
 interface ModelFailureFacts {
@@ -1927,8 +1927,7 @@ const · public
 What a failed model request can need before it succeeds: another try (`transient`), an operator's
 fix first (`setup`), or nothing, because it will fail the same way again (`permanent`). An
 operator's fix is a key, a permission, a model name, a workspace, credit or an MCP tool.
-`classifyModelFailure` files a failure into one of them from the failure's own values (gap 2,
-unit i-a).
+`classifyModelFailure` files a failure into one of them from the failure's own values.
 
 ```ts
 const MODEL_FAILURE_KINDS: readonly [

@@ -63,7 +63,7 @@ Upgrades the store file to the schema version this Realm writes. Stop every Real
 
 The copy made first:
 
-- no flag: when a schema step is pending, a copy in the backups folder beside the home, `~/.realm-backups/` for the home `~/.realm` (made owner-only when it is missing), named from the file's schema versions before and after and the UTC time, such as `realm-v2-to-v3-20261118T165638Z.db`. It is made by [`realm db backup`](#backup), with all of its rules.
+- no flag: when a schema step is pending, a copy in the backups folder beside the home, `~/.realm-backups/` for the home `~/.realm` (made owner-only when it is missing), named from the file's schema versions before and after and the UTC time, such as `realm-v3-to-v4-20261226T202040Z.db`. It is made by [`realm db backup`](#backup), with all of its rules.
 - `--backup <path>`: the copy at that path instead, outside the home and where nothing exists yet.
 - `--no-backup`: no copy. Use it when you already have one, or when you accept the risk.
 
@@ -235,9 +235,11 @@ It prints `realm db backup`'s line for the kept file, then:
 
 and then either `The file it replaced and the backup hold the same runs.` or `Left out of the restored file: <a> run(s) that only the replaced file had, and the replaced file's version of <b> run(s) that both files hold. Brought back: <c> run(s) that only the backup had. All of the replaced file is in the copy above. Only runs are counted.`
 
+A run that went on after the backup is back where it was then. A question answered since waits again, and answering it again does the work again: check what the run already did first.
+
 A restore also brings back what [`realm memory forget`](realm-memory.md#forget) deleted after the backup was made: run it again.
 
-The counts cover runs only. Not counted: the Slack reminders and escalations already sent, which are not restored and are sent again; `realm listen`'s duplicate-webhook marks; saved replays; refused answers. The `callbacks` and `callback_keys` tables are not counted either: a callback marked delivered after the backup reads pending again, and a signing key made after the backup is gone. A run purged after the backup was made comes back, and the record of its purge is gone.
+The counts cover runs only. Not counted: the Slack reminders and escalations already sent, which are not restored and are sent again; `realm listen`'s duplicate-webhook marks; saved replays; refused answers; saved memory entries and reservations; registered workflows. The `callbacks` and `callback_keys` tables are not counted either: a callback marked delivered after the backup reads pending again, and a signing key made after the backup is gone. A run purged after the backup was made comes back, and the record of its purge is gone.
 
 When the backup is at an older schema version than this Realm writes, a last line says what comes next: ``This backup is at schema version <m> and this Realm writes version <r>. To use it with this Realm, run `realm db migrate`; to use it with an older Realm, install that Realm now.`` To go back to an older Realm, restore first with this Realm, then install the older one. A file that is already migrated can instead be stepped back without losing a run: `realm db migrate --to 1` (see [Going back without losing runs](../../guides/upgrade.md#going-back-without-losing-runs)).
 
@@ -287,7 +289,7 @@ It prints first:
 
 then the lines of `realm db migrate --to`, the install line last. It differs from `--to` mainly in three ways: Realm finds the version in the record, it undoes one migrate only, and it takes no flags. For another place for the copy, or none, run `realm db migrate --to <n>` with `--backup <path>` or `--no-backup`.
 
-A home that no migrate of Realm 0.50.0 or later has touched has no record: one created at version 2 or 3, or one whose record was deleted. Use `realm db migrate --to <n>` there.
+A home that no migrate of Realm 0.50.0 or later has touched has no record: one created at version 2, 3 or 4, or one whose record was deleted. Use `realm db migrate --to <n>` there.
 
 **Exit code:** 0 when every step ran. 1 when the command refuses or a step fails, with one `Error:` line on standard error. "Nothing was changed" is about the store file, as for [`restore`](#restore)'s refusals. The refusals have the code [`STATE_STORE_MIGRATE_REFUSED`](../error-codes.md) unless another is named:
 

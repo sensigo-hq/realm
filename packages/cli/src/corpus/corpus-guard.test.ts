@@ -206,7 +206,7 @@ describe('(6) the words that tell a person about the corpus', () => {
       .find((line) => line.startsWith('Stored data has its own guard.'));
     // #603 A3a: the parenthesis names the Slack answerer rule too (its words: docs-603-a3a).
     const before =
-      "except where the changelog says otherwise (so far 0.42.0's `trust` check, and the Slack answerer rule: a gate whose `owner` is not a Slack member ID can no longer be answered in its Slack thread, in a registered workflow as in a question open when you upgrade). " +
+      "except where the changelog says otherwise (so far 0.42.0's `trust` check, and the Slack answerer rule: a gate whose `owner` is not a Slack member ID can no longer be answered in its Slack thread, in a registered workflow as in a question open when you upgrade; and, from the version after 0.50.0, loops and conditions in a text: a `{% for %}` or `{% if %}` in a registered workflow runs, and an approval question with one that can't run doesn't open). " +
       // CP-3b piece 1: the recorded check's sentence sits between (its words: compatibility.md,
       // placed by the CP-3b prompt after the parenthesis).
       "From the version after 0.51.0, `register` and `validate --registered` record beside each stored copy which version's rules it passed or failed; a copy with no record has not been judged by a version that keeps one. ";

@@ -106,7 +106,7 @@ describe('#729 CW-4b — the holder lines’ words', () => {
   it('realm-agent.md: the drive’s not-recorded line', () => {
     // holder-lines-cw4b check 1 (answerNotRecordedLine, the in-progress and held_elsewhere arms, each
     // state). realm-workflow.md's closed prompt keeps its words: for a leased claim it names the
-    // holder only, and the waiting line below says the lease (check 2 (g)).
+    // holder only, and its waiting line says the lease (check 2 (g)).
     claim(
       AGENT,
       "(for a claim that names a lease, `…; <what the check found>; this drive's answer was not recorded.`, added after version 0.50.0)",
@@ -119,7 +119,7 @@ describe('#729 CW-4b — the holder lines’ words', () => {
     // yet": the claim lease's source witness (claim-lease-witness-cw1: no command calls
     // claimStepForDrive).
     claimChangelog(
-      '- **The lines that name who holds a step say what its claim\'s lease showed.** For a step another program took under a lease, `realm run advance`\'s `In flight:` line and `realm run reclaim`\'s dry-run header say when it was taken (the first also by whom, and what the lease check found when work is owed or a question is open) instead of "in flight" or its deadline. The waiting, taken and not-recorded lines of `realm agent`, the taken and not-recorded lines of `realm run advance`, the waiting line of `realm workflow run` (its closed prompt and its taken, not-run and not-recorded lines name the holder, and the waiting line below says the lease), `realm run inspect` on a run that has ended or whose workflow cannot be read, `realm run reclaim --all`, and the refusals of `realm run resume` and `realm run purge` say what the lease check found, instead of a deadline or "a live runner". `realm agent` makes such a claim for every agent step it drives, as does a program calling `claimStepForDrive` (`@beta`). (#729)',
+      '- **The lines that name who holds a step say what its claim\'s lease showed.** For a step another program took under a lease, `realm run advance`\'s `In flight:` line and `realm run reclaim`\'s dry-run header say when it was taken (the first also by whom, and what the lease check found when work is owed or a question is open) instead of "in flight" or its deadline. The waiting, taken and not-recorded lines of `realm agent`, the taken and not-recorded lines of `realm run advance`, the waiting line of `realm workflow run` (its closed prompt and its taken, not-run and not-recorded lines name the holder, and its waiting line says the lease), `realm run inspect` on a run that has ended or whose workflow cannot be read, `realm run reclaim --all`, and the refusals of `realm run resume` and `realm run purge` say what the lease check found, instead of a deadline or "a live runner". `realm agent` makes such a claim for every agent step it drives, as does a program calling `claimStepForDrive` (`@beta`). (#729)',
     );
   });
 });

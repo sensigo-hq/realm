@@ -749,10 +749,8 @@ describe('CP-2 — get_run_state on the MCP wire', () => {
     const paragraphs = section.split('\n\n').map((p) => p.trim());
     const compatibility = readFileSync(join(ROOT, 'docs/reference/compatibility.md'), 'utf8');
     const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
-    const unreleased = changelog.slice(
-      0,
-      changelog.indexOf('\n## [', changelog.indexOf('## [Unreleased]') + 1),
-    );
+    // Every section above 0.50.0: a release renames [Unreleased], and the next change opens a new one.
+    const lines = changelog.slice(0, changelog.indexOf('\n## [0.50.0]'));
     const count = (text: string, words: string) => text.split(words).length - 1;
     expect({
       page: count(page, `\n${PAGE_PARAGRAPH}\n`),
@@ -761,10 +759,10 @@ describe('CP-2 — get_run_state on the MCP wire', () => {
         paragraphs.indexOf(PAGE_PARAGRAPH) ===
         paragraphs.findIndex((p) => p.startsWith("`get_run_state`'s reply is described by")) + 1,
       compatibility: count(compatibility, COMPATIBILITY_CLAUSE),
-      changelog: count(unreleased, `\n${CHANGELOG_LINE}\n`),
+      changelog: count(lines, `\n${CHANGELOG_LINE}\n`),
       afterSchemaLine:
-        unreleased.indexOf(CHANGELOG_LINE) > unreleased.indexOf(PUBLISHED_SCHEMA_LINE) &&
-        unreleased.indexOf(PUBLISHED_SCHEMA_LINE) > 0,
+        lines.indexOf(CHANGELOG_LINE) > lines.indexOf(PUBLISHED_SCHEMA_LINE) &&
+        lines.indexOf(PUBLISHED_SCHEMA_LINE) > 0,
       floor: runStateWireMissLine({ path: '/a', keyword: 'type', message: 'must be number' }),
     }).toStrictEqual({
       page: 1,

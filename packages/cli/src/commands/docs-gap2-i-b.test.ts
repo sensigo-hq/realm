@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const flat = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8').replace(/\s+/g, ' ');
@@ -95,17 +96,12 @@ describe('gap 2, unit (i-b) — check 13: the words', () => {
   });
 
   it('the CHANGELOG: an Upgrading item and a Changed line (Words 6)', () => {
-    const log = flat('CHANGELOG.md');
-    const unreleased = log.slice(log.indexOf('## [Unreleased]'), log.indexOf('## [0.'));
-    const upgrading = unreleased.slice(0, unreleased.indexOf('### Added'));
-    const added = unreleased.slice(
-      unreleased.indexOf('### Added'),
-      unreleased.indexOf('### Changed'),
-    );
-    const changed = unreleased.slice(
-      unreleased.indexOf('### Changed'),
-      unreleased.indexOf('### Fixed'),
-    );
+    const log = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
+    const part = (heading: string): string =>
+      changelogAbove(log, '0.50.0', heading).replace(/\s+/g, ' ');
+    const upgrading = part('Upgrading');
+    const added = part('Added');
+    const changed = part('Changed');
     // (a) red when either is missing, reworded, or under another heading, or the (i-a) item still
     //     says Realm fills none in (correction 1, Words 4); (b) prints which.
     expect({

@@ -5227,19 +5227,19 @@ describe('#845 1b-i — the words of rules 1 and 2 (B3, a blank line inside a se
     expect(result.warn?.message.slice(-tail.length)).toBe(tail);
   });
 
-  it('the CHANGELOG names `QuoteCheck`’s two fields under [Unreleased], Added', () => {
+  it('the CHANGELOG names `QuoteCheck`’s two fields under Added', () => {
     claimOn(
       CL,
       "`QuoteCheck` gains `cause` and `join_at`: a quote that check_quotes refuses for joining text across a blank line is `not_found` with `cause: 'blank_line_join'` and the quote's offsets of each refused join, and its warning says to quote each part separately (#845).",
     );
     const text = raw(CL);
-    const start = text.indexOf('## [Unreleased]');
-    const unreleased = text.slice(start, text.indexOf('\n## [', start + 1));
-    const added = unreleased.slice(
-      unreleased.indexOf('### Added'),
-      unreleased.indexOf('### Changed'),
-    );
-    // (a) red when the line leaves [Unreleased]'s Added section; (b) prints a boolean.
+    // Every section above 0.50.0: a release renames [Unreleased], and the next change opens a new one.
+    const added = text
+      .slice(text.indexOf('\n## ['), text.indexOf('\n## [0.50.0]'))
+      .split(/\n(?=##)/)
+      .filter((part) => part.startsWith('### Added'))
+      .join('\n');
+    // (a) red when the line leaves the Added section; (b) prints a boolean.
     expect(added.includes('- `QuoteCheck` gains `cause` and `join_at`:')).toBe(true);
   });
 

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const flat = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8').replace(/\s+/g, ' ');
@@ -53,11 +54,11 @@ describe('gap 2, unit (ii-a) — check 10: the words', () => {
   });
 
   it('the CHANGELOG line (Words 5)', () => {
-    const text = flat('CHANGELOG.md');
-    const unreleased = text.slice(text.indexOf('## [Unreleased]'), text.indexOf('## [0.'));
+    const text = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
+    const lines = changelogAbove(text, '0.50.0').replace(/\s+/g, ' ');
     // (a) red when the line is missing, or a name it must carry is not in it; (b) prints which.
     const line =
-      unreleased
+      lines
         .split('- **')
         .find((l) =>
           l.startsWith(

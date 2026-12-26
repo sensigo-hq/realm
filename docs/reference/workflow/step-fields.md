@@ -265,7 +265,7 @@ The warning looks at the key's own path only. An address that an agent step read
 
 Save only small facts, such as a discount, and never private details. Whatever is saved can come back in the next reply to anyone who writes under that key.
 
-`recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm warns that `recall` is an unknown key and runs the step without looking anything up; its `validate` and `register` refuse the file.
+`recall` goes on an auto step of its own, without `handler`, `uses_service` or `remember`. Added after version 0.50.0. An older Realm warns that `recall` is an unknown key and runs the step without looking anything up; a reply over MCP doesn't carry that warning. Its `validate` and `register` refuse the file.
 
 ### Look under two addresses, and only the newest per ticket
 

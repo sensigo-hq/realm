@@ -43,7 +43,7 @@ describe('gap 2 (iv-a3), check 7 — the words', () => {
     );
     claim(
       'docs/reference/library/define-and-load-a-workflow.md',
-      "`notes` (gap 2, unit (iv-a1)) the placeholders and `input_map` leaves that put a step's failure message into a prompt, a gated step's instructions or an `input_map`, which `validate` prints.",
+      "`notes` the placeholders and `input_map` leaves that put a step's failure message into a prompt, a gated step's instructions or an `input_map`, which `validate` prints.",
     );
   });
 });

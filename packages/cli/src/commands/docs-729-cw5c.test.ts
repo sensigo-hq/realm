@@ -145,11 +145,11 @@ describe('#729 CW-5c — the MCP pages catch up with the protocol (CW-5a)', () =
 });
 
 describe('#729 CW-5c — the CHANGELOG', () => {
-  it('CW-3a’s line points below, and the new Changed line', () => {
+  it('CW-3a’s line names the take-back’s entry, and the new Changed line', () => {
     // below-cap-words-cw5c check 2 (the six commands, below the cap and at it); check 6 (a killed
     // drive's step on real leases).
     claimChangelog(
-      "A claim whose lease no program holds is reported like a claim past its deadline; on the CLI, an agent step's lines also name `realm agent` (see below).",
+      'A claim whose lease no program holds is reported like a claim past its deadline; on the CLI, an agent step\'s lines also name `realm agent` (see "`realm agent` takes back, once, a step whose claim\'s lease no program holds").',
     );
     claimChangelog(
       `- **The screens that show a killed drive's step name \`realm agent\`.** For an agent step whose claim's lease no program held, and which \`realm agent\` has not taken back since a person last reclaimed it, \`realm run inspect\`, \`realm run advance\`, \`respond\`, \`drain\`, the reclaim dry run and \`realm workflow run\` now add \`${LINE}\` The reclaim command stays. (#729)`,

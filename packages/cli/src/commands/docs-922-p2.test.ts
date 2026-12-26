@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorkflowFromString } from '@sensigo/realm';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..', '..');
@@ -28,13 +29,9 @@ const WORKFLOW = 'docs/reference/cli/realm-workflow.md';
 const SERVE = 'docs/reference/cli/realm-mcp-and-serve.md';
 const GUIDE = 'docs/guides/operate-runs.md';
 
-/** The CHANGELOG's `[Unreleased]` section (#871's form). */
-function unreleased(): string {
-  const text = read('CHANGELOG.md');
-  const start = text.includes('## [Unreleased]')
-    ? text.indexOf('## [Unreleased]')
-    : text.indexOf('\n## [') + 1;
-  return text.slice(start, text.indexOf('\n## [', start + 1));
+/** The CHANGELOG's sections above 0.50.0, also once a release has renamed `[Unreleased]`. */
+function changelog(): string {
+  return changelogAbove(read('CHANGELOG.md'), '0.50.0');
 }
 
 /** A cell, by its file and (part of) its title. */
@@ -291,7 +288,7 @@ describe('#922 P2-2 — every sentence it writes for a person, each with the cel
     // (a) red when a line is dropped, reworded or moved out of [Unreleased], or its cells are gone;
     //     (b) prints the lines not found and the cells missing.
     expect({
-      lines: [upgrading, changed].filter((l) => !flat(unreleased()).includes(flat(l))),
+      lines: [upgrading, changed].filter((l) => !flat(changelog()).includes(flat(l))),
       cells: cells.filter((c) => !cellExists(c)),
     }).toEqual({ lines: [], cells: [] });
   });

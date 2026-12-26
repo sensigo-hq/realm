@@ -30,6 +30,7 @@ import {
 import { createRealmMcpServer } from '@sensigo/realm-mcp';
 import { createTestHome, type TestHome } from '@sensigo/realm-testing';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { changelogAbove } from '../test-support/changelog.js';
 
 const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -391,17 +392,13 @@ describe('Q1 (#592) unit f1 — check 6: the pages and the help say it, word for
     );
   });
 
-  it('CHANGELOG: the Added line under [Unreleased], naming RunHealthFinding and ClassifyRunHealthOptions', () => {
+  it('CHANGELOG: the Added line, naming RunHealthFinding and ClassifyRunHealthOptions', () => {
     const text = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
-    const from = text.indexOf('## [Unreleased]');
-    const unreleased = text.slice(from, text.indexOf('\n## [', from + 1));
-    const added = unreleased.slice(unreleased.indexOf('### Added'));
+    const added = changelogAbove(text, '0.50.0', 'Added');
     const line =
       "- **A run whose next work is the engine's, and that nobody is driving, shows on `realm run list --stuck` after a minute.** The new finding `owed_undriven` names the step and the command that moves it (`realm run advance <run-id>`); `realm run inspect` and `get_run_state`'s `run_health` carry it too. `--older-than` now sets this finding's limit as well as the idle finding's. `RunHealthFinding`'s `kind` gains the word: a program that switches exhaustively on it must add the case. `ClassifyRunHealthOptions` gains the owed threshold.";
-    // (a) red when the line leaves [Unreleased]'s Added list or changes; (b) prints the sentence.
-    expect(flat(added), `CHANGELOG [Unreleased] ### Added no longer says: ${line}`).toContain(
-      flat(line),
-    );
+    // (a) red when the line leaves the Added list or changes; (b) prints the sentence.
+    expect(flat(added), `CHANGELOG ### Added no longer says: ${line}`).toContain(flat(line));
   });
 
   it('the --older-than help (the built realm) names both checks and both defaults', () => {

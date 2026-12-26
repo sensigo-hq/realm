@@ -130,17 +130,18 @@ describe('#625 PR-2b A2a — tools.md, submit_human_response', () => {
 });
 
 describe('#625 PR-2b A2a — the CHANGELOG and llms.txt', () => {
-  it('the CHANGELOG’s two lines, under [Unreleased]', () => {
+  it('the CHANGELOG’s two lines', () => {
     // MC check 9 and CO check 2 (carried on), CO check 1 row 5 and row 6 (the code compared, none
     // not compared), CO check 5 (240 s: MC check 5), CO check 7 (answered_by); a form's answer:
     // core holder-proof-625's route rows (no carry-on without a token).
     const text = read('CHANGELOG.md');
-    const unreleased = text.slice(text.indexOf('## [Unreleased]'), text.indexOf('\n## [0.50.0]'));
+    // Every section above 0.50.0: a release renames [Unreleased], and the next change opens a new one.
+    const lines = text.slice(text.indexOf('\n## ['), text.indexOf('\n## [0.50.0]'));
     for (const line of [
       "- **An answer through `submit_human_response` carries the run on.** When the answer comes from the conversation that opened the question (it passes back the claim_token), and the server's code is the code the run last ran with (a server that records no code identity carries on a run that recorded none either), the steps after the answer run in the same call. They run up to the next pause, and no step starts later than 240 seconds after the call's start. The reply keeps the answer's facts: `gate_claim` gains `carried_on`, `not_carried_on_because`, `chain_stopped`, `continued_by` and `answered_by` (the name the answer was recorded with). A form's answer carries on when the form came from the call that opened the question, within the form wait's time; any other form does not. (#625)",
       "- In the library, `submitHumanResponse` carries the run on in the same way for a program that passes back the opening reply's `claimToken` with a registry. `SubmitGateOptions` gains `traceBufferStore`, for the steps it runs, and `budget`, whose `remainingMs` is read before each next step starts (without it nothing bounds the carry-on). `EngineReply`'s `gate_claim` gains the members above, and `AdvanceCaller` (with its list in `ENTRY_CALLERS`) gains `submit_human_response` and `submitHumanResponse`, the words such a call runs the steps under. (#625)",
     ])
-      expect(flat(unreleased), `the CHANGELOG no longer says: ${line}`).toContain(flat(line));
+      expect(flat(lines), `the CHANGELOG no longer says: ${line}`).toContain(flat(line));
   });
 
   it('llms.txt: the answer with its token runs the step; the glossary', () => {
