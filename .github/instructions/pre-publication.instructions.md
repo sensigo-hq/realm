@@ -139,6 +139,20 @@ When this release ships a new store format, add `packages/core/src/store/store-s
 
 **Then run the whole test suite twice, before step 3.** First on this commit: `npm run build && npm test`. Then once more with a new `## [Unreleased]` on top of the changelog that holds an entry under each of `### Upgrading`, `### Added`, `### Changed` and `### Fixed`; undo that edit afterwards (`git checkout -- CHANGELOG.md`). The first run finds a test that looks its changelog line up only under `## [Unreleased]`, the second one that looks only in the topmost section: the release renames that heading, and the next change opens a new one. Do not make the release commit before both runs are green.
 
+**You can make both runs on GitHub before the release day instead.** Start both branches from the `main` you will release from, and don't name them `release/…`:
+
+- one with this step's commit, for the first run;
+- one with that commit and a second one that adds the new `## [Unreleased]`, for the second run.
+
+Open a draft PR against `main` for each. Never merge them: close both once every check is green. On the day, make this step's commit as above, then compare it with the tested one:
+
+```bash
+git fetch origin refs/pull/<number of the first PR>/head
+git diff FETCH_HEAD HEAD
+```
+
+Only the release date may differ, in three places: the version's heading in `CHANGELOG.md`, the count of releases in `docs/reference/compatibility.md`, and `packages/cli/src/corpus/<version>/PENDING`. Anything else that differs was not tested by those runs: make both again, unless you can say why it can't change their result.
+
 **3. Run the release script**
 
 ```bash
