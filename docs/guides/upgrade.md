@@ -2,7 +2,7 @@
 
 <!-- description: Upgrade Realm without surprises: read what changed, upgrade every Realm package together, and check your workflows and runs against the new version. -->
 
-This guide takes an installation from one Realm version to a newer one without surprises. You read what changed, upgrade every Realm package together, and check the workflows and runs you already have against the new version. The outputs on this page are from a real upgrade from 0.49.0 to 0.50.0 on Node 22, except three blocks in step 2, kept as they were: the block that shows two versions in one project and the `ENGINE_HANDLER_FAILED` line, from an earlier upgrade from 0.43.0 to 0.45.0, and the two lines the 0.46.0 `realm` command printed for a project still on 0.43.0. The blocks in [A store version change](#a-store-version-change) and [Going back without losing runs](#going-back-without-losing-runs) are from the version after 0.50.0, built from its source before its release, run on the homes that the published 0.50.0 and 0.49.0 wrote; the line a 0.50 process prints is from the published 0.50.0.
+This guide takes an installation from one Realm version to a newer one without surprises. You read what changed, upgrade every Realm package together, and check the workflows and runs you already have against the new version. The outputs on this page are from a real upgrade from 0.50.0 to 0.51.0 on Node 22, except three blocks in step 2, kept as they were: the block that shows two versions in one project and the `ENGINE_HANDLER_FAILED` line, from an earlier upgrade from 0.43.0 to 0.45.0, and the two lines the 0.46.0 `realm` command printed for a project still on 0.43.0. The blocks in [A store version change](#a-store-version-change) and [Going back without losing runs](#going-back-without-losing-runs) are from the published 0.51.0, run on the homes that the published 0.50.0 and 0.49.0 wrote; the line a 0.50 process prints is from the published 0.50.0.
 
 ## What an upgrade can change
 
@@ -71,7 +71,7 @@ Do this, in this order:
 3. **Migrate**: `realm db migrate`. It copies the store first, into the backups folder beside the home (`~/.realm-backups/`), then runs each step to version 3 in its own transaction, re-checking every evidence entry's hash after each: one step for a 0.50.0 home, two for a 0.49.0 home. It records the migrate once, in `~/.realm-backups/migrations.jsonl`. When the copy fails, it stops and leaves the file as it was; when a step fails, it stops and leaves the file at the version before that step. When only the record cannot be written, the file is migrated and a warning on standard error says so. `--backup <path>` puts the copy at a path you name instead, outside the home; `--no-backup` makes none. On a sample home that 0.49.0 wrote, holding two finished runs and six evidence entries:
 
    ```text
-   Backed up [REDACTED]/.realm/realm.db (schema version 1, 638976 bytes) to [REDACTED]/.realm-backups/realm-v1-to-v3-20261118T165649Z.db; the copy passes SQLite's quick check.
+   Backed up [REDACTED]/.realm/realm.db (schema version 1, 638976 bytes) to [REDACTED]/.realm-backups/realm-v1-to-v3-20261226T201732Z.db; the copy passes SQLite's quick check.
    Migrated [REDACTED]/.realm/realm.db from schema version 1 to 2: 1 statement(s) ran, the schema matches version 2's, 6 evidence entries match their stored hashes.
    Migrated [REDACTED]/.realm/realm.db from schema version 2 to 3: 10 statement(s) ran, the schema matches version 3's, 6 evidence entries match their stored hashes.
    Recorded this migrate in [REDACTED]/.realm-backups/migrations.jsonl.
@@ -101,7 +101,7 @@ To use an older Realm again and keep every run this one stored, step the store f
 2. **Step back**, with this Realm still installed: `realm db migrate --to 2` takes a file at version 3 back to version 2, the version 0.50.0 writes. `realm db migrate --to 1` takes a file at version 2 back to version 1, the version 0.49.0 writes. From version 3, `--to 1` takes both steps. It makes a backup first, as a forward migrate does, keeps every run, records the step back in `~/.realm-backups/migrations.jsonl`, and prints the command that installs a Realm that writes the version it reached. On the sample home that 0.49.0 wrote, after its migrate, `realm db migrate --to 1` prints one `Stepped` line per step:
 
    ```text
-   Backed up [REDACTED]/.realm/realm.db (schema version 3, 802816 bytes) to [REDACTED]/.realm-backups/realm-v3-to-v1-20261118T174956Z.db; the copy passes SQLite's quick check.
+   Backed up [REDACTED]/.realm/realm.db (schema version 3, 802816 bytes) to [REDACTED]/.realm-backups/realm-v3-to-v1-20261226T201733Z.db; the copy passes SQLite's quick check.
    Stepped [REDACTED]/.realm/realm.db back from schema version 3 to 2: 6 statement(s) ran, the schema matches version 2's. The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.
    Stepped [REDACTED]/.realm/realm.db back from schema version 2 to 1: 1 statement(s) ran, the schema matches version 1's. The outbound table was dropped; it held no record of a reminder or escalation sent.
    Recorded this migrate in [REDACTED]/.realm-backups/migrations.jsonl.
@@ -150,10 +150,10 @@ For the command installed for the whole machine:
 npm install -g @sensigo/realm-cli@latest
 ```
 
-In a project that lists Realm packages in its `package.json`, give every one of them the same exact version, the version of the `realm` command you just installed (0.50.0 in this example):
+In a project that lists Realm packages in its `package.json`, give every one of them the same exact version, the version of the `realm` command you just installed (0.51.0 in this example):
 
 ```bash
-npm install --save-exact @sensigo/realm@0.50.0 @sensigo/realm-cli@0.50.0
+npm install --save-exact @sensigo/realm@0.51.0 @sensigo/realm-cli@0.51.0
 ```
 
 Then check that only one version is installed:
@@ -165,15 +165,15 @@ npm ls @sensigo/realm
 It prints one version, with the other entries marked `deduped`. That version must be the one `realm --version` prints: a `realm` command installed for the whole machine does not appear in `npm ls`.
 
 ```text
-├─┬ @sensigo/realm-cli@0.50.0
-│ ├─┬ @sensigo/realm-mcp@0.50.0
-│ │ └── @sensigo/realm@0.50.0 deduped
-│ ├─┬ @sensigo/realm-store-sqlite@0.50.0
-│ │ └── @sensigo/realm@0.50.0 deduped
-│ ├─┬ @sensigo/realm-testing@0.50.0
-│ │ └── @sensigo/realm@0.50.0 deduped
-│ └── @sensigo/realm@0.50.0 deduped
-└── @sensigo/realm@0.50.0
+├─┬ @sensigo/realm-cli@0.51.0
+│ ├─┬ @sensigo/realm-mcp@0.51.0
+│ │ └── @sensigo/realm@0.51.0 deduped
+│ ├─┬ @sensigo/realm-store-sqlite@0.51.0
+│ │ └── @sensigo/realm@0.51.0 deduped
+│ ├─┬ @sensigo/realm-testing@0.51.0
+│ │ └── @sensigo/realm@0.51.0 deduped
+│ └── @sensigo/realm@0.51.0 deduped
+└── @sensigo/realm@0.51.0
 ```
 
 If you see two versions here, your code and the project's `@sensigo/realm-cli` are using two different versions of Realm:
@@ -233,7 +233,7 @@ realm workflow validate --registered digest
 For a workflow the new version accepts, it prints:
 
 ```text
-Auditing the registered copy of 'digest' (schema_version 1) with realm 0.50.0's loader.
+Auditing the registered copy of 'digest' (schema_version 1) with realm 0.51.0's loader.
 Registered copies stay grandfathered at runtime against LOADER changes — the checks run today's loader on the copy, as registering the unchanged workflow again would; the cache lines size the copy as stored. A NEW engine-side dispatch check (issue #508, realm 0.42.0) is NOT grandfathered: it applies immediately, whatever schema_version is on file.
 Valid: digest v1 (1 step)
 cache: summarise — anthropic 570 chars ≈ 334–758 tokens, with Anthropic's tool text · openai 313 chars ≈ 63–125 tokens (estimates: 2.5–5 chars/token, with margin)
