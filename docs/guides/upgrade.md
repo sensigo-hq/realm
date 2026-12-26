@@ -2,7 +2,7 @@
 
 <!-- description: Upgrade Realm without surprises: read what changed, upgrade every Realm package together, and check your workflows and runs against the new version. -->
 
-This guide takes an installation from one Realm version to a newer one without surprises. You read what changed, upgrade every Realm package together, and check the workflows and runs you already have against the new version. The outputs on this page are from a real upgrade from 0.49.0 to 0.50.0 on Node 22, except three blocks in step 2, kept as they were: the block that shows two versions in one project and the `ENGINE_HANDLER_FAILED` line, from an earlier upgrade from 0.43.0 to 0.45.0, and the two lines the 0.46.0 `realm` command printed for a project still on 0.43.0. The blocks in [A store version change](#a-store-version-change) and [Going back without losing runs](#going-back-without-losing-runs) are from the version after 0.51.0, built from its source before its release, run on the homes that the published 0.51.0, 0.50.0 and 0.49.0 wrote; the line a 0.51 command prints is from the published 0.51.0. The line `Recorded for this copy: …` in sections 3 and 5 is also from the version after 0.51.0; it is shown with the example's version number, 0.50.0.
+This guide takes an installation from one Realm version to a newer one without surprises. You read what changed, upgrade every Realm package together, and check the workflows and runs you already have against the new version. The outputs on this page are from a real upgrade from 0.50.0 to 0.51.0 on Node 22, except three blocks in step 2, kept as they were: the block that shows two versions in one project and the `ENGINE_HANDLER_FAILED` line, from an earlier upgrade from 0.43.0 to 0.45.0, and the two lines the 0.46.0 `realm` command printed for a project still on 0.43.0. The blocks in [A store version change](#a-store-version-change) and [Going back without losing runs](#going-back-without-losing-runs) are from the version after 0.51.0, built from its source before its release, run on the homes that the published 0.51.0, 0.50.0 and 0.49.0 wrote; the line a 0.51 command prints is from the published 0.51.0. The line `Recorded for this copy: …` in sections 3 and 5 is also from the version after 0.51.0; it is shown with the example's version number, 0.51.0.
 
 ## What an upgrade can change
 
@@ -152,10 +152,10 @@ For the command installed for the whole machine:
 npm install -g @sensigo/realm-cli@latest
 ```
 
-In a project that lists Realm packages in its `package.json`, give every one of them the same exact version, the version of the `realm` command you just installed (0.50.0 in this example):
+In a project that lists Realm packages in its `package.json`, give every one of them the same exact version, the version of the `realm` command you just installed (0.51.0 in this example):
 
 ```bash
-npm install --save-exact @sensigo/realm@0.50.0 @sensigo/realm-cli@0.50.0
+npm install --save-exact @sensigo/realm@0.51.0 @sensigo/realm-cli@0.51.0
 ```
 
 Then check that only one version is installed:
@@ -167,15 +167,15 @@ npm ls @sensigo/realm
 It prints one version, with the other entries marked `deduped`. That version must be the one `realm --version` prints: a `realm` command installed for the whole machine does not appear in `npm ls`.
 
 ```text
-├─┬ @sensigo/realm-cli@0.50.0
-│ ├─┬ @sensigo/realm-mcp@0.50.0
-│ │ └── @sensigo/realm@0.50.0 deduped
-│ ├─┬ @sensigo/realm-store-sqlite@0.50.0
-│ │ └── @sensigo/realm@0.50.0 deduped
-│ ├─┬ @sensigo/realm-testing@0.50.0
-│ │ └── @sensigo/realm@0.50.0 deduped
-│ └── @sensigo/realm@0.50.0 deduped
-└── @sensigo/realm@0.50.0
+├─┬ @sensigo/realm-cli@0.51.0
+│ ├─┬ @sensigo/realm-mcp@0.51.0
+│ │ └── @sensigo/realm@0.51.0 deduped
+│ ├─┬ @sensigo/realm-store-sqlite@0.51.0
+│ │ └── @sensigo/realm@0.51.0 deduped
+│ ├─┬ @sensigo/realm-testing@0.51.0
+│ │ └── @sensigo/realm@0.51.0 deduped
+│ └── @sensigo/realm@0.51.0 deduped
+└── @sensigo/realm@0.51.0
 ```
 
 If you see two versions here, your code and the project's `@sensigo/realm-cli` are using two different versions of Realm:
@@ -235,10 +235,10 @@ realm workflow validate --registered digest
 For a workflow the new version accepts, it prints:
 
 ```text
-Auditing the registered copy of 'digest' (schema_version 1) with realm 0.50.0's loader.
+Auditing the registered copy of 'digest' (schema_version 1) with realm 0.51.0's loader.
 Registered copies stay grandfathered at runtime against LOADER changes — the checks run today's loader on the copy, as registering the unchanged workflow again would; the cache lines size the copy as stored. A NEW engine-side dispatch check (issue #508, realm 0.42.0) is NOT grandfathered: it applies immediately, whatever schema_version is on file.
 Valid: digest v1 (1 step)
-Recorded for this copy: passes realm 0.50.0's rules.
+Recorded for this copy: passes realm 0.51.0's rules.
 cache: summarise — anthropic 570 chars ≈ 334–758 tokens, with Anthropic's tool text · openai 313 chars ≈ 63–125 tokens (estimates: 2.5–5 chars/token, with margin)
 anthropic: when realm agent or realm listen drives a step, realm marks its fixed part for caching, and on steps with tools the conversation at each turn, unless --prompt-cache turns it off; below the model's minimum nothing is cached, silently
 openai: on OpenAI's own address realm sends a cache key and, for GPT-5.6 and later, marks the fixed instructions and the stable start of the prompt of each step without tools for 30 minutes, unless --prompt-cache turns it off; otherwise the provider's own rules decide — see https://developers.openai.com/api/docs/guides/prompt-caching (as of 2026-10-16)
@@ -294,7 +294,7 @@ They print:
 Registered: intake v1 (1 step)
 …
 Valid: intake v1 (1 step)
-Recorded for this copy: passes realm 0.50.0's rules.
+Recorded for this copy: passes realm 0.51.0's rules.
 …
 ```
 
