@@ -4757,9 +4757,11 @@ WorkflowCheck · type · public
       readonly not_run: readonly WorkflowCheckNotRun[];
   }
 
+WorkflowCheckEntry · type · internal
 WorkflowCheckNotRun · type · public
   type WorkflowCheckNotRun = 'agent_profile_resolution' | 'project_extensions';
 
+WorkflowCheckStanding · type · internal
 WorkflowContextEntry · type · public
   interface WorkflowContextEntry {
       source: {
@@ -5605,6 +5607,7 @@ withResumeOffer · value · internal
 withTestClockNotice · value · internal
 withheldCauseOf · value · internal
 withheldQuestion · value · internal
+workflowCheckEntry · value · internal
 workflowNotFoundError · value · internal
 workflowSchemaFile · value · internal
 workflowSchemaText · value · internal

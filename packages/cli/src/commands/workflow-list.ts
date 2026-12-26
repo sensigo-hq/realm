@@ -4,11 +4,18 @@
 // from it by id, and nothing showed an operator what was there — so a definition registered
 // under an older realm sat there indefinitely and invisibly: it cannot run at all — every runtime
 // consumer resolves through the store's get(), which refuses it. This is the read surface that
-// makes a pre-upgrade audit possible: the table lists the copies this version reads, a ⚠ line names
+// makes an audit possible: the table lists the copies this version reads, a ⚠ line names
 // each copy it cannot (an older or a later Realm's among them, #627 W), and each one is audited
-// with `realm workflow validate --registered <id>`.
+// with `realm workflow validate --registered <id>`. CP-3b: the CHECKED column shows the verdict that
+// command, `register` or `watch` recorded beside the copy; a ⚠ line names each copy this version's
+// rules refuse, an ℹ line the ones it has not checked.
 import { Command } from 'commander';
-import { CURRENT_WORKFLOW_SCHEMA_VERSION, listWorkflowsDiagnosed } from '@sensigo/realm';
+import {
+  CURRENT_WORKFLOW_SCHEMA_VERSION,
+  VERSION,
+  listWorkflowsDiagnosed,
+  workflowCheckEntry,
+} from '@sensigo/realm';
 import { openCliHome } from '../lib/home.js';
 import type {
   ClassTable,
@@ -18,6 +25,7 @@ import type {
   UnreadableFileEntry,
   UnreadableIdEntry,
   UnreadableRegistryEntry,
+  WorkflowCheckEntry,
   WorkflowDefinition,
 } from '@sensigo/realm';
 import { printJsonByTable } from '../output/writer.js';
@@ -45,6 +53,54 @@ export function schemaCell(schemaVersion: number | undefined): string {
   return schemaVersion === undefined ? 'none' : String(schemaVersion);
 }
 
+/** CP-3b: the CHECKED column — the copy's standing under the installed version `W`. */
+function checkedCell(c: WorkflowCheckEntry, installed: string): string {
+  if (c.standing === 'no_record') return 'no record';
+  if (c.standing === 'unchecked') return `${c.realm}, not ${installed}`;
+  return `${c.standing} ${c.realm}`;
+}
+
+/** CP-3b: the report's lines on standard error — one ⚠ per copy failing this version's rules, one ℹ
+ *  for the copies it has not checked; each only when its kind is present. Not nudges: REALM_NO_NUDGE
+ *  leaves them. */
+function checkLines(
+  checks: ReadonlyArray<{ id: string; check: WorkflowCheckEntry }>,
+  installed: string,
+): string[] {
+  const lines: string[] = [];
+  for (const { id, check } of checks) {
+    if (check.standing !== 'fails') continue;
+    const first = check.findings[0] ?? '';
+    const finding = first.startsWith('Invalid: ') ? first.slice('Invalid: '.length) : first;
+    const n = check.findings.length;
+    const more =
+      n > 1 ? ` (${n} findings; realm workflow validate --registered ${id} prints them all)` : '';
+    lines.push(
+      `⚠ ${id} fails realm ${check.realm}'s rules: ${finding}${more} — it keeps running as registered; fix the file and register it again (realm workflow register <path-to-workflow>).`,
+    );
+  }
+  const unchecked = checks.filter(
+    (c) => c.check.standing === 'unchecked' || c.check.standing === 'no_record',
+  );
+  if (unchecked.length > 0) {
+    const names = unchecked
+      .map(({ id, check }) =>
+        check.standing === 'no_record'
+          ? `${id} (no check on record)`
+          : `${id} (checked by ${check.realm})`,
+      )
+      .join(', ');
+    const head =
+      unchecked.length === 1
+        ? '1 workflow has not been checked'
+        : `${unchecked.length} workflows have not been checked`;
+    lines.push(
+      `ℹ ${head} by realm ${installed}: ${names} — run: realm workflow validate --registered <id> for each`,
+    );
+  }
+  return lines;
+}
+
 function pad(value: string, width: number): string {
   return value.length >= width ? value : value + ' '.repeat(width - value.length);
 }
@@ -53,7 +109,27 @@ function pad(value: string, width: number): string {
  *  failure's reason is a diagnostic copy. #616 PR-2c c5a: the entry's rows cover both arms' keys at
  *  compile time, so a key left out fails `tsc`. */
 const WORKFLOW_LIST_JSON_TABLE: ClassTable = {
-  workflows: 'fact',
+  // CP-3b: an entry's fields are facts but its check's findings, the loader's own text.
+  workflows: {
+    nested: {
+      id: 'fact',
+      name: 'fact',
+      version: 'fact',
+      origin: 'fact',
+      schema_version: 'fact',
+      current: 'fact',
+      check: {
+        nested: {
+          standing: 'fact',
+          realm: 'fact',
+          verdict: 'fact',
+          findings: 'bounded',
+          not_run: 'fact',
+          checked_at: 'fact',
+        } satisfies Record<KeysOfUnion<WorkflowCheckEntry>, DisclosureClass>,
+      },
+    },
+  },
   unreadable: {
     nested: {
       reason: 'bounded',
@@ -76,18 +152,25 @@ export const workflowListCommand = new Command('list')
     const store = (await openCliHome()).workflowStore;
     const { workflows, unreadable, mismatched } = await listWorkflowsDiagnosed(store);
     const sorted = sortedById(workflows);
+    // CP-3b: each copy's standing under this version, from the record beside it.
+    const records = await store.listChecks();
+    const checks = sorted.map((w) => ({
+      id: w.id,
+      check: workflowCheckEntry(records.get(w.id) ?? [], VERSION),
+    }));
 
     if (opts.json === true) {
       // #729 PR-3 (L-5): built by table, printed as one data span.
       printJsonByTable(
         {
-          workflows: sorted.map((w) => ({
+          workflows: sorted.map((w, i) => ({
             id: w.id,
             name: w.name,
             version: w.version,
             origin: w.origin ?? null,
             schema_version: w.schema_version ?? null,
             current: w.schema_version === CURRENT_WORKFLOW_SCHEMA_VERSION,
+            check: checks[i]!.check,
           })),
           unreadable,
           mismatched,
@@ -97,7 +180,7 @@ export const workflowListCommand = new Command('list')
       return;
     }
 
-    const rows = sorted.map((w) => {
+    const rows = sorted.map((w, i) => {
       // The type says string; a hand-edited copy at the current format may still lack a name or a
       // version. Read through a Partial view so the table renders `-` instead of dying at `.length`
       // (executed on main with `{"id":"w1"}`: a raw TypeError — the fresh walk's T4; review fold
@@ -109,6 +192,7 @@ export const workflowListCommand = new Command('list')
         version: partial.version === undefined ? '-' : String(partial.version),
         origin: w.origin ?? '-',
         schema: schemaCell(w.schema_version),
+        checked: checkedCell(checks[i]!.check, VERSION),
       };
     });
 
@@ -117,14 +201,15 @@ export const workflowListCommand = new Command('list')
       name: Math.max(4, ...rows.map((r) => r.name.length)),
       version: Math.max(7, ...rows.map((r) => r.version.length)),
       origin: Math.max(6, ...rows.map((r) => r.origin.length)),
+      schema: Math.max(6, ...rows.map((r) => r.schema.length)),
     };
 
     console.log(
-      `${pad('ID', widths.id)}  ${pad('NAME', widths.name)}  ${pad('VERSION', widths.version)}  ${pad('ORIGIN', widths.origin)}  SCHEMA`,
+      `${pad('ID', widths.id)}  ${pad('NAME', widths.name)}  ${pad('VERSION', widths.version)}  ${pad('ORIGIN', widths.origin)}  ${pad('SCHEMA', widths.schema)}  CHECKED`,
     );
     for (const r of rows) {
       console.log(
-        `${pad(r.id, widths.id)}  ${pad(r.name, widths.name)}  ${pad(r.version, widths.version)}  ${pad(r.origin, widths.origin)}  ${r.schema}`,
+        `${pad(r.id, widths.id)}  ${pad(r.name, widths.name)}  ${pad(r.version, widths.version)}  ${pad(r.origin, widths.origin)}  ${pad(r.schema, widths.schema)}  ${r.checked}`,
       );
     }
     // issue #558 PR-T (review fold C7) — the count names what it could NOT count: `validate
@@ -275,6 +360,7 @@ export const workflowListCommand = new Command('list')
           : `⚠ ${mismatched.length} files whose stored id differs from their filename: ${detail} — '--registered' resolves by filename.`,
       );
     }
+    for (const line of checkLines(checks, VERSION)) console.warn(line);
 
     // Exit 0 ALWAYS, including with unreadable entries: this is a read surface, and reporting
     // the broken entry IS the signal. Exiting non-zero would make `workflow list` unusable in

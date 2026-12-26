@@ -187,14 +187,28 @@ Takes no parameters.
 ```json
 {
   "status": "ok",
-  "workflows": [{ "id": "triage", "name": "Ticket triage", "version": 1 }],
+  "workflows": [
+    {
+      "id": "triage",
+      "name": "Ticket triage",
+      "version": 1,
+      "check": {
+        "standing": "passes",
+        "realm": "0.52.0",
+        "verdict": "pass",
+        "findings": [],
+        "not_run": [],
+        "checked_at": "…"
+      }
+    }
+  ],
   "unreadable": [],
   "warnings": [],
   "hint": "Call get_workflow_protocol with a workflow_id before calling start_run. If no workflow matches your task, use create_workflow to define and start your own plan."
 }
 ```
 
-`unreadable` lists registered copies that could not be read, each with the reason: named by `file` from a registry of files, by `workflow_id` from the SQLite registry (added after version 0.48.0).
+`unreadable` lists registered copies that could not be read, each with the reason: named by `file` from a registry of files, by `workflow_id` from the SQLite registry (added after version 0.48.0). `check` says which version's rules the stored copy last passed or failed: `standing` is `passes`, `fails`, `unchecked` (checked by another version's rules only) or `no_record` (not yet judged by a version that keeps one), with `realm`, `verdict`, `findings` (the refusal's lines), `not_run` (the context checks that cannot run for the copy — a copy `create_workflow` made has no source folder; empty when they all ran or the loader refused the copy first) and `checked_at` (`null` under `no_record`); `null` for a registry that keeps no record. A copy that fails still runs as registered; `realm workflow register` of its file is refused for the same reasons. Added after version 0.51.0.
 
 ## `get_workflow_protocol`
 

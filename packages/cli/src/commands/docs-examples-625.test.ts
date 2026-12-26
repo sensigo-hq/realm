@@ -44,6 +44,7 @@ import { load as parseYaml } from 'js-yaml';
 import {
   loadWorkflowFromFile,
   loadWorkflowFromString,
+  VERSION,
   type RunRecord,
   type RunStore,
 } from '@sensigo/realm';
@@ -777,6 +778,11 @@ describe(
       });
       const c = await client('realm', ['mcp']);
       const reply = await call(c, 'list_workflows', {}).finally(() => c.close());
+      // CP-3b: `check`'s version and time are the run's own: written as the page's, 0.52.0 and `…`.
+      const { check } = (reply['workflows'] as Array<{ check: Record<string, unknown> }>)[0]!;
+      expect(check['checked_at']).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+      expect(check['realm']).toBe(VERSION);
+      Object.assign(check, { realm: '0.52.0', checked_at: '…' });
       // (a) red when list_workflows replies other keys or values than the page shows; (b) prints both.
       expect(reply).toEqual(
         JSON.parse(fence('docs/guides/connect-an-mcp-client.md', '"unreadable"')),

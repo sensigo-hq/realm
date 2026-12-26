@@ -80,7 +80,7 @@ realm workflow validate <path> [flags]
 realm workflow validate --registered <id> [flags]
 ```
 
-Checks a workflow and prints the result. It stores no workflow; with `--registered` it records its verdict beside the copy, and nothing else about the copy or its runs changes. With a path it checks the file; with `--registered` it checks the stored copy of a registered workflow against the rules of the installed version.
+Checks a workflow and prints the result. It stores no workflow; with `--registered` it records its verdict beside the copy, so `list` can show it (the `CHECKED` column), and nothing else about the copy or its runs changes. With a path it checks the file; with `--registered` it checks the stored copy of a registered workflow against the rules of the installed version.
 
 | Flag                         | What it does                                                                                                                            |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -111,7 +111,7 @@ anthropic: the cache is kept per workspace (per organization on Bedrock and Goog
 
 See [What the loader refuses and warns about](../workflow/loader-diagnostics.md) for every form the output takes, and for the JSON fields.
 
-With `--registered`, after the verdict: `Recorded for this copy: passes realm 0.52.0's rules.` — or `fails realm 0.52.0's rules (N findings above); it keeps running as registered until you register it again.` A copy that never recorded a source folder (one `create_workflow` made) is recorded with the checks that cannot run for it named: `Recorded for this copy: passes realm 0.52.0's rules (2 checks cannot run for this copy).` When a check did not run because a recorded folder is gone, the extensions could not be loaded, or `--extensions-module` replaced them, nothing is recorded and `Not recorded for this copy: <reason>.` says so; when the store cannot take the record, `Could not record this check beside the copy: <reason>. Nothing else changes.` goes to standard error. The exit code is the verdict's in every case. `--json` carries `check` (`realm`, `verdict`, `findings`, `not_run`, `checked_at`) or `check: null` with `check_skipped` (`path_gone`, `extensions_failed`, `extensions_overridden` or `store_error`). Added after version 0.51.0.
+With `--registered`, after the verdict: `Recorded for this copy: passes realm 0.52.0's rules.` — or `fails realm 0.52.0's rules (N findings above); it keeps running as registered until you register it again.` The record is what `list` shows. A copy that never recorded a source folder (one `create_workflow` made) is recorded with the checks that cannot run for it named: `Recorded for this copy: passes realm 0.52.0's rules (2 checks cannot run for this copy).` When a check did not run because a recorded folder is gone, the extensions could not be loaded, or `--extensions-module` replaced them, nothing is recorded and `Not recorded for this copy: <reason>.` says so; when the store cannot take the record, `Could not record this check beside the copy: <reason>. Nothing else changes.` goes to standard error. The exit code is the verdict's in every case. `--json` carries `check` (`realm`, `verdict`, `findings`, `not_run`, `checked_at`) or `check: null` with `check_skipped` (`path_gone`, `extensions_failed`, `extensions_overridden` or `store_error`). A copy the command cannot read (class `legacy`, `newer` or `parse` — a damaged copy) has no verdict and prints neither key, as today. Added after version 0.51.0.
 
 **Exit code:** 0 if the workflow is accepted; 1 if it is refused, if `--strict` was given and there was a warning, or if neither a path nor `--registered` was given:
 
@@ -321,19 +321,20 @@ realm workflow list [--json]
 Lists the registered workflows in order of ID.
 
 ```text
-ID             NAME           VERSION  ORIGIN  SCHEMA
-invoice-check  invoice-check  1        human   1 (current)
+ID             NAME           VERSION  ORIGIN  SCHEMA       CHECKED
+invoice-check  invoice-check  1        human   1 (current)  passes 0.52.0
 
 1 workflow registered.
 ```
 
-| Column    | Holds                                                                                                                                                                                                    |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ID`      | The workflow's `id`.                                                                                                                                                                                     |
-| `NAME`    | Its `name`.                                                                                                                                                                                              |
-| `VERSION` | Its `version`.                                                                                                                                                                                           |
-| `ORIGIN`  | `human` for a workflow registered from a file; `agent` for one made by `create_workflow`.                                                                                                                |
-| `SCHEMA`  | The format of the stored copy, and whether it is the format this version of Realm writes. A copy a later or an older version of Realm registered is never in the table: it is counted under the ⚠ lines. |
+| Column    | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ID`      | The workflow's `id`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `NAME`    | Its `name`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `VERSION` | Its `version`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `ORIGIN`  | `human` for a workflow registered from a file; `agent` for one made by `create_workflow`.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `SCHEMA`  | The format of the stored copy, and whether it is the format this version of Realm writes. A copy a later or an older version of Realm registered is never in the table: it is counted under the ⚠ lines.                                                                                                                                                                                                                                                                                   |
+| `CHECKED` | Whether the stored copy passes the installed version's rules, by the newest check that version recorded: `passes <v>`, `fails <v>`, `<v>, not <W>` (checked by another version only), `no record` (not yet judged by `register`, `watch` or `validate --registered` of a version that keeps one: a copy `listen`, `agent --register` or `create_workflow` stored, or one registered before). `register`, `watch` and `validate --registered` write the record; added after version 0.51.0. |
 
 With `--json`:
 
@@ -346,7 +347,15 @@ With `--json`:
       "version": 1,
       "origin": "human",
       "schema_version": 1,
-      "current": true
+      "current": true,
+      "check": {
+        "standing": "passes",
+        "realm": "0.52.0",
+        "verdict": "pass",
+        "findings": [],
+        "not_run": [],
+        "checked_at": "2026-12-26T23:40:13.346Z"
+      }
     }
   ],
   "unreadable": [],
@@ -364,7 +373,7 @@ The text output counts the copies it cannot list on its last line, and names the
 
 The store reports these three kinds: a damaged stored copy, a copy a later version of Realm registered, and a copy an older version registered (added after version 0.48.0, which named the stored files instead).
 
-`unreadable` lists the registered copies that could not be read, each with its `workflow_id`, its `class` (`parse`, `newer` or `legacy`) and the `reason`. `mismatched` is always empty: the store keeps each copy under the `id` inside it. With no workflows registered, the table is empty and the last line reads `0 workflows registered.`
+`unreadable` lists the registered copies that could not be read, each with its `workflow_id`, its `class` (`parse`, `newer` or `legacy`) and the `reason`. `mismatched` is always empty: the store keeps each copy under the `id` inside it. `check.standing` is `passes`, `fails`, `unchecked` or `no_record`; its other fields are `null` under `no_record`; `findings` holds the refusal's lines, as `validate --json` lists them in `errors`; `not_run` names the context checks that cannot run for the copy (a copy `create_workflow` made has no source folder), empty when all ran or when the loader refused the copy before they ran. A copy that fails is named on standard error with its first finding, and the copies not checked by this version on an ℹ line that names the command to run; both lines are part of the report, not silenced by `REALM_NO_NUDGE`. With no workflows registered, the table is empty and the last line reads `0 workflows registered.`
 
 **Exit code:** 0.
 

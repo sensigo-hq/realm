@@ -394,6 +394,18 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
     ]) {
       claim(PAGE, sentence);
     }
+    // CP-3b: every step back's words are the code's, its count written as the page's letter.
+    for (const [version, letters] of [
+      [2, 'k'],
+      [3, 'knmr'],
+      [4, 'k'],
+    ] as const) {
+      // (1) red when a word of a step's `loses` and its paragraph differ; (2) prints the sentence.
+      for (const [i, { words, none }] of REALM_STORE_VERSIONS.get(version)!.loses!.entries()) {
+        claim(PAGE, `\`${words.replace('{count}', `<${letters[i]}>`)}\``);
+        claim(PAGE, `\`${none}\``);
+      }
+    }
     claim(
       GUIDE,
       '`realm db migrate --to 1` takes a file at version 2 back to version 1, the version 0.49.0 writes.',
