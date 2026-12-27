@@ -17,6 +17,8 @@ import {
   unbrandedClause,
   shellWord,
   getWorkflowForRun,
+  heldVersionHash,
+  workflowVersionOf,
 } from '@sensigo/realm';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
@@ -699,20 +701,35 @@ export const agentCommand = new Command('agent')
             ...(loaded.secretValues !== undefined ? { redactionValues: loaded.secretValues } : {}),
           };
         };
-        // The run was moved to another version while the drive goes: that version, read as `--run-id`
-        // reads it. Kept, so the Slack listener, the timer and the drive read one move once.
-        let last:
-          { hash: string; made: AgentDeps & { definition: WorkflowDefinition } } | undefined;
-        const reread = async (
-          run: RunRecord,
-        ): Promise<AgentDeps & { definition: WorkflowDefinition }> => {
-          const hash = run.definition?.hash ?? '';
-          if (last?.hash === hash) return last.made;
-          const attached = await resolveRunAttach(run.id, { store, workflowStore }, extensionOpts);
-          const { definition, ...loaded } = attached;
-          const made = { ...(await driveDeps(definition, loaded, run.id)), definition };
-          last = { hash, made };
-          return made;
+        type Drive = AgentDeps & { definition: WorkflowDefinition };
+        let last: Drive;
+        const drive = async (
+          definition: WorkflowDefinition,
+          loaded: LoadedProjectExtensions,
+          runId: string | undefined,
+        ): Promise<Drive> =>
+          (last = { ...(await driveDeps(definition, loaded, runId)), definition });
+        // What the run goes on with after a wait: the version it was moved to meanwhile, read as
+        // `--run-id` reads it, else this one; and the code it was started with, wherever that now
+        // is. The same as before when neither changed.
+        const reread = async (run: RunRecord): Promise<Drive> => {
+          const held = heldVersionHash(run);
+          const isMoved =
+            held !== undefined &&
+            held !== workflowVersionOf(last.definition).hash &&
+            (await workflowStore.getVersion(run.workflow_id, held)) !== undefined;
+          const { definition, ...loaded } = isMoved
+            ? await resolveRunAttach(run.id, { store, workflowStore }, extensionOpts)
+            : {
+                definition: last.definition,
+                ...(await loadProjectExtensions(last.definition, {
+                  ...extensionOpts,
+                  forRun: { run },
+                })),
+              };
+          return !isMoved && loaded.registry === last.registry
+            ? last
+            : drive(definition, loaded, run.id);
         };
 
         let result: import('../agent/run-agent.js').AgentRunResult;
@@ -774,7 +791,7 @@ export const agentCommand = new Command('agent')
             { store, workflowStore, ctx: writerCtx() },
             extensionOpts,
           );
-          result = await runAgent(await driveDeps(definition, loaded, opts.runId), {
+          result = await runAgent(await drive(definition, loaded, opts.runId), {
             existingRunId: opts.runId,
             definition,
             params: {},
@@ -809,7 +826,10 @@ export const agentCommand = new Command('agent')
           // workflow's own warnings already printed, above, on the core's lenient load.
           let loaded: LoadedProjectExtensions;
           try {
-            loaded = await loadProjectExtensions(definition, extensionOpts);
+            loaded = await loadProjectExtensions(definition, {
+              ...extensionOpts,
+              forRun: { starting: true },
+            });
           } catch (err) {
             console.error(
               `Error loading extensions: ${err instanceof Error ? err.message : String(err)}`,
@@ -819,7 +839,7 @@ export const agentCommand = new Command('agent')
             printDriveReceipt();
             exitProcess(1);
           }
-          result = await runAgent(await driveDeps(definition, loaded, undefined), {
+          result = await runAgent(await drive(definition, loaded, undefined), {
             definition,
             params,
             register: opts.register === true,

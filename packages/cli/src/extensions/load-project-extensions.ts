@@ -52,6 +52,7 @@ import {
   carriesFailureWords,
   noteRealmProvider,
   setProjectCodeKeeper,
+  unmetCapabilities,
 } from '@sensigo/realm';
 import type {
   CodeSource,
@@ -79,10 +80,11 @@ import {
   clearCodeHashes,
   type CodeHashLoad,
 } from '@sensigo/realm-mcp/code-hashes';
-import { keepProjectCode, keptCodeNamed, type KeptCode } from './keep-project-code.js';
+import { keepProjectCode, type KeptCode } from './keep-project-code.js';
 import { resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
 import { importOldCode } from './old-code.js';
 import { isModuleRef } from './project-code.js';
+import { codeForRun, isCodeGone, type ForRun } from './run-code.js';
 import { namesSlackAccount } from '../agent/gate/slack-accounts.js';
 import {
   addDeclaredDisclosure,
@@ -112,10 +114,10 @@ export interface LoadProjectExtensionsOptions {
    */
   secretMode?: SecretMode;
   /**
-   * The name of a kept copy of the project's code (`RunRecord.project_code`): its modules and its
-   * `use:` lines are the ones loaded, in a process of their own, with today's settings and passwords.
+   * What the code is loaded for: a run whose code has changed since gets the copy it was started with
+   * (`run-code.ts`). Absent: the folder's, for a program that runs no step with it.
    */
-  keptCode?: string;
+  forRun?: ForRun;
   /**
    * issue #620 PR-C: where a `REALM_RELEASE_LINE_MISMATCH` advisory goes. Fired at the two return
    * points (a cache hit and a fresh load) — never inside an attempt that throws, so the sentinel
@@ -457,8 +459,44 @@ export async function loadProjectExtensions(
   definition: WorkflowDefinition,
   opts?: LoadProjectExtensionsOptions,
 ): Promise<LoadedProjectExtensions> {
+  const forRun = opts?.overrideModule === undefined ? opts?.forRun : undefined;
+  if (forRun === undefined) return loadFrom(undefined, definition, opts);
+  const { kept, said } = await codeForRun(definition, opts?.projectDir, forRun);
+  if (kept !== undefined && forRun.reading === true) return namesOf(kept, definition, opts);
+  const loaded = await loadFrom(kept, definition, opts);
+  // The run records the code that was loaded for it, not what the folder has a moment later.
+  if (said !== undefined) setProjectCodeKeeper(loaded.registry, async () => said);
+  return loaded;
+}
+
+/**
+ * What a copy has, by name only. The names in a module that the workflow's `extensions:` lists are
+ * known once it is loaded: what the workflow needs is taken to be there, as when the run began.
+ */
+function namesOf(
+  kept: KeptCode,
+  definition: WorkflowDefinition,
+  opts: LoadProjectExtensionsOptions | undefined,
+): LoadedProjectExtensions {
+  const registry = createDefaultRegistry();
+  const named: Array<{ kind: 'adapter' | 'handler'; name: string }> = [
+    ...Object.keys(kept.uses['adapters'] ?? {}).map((name) => ({ kind: 'adapter' as const, name })),
+    ...Object.keys(kept.uses['handlers'] ?? {}).map((name) => ({ kind: 'handler' as const, name })),
+    ...(definition.extensions !== undefined ? unmetCapabilities(definition, registry) : []),
+  ];
+  for (const { kind, name } of named)
+    registry.register(kind as 'handler', name, { id: name } as never);
+  const manifestCtx = loadManifestContext(definition, opts?.projectDir);
+  return { registry, manifest: emptyManifest(), ...cacheEconomicsPathOf(manifestCtx) };
+}
+
+/** Loads from the project's folder, or from `kept`. */
+async function loadFrom(
+  kept: KeptCode | undefined,
+  definition: WorkflowDefinition,
+  opts: LoadProjectExtensionsOptions | undefined,
+): Promise<LoadedProjectExtensions> {
   const secretMode: SecretMode = opts?.secretMode ?? 'real';
-  const kept = opts?.keptCode !== undefined ? keptCodeNamed(opts.keptCode) : undefined;
   const moduleRefs = resolveModuleRefs(
     kept !== undefined ? definitionInCopy(definition, kept) : definition,
     opts?.overrideModule,
@@ -1432,17 +1470,17 @@ export function makeRegistryProvider(
   overrideModule?: string,
   projectDir?: string,
   onReleaseLineWarning?: (warning: LoaderWarning) => void,
-): (definition: WorkflowDefinition) => Promise<ExtensionRegistry> {
+): ReturnType<typeof makeProjectProviders>['registryProvider'] {
   return makeProjectProviders(overrideModule, projectDir, onReleaseLineWarning).registryProvider;
 }
 
 /**
  * Issue #600 caching PR P: the two per-definition providers a server passes its tools — the
  * registry, and the prices (`loadPriceSource` with the economics file the deployment's
- * `realm.yaml` names). Both read ONE `loadProjectExtensions` promise per definition call: whichever
- * provider is called first starts the load and leaves it for the other, which takes it once, so a
- * `get_run_state` that asks both reads and hashes `realm.yaml` once. A provider called again on its
- * own loads again (the loader's own cache and freshness check decide what is rebuilt). A load that
+ * `realm.yaml` names). The registry is asked for first, for one run, and leaves its promise for the
+ * prices, which take it once: a `get_run_state` that asks both reads and hashes `realm.yaml` once. A
+ * provider called again on its own loads again (the loader's own cache and freshness check decide
+ * what is rebuilt). The registry never takes a load made for prices: that one is for no run. A load that
  * fails rejects the registry (as before) and prices nothing: every request is
  * `economics_unreachable`, with the loader's message. `deps.load` is a test seam.
  */
@@ -1452,7 +1490,10 @@ export function makeProjectProviders(
   onReleaseLineWarning?: (warning: LoaderWarning) => void,
   deps?: { load?: typeof loadProjectExtensions },
 ): {
-  registryProvider: (definition: WorkflowDefinition) => Promise<ExtensionRegistry>;
+  registryProvider: (
+    definition: WorkflowDefinition,
+    forRun?: Pick<ForRun, 'run' | 'reading'>,
+  ) => Promise<ExtensionRegistry>;
   priceSourceProvider: (definition: WorkflowDefinition) => Promise<PriceSource>;
 } {
   const load = deps?.load ?? loadProjectExtensions;
@@ -1461,33 +1502,35 @@ export function makeProjectProviders(
     ...(projectDir !== undefined ? { projectDir } : {}),
     ...(onReleaseLineWarning !== undefined ? { onReleaseLineWarning } : {}),
   };
-  const pending = new WeakMap<
-    WorkflowDefinition,
-    { from: 'registry' | 'prices'; promise: Promise<LoadedProjectExtensions> }
-  >();
-  const shared = (
+  /** What a call's registry was loaded from: its prices are in the same settings. */
+  const left = new WeakMap<WorkflowDefinition, Promise<LoadedProjectExtensions>>();
+  const loadFor = (
     definition: WorkflowDefinition,
-    from: 'registry' | 'prices',
-  ): Promise<LoadedProjectExtensions> => {
-    const left = pending.get(definition);
-    if (left !== undefined && left.from !== from) {
-      pending.delete(definition);
-      return left.promise;
-    }
-    const promise = load(definition, opts);
-    pending.set(definition, { from, promise });
-    return promise;
-  };
+    forRun: ForRun = {},
+  ): Promise<LoadedProjectExtensions> =>
+    load(definition, { ...opts, forRun: { ...forRun, many: true } });
   // Gap 2, unit (iv-b2b): both are Realm's own providers, so a throw the loader did not mark is
   // Realm's own sentence; a load that failed on the project's code marks the price source it gives.
   return {
     registryProvider: noteRealmProvider(
-      async (definition: WorkflowDefinition) => (await shared(definition, 'registry')).registry,
+      async (definition: WorkflowDefinition, forRun?: Pick<ForRun, 'run' | 'reading'>) => {
+        const promise = loadFor(definition, {
+          ...forRun,
+          starting: forRun !== undefined && forRun.run === undefined,
+        });
+        left.set(definition, promise);
+        return (await promise).registry;
+      },
     ),
     priceSourceProvider: noteRealmProvider(async (definition: WorkflowDefinition) => {
       let loaded: LoadedProjectExtensions;
       try {
-        loaded = await shared(definition, 'prices');
+        const registrys = left.get(definition);
+        left.delete(definition);
+        loaded = await (registrys?.catch((err: unknown) => {
+          if (!isCodeGone(err)) throw err;
+          return loadFor(definition); // prices are today's, whatever became of the run's code
+        }) ?? loadFor(definition));
       } catch (err) {
         const result = { not_priced: 'economics_unreachable' as const, detail: errMsg(err) };
         const source: PriceSource = { price: () => result };

@@ -45,7 +45,15 @@ export interface Told {
   /** It heard that it is to stop. */
   heard?: true;
   ok?: unknown;
-  error?: { message: string; name: string; stack?: string; code?: string; realm?: object };
+  error?: {
+    message: string;
+    name: string;
+    stack?: string;
+    code?: string;
+    realm?: object;
+    /** A module could not be loaded. */
+    unloaded?: true;
+  };
 }
 
 interface Call {
@@ -69,6 +77,8 @@ interface OldProcess {
 const startedWith = { ...process.env };
 delete startedWith['NODE_OPTIONS'];
 const live = new Map<string, OldProcess>();
+/** Whether the process of that copy is there. */
+export const runsOldCode = (copy: string): boolean => live.has(copy);
 let last = 0;
 
 /** The kept module at `path`: a stand-in for each thing it exports. */
@@ -161,7 +171,7 @@ function start(copy: string): OldProcess {
     if (heard === true) return clearTimeout(p.calls.get(id)?.deaf);
     const call = settle(id);
     if (error === undefined) return call?.resolve(ok);
-    if (call?.runs === false) forget(); // Node remembers a module that failed to load
+    if (error.unloaded === true) forget(); // Node remembers a module that failed to load
     call?.reject(call.runs ? asThrown(error) : noteFailureWords(asThrown(error)));
     if (live.get(copy) !== p && p.calls.size === 0) child.kill('SIGKILL');
   };

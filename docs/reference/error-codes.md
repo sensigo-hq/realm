@@ -4,7 +4,7 @@
 
 <!-- The counts in the first paragraph, the count above the list of codes nothing raises and that list are written by scripts/generate-docs-tables.mjs from Realm's `ERROR_CODES` list and its code, which also checks the tables' rows against them; the rows' words are written by hand. After `npm run build`, run `npm run docs:tables`. -->
 
-Every error Realm raises on purpose has a code. This page lists all 122 codes that Realm defines: the 108 it raises, with when each is raised and what it tells the caller to do, and the 14 that nothing raises. The three counts and the list of codes nothing raises are written by a script that reads Realm's `ERROR_CODES` list and every place in Realm's code that writes one, and a test fails when a code is in neither a table nor that list, is in both, or a row names a code the type has not; what each row says was written by hand. The replies shown came from calls to a running server.
+Every error Realm raises on purpose has a code. This page lists all 122 codes that Realm defines: the 109 it raises, with when each is raised and what it tells the caller to do, and the 13 that nothing raises. The three counts and the list of codes nothing raises are written by a script that reads Realm's `ERROR_CODES` list and every place in Realm's code that writes one, and a test fails when a code is in neither a table nor that list, is in both, or a row names a code the type has not; what each row says was written by hand. The replies shown came from calls to a running server.
 
 ## Where a code appears
 
@@ -201,18 +201,19 @@ The last two columns are what the error carries where it is raised. Where a code
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ----------- |
 | `RESOURCE_FETCH_FAILED`   | A file could not be read: a workflow file, or a file asked of the `filesystem` adapter, or the module `projectSourceOf` in `@sensigo/realm-mcp` was given.                                                                                                                                                       | `provide_input`, `report_to_user` | No          |
 | `RESOURCE_FORMAT_INVALID` | A workflow file is not valid YAML, or a registered workflow's stored copy is not valid JSON or is missing from the store. For a registered copy in the `realm` command's store, the message names the copy (`The registered copy of workflow '<id>' is missing from the store or is not JSON: …`), never a file. | `report_to_user`, `stop`          | No          |
+| `RESOURCE_NOT_ACCESSIBLE` | The copy of the project's code that a run began with is gone from Realm's home folder, or a file of it is, and the project's code has changed since. Nothing was run or recorded.                                                                                                                                | `report_to_user`                  | No          |
 
 `BUFFER_FULL`, `TRACE_CAPABILITY_INCONSISTENT` and the three `MCP_` codes are raised with the category `ENGINE`. `STEP_NOT_FOUND` is raised with `STATE` by one caller and `ENGINE` by another.
 
 ## The codes nothing raises
 
-These 14 are in the `ErrorCode` type, and no code in Realm raises them:
+These 13 are in the `ErrorCode` type, and no code in Realm raises them:
 
 ```text
 NETWORK_TIMEOUT, NETWORK_DNS_FAILED, NETWORK_CONNECTION_RESET, STATE_PRECONDITION_FAILED,
 STATE_RUN_LOCKED, RUN_ABORTING, VALIDATION_HASH_MISMATCH, VALIDATION_QUOTE_NOT_FOUND,
 VALIDATION_FIELD_UNKNOWN, VALIDATION_FIELD_EXCLUDED, STEP_HANDLER_ERROR, ENGINE_GATE_OPEN_FAILED,
-RESOURCE_TOO_LARGE, RESOURCE_NOT_ACCESSIBLE
+RESOURCE_TOO_LARGE
 ```
 
 A handler or an adapter of your own may raise any code in the type, these included.

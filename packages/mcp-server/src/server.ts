@@ -73,8 +73,16 @@ export interface RealmMcpServerOptions {
    * provider wins. Additive — absent provider preserves existing behavior. Under the failure-text
    * setting `hidden`, a plain `Error` this provider throws shows to the assistant as its shape; a
    * `WorkflowError` it throws stays as written.
+   *
+   * `forRun` says what the registry is for: `run`, the run whose steps it runs, as it was just read;
+   * without `run`, runs that are about to be created. With `reading`, only which names it holds is
+   * looked at, and none of its code runs. A form's answer asks again, for the same run. A provider
+   * that gives every run the same code can leave `forRun` out.
    */
-  registryProvider?: (definition: WorkflowDefinition) => Promise<ExtensionRegistry>;
+  registryProvider?: (
+    definition: WorkflowDefinition,
+    forRun?: { run?: RunRecord; reading?: boolean },
+  ) => Promise<ExtensionRegistry>;
   /**
    * Issue #600 caching PR P: per-definition prices for `get_run_state`'s money (`loadPriceSource`
    * with the economics file the run's deployment root names). Absent ⇒ the installed price list
@@ -317,11 +325,11 @@ export { createDefaultRegistry };
  * thrown value that is not an object becomes an `Error` with the same message, to carry the mark).
  */
 function judgingFailureWords(
-  provider: (definition: WorkflowDefinition) => Promise<ExtensionRegistry>,
-): (definition: WorkflowDefinition) => Promise<ExtensionRegistry> {
-  return async (definition) => {
+  provider: NonNullable<RealmMcpServerOptions['registryProvider']>,
+): NonNullable<RealmMcpServerOptions['registryProvider']> {
+  return async (definition, forRun) => {
     try {
-      return await provider(definition);
+      return await provider(definition, forRun);
     } catch (err) {
       if (!isFailureWordsThrow(err, provider)) throw err;
       throw noteFailureWords(

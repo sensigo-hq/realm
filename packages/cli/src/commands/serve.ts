@@ -5,13 +5,7 @@ import { createServer, type Server } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { Command } from 'commander';
 import { GATE_ANSWERS_VALUES, realmHomePath } from '@sensigo/realm';
-import type {
-  ExtensionRegistry,
-  WorkflowDefinition,
-  Attributed,
-  Clock,
-  PriceSource,
-} from '@sensigo/realm';
+import type { WorkflowDefinition, Attributed, Clock, PriceSource } from '@sensigo/realm';
 import { createRealmMcpServer, type RealmMcpServerOptions } from '@sensigo/realm-mcp';
 import { cliOperatorRoute } from './ways-renderer.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -104,7 +98,7 @@ export type StartServerOptions = ServeStores & {
    * Per-definition registry resolution (project extensions). Backed by the process-lifetime
    * loader cache — module content changes require a server restart.
    */
-  registryProvider?: (definition: WorkflowDefinition) => Promise<ExtensionRegistry>;
+  registryProvider?: RealmMcpServerOptions['registryProvider'];
   /** Issue #600 caching PR P: per-definition prices for `get_run_state` (`makeProjectProviders`). */
   priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
   /**

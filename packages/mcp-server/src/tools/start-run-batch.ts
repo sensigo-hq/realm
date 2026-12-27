@@ -195,7 +195,7 @@ export async function handleStartRunBatch(
   // registry. Captured (not just awaited) so the #134 pre-flight can inspect the same effective registry.
   const registry =
     stores?.registryProvider !== undefined
-      ? await stores.registryProvider(definition)
+      ? await stores.registryProvider(definition, {})
       : stores?.registry;
   // issue #620 PR-C: the registry rule — refused only on proof (another realm version), before any
   // write. Covers the provider's result and the construction-time registry alike.

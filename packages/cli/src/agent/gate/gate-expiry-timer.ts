@@ -33,7 +33,7 @@ export interface GateExpiryTimerDeps {
   store: RunStore;
   definition: WorkflowDefinition;
   registry?: ExtensionRegistry;
-  /** Reads the run's version again, once, when the run was moved to another one since. */
+  /** Reads the run's version and its code again: both can have changed while the question waited. */
   reread?: ReadRunVersion;
   /**
    * Issue #625 (holder slice): the program whose timer enacts the expiry — named on the cleanup
@@ -90,16 +90,12 @@ export function scheduleGateExpiryTimer(
       const delta = { kind: 'expire_gate' as const, gateId: gate.gate_id };
       // #715 (b): the store's clock decides the gate is due, and the settle returns its reading.
       const expire = () => deps.store.settleStep(runId, delta, definition);
-      const outcome = await expire().catch(async (err: unknown) => {
-        if (
-          deps.reread === undefined ||
-          !(err instanceof WorkflowError) ||
-          err.code !== 'STATE_WORKFLOW_VERSION_MISMATCH'
-        )
-          throw err;
-        ({ definition, registry } = await deps.reread((await deps.store.get(runId)).record));
-        return expire();
-      });
+      if (deps.reread !== undefined) {
+        const { record } = await deps.store.get(runId);
+        if (record.pending_gate?.gate_id !== gate.gate_id) return;
+        ({ definition, registry } = await deps.reread(record));
+      }
+      const outcome = await expire();
       if (outcome.applied) {
         // issue #625: the expiry's write also settled the guards its default made eligible. This
         // timer logs ONE line, so what they did is appended to it: the ending sentence and its

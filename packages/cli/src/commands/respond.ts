@@ -38,6 +38,7 @@ import {
   loadProjectExtensions,
   type LoadedProjectExtensions,
 } from '../extensions/load-project-extensions.js';
+import { notLoadedLine } from '../extensions/run-code.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import {
   PEOPLE_DOOR_WORDS,
@@ -346,6 +347,7 @@ export async function respondToGate(
       ? await loadProjectExtensions(workflow, {
           ...(override ? { overrideModule: options.extensionsModule } : {}),
           projectDir: options.project ?? process.cwd(),
+          forRun: { run },
         })
       : undefined;
   const effectiveRegistry = registry ?? loaded!.registry;
@@ -638,11 +640,10 @@ export const respondCommand = new Command('respond')
               ? { overrideModule: opts.extensionsModule }
               : {}),
             projectDir: opts.project ?? process.cwd(),
+            forRun: { run },
           });
         } catch (err) {
-          console.error(
-            `Error loading extensions: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          console.error(notLoadedLine(err));
           exitProcess(1);
           return;
         }

@@ -1,0 +1,102 @@
+// run-code.ts — which code the steps of a run run: the project's folder, loaded in this program, or the
+// copy the run was started with, in a process of its own.
+import { existsSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { WorkflowError } from '@sensigo/realm';
+import type { RunProjectCode, RunRecord, WorkflowDefinition } from '@sensigo/realm';
+import { realOrSelf } from './extension-identity.js';
+import { keptCodeNamed, projectCodeNow, type KeptCode } from './keep-project-code.js';
+import { runsOldCode } from './old-code.js';
+import type { ProjectCode } from './project-code.js';
+
+/** What project code is loaded for. With neither `run` nor `starting`: for no run, as `realm.yaml` alone. */
+export interface ForRun {
+  run?: Pick<RunRecord, 'definition' | 'project_code'>;
+  /** A run about to be created: it is started with the code this load finds. */
+  starting?: boolean;
+  /** Only to say what the run can do: no process is started for it. */
+  reading?: boolean;
+  /** This program goes on to load code for other runs too. */
+  many?: boolean;
+}
+
+/**
+ * The name each folder's code had when this program first loaded it; `undefined` when that was not
+ * looked at. Node loads a module once, so the folder stays that code in this program.
+ */
+const firstLoaded = new Map<string, string | undefined>();
+
+/** `kept`: the copy to load; absent: the folder. `said`: what a run being started says of its code. */
+export async function codeForRun(
+  definition: WorkflowDefinition,
+  projectDir: string | undefined,
+  { run, starting = false, many = false }: ForRun,
+): Promise<{ kept?: KeptCode; said?: RunProjectCode }> {
+  const root = realOrSelf(resolve(definition.trust_root ?? projectDir ?? '.'));
+  // A run that was moved goes on with today's code too: a move does not bring the code along yet.
+  const isOnTodays = run?.definition?.follows === true || run?.definition?.origin === 'move';
+  const began = isOnTodays ? undefined : run?.project_code;
+  const isKept = began?.kept === true;
+  if (!starting && !isKept && (firstLoaded.has(root) || !many)) {
+    if (!firstLoaded.has(root)) firstLoaded.set(root, undefined);
+    return {};
+  }
+  const { code, said } = await projectCodeNow(definition, projectDir, starting);
+  const own = starting && definition.open_runs !== 'follow' ? said : began;
+  const name = own?.kept === true ? own.hash : undefined;
+  const isLoaded = !firstLoaded.has(root) || firstLoaded.get(root) === name;
+  if (name === undefined || (name === code?.name && isLoaded)) {
+    if (!firstLoaded.has(root)) firstLoaded.set(root, code?.name);
+    return { ...(said !== undefined ? { said } : {}) };
+  }
+  const kept = keptCodeNamed(name);
+  if (
+    kept === undefined ||
+    (!runsOldCode(kept.copy) && !kept.files.every(({ path }) => existsSync(join(kept.copy, path))))
+  )
+    throw codeIsGone(name, root, kept, code);
+  return { kept, ...(said !== undefined ? { said } : {}) };
+}
+
+function codeIsGone(
+  name: string,
+  root: string,
+  kept: KeptCode | undefined,
+  code: ProjectCode | undefined,
+): WorkflowError {
+  const began = new Map(kept?.files.map(({ path, sha }) => [path, sha]));
+  const now = code?.files ?? new Map<string, string>();
+  const changed =
+    kept === undefined || code === undefined
+      ? []
+      : [...new Set([...began.keys(), ...now.keys()])].filter((p) => began.get(p) !== now.get(p));
+  const more = changed.length > 3 ? ` and ${changed.length - 3} more` : '';
+  const named = changed.slice(0, 3).map((path) => `\`${relative(root, path)}\``);
+  const [why, wayOut] =
+    code?.name === name
+      ? ['this program still has older code of the project', 'start this program again']
+      : [
+          `the project's code has changed since${named.length > 0 ? `: ${named.join(', ')}${more}` : ''}`,
+          "put the project's code back as it was",
+        ];
+  return new WorkflowError(
+    `The code this run began with is no longer in Realm's folder (${name.slice(0, 12)}), and ${why}. ` +
+      `Nothing was run and nothing was recorded. To go on, ${wayOut}.`,
+    {
+      code: 'RESOURCE_NOT_ACCESSIBLE',
+      category: 'RESOURCE',
+      agentAction: 'report_to_user',
+      retryable: false,
+      details: { project_code_gone: name },
+    },
+  );
+}
+
+/** The refusal of a run whose code is gone: nothing is recorded for it. */
+export const isCodeGone = (err: unknown): boolean =>
+  err instanceof WorkflowError && 'project_code_gone' in (err.details as object);
+
+/** What a command prints when a run's code could not be loaded. */
+export const notLoadedLine = (err: unknown): string =>
+  (isCodeGone(err) ? '' : 'Error loading extensions: ') +
+  (err instanceof Error ? err.message : String(err));

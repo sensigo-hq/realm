@@ -1427,7 +1427,14 @@ export function buildPreExecutionErrorEnvelope(
   contextHint?: string,
 ): EngineReply {
   return {
-    ...errorEnvelope(command, runId, runVersion, err, contextHint),
+    // A step that began, and whose end nobody knows: its own words, not that nothing began.
+    ...errorEnvelope(
+      command,
+      runId,
+      runVersion,
+      err,
+      'outcome_unknown' in err.details ? err.message : contextHint,
+    ),
     intrinsic_action: resolvePreExecutionAgentAction(err),
   };
 }
@@ -4111,6 +4118,7 @@ async function executeStepBody(
       } catch (err) {
         if (err instanceof StepOutcomeUnknown) {
           // Not failed and not done: nothing is recorded, and the claim stays.
+          err.runId = options.runId;
           err.stepId = options.command;
           throw err;
         }

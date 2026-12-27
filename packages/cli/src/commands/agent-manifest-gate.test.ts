@@ -62,9 +62,10 @@ describe('agent.ts env reads are gone (structural)', () => {
 
   it('both run paths wire the gate through buildManifestGateHandler', () => {
     // One definition + the one place a drive's needs are made, which both paths (fresh and --run-id)
-    // and the re-read after a move call.
+    // and the re-read after a wait call.
     expect(source.split('buildManifestGateHandler(').length - 1).toBe(2);
-    expect(source.split('await driveDeps(').length - 1).toBe(3);
+    expect(source.split('await driveDeps(').length - 1).toBe(1);
+    expect(source.split(' drive(definition, loaded, ').length - 1).toBe(3);
   });
 
   it('the legacy tier is gone (no composeAgentRegistry, no adapter imports)', () => {

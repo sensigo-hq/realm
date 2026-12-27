@@ -93,7 +93,7 @@ export async function handleAdvanceRun(
   });
   const registry =
     stores?.registryProvider !== undefined
-      ? await stores.registryProvider(definition)
+      ? await stores.registryProvider(definition, { run })
       : stores?.registry;
   assertRegistryLine(
     registry,

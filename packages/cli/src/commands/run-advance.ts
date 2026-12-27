@@ -462,6 +462,7 @@ export async function advanceRunFromShell(
       ? await loadProjectExtensions(workflow, {
           ...(opts.extensionsModule !== undefined ? { overrideModule: opts.extensionsModule } : {}),
           projectDir,
+          forRun: { run },
         })
       : undefined;
   const registry = registryOverride ?? loaded!.registry;
