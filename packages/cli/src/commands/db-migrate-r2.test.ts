@@ -202,9 +202,10 @@ const NONE = 'The outbound table was dropped; it held no record of a reminder or
 const NONE_3 =
   'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. ' +
   'The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.';
-/** Version 4's step back (three statements) on a file with no recorded check, no run to let go and no try. */
+/** Version 4's step back (three statements) on a file with no recorded check, no run to let go, no copy of its code and no try. */
 const NONE_4 =
   'The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. ' +
+  "No run that can still go on had its own copy of the project's code. " +
   'The unsaved_tries table was dropped; it held no cut try.';
 const INSTALL = (n: number, r: number, range: string): string =>
   'Every command of this Realm that uses the store, except `realm db check`, `realm db backup`, ' +
@@ -400,7 +401,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
     for (const [version, letters] of [
       [2, 'k'],
       [3, 'knmr'],
-      [4, 'knm'],
+      [4, 'knmr'],
     ] as const) {
       // (1) red when a word of a step's `loses` and its paragraph differ; (2) prints the sentence.
       for (const [i, { words, none }] of REALM_STORE_VERSIONS.get(version)!.loses!.entries()) {
