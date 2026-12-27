@@ -48,7 +48,7 @@ import {
   MAX_PLACE_LINES,
   moreUnknownKeys,
 } from './refusal-format.js';
-import { noRunState } from './no-run-state.js';
+import type { NoRunStateEnvelope } from './no-run-state.js';
 
 /**
  * The step-shape allow-list (issue #169): `Object.keys(stepSchema.shape)` is the single source
@@ -184,12 +184,11 @@ export interface CreateWorkflowArgs {
   extensions?: unknown;
 }
 
-function makeErrorEnvelope(errors: string[]): McpEnvelope {
-  // Q1 (#592) unit e1: create_workflow's refusal makes no run and names no run's state.
-  return noRunState({
+/** `create_workflow`'s refusal: it makes no run and names no run's state, so it has no `run_version`. */
+function makeErrorEnvelope(errors: string[]): NoRunStateEnvelope {
+  return {
     command: 'create_workflow',
     run_id: '',
-    run_version: 0,
     status: 'error',
     data: {},
     evidence: [],
@@ -198,7 +197,7 @@ function makeErrorEnvelope(errors: string[]): McpEnvelope {
     agent_action: 'provide_input',
     context_hint: 'Invalid create_workflow input. Fix the errors and retry.',
     next_actions: [],
-  });
+  };
 }
 
 /**
@@ -610,7 +609,7 @@ export async function handleCreateWorkflow(
   args: CreateWorkflowArgs,
   // #616 PR-2a (ii-b): both required — the registry it writes, and the run store it hands start_run.
   stores: { workflowStore: WorkflowRegistrar; runStore: RunStore },
-): Promise<McpEnvelope> {
+): Promise<McpEnvelope | NoRunStateEnvelope> {
   assertToolStores(stores, 'handleCreateWorkflow', ['runStore', 'workflowStore']);
   const { faults, caveats: structuredOutputCaveats } = validateArgs(args);
   if (faults.length > 0) {

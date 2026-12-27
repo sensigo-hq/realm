@@ -180,11 +180,10 @@ When `run_phase` is `aborted`, the response also includes `abort_context`: the g
 the evaluated conditions with their resolved values, and an optional `abort_message` authored
 in the workflow YAML. `aborted` is a terminal phase — the run will not execute any further steps.
 
-`run_version: 0` in an error response is a sentinel meaning the run version was not
-available at the time the error was produced (e.g. the run did not exist, or the error
-occurred before the run could be read). Do not use `0` as a version when constructing a
-retry call — always use the version from `next_actions[0].instruction.call_with`, or call
-`get_run_state` to retrieve the current version before retrying.
+A refusal that names no run's state (for example: the run does not exist, its workflow is no
+longer registered, or an argument was refused before the step was tried) has no `run_version`; up
+to version 0.51.0 it carried `0`. No tool takes a version as an argument. To see where a run
+stands, call `get_run_state`.
 
 ## Error and Blocked Responses
 

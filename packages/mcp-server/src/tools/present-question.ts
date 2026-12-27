@@ -42,7 +42,7 @@ import { limitedTool } from './caller-limits.js';
 import { toolMeta } from '../tool-annotations.js';
 import { assertToolStores, markServedByTool, registryRole } from './assert-tool-stores.js';
 import { boundedRefusal } from './refusal-format.js';
-import { noRunState } from './no-run-state.js';
+import { withoutRunVersion } from './no-run-state.js';
 import { workflowErrorOfThrown } from './thrown-error.js';
 
 /** The tool's input: exactly `ARGS[present]` (`{ run_id, gate_id }`; the door-schema witness). */
@@ -278,18 +278,16 @@ export function registerPresentQuestion(
             ? `Run '${args.run_id}' not found.`
             : 'An error occurred before the question could be shown.';
         const rendered = renderReply(
-          noRunState(
-            buildPreExecutionErrorEnvelope(
-              'present_question',
-              args.run_id,
-              0,
-              workflowErr,
-              contextHint,
-            ),
+          buildPreExecutionErrorEnvelope(
+            'present_question',
+            args.run_id,
+            0,
+            workflowErr,
+            contextHint,
           ),
           mcpHostOf(opts),
         );
-        return toolContentOf(mcpReplyOf(rendered), {
+        return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
           set: await setForSubject(door, await replySubject(opts, { runId: args.run_id })),
           audience: 'agent',
           table: MCP_ENVELOPE_TABLE,

@@ -159,7 +159,7 @@ import {
   type Requirement,
 } from '@sensigo/realm';
 import { boundedLines, boundedRefusal, moreUnmetSteps } from './refusal-format.js';
-import { noRunState } from './no-run-state.js';
+import { withoutRunVersion } from './no-run-state.js';
 import { workflowErrorOfThrown } from './thrown-error.js';
 
 /**
@@ -635,10 +635,10 @@ export function registerStartRun(
             ? `Workflow '${args.workflow_id}' not found.`
             : `An error occurred before the run could be started.`;
         const rendered = renderReply(
-          noRunState(buildPreExecutionErrorEnvelope('start_run', '', 0, workflowErr, contextHint)),
+          buildPreExecutionErrorEnvelope('start_run', '', 0, workflowErr, contextHint),
           mcpHostOf(opts),
         );
-        return toolContentOf(mcpReplyOf(rendered), {
+        return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
           set: await setForSubject(
             door,
             await replySubject(opts, { workflowId: args.workflow_id }),

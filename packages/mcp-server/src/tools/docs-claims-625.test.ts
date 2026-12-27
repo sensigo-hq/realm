@@ -222,9 +222,10 @@ async function endedRun() {
 
 const RUN_ID_ROW =
   'The run: the ID the call named, also when no run has that ID (the refusal is `STATE_RUN_NOT_FOUND`).';
-const RUN_VERSION_ZERO =
-  '`0` when the reply names no run\'s state: a run ID that does not exist, and every refusal that replies `run_id: ""`.';
-const RUN_VERSION_PRESENT = 'Yes, except on a refusal from `get_run_state` or `abandon_run`';
+const RUN_VERSION_ABSENT =
+  'A new run is at `0`. Absent when a refusal names no run\'s state, such as a run ID that does not exist, a workflow no longer registered, a project\'s code that does not load, an argument refused before the step was tried, a full trace buffer (`BUFFER_FULL`), and every refusal that replies `run_id: ""` (up to version 0.51.0 most of these carried `0`).';
+const RUN_VERSION_PRESENT =
+  "Yes, except on a refusal from `get_run_state` or `abandon_run`, and on any refusal that names no run's state";
 const EMPTY_RUN_ID =
   'Empty (`""`) when `start_run`, `start_run_batch` or `create_workflow` refuses the call, which then makes no run: a workflow that is not registered (`STATE_WORKFLOW_NOT_FOUND`), params its `params_schema` refuses (`VALIDATION_INPUT_SCHEMA` from `start_run`, `VALIDATION_BATCH_ITEMS` from `start_run_batch`), a batch over `max_items` (`VALIDATION_BATCH_TOO_LARGE`), an `idempotency_key` that a run still going holds when `on_live_match` is `fail` (`STATE_RUN_ALREADY_ACTIVE`, whose `errors` name that run), and `create_workflow` refusing its steps.';
 
@@ -237,10 +238,10 @@ describe('#625 PR-2a, C163 — tools.md: the reply table, sentence by sentence, 
     ['get_run_state', {}],
     ['abandon_run', {}],
   ] as const)(
-    'C163 run_id/run_version, a run ID that does not exist — %s: the ID named, STATE_RUN_NOT_FOUND, run_version 0 (absent from get_run_state and abandon_run)',
+    'C163 run_id/run_version, a run ID that does not exist — %s: the ID named, STATE_RUN_NOT_FOUND, no run_version',
     async (tool, args) => {
       claim('mcp/tools.md', RUN_ID_ROW);
-      claim('mcp/tools.md', RUN_VERSION_ZERO);
+      claim('mcp/tools.md', RUN_VERSION_ABSENT);
       claim('mcp/tools.md', RUN_VERSION_PRESENT);
       const { call } = await connect();
       const r = await call(tool, { run_id: 'no-such-run', ...args });
@@ -250,9 +251,7 @@ describe('#625 PR-2a, C163 — tools.md: the reply table, sentence by sentence, 
         error_code: 'STATE_RUN_NOT_FOUND',
         status: 'error',
       });
-      if (tool === 'get_run_state' || tool === 'abandon_run')
-        expect('run_version' in r).toBe(false);
-      else expect(r['run_version']).toBe(0);
+      expect('run_version' in r).toBe(false);
     },
   );
 
@@ -267,9 +266,9 @@ describe('#625 PR-2a, C163 — tools.md: the reply table, sentence by sentence, 
       'STATE_RUN_ALREADY_ACTIVE',
     ],
     ['create_workflow refusing its steps', undefined],
-  ] as const)('C162, W4-Y2: run_id "" and run_version 0 — %s', async (kase, code) => {
+  ] as const)('C162, W4-Y2: run_id "" and no run_version — %s', async (kase, code) => {
     claim('mcp/tools.md', EMPTY_RUN_ID);
-    claim('mcp/tools.md', RUN_VERSION_ZERO);
+    claim('mcp/tools.md', RUN_VERSION_ABSENT);
     const { call, workflowStore, runStore } = await connect();
     const ps = {
       ...gated('docs-ps'),
@@ -329,12 +328,12 @@ describe('#625 PR-2a, C163 — tools.md: the reply table, sentence by sentence, 
     expect({
       status: r['status'],
       run_id: r['run_id'],
-      run_version: r['run_version'],
+      has_run_version: 'run_version' in r,
       code: r['error_code'],
     }).toEqual({
       status: 'error',
       run_id: '',
-      run_version: 0,
+      has_run_version: false,
       code,
     });
     if (owner !== undefined) {
@@ -928,11 +927,11 @@ describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentenc
   });
 
   it.each(['start_run_batch', 'append_trace', 'get_run_state', 'abandon_run'] as const)(
-    'C163: %s refuses with the shared shape (get_run_state and abandon_run without run_version)',
+    'C163: %s refuses a run or workflow that does not exist with the shared shape, without run_version',
     async (tool) => {
       claim(
         'mcp/tools.md',
-        '`start_run_batch`, `append_trace`, `get_run_state` and `abandon_run` use that shape when they refuse a call, except that a refusal from `get_run_state` or `abandon_run` has no `run_version`.',
+        "`start_run_batch`, `append_trace`, `get_run_state` and `abandon_run` use that shape when they refuse a call, except that a refusal from `get_run_state` or `abandon_run`, and any refusal that names no run's state, has no `run_version` (up to version 0.51.0 most of the other tools' refusals carried `0`).",
       );
       const { call } = await connect();
       const r =
@@ -941,7 +940,7 @@ describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentenc
           : tool === 'append_trace'
             ? await call('append_trace', { run_id: 'nope', step_id: 'a', entries: [] })
             : await call(tool, { run_id: 'nope' });
-      // (a) red when the refusal leaves the shape, or gains or loses run_version; (b) prints its keys.
+      // (a) red when the refusal leaves the shape, or gains run_version; (b) prints its keys.
       for (const k of [
         'command',
         'run_id',
@@ -953,7 +952,7 @@ describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentenc
       ]) {
         expect(r, `${tool}: ${k}`).toHaveProperty(k);
       }
-      expect('run_version' in r).toBe(tool === 'start_run_batch' || tool === 'append_trace');
+      expect('run_version' in r).toBe(false);
     },
   );
 

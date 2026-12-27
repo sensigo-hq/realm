@@ -757,7 +757,8 @@ describe('#625 PR-2a, C163 — core-library.md, sentence by sentence, through th
 
   const STEP_CANNOT_READ =
     "`executeStep`, `executeChain` and `submitHumanResponse` answer a run they cannot read with an error reply, never a throw (`submitHumanResponse`'s names `command: submit_gate`): `STATE_RUN_NOT_FOUND` for a run that does not exist, the store's own code for an error it throws as a `WorkflowError` (a `JsonFileStore` run file that cannot be read as a run, for one: `RESOURCE_FORMAT_INVALID`, `STATE_LEGACY_FORMAT` or `ENGINE_STORE_FAILED`, naming the file and its way out), and `ENGINE_STORE_FAILED` for any other, naming its cause (`Failed to load run from store: <its message>`).";
-  const NO_PHASE = 'Such a reply names no `run_phase`: no run was read.';
+  const NO_PHASE =
+    "Such a reply names no `run_phase`: no run was read. Its `run_version` is `0`, which is no run's version;";
   /** A store whose every read throws the store's own typed error. */
   const offline = () => {
     const typed = Object.create(store) as RunStore;
@@ -798,12 +799,14 @@ describe('#625 PR-2a, C163 — core-library.md, sentence by sentence, through th
       ];
       const command = fn === 'submitHumanResponse' ? 'submit_gate' : 'after';
       // (a) red when the call throws for any of them, a code changes, the cause is dropped, or the
-      //     reply names a phase; (b) prints the replies.
-      expect(replies.map((r) => [r.status, r.error_code, r.command, r.run_phase])).toEqual([
-        ['error', 'STATE_RUN_NOT_FOUND', command, undefined],
-        ['error', 'ENGINE_STORE_FAILED', command, undefined],
-        ['error', 'RESOURCE_FORMAT_INVALID', command, undefined],
-        ['error', 'ENGINE_STORE_FAILED', command, undefined],
+      //     reply names a phase or another version than 0; (b) prints the replies.
+      expect(
+        replies.map((r) => [r.status, r.error_code, r.command, r.run_phase, r.run_version]),
+      ).toEqual([
+        ['error', 'STATE_RUN_NOT_FOUND', command, undefined, 0],
+        ['error', 'ENGINE_STORE_FAILED', command, undefined, 0],
+        ['error', 'RESOURCE_FORMAT_INVALID', command, undefined, 0],
+        ['error', 'ENGINE_STORE_FAILED', command, undefined, 0],
       ]);
       expect(replies.map((r) => r.errors[0])).toEqual([
         'Run not found: nope',

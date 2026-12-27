@@ -73,8 +73,9 @@ export const DEPRECATIONS: readonly DeprecationEntry[] = Object.freeze([
     instead: 'Write permitted in its place.',
     when: 'offered keeps working: no removal is scheduled.',
   },
-  // Q1 (#592) unit e1: `run_version: 0` on a refusal that names no run's state. The MCP door raises
-  // it at those refusals' sites; the field leaves them in 0.52.0 (unit e2).
+  // Q1 (#592) unit e1: `run_version: 0` on a refusal that names no run's state. DONE: the
+  // field left those refusals in 0.52.0 (unit e2) and nothing raises this any more. The entry stays so
+  // that the id is never used again.
   {
     id: 'REALM-D002',
     since: '0.51.0',

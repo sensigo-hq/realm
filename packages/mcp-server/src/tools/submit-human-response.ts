@@ -45,7 +45,7 @@ import {
 } from '@sensigo/realm';
 import { boundedLines, boundedRefusal, moreUnknownKeys } from './refusal-format.js';
 import { ASSISTANT_DOOR_WORDS, renderOutcome } from '../form-path.js';
-import { noRunState } from './no-run-state.js';
+import { withoutRunVersion } from './no-run-state.js';
 import { workflowErrorOfThrown } from './thrown-error.js';
 
 /** The answer tool's description: the server lists the tool under `permitted` only. */
@@ -373,18 +373,16 @@ export function registerSubmitHumanResponse(
               ? `Run '${args.run_id}' not found.`
               : `An error occurred before gate response could be submitted.`;
         const rendered = renderReply(
-          noRunState(
-            buildPreExecutionErrorEnvelope(
-              'submit_human_response',
-              args.run_id,
-              0,
-              workflowErr,
-              contextHint,
-            ),
+          buildPreExecutionErrorEnvelope(
+            'submit_human_response',
+            args.run_id,
+            0,
+            workflowErr,
+            contextHint,
           ),
           mcpHostOf(opts),
         );
-        return toolContentOf(mcpReplyOf(rendered), {
+        return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
           set: await setForSubject(door, await replySubject(opts, { runId: args.run_id })),
           audience: 'agent',
           table: MCP_ENVELOPE_TABLE,

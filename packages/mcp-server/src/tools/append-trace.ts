@@ -42,7 +42,7 @@ import { toolMeta } from '../tool-annotations.js';
 import { ArgsNumbersRefusal, argsNumbersEnvelope, checkArgsNumbersJoined } from './args-numbers.js';
 import { assertToolStores } from './assert-tool-stores.js';
 import { boundedRefusal } from './refusal-format.js';
-import { noRunState } from './no-run-state.js';
+import { withoutRunVersion } from './no-run-state.js';
 
 export interface HandleAppendTraceStores {
   /** Any `RunStore` implementation (issue #188, PR-1 — was `JsonFileStore`-only). #616 PR-2a (ii-b):
@@ -489,12 +489,10 @@ export function registerAppendTrace(
                 agentAction: 'stop',
                 retryable: false,
               });
-        const runVersion =
-          typeof workflowErr.details['run_version'] === 'number'
-            ? workflowErr.details['run_version']
-            : // Q1 (#592) unit e1: only this arm names no run's state (the error carried no version;
-              // a run the engine read can really be at 0): key on the branch, never on the 0.
-              noRunState(0);
+        // Q1 (#592) unit e2: an error that carries no version names no run's state, and its refusal has
+        // no `run_version`. A run the engine read can really be at 0: key on the branch, never on the 0.
+        const versionRead = workflowErr.details['run_version'];
+        const readRun = typeof versionRead === 'number';
         const contextHint =
           workflowErr.code === 'STATE_RUN_NOT_FOUND'
             ? `Run '${args.run_id}' not found.`
@@ -509,13 +507,14 @@ export function registerAppendTrace(
           buildPreExecutionErrorEnvelope(
             'append_trace',
             args.run_id,
-            runVersion,
+            readRun ? versionRead : 0,
             workflowErr,
             contextHint,
           ),
           mcpHostOf(opts),
         );
-        return toolContentOf(mcpReplyOf(rendered), {
+        const reply = mcpReplyOf(rendered);
+        return toolContentOf(readRun ? reply : withoutRunVersion(reply), {
           set: await setForSubject(door, await replySubject(opts, { runId: args.run_id })),
           audience: 'agent',
           table: MCP_ENVELOPE_TABLE,

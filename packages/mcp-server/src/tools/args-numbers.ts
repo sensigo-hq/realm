@@ -7,9 +7,8 @@
 // first ten named, then the count — and a long path is cut so its line keeps the diagnostic whole.
 import { brandClass } from '@sensigo/realm';
 import { REALM_MCP_BRAND } from '../brand.js';
-import type { McpEnvelope } from '../render-reply.js';
 import { boundedLines, MAX_SUMMARY_LINE } from './refusal-format.js';
-import { noRunState } from './no-run-state.js';
+import type { NoRunStateEnvelope } from './no-run-state.js';
 
 /** The numbers a walk found, each by its path. */
 export interface NumbersFound {
@@ -136,18 +135,17 @@ export function checkArgsNumbersJoined(roots: ReadonlyArray<readonly [string, un
 /**
  * The refusal in the door's own argument-refusal shape (`create_workflow`'s `makeErrorEnvelope`):
  * `status: 'error'`, the lines in `errors`, `agent_action: 'provide_input'`, the tool's own
- * `command`, and no `error_code` — nothing is minted in core's closed `ErrorCode` union.
+ * `command`, no `error_code` (nothing is minted in core's closed `ErrorCode` union), and no
+ * `run_version`: an argument refused before the step was tried names no run's state.
  */
 export function argsNumbersEnvelope(
   command: string,
   refusal: ArgsNumbersRefusal,
   runId = '',
-): McpEnvelope {
-  // Q1 (#592) unit e1: an argument refused before any run was read names no run's state.
-  return noRunState({
+): NoRunStateEnvelope {
+  return {
     command,
     run_id: runId,
-    run_version: 0,
     status: 'error',
     data: {},
     evidence: [],
@@ -156,5 +154,5 @@ export function argsNumbersEnvelope(
     agent_action: 'provide_input',
     context_hint: `Invalid ${command} input. Fix the errors and retry.`,
     next_actions: [],
-  });
+  };
 }
