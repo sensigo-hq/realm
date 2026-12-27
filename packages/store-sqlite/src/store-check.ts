@@ -580,7 +580,15 @@ function integerFact(value: unknown): number | undefined {
 
 /** The checks each scan of the pass stops when it cannot finish (Behaviour 4; correction 1). */
 const SCAN_STOPS: Record<
-  'runs' | 'evidence' | 'blobs' | 'tombstones' | 'orphans' | 'pointers' | 'versions' | 'forms',
+  | 'runs'
+  | 'evidence'
+  | 'blobs'
+  | 'tombstones'
+  | 'orphans'
+  | 'tries'
+  | 'pointers'
+  | 'versions'
+  | 'forms',
   readonly CheckId[]
 > = {
   runs: ['records', 'phase_index', 'key_hashes', 'filter_columns', 'placeholders'],
@@ -588,6 +596,7 @@ const SCAN_STOPS: Record<
   blobs: ['placeholders'],
   tombstones: ['tombstones'],
   orphans: ['orphans'],
+  tries: ['records'],
   pointers: ['workflow_pointers'],
   versions: ['workflow_version_hashes'],
   forms: ['declared_forms'],
@@ -605,7 +614,7 @@ function recordFindings(pass: RecordPass): {
 } {
   const findings: CheckFinding[] = [];
   const runs = pass.runs.done;
-  if (runs && pass.unreadable.length > 0) {
+  if (runs && pass.tries.done && pass.unreadable.length > 0) {
     const n = pass.unreadable.length;
     findings.push(
       dataFinding(
@@ -616,6 +625,22 @@ function recordFindings(pass: RecordPass): {
           : `${String(n)} runs hold a stored record that is not JSON; the checks that read a record skipped them.`,
         n,
         pass.unreadable.map((id) => `run ${id}`),
+      ),
+    );
+  }
+  if (runs && pass.tries.done && pass.triesUnreadable.length > 0) {
+    const n = pass.triesUnreadable.length;
+    findings.push(
+      dataFinding(
+        'records',
+        'record_unreadable',
+        counted(
+          n,
+          '1 row of unsaved_tries is not the JSON Realm writes.',
+          'rows of unsaved_tries are not the JSON Realm writes.',
+        ),
+        n,
+        pass.triesUnreadable.map((t) => `run ${t.runId}, step ${t.stepId}, try ${t.tryId}`),
       ),
     );
   }
@@ -804,7 +829,17 @@ function recordFindings(pass: RecordPass): {
   }
   // A scan that could not finish: one finding, the first stopped scan's words; its checks not run.
   const stopped = (
-    ['runs', 'evidence', 'blobs', 'tombstones', 'orphans', 'pointers', 'versions', 'forms'] as const
+    [
+      'runs',
+      'evidence',
+      'blobs',
+      'tombstones',
+      'orphans',
+      'tries',
+      'pointers',
+      'versions',
+      'forms',
+    ] as const
   ).filter((scan) => pass[scan] !== undefined && !pass[scan]!.done);
   if (stopped.length > 0) {
     // Defined: `stopped` holds only the scans that ran (the forms scan only when it was asked for).

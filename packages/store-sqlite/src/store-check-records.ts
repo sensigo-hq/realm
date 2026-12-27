@@ -11,7 +11,7 @@
 // is not judged here (the orphans read below judges it), nor is a run whose record is not JSON.
 //
 // In the same transaction, the reads that compare the tables (c8b2): the meta row's purge counter and
-// horizon with the count of purged ids; the rows of the seven tables whose run is gone; each workflow's
+// horizon with the count of purged ids; the rows of the eight tables whose run is gone; each workflow's
 // pointer with its newest registration; and each stored workflow version's hash with its text.
 //
 // Every per-row judgement is kept from throwing: one bad row is one entry in a finding. A scan that
@@ -67,6 +67,13 @@ export interface PointerWrong {
   readonly copy: boolean;
 }
 
+/** A try whose stored text cannot be read. */
+export interface TryUnreadable {
+  readonly runId: string;
+  readonly stepId: string;
+  readonly tryId: string;
+}
+
 /** What the pass found. A list of a scan that did not finish is not to be read. */
 export interface RecordPass {
   readonly runs: ScanOutcome;
@@ -101,7 +108,8 @@ export interface RecordPass {
   readonly tombstones: ScanOutcome;
   /** What the tombstone reads found; absent when the store has no meta row. */
   readonly horizon?: Horizon;
-  /** The seven orphan reads (c8b2; #597 D1c-1 added `outbound`, callback B1a `callbacks`). */
+  /** The eight orphan reads (c8b2; #597 D1c-1 added `outbound`, callback B1a `callbacks`, then
+   *  `unsaved_tries`). */
   readonly orphans: ScanOutcome;
   /** Rows whose run is gone, by table and run, in {@link ORPHAN_TABLES}' order. */
   readonly orphanRows: readonly {
@@ -109,6 +117,10 @@ export interface RecordPass {
     readonly runId: string;
     readonly rows: number;
   }[];
+  /** The read of an agent step's unsaved tries. */
+  readonly tries: ScanOutcome;
+  /** The tries whose calls or texts are not the JSON the store writes, in rowid order. */
+  readonly triesUnreadable: readonly TryUnreadable[];
   /** The pointer read (c8b2). */
   readonly pointers: ScanOutcome;
   /** Each workflow whose pointer does not match its newest registration. */
@@ -271,6 +283,8 @@ interface Collected {
   horizon?: Horizon;
   orphans: ScanOutcome;
   orphanRows: { table: string; runId: string; rows: number }[];
+  tries: ScanOutcome;
+  triesUnreadable: TryUnreadable[];
   pointers: ScanOutcome;
   pointerWrong: PointerWrong[];
   versions: ScanOutcome;
@@ -299,6 +313,8 @@ function collected(): Collected {
     tombstones: NOT_RUN,
     orphans: NOT_RUN,
     orphanRows: [],
+    tries: NOT_RUN,
+    triesUnreadable: [],
     pointers: NOT_RUN,
     pointerWrong: [],
     versions: NOT_RUN,
@@ -517,6 +533,8 @@ export const ORPHAN_TABLES = [
   'outbound',
   // Callback B1a: schema version 3's callback rows (an older file stops the data checks too).
   'callbacks',
+  // Schema version 4's tries of an agent step.
+  'unsaved_tries',
 ] as const;
 
 /** Every row whose run is gone, counted by table and run (c8b2). */
@@ -530,6 +548,28 @@ function scanOrphans(c: DatabaseLike, out: Collected): void {
     for (const row of rows) {
       out.orphanRows.push({ table, runId: String(row['run_id']), rows: Number(row['n']) });
     }
+  }
+}
+
+/** The tries of an agent step whose calls or texts are not the JSON the table's guards let in. */
+function scanTries(c: DatabaseLike, out: Collected): void {
+  const rows = c
+    .prepare(
+      `SELECT run_id, step_id, try_id FROM unsaved_tries WHERE CASE
+        WHEN json_valid(tools) IS NOT 1 THEN 1
+        WHEN json_type(tools) IS NOT 'array' THEN 1
+        WHEN model_text IS NULL THEN 0
+        WHEN json_valid(model_text) IS NOT 1 THEN 1
+        WHEN json_type(model_text) IS NOT 'object' THEN 1
+        ELSE 0 END ORDER BY rowid`,
+    )
+    .all();
+  for (const row of rows) {
+    out.triesUnreadable.push({
+      runId: String(row['run_id']),
+      stepId: String(row['step_id']),
+      tryId: String(row['try_id']),
+    });
   }
 }
 
@@ -636,6 +676,7 @@ export async function readRecords(
         }
         out.tombstones = scan(() => scanTombstones(c, out));
         out.orphans = scan(() => scanOrphans(c, out));
+        out.tries = scan(() => scanTries(c, out));
         out.pointers = scan(() => scanPointers(c, out));
         out.versions = scan(() => scanVersions(c, out));
         if (declared !== undefined) {
@@ -659,6 +700,7 @@ export async function readRecords(
       out.blobs,
       out.tombstones,
       out.orphans,
+      out.tries,
       out.pointers,
       out.versions,
       ...(out.forms === undefined ? [] : [out.forms]),
@@ -674,6 +716,7 @@ export async function readRecords(
         blobs: stopped,
         tombstones: stopped,
         orphans: stopped,
+        tries: stopped,
         pointers: stopped,
         versions: stopped,
         ...(declared === undefined ? {} : { forms: stopped }),

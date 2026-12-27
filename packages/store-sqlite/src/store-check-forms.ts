@@ -18,7 +18,8 @@
 // The scan reads, in ONE read transaction on the check's read-only connection, every column that
 // holds rendered text: `runs.record`, `evidence.entry`, `run_blobs.value`, `trace_buffer.entries`,
 // `trace_sealed.lines` and `failed_attempts.line`, and a saved memory entry's `memory.key` and
-// `memory.value`, which outlive the run (gap 3); each table paged by its key. A JSON column is parsed
+// `memory.value`, which outlive the run (gap 3), and an unsaved try's `unsaved_tries.tools` and
+// `unsaved_tries.model_text`; each table paged by its key. A JSON column is parsed
 // and each string value in it is searched (a template renders into values, never into a key); a column
 // that is not JSON is searched as one string. A key that holds a declared value or a form of one is
 // written `[key]` in the path a hit is named by, so no finding carries it (correction 1). In each string, the raw values are found first and their places are never a hit (the
@@ -217,6 +218,19 @@ const savedColumn = (scanned: 'key' | 'value'): Source => ({
   placeOf: (_row, inner) => `${scanned}.${inner}`,
 });
 
+/** A column of an agent step's try that is not on the record yet. */
+const triedColumn = (scanned: 'tools' | 'model_text'): Source => ({
+  table: 'unsaved_tries',
+  columns: 'run_id, step_id, try_id',
+  scanned,
+  runOf: (row) => String(row['run_id']),
+  placeOf: (row, inner) =>
+    joined(
+      `unsaved_tries ${String(row['step_id'])} try ${String(row['try_id'])}`,
+      inner.startsWith('[') || inner === '' ? `${scanned}${inner}` : `${scanned}.${inner}`,
+    ),
+});
+
 /** The columns that hold rendered text, in the order they are scanned and reported. */
 const SOURCES: readonly Source[] = [
   {
@@ -263,6 +277,8 @@ const SOURCES: readonly Source[] = [
   },
   savedColumn('key'),
   savedColumn('value'),
+  triedColumn('tools'),
+  triedColumn('model_text'),
 ];
 
 /** How many rows one page of a table reads. */
