@@ -24,6 +24,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { answererPhrase, renderAnswerLine } from '../lib/holder-render.js';
 import { answererClause } from './respond.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 import { plantRegistryRow } from '@sensigo/realm-store-sqlite/test-support';
 
 const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
@@ -266,6 +267,7 @@ describe('#627 W — cell 13: inspect’s open-gate block', () => {
   }, 60_000);
   it('correction 2 (2.1): a prompt-only gate → the step’s prompt, labelled as read from the workflow as registered now', async () => {
     const h = await home(false);
+    await letGoOfVersion(h.store, h.runId);
     const withPrompt = loadWorkflowFromString(
       YAML(false).replace(
         '    trust: human_confirmed\n',
@@ -285,6 +287,7 @@ describe('#627 W — cell 13: inspect’s open-gate block', () => {
 
   it('correction 2 (2.1): a prompt that cannot be rendered → "not shown", never a thrown error', async () => {
     const h = await home(false);
+    await letGoOfVersion(h.store, h.runId);
     // The renderer throws only in strict mode, so the one input that makes the composer throw is a
     // registered copy whose prompt is not a string.
     const parsed = (await h.handle.home.workflowStore.get('rec627')) as unknown as {
@@ -306,6 +309,7 @@ describe('#627 W — cell 13: inspect’s open-gate block', () => {
 
   it('correction 2 (8.3): the gate’s step is not in a readable definition → "not shown", never "none"', async () => {
     const h = await home(false);
+    await letGoOfVersion(h.store, h.runId);
     const without = loadWorkflowFromString(
       [
         'id: rec627',
@@ -330,6 +334,7 @@ describe('#627 W — cell 13: inspect’s open-gate block', () => {
 
   it('correction 1 (E6): no frozen message and a definition that cannot be read → "not shown", never "none"', async () => {
     const h = await home(false);
+    await letGoOfVersion(h.store, h.runId);
     await h.handle.home.workflowStore.register({ id: h.def.id, schema_version: 1 } as never);
     const line = h
       .realm(['run', 'inspect', h.runId])
@@ -344,6 +349,7 @@ describe('#627 W — cell 13: inspect’s open-gate block', () => {
 describe('#627 W — the `newer` readers on the CLI (MA 3’s W-r2 arms)', () => {
   async function newerHome() {
     const h = await home();
+    await letGoOfVersion(h.store, h.runId);
     await h.handle.home.workflowStore.register({
       ...h.def,
       schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION + 1,
@@ -383,6 +389,17 @@ describe('#627 W — the `newer` readers on the CLI (MA 3’s W-r2 arms)', () =>
       '⚠ 1 workflow in the registry was registered by a later version of Realm: rec627 — realm cannot audit what it cannot read.',
     ]);
   }, 60_000);
+
+  it('`realm run list --stuck` judges a run by the version it is held to: a registered copy it cannot read changes nothing', async () => {
+    const h = await home();
+    await h.handle.home.workflowStore.register({
+      ...h.def,
+      schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION + 1,
+    } as never);
+    const out = h.realm(['run', 'list', '--stuck']).out;
+    // (a) red when the registered copy is probed for a held run; (b) prints the run's line.
+    expect(out.split('\n').find((l) => l.startsWith(h.runId))).toBeUndefined();
+  }, 60_000);
 });
 
 describe('#627 W correction 2 (3.2) — the repair command inspect prints for a damaged copy, executed', () => {
@@ -411,6 +428,7 @@ describe('#627 W correction 2 (3.2) — the repair command inspect prints for a 
     '%s: realm mcp tells the person the copy cannot be used and prints the command that names the fault; a format refusal\'s command exits 1, names the copy and a way out, never "Failed to read workflow file"',
     async (cause) => {
       const h = await home();
+      await letGoOfVersion(h.store, h.runId);
       await damage[cause](h);
       // The command is printed by the MCP door's operator route: get_run_state's block addressed to
       // the person (its second content item, audience user) ends "The operator's command: <command>".

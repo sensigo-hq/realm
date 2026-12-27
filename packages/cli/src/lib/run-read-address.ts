@@ -10,9 +10,11 @@
 //
 // The code is `hex(HMAC-SHA256(readKey, run id))`, where `readKey` is derived once at start from the
 // workflow's own secret by scrypt (salted with the workflow's id), so nothing is stored and a code
-// opens one run of one workflow only; a secret change ends every code. Every way a read can be
-// refused (no such address, no key, no or wrong code, an unknown, purged or foreign run) is the same
-// `403`, so a caller cannot tell them apart. A failing store or disclosure set is `503`.
+// opens one run of one workflow only; a secret change ends every code. The map and the hidden values
+// are those of the version the run is held to; the address and the secret are the mounted workflow's.
+// Every way a read can be refused (no such address, no key, no or wrong code, an unknown, purged or
+// foreign run) is the same `403`, so a caller cannot tell them apart. A failing store or disclosure
+// set is `503`.
 import { createHmac, scrypt, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
@@ -129,6 +131,9 @@ export interface ReadContext {
   readonly entries: ReadonlyMap<string, ReadEntry>;
   get(runId: string): Promise<Snapshot>;
   disclosureProvider(definition: WorkflowDefinition, run: RunRecord): Promise<DisclosureSet>;
+  /** The version a run is held to. A run held to none (`undefined`) is read with the mounted one, as
+   *  every run is without this. */
+  readonly versionOf?: ((run: RunRecord) => Promise<WorkflowDefinition | undefined>) | undefined;
   logger: { error(msg: string, data?: unknown): void };
   readonly cache: PhaseCache;
   /** R1.3 C3b1: the runs' callback rows, read only to say how a finished run's callback stands. */
@@ -234,9 +239,10 @@ function walkedInPlace(
 async function completedFields(
   entry: ReadEntry,
   run: RunRecord,
-  ctx: Pick<ReadContext, 'disclosureProvider'>,
+  ctx: Pick<ReadContext, 'disclosureProvider' | 'versionOf'>,
 ): Promise<Record<string, unknown>> {
-  const map = entry.definition.trigger?.result_map ?? {};
+  const definition = (await ctx.versionOf?.(run)) ?? entry.definition;
+  const map = definition.trigger?.result_map ?? {};
   const differs = run.workflow_version !== entry.definition.version;
   // #828 unit 3c: a step of this run ran code in place of a built-in. A cleanup step is left out: it
   // runs after the run reads `completed`, so counting it would make this body differ between the
@@ -257,7 +263,7 @@ async function completedFields(
   // Measured before any masking walk, which costs seconds on a value of megabytes.
   const raw = Object.fromEntries(found.map((f) => [f.name, f.value]));
   if (JSON.stringify(raw).length > RESULT_MAX_CHARS) return { result_error: 'too_large', ...flag };
-  const set = await ctx.disclosureProvider(entry.definition, run);
+  const set = await ctx.disclosureProvider(definition, run);
   const withheld = withheldCauseOf(set);
   if (withheld !== undefined) {
     return { result_error: 'values_withheld', because: WITHHELD_WORDS[withheld], ...flag };
@@ -365,7 +371,7 @@ function callbackField(view: CallbackView): Record<string, unknown> {
 export async function readReplyBody(
   entry: ReadEntry,
   run: RunRecord,
-  ctx: Pick<ReadContext, 'disclosureProvider'>,
+  ctx: Pick<ReadContext, 'disclosureProvider' | 'versionOf'>,
 ): Promise<Record<string, unknown>> {
   const phase = deriveRunPhase(run);
   if (phase !== 'completed') return { run_id: run.id, run_phase: phase };

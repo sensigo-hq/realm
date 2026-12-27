@@ -19,6 +19,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`decideIdempotencyPolicy`](#decideidempotencypolicy) | function | Decide what to do when an idempotency key matches an existing run, per the caller's policy. |
 | [`floorAtHolder`](#flooratholder) | function | The per-key floor of a keyed create's reading, by the `created_at` of the run it supersedes or the newest of the key's runs. |
 | [`floorAtRecord`](#flooratrecord) | function | Floors a reading by a record's own stamp, lifting it by at most `CLOCK_SKEW_EPSILON_MS`. |
+| [`holdWorkflowVersion`](#holdworkflowversion) | function | What a claim or a settlement writes with its change so that a run stays on one version of its workflow, or `undefined` when there is nothing to write. |
 | [`leaseFactOf`](#leasefactof) | function | The one reader of a claim's lease fact, on the snapshot the claim was read from. |
 | [`leaseFactsOf`](#leasefactsof) | function | What the lease port `port` finds about the leases of `record`'s in-progress claims: one probe per distinct lease id, and nothing else. |
 | [`refuseUnsharedMemory`](#refuseunsharedmemory) | function | Refuses a request from a workflow that does not own the memory it asks for (`STATE_MEMORY_NOT_SHARED`). |
@@ -357,6 +358,36 @@ clock. Returns a fresh `Date`.
 function floorAtRecord(r: Date, record: {
     updated_at: string;
 }): Date;
+```
+
+### holdWorkflowVersion
+
+function · public
+
+What a claim or a settlement writes with its change so that a run stays on one version of its
+workflow, or `undefined` when there is nothing to write. A store calls it inside its lock, after its
+one reading (`at`) and before `findEligibleSteps` or `applySettlement`, with the run as stored and
+the definition the call brought.
+
+A held run (its `definition` names a text the store has) takes that text only: another is refused
+with `STATE_WORKFLOW_VERSION_MISMATCH`, and the store writes nothing. The definition is hashed as it
+was passed, so a copy a program changed is another text. A run that is not held is held from this
+write on: the store writes the returned `definition` with the change, and keeps `version`'s text if
+it keeps texts. A definition of another workflow than the run's, or one whose `id` is not text,
+holds nothing.
+
+`hasText` says whether the store has the text a run names. A store that keeps no texts leaves it out,
+and every run with a `definition` is held. Added after version 0.51.0.
+
+```ts
+function holdWorkflowVersion(run: Pick<RunRecord, 'id' | 'workflow_id' | 'definition'>, definition: WorkflowDefinition | undefined, options: {
+    readonly at: Date;
+    readonly hasText?: (hash: string) => boolean;
+}): {
+    readonly hash: string;
+    readonly text: string;
+    readonly definition: NonNullable<RunRecord['definition']>;
+} | undefined;
 ```
 
 ### leaseFactOf
@@ -2015,7 +2046,7 @@ interface WorkflowRegistrar {
     get(workflowId: string): Promise<WorkflowDefinition>;
     list(): Promise<WorkflowDefinition[]>;
     listWithDiagnostics?(): Promise<RegistryListing>;
-    getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
+    getCapped?(workflowId: string, capBytes: number, hash?: string): Promise<CappedRead>;
     getVersion?(workflowId: string, hash: string): Promise<WorkflowDefinition | undefined>;
     recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
     listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
@@ -2588,10 +2619,11 @@ RunRecord might ever carry":
  - `'pending_gate'`: the stored gate, every key kept. A store that does not declare it makes
    `--failure-text hidden` show a gate's whole question as its length on a run with a failure
    message, unless the gate's `resolved_message_shaped` survived. Added after version 0.50.0.
- - `definition`: the workflow text the run was created from (`RunRecord.definition`). A store that
-   drops it leaves a run that cannot say which text it began with. Declaring it also says that the
-   store keeps each history entry's `definition_hash` (the store kit's law
-   `RECORD_KEEPS_WORKFLOW_VERSION`). Added after version 0.51.0.
+ - `definition`: the workflow text the run is held to (`RunRecord.definition`). A store that drops it
+   leaves a run that follows whichever version a program brings. Declaring it also says that the store
+   keeps each history entry's `definition_hash`, and that its `claimStep` and `settleStep` hold a run
+   to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`). Added
+   after version 0.51.0.
 
 ```ts
 type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition';

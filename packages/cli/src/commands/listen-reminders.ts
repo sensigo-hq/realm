@@ -266,6 +266,7 @@ export function makeReminderPass(
     const text = composeReminderPost({
       gate,
       runId: run.id,
+      // The mounted workflow's, which no reminder prints: one that does must read the run's held version.
       display: wf.definition.steps[gate.step_name]?.display,
       item,
       now: new Date(nowMs - item.atMs > REMINDER_GRACE_MS ? nowMs : item.atMs),

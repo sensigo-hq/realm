@@ -79,6 +79,7 @@ import {
   claimCallback,
   countWaitingCallbacks,
   createdFrom,
+  holdWorkflowVersion,
   dueCallbacks,
   runDefinitionOf,
   expireOverdueCallbacks,
@@ -991,6 +992,9 @@ export class InMemoryStore implements RunStore {
         retryable: false,
       });
     }
+    // The run's version: another one is refused, and a run not held is held by this write. This store
+    // keeps no texts, so every `definition` on a run holds it.
+    const held = holdWorkflowVersion(run, definition, { at });
     const eligible = findEligibleSteps(definition, run);
     if (!eligible.includes(stepName)) {
       throw new WorkflowError(`Step '${stepName}' is not eligible`, {
@@ -1014,6 +1018,7 @@ export class InMemoryStore implements RunStore {
     // precedent, not because it matters here).
     const updated: RunRecord = {
       ...run,
+      ...(held !== undefined ? { definition: held.definition } : {}),
       in_progress_steps: [...run.in_progress_steps, stepName],
       claims: {
         ...run.claims,
@@ -1069,6 +1074,8 @@ export class InMemoryStore implements RunStore {
     // issue #625: a store's own `settleStep` settles, in this SAME write, every guard the delta
     // makes eligible (the published law GUARD_CASCADE_ONE_WRITE).
     const at = takeReading(this.clock, fresh, delta);
+    // As in `claimStep`: the run's version, before anything is judged by the definition.
+    const held = holdWorkflowVersion(fresh, definition, { at });
     const outcome = applySettlement(fresh, delta, definition, {
       at,
       cascadeGuards: true,
@@ -1095,6 +1102,7 @@ export class InMemoryStore implements RunStore {
     assertSealIntegrity(fresh, outcome.run);
     const updated: RunRecord = {
       ...outcome.run,
+      ...(held !== undefined ? { definition: held.definition } : {}),
       run_phase: deriveRunPhase(outcome.run),
       version: fresh.version + 1,
     };

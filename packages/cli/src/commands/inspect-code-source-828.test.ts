@@ -511,8 +511,8 @@ describe('#828 unit 3a-i — realm run inspect names the code that ran', { timeo
       steps: { ask: { description: 'Ask.', execution: 'auto', depends_on: [], handler: 'h' } },
     });
     const after = realm(['run', 'inspect', id], h.root).out;
-    // (1) red when the reader reads the v2 copy (the version check removed): the answer, which no
-    //     code made, then says "not recorded"; (2) prints the label, the answer's row and every Code
+    // (1) red when the reader reads the v2 copy instead of the text the run is held to: the answer,
+    //     which no code made, then says "not recorded"; (2) prints the label, the answer's row and every Code
     //     line before and after v2.
     expect({
       before: codeLines(before),
@@ -521,7 +521,7 @@ describe('#828 unit 3a-i — realm run inspect names the code that ran', { timeo
       after: codeLines(after),
     }).toEqual({
       before: [],
-      workflow: 'Workflow: u3ai-c1-agent v2',
+      workflow: 'Workflow: u3ai-c1-agent v1',
       answer: expect.stringMatching(/^ {2}1\. ask +success /),
       after: [],
     });
@@ -621,7 +621,7 @@ describe('#828 unit 3a-i — realm run inspect names the code that ran', { timeo
       code: codeLines(out),
     }).toEqual({
       advanced: 0,
-      workflow: 'Workflow: u3ai-c1-recorded v2',
+      workflow: 'Workflow: u3ai-c1-recorded v1',
       code: [
         `     Code: the project's ./ext/mod.mjs (entry file sha256 ${sha12(join(dir, 'ext', 'mod.mjs'))})`,
       ],

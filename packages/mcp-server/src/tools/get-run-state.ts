@@ -1560,7 +1560,11 @@ export async function handleGetRunState(
   const readWorkflow = async (): Promise<WorkflowDefinition | undefined> => {
     if (stores?.workflowStore === undefined) return undefined;
     try {
-      const read = await stores.workflowStore.get(run.workflow_id);
+      const read = await getWorkflowForRun(stores.workflowStore, run, {
+        retryVerb: 'retry',
+        verb: 'retry',
+        terminalOk: true,
+      });
       await waysOn(read);
       return read;
     } catch (err) {

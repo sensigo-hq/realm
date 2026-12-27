@@ -1431,8 +1431,8 @@ export interface EvidenceSnapshot {
   remembered?: RememberedStamp;
   /**
    * The hash of the workflow text this entry was made with: the definition the engine's call was given,
-   * whole. It can differ from the run's `definition.hash`, because an open run follows the newest
-   * registered version. Absent on an entry made without a definition (`realm run drain --void`, a
+   * whole. It differs from the run's `definition.hash` only on entries made before the run was held.
+   * Absent on an entry made without a definition (`realm run drain --void`, a
    * reclaim given none), on an entry a program built itself, and on entries written before the field.
    * Never in `evidence_hash`.
    */
@@ -2249,13 +2249,19 @@ export interface RunRecord {
    */
   rerun_of?: string;
   /**
-   * The workflow text the run was created from: `hash`, the sha256 of the definition as JSON, the name
-   * the registry stores that text under; and `origin`, `start`. It says where the run began, not what
-   * it is held to: an open run follows the newest registered version. A later version may write other
-   * origins, so accept a word you don't know. Absent on a run created without a definition, on a run
-   * started from a file whose `id` is not text, and on runs created before the field.
+   * The workflow text the run is held to: `hash`, the sha256 of the definition as Realm stores it, the
+   * name the registry keeps that text under; `origin`: `start` (the text it was created from),
+   * `upgrade` (the version that was current when its store moved to format 4) or `first_use` (the first
+   * version a program worked on it with); and `at`, the time, for the last two. A later version may
+   * write other origins, so accept a word you don't know. Absent on a run that is not held: one started
+   * from a file whose `id` is not text, one created without a definition that nothing has worked on
+   * since, and one that ended before its store moved.
    */
-  definition?: { hash: string; origin: 'start' | (string & {}) };
+  definition?: {
+    hash: string;
+    origin: 'start' | 'upgrade' | 'first_use' | (string & {});
+    at?: string;
+  };
 
   // DAG execution state — replaces the single `state: string` field.
   completed_steps: string[];

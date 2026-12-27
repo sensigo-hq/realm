@@ -675,10 +675,11 @@ export const TERMINAL_REASON_ROW: ChosenClass = {
     typeof value === 'string' && FIXED_TERMINAL_REASONS.includes(value) ? 'fact' : 'bounded',
 };
 
-/** The workflow text a run was created from: a hash and where the pair came from. */
+/** The workflow text a run is held to: a hash, where it came from, and when. */
 const RUN_DEFINITION_TABLE = {
   hash: 'fact',
   origin: 'fact',
+  at: 'fact',
 } as const satisfies Row<NonNullable<RunRecord['definition']>>;
 
 /** A stored run: params and every step's data are values; ids, step sets, times and ledgers are
@@ -1041,6 +1042,7 @@ export const EXTENSION_IDENTITY_FACTS = {
 export const RUN_DEFINITION_FACTS = {
   hash: 'hash',
   origin: 'enum',
+  at: 'time',
 } as const satisfies FactProducers<
   typeof RUN_DEFINITION_TABLE,
   NonNullable<RunRecord['definition']>

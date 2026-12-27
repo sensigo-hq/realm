@@ -19,6 +19,9 @@ import {
   startIdentityEntry,
   capText,
   terminalReasonHidingFailureText,
+  getWorkflowForRun,
+  type WorkflowDefinition,
+  type RunRecord,
 } from '@sensigo/realm';
 import { composeToolWays, handBackHint, mcpHostOf, type HandleRunStores } from './start-run.js';
 import {
@@ -36,6 +39,7 @@ import {
   SAFE_TOOL_CONSTANT_RUNLESS,
   FAILURE_TEXT_SHAPED,
   holdsShapedValue,
+  setForWorkflows,
 } from '../render-reply.js';
 import { limitedTool } from './caller-limits.js';
 import { toolMeta } from '../tool-annotations.js';
@@ -150,6 +154,8 @@ export async function handleStartRunBatch(
     on_live_match?: 'use_existing' | 'fail' | undefined;
   },
   stores: HandleRunStores,
+  /** Told each version a matched run is held to: the door hides what those declare secret too. */
+  onMatched?: (definition: WorkflowDefinition) => void,
 ): Promise<StartRunBatchResult & { [FAILURE_TEXT_SHAPED]?: readonly string[] }> {
   assertToolStores(stores, 'handleStartRunBatch', ['runStore', 'workflowStore']);
   // Gap 2, unit (iv-b2a): under the door's failure-text setting `hidden`, a matched run that ended
@@ -249,11 +255,30 @@ export async function handleStartRunBatch(
 
   const started: StartRunBatchResult['started'] = [];
   const failed: StartRunBatchResult['failed'] = [];
+  // A run a key matched is described by the version it is held to, never by the newest one.
+  type OwnVersion = { definition: WorkflowDefinition; ways: DisclosureSet };
+  const versions = new Map<string, OwnVersion>();
+  const versionOf = async (run: RunRecord): Promise<OwnVersion> => {
+    const key = run.definition?.hash ?? '';
+    let own = versions.get(key);
+    if (own === undefined) {
+      const read = await getWorkflowForRun(workflowStore, run, {
+        retryVerb: 'retry',
+        verb: 'retry',
+        terminalOk: true,
+      });
+      own = { definition: read, ways: await disclosureOfTool(stores).setFor(read, run) };
+      versions.set(key, own);
+      onMatched?.(read);
+    }
+    return own;
+  };
   let dedupHits = 0;
   for (let i = 0; i < args.items.length; i++) {
     const item = args.items[i]!;
     // #729 CW-1b part 2: the create's snapshot whole (its record and its lease facts).
     let made: Awaited<ReturnType<RunStore['create']>>;
+    let own: OwnVersion = { definition, ways: waysDisclosure };
     try {
       made = await runStore.create({
         workflowId: definition.id,
@@ -272,6 +297,7 @@ export async function handleStartRunBatch(
           ? { extensionIdentity: [startIdentityEntry(registry)!] }
           : {}),
       });
+      if (!made.created) own = await versionOf(made.record);
     } catch (err) {
       // A policy rejection (`reject` / `fail`) must NOT sink the batch — record and continue.
       const we = err instanceof WorkflowError ? err : undefined;
@@ -314,12 +340,12 @@ export async function handleStartRunBatch(
     // #715 (b) (02 §B.2, D6-17): that one reading is the create's — the snapshot the item describes.
     const handedBack = made;
     const rendered = renderWaysOf(
-      composeToolWays(runStore, definition, handedBack, registry, waysDisclosure),
+      composeToolWays(runStore, own.definition, handedBack, registry, own.ways),
       mcpHostOf(stores),
     );
     const shapedReason = hideFailureText ? terminalReasonHidingFailureText(run) : undefined;
     if (shapedReason !== undefined) shapedPaths.push(`started[${started.length}].terminal_reason`);
-    const contextHint = `${handBackHint({ run, current: handedBack, definition, deduped })}${run.terminal_state ? '' : rendered.next_sentence}`;
+    const contextHint = `${handBackHint({ run, current: handedBack, definition: own.definition, deduped })}${run.terminal_state ? '' : rendered.next_sentence}`;
     // Gap 2, unit (iv-a2-i), correction 1: a refused step's shaped precondition in the hint, listed.
     if (holdsShapedValue(contextHint, rendered.swapped)) {
       shapedPaths.push(`started[${started.length}].context_hint`);
@@ -401,14 +427,19 @@ export function registerStartRunBatch(
       'start_run_batch',
       opts,
       async (args) => {
-        const result = await handleStartRunBatch(args, opts);
+        const matched: WorkflowDefinition[] = [];
+        const result = await handleStartRunBatch(args, opts, (read) => matched.push(read));
+        const { definition } = await replySubject(opts, { workflowId: args.workflow_id });
         return toolContentOf(
           { ...result },
           {
-            set: await setForSubject(
-              door,
-              await replySubject(opts, { workflowId: args.workflow_id }),
-            ),
+            set:
+              matched.length > 0
+                ? await setForWorkflows(door, [
+                    ...matched,
+                    ...(definition !== undefined ? [definition] : []),
+                  ])
+                : await setForSubject(door, definition !== undefined ? { definition } : {}),
             audience: 'agent',
             table: START_RUN_BATCH_TABLE,
           },

@@ -9,7 +9,12 @@ import type { AddressInfo } from 'node:net';
 import { getEventListeners } from 'node:events';
 import { onTestFinished, vi } from 'vitest';
 import { InMemoryStore } from '@sensigo/realm-testing';
-import type { DisclosureSet, RunStore, WorkflowDefinition } from '@sensigo/realm';
+import {
+  declareReleaseLine,
+  type DisclosureSet,
+  type RunStore,
+  type WorkflowDefinition,
+} from '@sensigo/realm';
 import {
   buildRouteTable,
   makeListenHandler,
@@ -64,8 +69,13 @@ async function prepared(definitions: WorkflowDefinition[], opts: WaitOptions) {
     { env: ENV, logger },
   );
   const dedup = new Map<string, InMemoryDedupStore>();
+  const workflowStore = {
+    register: async () => {},
+    get: async (id: string) => definitions.find((d) => d.id === id)!,
+  };
+  declareReleaseLine(workflowStore);
   const deps: ListenDeps = {
-    workflowStore: { register: async () => {}, get: async () => definitions[0]! },
+    workflowStore,
     runStore: store,
     dedupStoreFor: (id) => {
       let s = dedup.get(id);

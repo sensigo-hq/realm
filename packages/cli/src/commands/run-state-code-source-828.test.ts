@@ -39,6 +39,7 @@ import {
 } from '@sensigo/realm';
 import { openForeignConnection } from '@sensigo/realm-store-sqlite/test-support';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '../../../..');
@@ -334,7 +335,8 @@ describe('#828 unit 3a-ii — get_run_state carries code_source', { timeout: 180
   });
 
   // Check 3, the version rule (correction 1's case here): v2 of the run's workflow is registered after
-  // the run. First cell: an entry that records no code — an agent step's answer.
+  // the run, which is held to no version. First cell: an entry that records no code — an agent step's
+  // answer.
   it('check 3, first cell: read after v2 is registered, an entry that records no code reads definition_unavailable', async () => {
     // An agent step at v1, answered; v2 makes it a handler step.
     const v1: WorkflowDefinition = {
@@ -363,11 +365,13 @@ describe('#828 unit 3a-ii — get_run_state carries code_source', { timeout: 180
       return record.id;
     };
     const agentId = await answered(v1);
+    await letGoOfVersion(h.home.runStore, agentId);
     await h.home.workflowStore.register({ ...v1, version: 2, steps: asHandler });
     // The same answered agent step, its workflow then registered again under the SAME version as a
-    // handler step: that copy counts as the run's own (the page says so; #493 pins a run to its copy).
+    // handler step: that copy counts as the run's own (the page says so).
     const same: WorkflowDefinition = { ...v1, id: 'u3aii-same' };
     const sameId = await answered(same);
+    await letGoOfVersion(h.home.runStore, sameId);
     await h.home.workflowStore.register({ ...same, steps: asHandler });
     const state = await mcp(h.root);
     const membersOf = async (id: string) =>
@@ -644,7 +648,8 @@ describe('#828 unit 3a-ii — get_run_state carries code_source', { timeout: 180
       };
     };
     const atV1 = await readBoth();
-    // v2: the same step is now an agent step.
+    // v2: the same step is now an agent step. The run is held to no version.
+    await letGoOfVersion(fresh.home.runStore, run.record.id);
     await fresh.home.workflowStore.register({
       ...v1,
       version: 2,

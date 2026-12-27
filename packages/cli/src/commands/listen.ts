@@ -82,6 +82,7 @@ import {
   persistsField,
   startIdentityEntry,
   realmHomePath,
+  getWorkflowForRun,
 } from '@sensigo/realm';
 import { createCallbackKeySealer } from '@sensigo/realm-store-sqlite';
 import { cannotGoOnLines } from './ways-renderer.js';
@@ -192,7 +193,7 @@ export interface ListenDeps {
   // issue #291 (Deliverable 4f): widened to add 'get' — the sweep loop resolves each expired
   // gate's workflow definition before it can construct an expire_gate delta.
   // `checkHolder`: asked before each run, for an id a named project took while this server was up.
-  workflowStore: Pick<WorkflowRegistrar, 'register' | 'get' | 'checkHolder'>;
+  workflowStore: Pick<WorkflowRegistrar, 'register' | 'get' | 'getVersion' | 'checkHolder'>;
   // issue #291 (Deliverable 4f): widened to add 'list' (the sweep's own store-scan) + 'settleStep'
   // (the enactment write) — required on `RunStore` since #715 (b).
   // #729 PR-3 correction 5 (J-5): `persistedRunRecordFields` (optional) says whether the start entry
@@ -507,6 +508,7 @@ export function makeListenHandler(
     entries: readEntriesOf(routes.values()),
     get: (runId) => deps.runStore.get(runId),
     disclosureProvider: deps.disclosureProvider ?? cliDisclosureProvider,
+    versionOf: versionReaderOf(deps),
     logger: deps.logger,
     cache: new PhaseCache(),
     // R1.3 C3b1: the read address says how a finished run's callback stands.
@@ -1250,6 +1252,7 @@ export function makeListenHandler(
             ...(spawnResult.exited !== undefined ? { exited: spawnResult.exited } : {}),
             ...(opts.stopSignal !== undefined ? { stopSignal: opts.stopSignal } : {}),
             disclosureProvider: readCtx.disclosureProvider,
+            versionOf: readCtx.versionOf,
             accepted,
             logger: deps.logger,
             path,
@@ -1460,6 +1463,21 @@ export interface SweepResult {
   errors: number;
 }
 
+/** The version a run is held to, for what reads a mounted workflow's run: its result and its
+ *  callback. A run held to none is read with the mounted workflow (`undefined`). */
+function versionReaderOf(
+  deps: Pick<ListenDeps, 'workflowStore'>,
+): (run: ListedRecord) => Promise<WorkflowDefinition | undefined> {
+  return async (run) =>
+    run.definition === undefined
+      ? undefined
+      : getWorkflowForRun(deps.workflowStore, run, {
+          retryVerb: 'retry',
+          verb: 'retry',
+          terminalOk: true,
+        });
+}
+
 /**
  * #715 (b) (03 §A.4): carries out one expired gate the sweeper found — the gate's workflow from this
  * process's store, the store's `settleStep` (which decides, at its own reading, that the gate is
@@ -1476,7 +1494,10 @@ async function enactSweptGate(
   // process's own workflowStore has never registered.
   let definition: WorkflowDefinition;
   try {
-    definition = await deps.workflowStore.get(run.workflow_id);
+    definition = await getWorkflowForRun(deps.workflowStore, run, {
+      retryVerb: 'retry',
+      verb: 'retry',
+    });
   } catch {
     result.skipped_unregistered += 1;
     return;
@@ -1746,6 +1767,7 @@ function callbackRunnerOf(
     },
     entryOf: (workflowId) => byWorkflow.get(workflowId),
     disclosureProvider: deps.disclosureProvider ?? cliDisclosureProvider,
+    versionOf: versionReaderOf(deps),
     lists,
     ownPort,
     logger: { info: prefixed('info'), warn: prefixed('warn'), error: prefixed('error') },

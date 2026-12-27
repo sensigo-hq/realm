@@ -57,10 +57,11 @@ import type { MemoryStore } from './memory-store.js';
  *  - `'pending_gate'`: the stored gate, every key kept. A store that does not declare it makes
  *    `--failure-text hidden` show a gate's whole question as its length on a run with a failure
  *    message, unless the gate's `resolved_message_shaped` survived. Added after version 0.50.0.
- *  - `definition`: the workflow text the run was created from (`RunRecord.definition`). A store that
- *    drops it leaves a run that cannot say which text it began with. Declaring it also says that the
- *    store keeps each history entry's `definition_hash` (the store kit's law
- *    `RECORD_KEEPS_WORKFLOW_VERSION`). Added after version 0.51.0.
+ *  - `definition`: the workflow text the run is held to (`RunRecord.definition`). A store that drops it
+ *    leaves a run that follows whichever version a program brings. Declaring it also says that the store
+ *    keeps each history entry's `definition_hash`, and that its `claimStep` and `settleStep` hold a run
+ *    to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`). Added
+ *    after version 0.51.0.
  * @public
  */
 export type LoadBearingRunRecordField =
@@ -80,7 +81,7 @@ export type LoadBearingRunRecordField =
   // a failure message, unless the gate's `resolved_message_shaped` survived. Added after version
   // 0.50.0.
   | 'pending_gate'
-  // The workflow text the run was created from. Added after version 0.51.0.
+  // The workflow text the run is held to. Added after version 0.51.0.
   | 'definition';
 
 /**

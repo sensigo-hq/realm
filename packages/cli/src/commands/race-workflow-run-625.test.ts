@@ -25,6 +25,7 @@ vi.mock('node:readline/promises', () => ({
 import { runCommand, setInFlightWatchForTests } from './run.js';
 import { clearProjectExtensionsCache } from '../extensions/load-project-extensions.js';
 import { makeTempHome, runIds, type TempHome } from '../test-support/temp-home.js';
+import { versionOfRun } from '../test-support/run-version.js';
 import type { CliHome } from '../lib/home.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -284,7 +285,6 @@ describe('#625 PR-2a, F7 — realm workflow run reads core’s classifier', () =
       '',
     ].join('\n');
     const core = await import('@sensigo/realm');
-    const def = core.loadWorkflowFromString(yaml);
     let notePrompts = 0;
     mocks.question.mockImplementation((prompt: string, opts?: { signal?: AbortSignal }) => {
       if (prompt.startsWith('  Mock output')) {
@@ -303,8 +303,8 @@ describe('#625 PR-2a, F7 — realm workflow run reads core’s classifier', () =
             { once: true },
           );
           // another process opens `ask`'s question while `note`'s prompt waits
-          void runId().then((id) =>
-            core.executeStep(h.home.runStore, def, {
+          void runId().then(async (id) =>
+            core.executeStep(h.home.runStore, await versionOfRun(h.home, id), {
               runId: id,
               command: 'ask',
               input: {},

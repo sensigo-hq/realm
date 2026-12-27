@@ -5970,11 +5970,29 @@ function expireDefaultResolveCases(adapter: SettlementContractAdapter): Settleme
     },
     {
       law: 'EXPIRE_DEFAULT_RESOLVE',
-      name: `[${adapter.storeName}] FROZEN-BEATS-DEFINITION: expire_gate reads the RECORD-frozen default_choice, NEVER a re-registered definition's drifted value`,
+      name: `[${adapter.storeName}] FROZEN-BEATS-DEFINITION: expire_gate reads the RECORD-frozen default_choice, NEVER the definition's own, drifted value`,
       run: () =>
         onTimed(adapter, TIMED_START, async (t) => {
           const settleStep = bindSettle(t.store);
-          const def = minimalDefinition(['gated']);
+          // The definition's own default_choice is 'reject', with another choice set, as after a
+          // change to the workflow while the run was held to none. applyExpireGate never reads
+          // step-def gate config (gate state lives entirely on the RECORD's frozen pending_gate), so
+          // this must have zero effect.
+          const base = minimalDefinition(['gated']);
+          const def: WorkflowDefinition = {
+            ...base,
+            steps: {
+              gated: {
+                ...base.steps['gated']!,
+                trust: 'human_confirmed',
+                gate: {
+                  choices: ['ship', 'hold'],
+                  on_expiry: 'settle_default',
+                  default_choice: 'reject',
+                },
+              },
+            },
+          };
           const { run, token } = await createClaimed(t.store, def, 'gated');
           // The gate was minted under a definition whose gate.default_choice was 'approve' — frozen
           // into the record's own pending_gate.default_choice at mint (simulated directly here, as
@@ -5997,33 +6015,11 @@ function expireDefaultResolveCases(adapter: SettlementContractAdapter): Settleme
             def,
           );
           assertApplied(opened, 'open_gate');
-          // A DIFFERENT definition — simulating a workflow re-registered with a changed
-          // default_choice ('reject') and a different choice set entirely — passed only at
-          // enactment time. applyExpireGate never reads step-def gate config (gate state lives
-          // entirely on the RECORD's frozen pending_gate), so this must have zero effect.
-          const driftedDef: WorkflowDefinition = {
-            id: uid('settlement-wf-drifted'),
-            name: 'Drifted default_choice',
-            version: 1,
-            steps: {
-              gated: {
-                description: 'gated',
-                execution: 'agent',
-                depends_on: [],
-                trust: 'human_confirmed',
-                gate: {
-                  choices: ['ship', 'hold'],
-                  on_expiry: 'settle_default',
-                  default_choice: 'reject',
-                },
-              },
-            },
-          };
           const result = await t.settleAt(
             new Date('2026-01-01T00:10:00.000Z'),
             run.id,
             { kind: 'expire_gate', gateId: 'gate-1' },
-            driftedDef,
+            def,
           );
           assertApplied(result, 'expire_gate against a drifted definition');
           if (result.run.settled?.['gated']?.choice !== 'approve') {
@@ -6170,6 +6166,8 @@ function gateProofCases(adapter: SettlementContractAdapter): SettlementContractC
       created_at: _c,
       updated_at: _u,
       version: _v,
+      // Its `at` is the time each run was first claimed.
+      definition: _d,
       ...rest
     } = (await adapter.store.get(runId)).record;
     return JSON.stringify({

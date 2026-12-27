@@ -16,6 +16,7 @@ import {
   JsonFileStore,
   JsonFileFailedAttemptStore,
   buildFailedAttemptRecord,
+  declareReleaseLine,
   serializeFailedAttemptLine,
   WorkflowError,
 } from '@sensigo/realm';
@@ -1230,6 +1231,7 @@ describe('purge — disposal coherence (issue #558 PR-C)', () => {
             steps: { s: { execution: 'auto' }, clean: { execution: 'finalizer' } },
           }) as never,
       };
+      declareReleaseLine(workflows);
       const unreadable = {
         get: async () => {
           throw new Error('workflow not found');
@@ -1251,6 +1253,35 @@ describe('purge — disposal coherence (issue #558 PR-C)', () => {
         cleanupOnlyUnread: true,
         stepFailedUnread: true,
       });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('a failed run held to an earlier version is resumable by that version, though the registered one lacks the step', async () => {
+    const { runStore, artifactStores, cleanup } = await makeStores();
+    try {
+      const failed = makeRun({
+        run_phase: 'failed',
+        sealed_by: { arm: 'step_failure' },
+        failed_steps: ['pay'],
+        definition: { hash: 'a'.repeat(64), origin: 'start' },
+      });
+      await injectRun(runStore, failed);
+      const holds = (steps: object) => async () => ({ id: failed.workflow_id, steps }) as never;
+      const workflows = {
+        get: holds({ refund: { execution: 'auto' } }),
+        getVersion: holds({ pay: { execution: 'auto' } }),
+      };
+      declareReleaseLine(workflows);
+      const { selected } = await purgeRuns(
+        { runId: failed.id, workflows },
+        runStore,
+        artifactStores,
+      );
+      // (a) red when purge judges by the registered copy: it then deletes a run that `realm run resume`
+      //     takes, saying it does not; (b) prints the flag.
+      expect(selected[0]?.resumable).toBe(true);
     } finally {
       await cleanup();
     }

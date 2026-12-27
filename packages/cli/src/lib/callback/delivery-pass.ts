@@ -54,6 +54,7 @@ export interface CallbackPassDeps {
   /** The route entry of a workflow this process mounts, or `undefined`. */
   readonly entryOf: (workflowId: string) => ReadEntry | undefined;
   readonly disclosureProvider: ReadContext['disclosureProvider'];
+  readonly versionOf?: ReadContext['versionOf'];
   readonly lists: CallbackLists;
   /** The port `realm listen` listens on: this machine on it is never a destination. */
   readonly ownPort: number;
@@ -216,7 +217,7 @@ export function makeCallbackPass(
     }
     let data: Record<string, unknown>;
     try {
-      data = await readReplyBody(entry, run, { disclosureProvider: deps.disclosureProvider });
+      data = await readReplyBody(entry, run, deps);
     } catch {
       oncePerRun(
         item.run_id,

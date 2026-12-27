@@ -29,7 +29,7 @@ import { RUN_PHASE_WORDS, writerCtx } from '../output/writer.js';
 import { openCliHome } from '../lib/home.js';
 import { outboundWords, readOutboundRows, rowsOfOneQuestion } from '../lib/outbound-words.js';
 // Gap 1, unit A0: the listing that reads no model call's text.
-import { scanListedRuns, type ListedSnapshot } from '@sensigo/realm';
+import { scanListedRuns, type ListedRecord, type ListedSnapshot } from '@sensigo/realm';
 
 /** Returns a chalk-coloured phase label — `phase` is the caller's already-DERIVED value (issue
  *  #279, increment 2, PR-C — D-3 leg vi: render sweep), never a raw `run.run_phase` read here.
@@ -226,6 +226,10 @@ export type StuckDefinitionProbe =
   // second read: the probe already parsed it).
   | { definition: WorkflowDefinition };
 
+/** One probe per workflow and version a run is held to (none: the current copy). */
+const probeKeyOf = (run: ListedRecord): string =>
+  `${run.workflow_id}\0${run.definition?.hash ?? ''}`;
+
 /**
  * Lists runs from the store, sorted by updated_at descending.
  * @param workflowId        Optional filter — only show runs from this workflow.
@@ -244,8 +248,8 @@ export type StuckDefinitionProbe =
  *                          — never a crash. `listRuns` never constructs one itself.
  * @param workflowProbe     issue #558 PR-T: the `--stuck` definition probe (the caller holds the
  *                          registrar); see {@link StuckDefinitionProbe}. #616 PR-2c c5b: awaited
- *                          once per distinct workflow id, one after another, before any run is
- *                          judged. `undefined` ⇒ zero findings, no footer.
+ *                          once per distinct workflow and held version, one after another, before
+ *                          any run is judged. `undefined` ⇒ zero findings, no footer.
  * @returns                 Formatted output string.
  */
 export async function listRuns(
@@ -255,7 +259,7 @@ export async function listRuns(
   stuck?: boolean,
   idleThresholdMs?: number,
   failedAttemptStore?: FailedAttemptStore,
-  workflowProbe?: (workflowId: string) => Promise<StuckDefinitionProbe | undefined>,
+  workflowProbe?: (workflowId: string, hash?: string) => Promise<StuckDefinitionProbe | undefined>,
 ): Promise<string> {
   // #616 PR-2c c4: every page of the store's scan, of one workflow when one is given.
   // Gap 1, unit A0: listed, so no model call's text is read.
@@ -283,12 +287,15 @@ export async function listRuns(
   // issue #558 PR-T (review fold C4): copies over the listing cap, by workflow id — the footer.
   const uninspected = new Map<string, { bytes: number; capBytes: number; runs: number }>();
   if (stuck === true) {
-    // #616 PR-2c c5b: the probe is awaited once per distinct workflow id, one call after another,
-    // before any run is judged; each run's judgement reads its id's answer.
+    // #616 PR-2c c5b: the probe is awaited once per distinct workflow and version a run is held to
+    // (none: the current copy), one call after another, before any run is judged; each run's
+    // judgement reads its own version's answer.
     const probes = new Map<string, StuckDefinitionProbe | undefined>();
     if (workflowProbe !== undefined) {
-      for (const id of new Set(runs.map((r) => r.workflow_id))) {
-        probes.set(id, await workflowProbe(id));
+      for (const r of runs) {
+        const key = probeKeyOf(r);
+        if (!probes.has(key))
+          probes.set(key, await workflowProbe(r.workflow_id, r.definition?.hash));
       }
     }
     filtered = runs.filter((r) => {
@@ -302,7 +309,7 @@ export async function listRuns(
       // issue #558 PR-T: the 7th parameter (the #219 injection precedent) — `listRuns` holds no
       // registrar, so the --stuck action constructs the probe and passes it; `undefined` ⇒ zero
       // `definition_unresolvable` findings, never a crash.
-      const probed = probes.get(r.workflow_id);
+      const probed = probes.get(probeKeyOf(r));
       if (probed !== undefined && 'uninspected' in probed) {
         const entry = uninspected.get(r.workflow_id) ?? { ...probed.uninspected, runs: 0 };
         entry.runs += 1;
@@ -587,14 +594,20 @@ export const listCommand = new Command('list')
 
       // issue #558 PR-T — the --stuck probe closure. The 4 MB parse cap lives HERE and NOWHERE
       // else: `get()` stays uncapped (#552's door B, its Resolution). #616 PR-2c c5b: the registry
-      // reads under the cap (`getCapped`, either registry); `listRuns` calls this once per workflow.
-      let workflowProbe: ((workflowId: string) => Promise<StuckDefinitionProbe>) | undefined;
+      // reads under the cap (`getCapped`, either registry); `listRuns` calls this once per workflow
+      // and version a run is held to.
+      let workflowProbe:
+        ((workflowId: string, hash?: string) => Promise<StuckDefinitionProbe>) | undefined;
       if (opts.stuck === true) {
         const { WorkflowError, STUCK_DEFINITION_PARSE_CAP_BYTES } = await import('@sensigo/realm');
         const wfStore = home.workflowStore;
-        workflowProbe = async (workflowId: string): Promise<StuckDefinitionProbe> => {
+        workflowProbe = async (workflowId, hash): Promise<StuckDefinitionProbe> => {
           try {
-            const read = await wfStore.getCapped(workflowId, STUCK_DEFINITION_PARSE_CAP_BYTES);
+            const read = await wfStore.getCapped(
+              workflowId,
+              STUCK_DEFINITION_PARSE_CAP_BYTES,
+              hash,
+            );
             // Over the cap: zero bytes parsed. A #557 bomb is NAMED by its size, never parsed — and
             // never JUDGED: an unread copy is a check that did not run, not a broken copy (the fresh
             // walk executed a VALID 5 MB copy listed as `definition_unresolvable` with `realm run

@@ -601,9 +601,10 @@ export interface WorkflowRegistrar {
    * `capBytes`, and to `{ over: { bytes } }` for a larger one, without parsing or judging anything.
    * Otherwise it rejects with exactly the refusal `get(workflowId)` gives for that copy. The size is
    * the stored copy's size in bytes, judged before anything is read as JSON. `get` itself is never
-   * capped (#552).
+   * capped (#552). With `hash` (a run's `definition.hash`), the text stored under it is read instead,
+   * when the registry has it.
    */
-  getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
+  getCapped?(workflowId: string, capBytes: number, hash?: string): Promise<CappedRead>;
   /**
    * The text of `workflowId` stored under `hash` (a run's `definition.hash`, an entry's
    * `definition_hash`), registered now, registered before, or kept by a run that was started from a
@@ -1092,7 +1093,7 @@ export function definitionAbsenceOf(
  * raw `store.get(run.workflow_id)`.
  *
  * The `store` and `run` parameters are narrowed to exactly what this function uses
- * (`Pick<WorkflowRegistrar, 'get'>` / `Pick<RunRecord, 'workflow_id'>`) — by necessity, not taste:
+ * (`get`, `getVersion` when the registrar has it, and the run's record) — by necessity, not taste:
  * `resolveRunAttach`'s own dependency type IS that narrower `Pick` (its test doubles are get-only,
  * and a full `WorkflowRegistrar` parameter here would not compile at that call site). Every other
  * caller passes a full registrar and a full run record, both structurally assignable to the
@@ -1113,8 +1114,11 @@ export function definitionAbsenceOf(
  * "Re-register it with: …" remedy) passes through completely untouched, by identity — wrapping it
  * would double-remedy. A non-`WorkflowError` throw also passes through untouched.
  *
- * issue #493 seam: if definition snapshots ever land on the run record, the snapshot-wins
- * resolution order belongs INSIDE this function — every run-context caller updates for free.
+ * A held run (`RunRecord.definition`) gets the version it is held to, whatever is registered now
+ * (issue #493). A run that is not held, or whose version this registrar does not have (a run imported
+ * from another store), gets the newest registered copy, as does every run on a registrar without
+ * `getVersion`. Read a run's workflow only here: a claim or a settlement that brings another version is
+ * refused with `STATE_WORKFLOW_VERSION_MISMATCH`.
  *
  * @param store Anything that can `.get()` a workflow by id.
  * @param run   The run whose `workflow_id` to resolve.
@@ -1124,14 +1128,17 @@ export function definitionAbsenceOf(
  * @public
  */
 export async function getWorkflowForRun(
-  store: Pick<WorkflowRegistrar, 'get'>,
+  store: Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
   // Gap 1, unit A0: a listing's record too (every `RunRecord` is one).
   run: ListedRecord,
   opts: { retryVerb: string; verb: string; terminalOk?: boolean },
 ): Promise<WorkflowDefinition> {
   admitEntry('getWorkflowForRun', { store, storeKind: 'workflow store', parts: { run, opts } });
   try {
-    return await store.get(run.workflow_id);
+    const held = run.definition;
+    const own =
+      held === undefined ? undefined : await store.getVersion?.(run.workflow_id, held.hash);
+    return own ?? (await store.get(run.workflow_id));
   } catch (err) {
     if (!(err instanceof WorkflowError)) throw err;
     // #729 PR-0 (Part B): the way on from a run that waits on a question is carried as data on the

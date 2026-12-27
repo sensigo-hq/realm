@@ -167,6 +167,7 @@ export interface WaitReply {
   readonly exited?: Promise<unknown>;
   readonly stopSignal?: AbortSignal;
   readonly disclosureProvider: ReadContext['disclosureProvider'];
+  readonly versionOf?: ReadContext['versionOf'];
   /** Writes R1.1's `202` with `runPhase`, its headers plus `extra`. */
   readonly accepted: (runPhase: string, extra?: Record<string, string>) => void;
   readonly logger: {

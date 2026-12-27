@@ -33,6 +33,7 @@ import {
   startIdentityEntry,
   type DisclosureSet,
   type WorkflowRegistrar,
+  getWorkflowForRun,
 } from '@sensigo/realm';
 import type { McpDoor } from '../door.js';
 import { withQuestionForm, type FormCall, type FormDeps } from '../form-path.js';
@@ -335,6 +336,14 @@ export async function handleStartRun(
   const { record: run, created } = made;
   // The store reports `created`; the tool surfaces its inverse, `deduped`.
   const deduped = !created;
+  // A run the key matched is described by the version it is held to, never by the newest one.
+  const own = deduped
+    ? await getWorkflowForRun(workflowStore, run, {
+        retryVerb: 'retry',
+        verb: 'retry',
+        terminalOk: true,
+      })
+    : definition;
   // issue #279 (increment 2, PR-C — D-3 leg vi): the start_run REUSE surfaces — a deduped match
   // can hit a GRANDFATHERED terminal-with-stale-gate record (the #282 class), never a freshly
   // created one, so this is where the persisted `run_phase` can actually be stale.
@@ -344,7 +353,7 @@ export async function handleStartRun(
   // auto-step handlers/adapters, warn so the operator can provision before a step blocks recoverably.
   // The `?? createDefaultRegistry()` fallback is a HARD invariant — it mirrors the dispatch sites, so a
   // filesystem-only workflow with no supplied registry does not false-warn.
-  const unmet = unmetCapabilities(definition, registry ?? createDefaultRegistry());
+  const unmet = unmetCapabilities(own, registry ?? createDefaultRegistry());
   // The zod 4 unit's reply bounds (M4): the requirements are kept apart from the other warnings and
   // shown as one bounded list — ten named, then the count — at every site that composes the reply
   // (the ran path, the block path after its blocked step is dropped, the rest).
@@ -387,7 +396,7 @@ export async function handleStartRun(
   // #729 PR-4 (01): the door's set, built BEFORE the engine call — a gate the call opens mints its
   // question with it (stripped, masked, cut under a complete set) — and handed back, so the reply is
   // disclosed with the same set.
-  const disclosure = await disclosureOfTool(stores).setFor(definition, run);
+  const disclosure = await disclosureOfTool(stores).setFor(own, run);
   onDisclosureSet?.(disclosure);
 
   // issue #625 PR-2a (decision C1): ONLY the creating call runs work. A deduped match runs nothing
@@ -548,10 +557,10 @@ export async function handleStartRun(
     // issue #625 PR-2a (decisions C45, C57, C64): a run this call ran nothing on — created, or
     // matched by its key — says what comes next in its own hint, so a step that cannot run, and the
     // way out when the run cannot go on, are named on the reply that hands the run back.
-    context_hint: handBackHint({ run, current: handedBack, definition, deduped }),
+    context_hint: handBackHint({ run, current: handedBack, definition: own, deduped }),
     run_phase: deriveRunPhase(createdRun),
     ...(run.rerun_of !== undefined ? { rerun_of: run.rerun_of } : {}),
-    ...composeToolWays(runStore, definition, handedBack, registry, disclosure),
+    ...composeToolWays(runStore, own, handedBack, registry, disclosure),
     // decisions C45, C57, C64: the hand-back says what comes next on a live run (the renderer's).
     ...(createdRun.terminal_state ? {} : { names_next: true as const }),
   };

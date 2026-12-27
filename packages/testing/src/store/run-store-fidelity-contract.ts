@@ -121,7 +121,9 @@ import {
  * store with no `scanListed`).
  * `RECORD_KEEPS_WORKFLOW_VERSION`: a run created with its definition names that text (`definition`)
  * after the create, a claim, a settle and an update, and the entry the settle wrote keeps its
- * `definition_hash`. Skipped for a store that does not declare `definition`.
+ * `definition_hash`; a claim and a settle that bring another version are refused with
+ * `STATE_WORKFLOW_VERSION_MISMATCH` and write nothing; and a run created without a definition is held
+ * to the version its first claim brings. Skipped for a store that does not declare `definition`.
  * Gap 3, unit 2c, adds three laws for a store that keeps memory (`RunStore.memory`):
  * `MEMORY_ROW_PER_STAMP`, `MEMORY_OUTLIVES_PURGE` and `MEMORY_IMPORT_SKIPS_EXPIRED`. Their cases are
  * skipped for a store with no `memory`.
@@ -3417,7 +3419,7 @@ export function runStoreFidelityContract(
           run: async () => {
             const { store, definition, stepName } = adapter;
             const own = { hash: workflowVersionOf(definition).hash, origin: 'start' };
-            // Another text than the run's: an open run follows the newest registered version.
+            // Another text than the run's, as an entry made before the run was held can name.
             const newer = workflowVersionOf({
               ...definition,
               version: definition.version + 1,
@@ -3478,6 +3480,75 @@ export function runStoreFidelityContract(
           },
         },
   );
+
+  if (declaredFields.has('definition')) {
+    const { store, definition, stepName } = adapter;
+    const newer = { ...definition, version: definition.version + 1 };
+    const create = (own?: WorkflowDefinition) =>
+      store.create({
+        workflowId: definition.id,
+        workflowVersion: definition.version,
+        params: {},
+        ...(own !== undefined ? { definition: own } : {}),
+      });
+    /** Throws unless `write` is refused as another version and leaves run `id` as it was. */
+    const mustRefuse = async (id: string, what: string, write: () => Promise<unknown>) => {
+      const { record: before } = await store.get(id);
+      const said = await write().then(
+        () => 'accepted',
+        (err: unknown) => (err instanceof WorkflowError ? err.code : String(err)),
+      );
+      const wrote = !isDeepStrictEqual((await store.get(id)).record, before);
+      if (said !== 'STATE_WORKFLOW_VERSION_MISMATCH' || wrote) {
+        throw new Error(
+          `RECORD_KEEPS_WORKFLOW_VERSION: ${what} that brings another version than the run is held to ` +
+            `must be refused with STATE_WORKFLOW_VERSION_MISMATCH and write nothing: ${said}, ` +
+            `${wrote ? 'and the record changed' : 'nothing written'}`,
+        );
+      }
+    };
+    cases.push(
+      {
+        law: 'RECORD_KEEPS_WORKFLOW_VERSION',
+        name: 'a claim and a settle that bring another version than the run is held to are refused, and nothing is written',
+        run: async () => {
+          const { record: run } = await create(definition);
+          await mustRefuse(run.id, 'a claim', () => store.claimStep(run.id, stepName, newer));
+          const { record: claimed } = await store.claimStep(run.id, stepName, definition);
+          const token = claimed.claims?.[stepName]?.token;
+          await mustRefuse(run.id, 'a settle', () =>
+            store.settleStep(
+              run.id,
+              {
+                kind: 'settle_step',
+                step: stepName,
+                outcome: 'complete',
+                ...(token !== undefined ? { claimToken: token } : {}),
+                evidence: [],
+              },
+              newer,
+            ),
+          );
+        },
+      },
+      {
+        law: 'RECORD_KEEPS_WORKFLOW_VERSION',
+        name: 'a run created without a definition is held to the version its first claim brings',
+        run: async () => {
+          const { record: run } = await create();
+          await store.claimStep(run.id, stepName, newer);
+          const { definition: held } = (await store.get(run.id)).record;
+          const { hash } = workflowVersionOf(newer);
+          if (held?.hash !== hash || held.origin !== 'first_use' || typeof held.at !== 'string') {
+            throw new Error(
+              `RECORD_KEEPS_WORKFLOW_VERSION: the first claim must hold the run to the version it brings, ` +
+                `{ hash: '${hash}', origin: 'first_use', at }; read back ${JSON.stringify(held)}`,
+            );
+          }
+        },
+      },
+    );
+  }
 
   // Q1 (#592), unit f2 — CLAIM_KEEPS_DEADLINE_CAUSE. Active only for a store that keeps claims, as
   // CLAIM_NAMES_HOLDER is; a store that keeps none is told so by a skipped case.

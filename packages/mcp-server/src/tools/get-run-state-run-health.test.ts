@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   CURRENT_WORKFLOW_SCHEMA_VERSION,
   DEFAULT_IDLE_THRESHOLD_MS,
+  executeStep,
   storedCopyFaultError,
 } from '@sensigo/realm';
 import type { RunRecord, RunStore, WorkflowDefinition, WorkflowRegistrar } from '@sensigo/realm';
@@ -114,6 +115,33 @@ describe('get_run_state — run_health (issue #221)', () => {
     expect(summary.run_health![0]?.evidence?.['idle_threshold_ms']).toBe(DEFAULT_IDLE_THRESHOLD_MS);
     expect(summary.warnings).toHaveLength(1);
     expect(summary.warnings![0]).toContain('run-health finding');
+  });
+
+  it('a failed run held to an earlier version is offered its resume by that version, though the registered one lacks the step', async () => {
+    const { runStore } = h.stores;
+    const { record } = await runStore.create({
+      workflowId: 'wf',
+      workflowVersion: 1,
+      params: {},
+      definition: basicDef,
+    });
+    await executeStep(runStore, basicDef, {
+      runId: record.id,
+      command: 'draft',
+      input: {},
+      dispatcher: async () => {
+        throw new Error('no');
+      },
+    });
+    await workflowStore.register({
+      ...basicDef,
+      version: 2,
+      steps: { write: { description: 'w', execution: 'agent' } },
+    });
+    const state = await handleGetRunState({ run_id: record.id }, { runStore, workflowStore });
+    // (a) red when the registered copy is read for the ended run: no resume is offered; (b) prints
+    //     the phase and the steps offered.
+    expect([state.run_phase, state.resumable?.steps]).toEqual(['failed', ['draft']]);
   });
 
   it("a stale claim on a running run ⇒ next_actions_status becomes 'claim_stale' via the PRE-EXISTING #101 carve-out (unaffected by run_health — run_health only ADDS the typed finding + warning, it never suppresses or replaces the #101 status override)", async () => {

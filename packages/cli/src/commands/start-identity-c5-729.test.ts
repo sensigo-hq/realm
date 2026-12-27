@@ -28,6 +28,7 @@ import { LlmProvider } from '../agent/providers/llm-provider.js';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { makeTempHome, type TempHome, runsOf } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 /** The manifest's one declared secret: a fake canary. */
@@ -337,6 +338,7 @@ describe("#729 PR-3 correction 5 (J-5), correction 6 (C6-1) — R41's marker nev
 
   it("C6-1 (4, correction 5's damaged-copy arm re-pinned): no realm.yaml, the copy damaged → `unknown (load failed)`, withheld, as correction 4", async () => {
     const { runId, id } = await startOnly('held for c5');
+    await letGoOfVersion(h.home.runStore, runId);
     await h.home.workflowStore.register({ id, schema_version: 1 } as never);
     // (a) red when the proof speaks where nothing can be read now (`resolved (no manifest)`, the
     //     value shown); (b) prints the read (a shape, never the reason).
@@ -351,6 +353,7 @@ describe("#729 PR-3 correction 5 (J-5), correction 6 (C6-1) — R41's marker nev
     const { runId, id } = await startOnly('held for c6');
     await seedEntries(runId, (list) => list.map((e) => ({ ...e, error: 'capture failed' })));
     const intact = read(runId);
+    await letGoOfVersion(h.home.runStore, runId);
     await h.home.workflowStore.register({ id, schema_version: 1 } as never);
     const damaged = read(runId);
     // (a) red when an error identity is read as the proof (`resolved (no manifest)`); (b) prints both

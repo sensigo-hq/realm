@@ -32,7 +32,6 @@ vi.mock('node:readline/promises', () => ({
 import {
   CURRENT_WORKFLOW_SCHEMA_VERSION,
   createDefaultRegistry,
-  loadWorkflowFromString,
   type ClaimRecord,
   type LeaseHold,
   type RunRecord,
@@ -49,6 +48,7 @@ import { runAgent } from '../agent/run-agent.js';
 import { LlmProvider } from '../agent/providers/llm-provider.js';
 import { clearProjectExtensionsCache } from '../extensions/load-project-extensions.js';
 import { makeTempHome, runIds, type TempHome } from '../test-support/temp-home.js';
+import { versionOfRun } from '../test-support/run-version.js';
 
 const LEASE = 'lease-cw1b2b-host';
 /** A deadline long passed: by its deadline alone, the claim is stale. */
@@ -256,7 +256,6 @@ describe('#729 CW-1b part 2b — the lease facts reach the CLI’s judges', () =
           '    execution: auto',
           '',
         ].join('\n');
-        const def = loadWorkflowFromString(yaml);
         const store = h.home.runStore;
         // At `a`'s prompt, another program has taken `sleep` under a lease it still holds while the
         // command runs (#922 P2-2: the held lease is what the watch reads); closed after the command.
@@ -265,7 +264,8 @@ describe('#729 CW-1b part 2b — the lease facts reach the CLI’s judges', () =
         mocks.question.mockImplementation(async (prompt: string) => {
           if (prompt.startsWith('  Agent output')) {
             runId = (await runIds(store))[0]!;
-            const { record } = await store.claimStep(runId, 'sleep', def);
+            const own = await versionOfRun(h.home, runId);
+            const { record } = await store.claimStep(runId, 'sleep', own);
             held = await holdLease(store);
             const { record: named } = await store.update({
               ...record,

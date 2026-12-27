@@ -18,6 +18,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createRealmMcpServer } from '../server.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 
 const YAML = [
   'id: at627',
@@ -87,6 +88,7 @@ async function atGate(gateAnswers: Door, forms = false) {
   };
   const gateId = (await runStore.get(started.run_id)).record.pending_gate!.gate_id;
   return {
+    runStore,
     workflowStore,
     runId: started.run_id,
     gateId,
@@ -120,6 +122,7 @@ describe('#627 W correction 1 (A2) — append_trace’s error reply names no ans
     ],
   ] as const)('the registered copy %s', async (_label, damage) => {
     const s = await atGate('withheld');
+    await letGoOfVersion(s.runStore, s.runId);
     await damage(s.workflowStore);
     const reply = await s.text('append_trace', {
       run_id: s.runId,
@@ -151,6 +154,7 @@ describe('#627 W correction 2 (3.1, MCP F7) — a copy Realm cannot read: the wa
     '%s: neither append_trace nor submit_human_response names an answer way',
     async (_label, door, forms, handsOff) => {
       const s = await atGate(door, forms);
+      await letGoOfVersion(s.runStore, s.runId);
       await s.workflowStore.register(DAMAGED);
       const trace = judged(
         await s.text('append_trace', {
@@ -184,6 +188,7 @@ describe('#627 W correction 2 (3.1, MCP F7) — a copy Realm cannot read: the wa
 
   it('get_run_state on a handing-off door: the elsewhere entry for the repair holds the sentence', async () => {
     const s = await atGate('withheld');
+    await letGoOfVersion(s.runStore, s.runId);
     await s.workflowStore.register(DAMAGED);
     const read = JSON.parse(await s.text('get_run_state', { run_id: s.runId })) as {
       elsewhere?: Array<{ verb: string; human_readable: string }>;

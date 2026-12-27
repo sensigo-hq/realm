@@ -56,7 +56,12 @@ import { RUN_PHASE_WORDS, writerCtx } from '../output/writer.js';
 import { openCliHome } from '../lib/home.js';
 import { takenPhrase } from '../lib/holder-render.js';
 // Gap 1, unit A0: the listing that reads no model call's text.
-import { scanListedRuns, type ListedRecord, type ListedSnapshot } from '@sensigo/realm';
+import {
+  getWorkflowForRun,
+  scanListedRuns,
+  type ListedRecord,
+  type ListedSnapshot,
+} from '@sensigo/realm';
 
 export type PurgeEligibility =
   | { eligible: true; overriddenClaimStep?: string | undefined }
@@ -270,7 +275,7 @@ export interface PurgeRunsOptions {
    * resume command's own rule (core's `resumeWay` — a cleanup step `realm run resume --from`
    * refuses is no path). Absent, or a workflow that cannot be read: see {@link resumableOf}.
    */
-  workflows?: Pick<WorkflowRegistrar, 'get'> | undefined;
+  workflows?: Pick<WorkflowRegistrar, 'get' | 'getVersion'> | undefined;
 }
 
 /**
@@ -290,12 +295,16 @@ const UNREAD_WORKFLOW = {
  */
 async function resumableOf(
   run: ListedRecord,
-  workflows: Pick<WorkflowRegistrar, 'get'> | undefined,
+  workflows: Pick<WorkflowRegistrar, 'get' | 'getVersion'> | undefined,
 ): Promise<boolean> {
   const workflow =
     workflows === undefined
       ? undefined
-      : await workflows.get(run.workflow_id).catch(() => undefined);
+      : await getWorkflowForRun(workflows, run, {
+          retryVerb: 'purge again',
+          verb: 'purge',
+          terminalOk: true,
+        }).catch(() => undefined);
   return resumeWay(run, workflow ?? UNREAD_WORKFLOW) !== undefined;
 }
 

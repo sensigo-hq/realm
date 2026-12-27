@@ -27,6 +27,7 @@ import {
 } from '@sensigo/realm';
 import { InMemoryStore } from '@sensigo/realm-testing';
 import { makeTempHome, type TempHome, runIds } from '../test-support/temp-home.js';
+import { versionOfRun } from '../test-support/run-version.js';
 import { declared } from '../test-support/declared.js';
 
 const mocks = vi.hoisted(() => ({ question: vi.fn(), close: vi.fn() }));
@@ -441,21 +442,7 @@ steps:
       if (n === 1) return Promise.resolve('{}');
       return (async () => {
         const id = await runId();
-        const def = {
-          id: 'w-fail',
-          name: 'w',
-          version: 1,
-          steps: {
-            approve: {
-              description: 'approve',
-              execution: 'auto',
-              depends_on: [],
-              trust: 'human_confirmed',
-              gate: { choices: ['approve', 'reject'] },
-            },
-            b: { description: 'b', execution: 'auto', depends_on: ['approve'], handler: 'boom_b' },
-          },
-        } as unknown as WorkflowDefinition;
+        const def = await versionOfRun(h.home, id);
         const gate = (await h.home.runStore.get(id)).record.pending_gate!;
         await submitHumanResponse(h.home.runStore, def, {
           runId: id,

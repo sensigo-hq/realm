@@ -1,5 +1,5 @@
 // workflow-version.ts — the one name of a workflow text: the hash the registry stores a version under,
-// a run names the text it was created from by, and a history entry the text it was made with.
+// a run names the text it is held to by, and a history entry the text it was made with.
 import { createHash } from 'node:crypto';
 import type { RunRecord } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
@@ -51,6 +51,63 @@ export function createdFrom(options: {
     );
   }
   return typeof definition.id === 'string' ? workflowVersionOf(definition) : undefined;
+}
+
+/**
+ * What a claim or a settlement writes with its change so that a run stays on one version of its
+ * workflow, or `undefined` when there is nothing to write. A store calls it inside its lock, after its
+ * one reading (`at`) and before `findEligibleSteps` or `applySettlement`, with the run as stored and
+ * the definition the call brought.
+ *
+ * A held run (its `definition` names a text the store has) takes that text only: another is refused
+ * with `STATE_WORKFLOW_VERSION_MISMATCH`, and the store writes nothing. The definition is hashed as it
+ * was passed, so a copy a program changed is another text. A run that is not held is held from this
+ * write on: the store writes the returned `definition` with the change, and keeps `version`'s text if
+ * it keeps texts. A definition of another workflow than the run's, or one whose `id` is not text,
+ * holds nothing.
+ *
+ * `hasText` says whether the store has the text a run names. A store that keeps no texts leaves it out,
+ * and every run with a `definition` is held. Added after version 0.51.0.
+ * @public
+ */
+export function holdWorkflowVersion(
+  run: Pick<RunRecord, 'id' | 'workflow_id' | 'definition'>,
+  definition: WorkflowDefinition | undefined,
+  options: { readonly at: Date; readonly hasText?: (hash: string) => boolean },
+):
+  | {
+      readonly hash: string;
+      readonly text: string;
+      readonly definition: NonNullable<RunRecord['definition']>;
+    }
+  | undefined {
+  if (definition === undefined) return undefined;
+  const version = workflowVersionOf(definition);
+  const held = run.definition;
+  if (held !== undefined && (options.hasText?.(held.hash) ?? true)) {
+    if (held.hash === version.hash) return undefined;
+    throw new WorkflowError(
+      `Run ${run.id} is held to one version of workflow '${run.workflow_id}', and this call brought ` +
+        "another one. Nothing was written. A program reads the run's own version with getWorkflowForRun.",
+      {
+        code: 'STATE_WORKFLOW_VERSION_MISMATCH',
+        category: 'STATE',
+        agentAction: 'report_to_user',
+        retryable: false,
+        details: { runId: run.id, held: held.hash, brought: version.hash },
+      },
+    );
+  }
+  // The registry keeps a text under its own `id`, so one of another workflow could not be read back.
+  if (typeof definition.id !== 'string' || definition.id !== run.workflow_id) return undefined;
+  return {
+    ...version,
+    // The text the run already names, brought by a program: only the text was missing here.
+    definition:
+      held?.hash === version.hash
+        ? held
+        : { hash: version.hash, origin: 'first_use', at: options.at.toISOString() },
+  };
 }
 
 /** A new run's `definition`, for the text it was created from; nothing for a run created without one. */

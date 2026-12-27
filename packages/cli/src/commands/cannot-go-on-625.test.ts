@@ -27,6 +27,7 @@ import { sweepExpiredGates } from './listen.js';
 import { printChildrenWhenATestFails } from '../test-support/child-output.js';
 import { createTestHome, type TestHome } from '@sensigo/realm-testing';
 import { makeTempHome } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 if (!existsSync(CLI_ENTRY)) {
@@ -302,6 +303,7 @@ describe('#625 PR-2a, C64 — the census: drain, resume and the sweeper name the
         registry,
       });
       expect((await runs.get(run.id)).record.failed_steps).toEqual(['a']);
+      await letGoOfVersion(runs, run.id);
       await workflows.register(
         wf('c64-resume', {
           a: {
@@ -352,6 +354,7 @@ describe('#625 PR-2a, C64 — the census: drain, resume and the sweeper name the
         dispatcher: async () => ({}),
         registry,
       });
+      await letGoOfVersion(runs, run.id);
       await workflows.register(
         wf('c68-resume-ready', {
           a: {

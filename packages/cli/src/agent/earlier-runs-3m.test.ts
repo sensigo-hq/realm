@@ -17,6 +17,7 @@ import { settableClock, type SettableClock } from '@sensigo/realm-testing';
 import { handleGetRunState } from '@sensigo/realm-mcp/dist/tools/get-run-state.js';
 import { inspectRun } from '../commands/inspect.js';
 import { makeTempHome, runIds, type TempHome } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 import { readEarlierRuns, type EarlierRuns } from './earlier-runs.js';
 import { runAgent } from './run-agent.js';
 import { ToolCapableLlmProvider } from './providers/llm-provider.js';
@@ -836,6 +837,9 @@ async function settledAndResumed(t: Harness, hash: string): Promise<RunRecord> {
   const run = await drive(t, def, [{ output: { status: 'BAD' }, usage: [billed(START(0))] }]);
   const store = t.h.home.runStore;
   await store.update(applyResume((await store.get(run.id)).record, 'draft', def).run);
+  // Held to no version, as a run opened before runs were held: only there can one run hold entries
+  // made under two profiles.
+  await letGoOfVersion(store, run.id);
   await t.tick();
   return run;
 }

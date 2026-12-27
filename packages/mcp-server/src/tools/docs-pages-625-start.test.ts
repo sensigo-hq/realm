@@ -593,14 +593,14 @@ describe(
       // (a) red when the corrected workflow cannot be registered; (b) prints the exit.
       expect(realm(h, ['workflow', 'register', 'workflow.yaml']).code, 'fixture').toBe(0);
       const advance = realm(h, ['run', 'advance', id]);
-      // (a) red when the run does not pick up the corrected definition, or advance does not run the
-      //     step; (b) prints advance's screen.
+      // (a) red when the corrected definition reaches the open run, which stays on the version it was
+      //     started from; (b) prints advance's exit and the completed steps.
       expect({
         code: advance.code,
         completed: (await runStore.get(id)).record.completed_steps,
       }).toEqual({
-        code: 0,
-        completed: ['s'],
+        code: 1,
+        completed: [],
       });
     });
 

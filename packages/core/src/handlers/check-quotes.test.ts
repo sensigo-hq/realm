@@ -707,32 +707,36 @@ describe('check_quotes — correction 1 (H6): the re-admission clause, by how th
     return { store, runId: created.id };
   }
 
-  it('a run that ends failed: resume runs the check again on the newly registered workflow', async () => {
+  it('a run that ends failed: resume opens it again, and the newly registered workflow is refused: the run is held to the version it began with', async () => {
     const faulty = def({ quote_feild: 'quote' });
     const { store, runId } = await started(faulty);
     const { record: failed } = await store.get(runId);
     const fixed = def({});
     const offer = offeredResumeWay(failed, fixed);
     await store.update(applyResume(failed, 'quote_check', fixed).run);
-    await advanceRun(store, fixed, { runId, registry: createDefaultRegistry() });
+    const refused = await advanceRun(store, fixed, {
+      runId,
+      registry: createDefaultRegistry(),
+    });
     const { record: after } = await store.get(runId);
-    const check = [...after.evidence].reverse().find((e) => e.step_id === 'quote_check');
-    // (a) red when the clause promises a resume that does not run the check again; (b) prints the
-    //     phases, the offered command's step and the re-run check's flag.
+    // (a) red when the corrected workflow, which is another version, is let into the run, or resume
+    //     does not open it; (b) prints the phases, the offered command's step and the refusal.
     expect({
       firstPhase: failed.run_phase,
       clause: failed.terminal_reason?.includes(
         'if this run ended failed, realm run resume <run-id> --from <step> runs the step again instead.',
       ),
       offered: offer?.steps,
+      refused: refused.error_code,
       phase: after.run_phase,
-      allFound: (check?.output_summary as { all_found?: boolean } | undefined)?.all_found,
+      done: after.completed_steps,
     }).toEqual({
       firstPhase: 'failed',
       clause: true,
       offered: ['quote_check'],
-      phase: 'completed',
-      allFound: true,
+      refused: 'STATE_WORKFLOW_VERSION_MISMATCH',
+      phase: 'running',
+      done: ['extract'],
     });
   });
 

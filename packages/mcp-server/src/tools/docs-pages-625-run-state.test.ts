@@ -850,18 +850,18 @@ describe('#625 PR-2a, C174 pin lane B — run-state-and-health.md, from the real
         answer: true,
         waited: ['ok', []],
       });
-      // Corrected and registered again: the run picks up the corrected definition.
+      // Corrected and registered again: the run stays on the version it was started from.
       await workflowStore.register(def('fixme', { x: { description: 'X.', execution: 'auto' } }));
       const fixed = await call('advance_run', { run_id: runId });
       // Or it is ended with abandon_run.
       const ended = await call('abandon_run', { run_id: sRun });
-      // (a) red when the corrected definition is not picked up, or abandon_run does not end the run;
+      // (a) red when the corrected definition reaches the open run, or abandon_run does not end it;
       //     (b) prints both phases.
       expect([
         fixed['run_phase'],
         ended['run_phase'] ?? ended['_text'] ?? ended,
         (await call('get_run_state', { run_id: sRun }))['run_phase'],
-      ]).toEqual(['completed', 'abandoned', 'abandoned']);
+      ]).toEqual(['running', 'abandoned', 'abandoned']);
       // basis registry: the server's own extensions lack the handler.
       await workflowStore.register(
         def('nohandler', {

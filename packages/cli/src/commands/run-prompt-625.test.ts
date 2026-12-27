@@ -29,6 +29,7 @@ import { clearProjectExtensionsCache } from '../extensions/load-project-extensio
 import { quotedForTerminal } from '../lib/holder-render.js';
 import { lagless } from '../test-support/lag.js';
 import { makeTempHome, type TempHome, runIds } from '../test-support/temp-home.js';
+import { versionOfRun } from '../test-support/run-version.js';
 import type { CliHome } from '../lib/home.js';
 
 /** C163: (a) red when gates.md no longer holds the sentence these cells pin, word for word; (b) prints it. */
@@ -513,10 +514,8 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
     it('another process answers while the prompt waits: the prompt closes and prints that answer — never re-asks, never refuses', async () => {
       claimWorkflowPage(PROMPT_CLOSES);
       const prompts = waitAtPrompt(async () => {
-        const { loadWorkflowFromString, submitHumanResponse } = await import('@sensigo/realm');
-        const def = loadWorkflowFromString(
-          workflowYaml({ id: 'prompt-625-c158-other', finish: true }),
-        );
+        const { submitHumanResponse } = await import('@sensigo/realm');
+        const def = await versionOfRun(stores(), await runId());
         const reply = await submitHumanResponse(stores().runStore, def, {
           runId: await runId(),
           gateId: gateId(),
@@ -659,10 +658,8 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
             );
             // Another process runs `finish` while this prompt waits.
             void (async () => {
-              const { loadWorkflowFromString, executeStep } = await import('@sensigo/realm');
-              const def = loadWorkflowFromString(
-                workflowYaml({ id: 'prompt-625-c165', finish: true, finishAuto: true }),
-              );
+              const { executeStep } = await import('@sensigo/realm');
+              const def = await versionOfRun(stores(), await runId());
               await executeStep(stores().runStore, def, {
                 runId: await runId(),
                 command: 'finish',
@@ -703,10 +700,8 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
           stepPrompts += 1;
           // The other process runs `finish` (the run completes) before this answer is handed back —
           // inside the watch's half second, so the prompt never sees it close.
-          const { loadWorkflowFromString, executeStep } = await import('@sensigo/realm');
-          const def = loadWorkflowFromString(
-            workflowYaml({ id: 'prompt-625-c165-late', finish: true, finishAuto: true }),
-          );
+          const { executeStep } = await import('@sensigo/realm');
+          const def = await versionOfRun(stores(), await runId());
           await executeStep(stores().runStore, def, {
             runId: await runId(),
             command: 'finish',
@@ -766,12 +761,10 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
                 { once: true },
               );
               void (async () => {
-                const { loadWorkflowFromString, abandonRun } = await import('@sensigo/realm');
+                const { abandonRun } = await import('@sensigo/realm');
                 const store = stores().runStore;
                 if (kase === 'another process holds the step') {
-                  const def = loadWorkflowFromString(
-                    workflowYaml({ id: 'prompt-625-c165-hold', finish: true, finishAuto: true }),
-                  );
+                  const def = await versionOfRun(stores(), await runId());
                   await store.claimStep(await runId(), 'finish', def, {
                     by: 'other-terminal',
                     by_source: 'stated',
@@ -906,8 +899,8 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
               // Another process runs `finish`; its work takes `holdMs`, during which it holds the
               // step (as `realm run advance` holds a step whose handler takes that long).
               void (async () => {
-                const { loadWorkflowFromString, executeStep } = await import('@sensigo/realm');
-                const def = loadWorkflowFromString(withLast('prompt-625-c173'));
+                const { executeStep } = await import('@sensigo/realm');
+                const def = await versionOfRun(stores(), await runId());
                 await executeStep(stores().runStore, def, {
                   runId: await runId(),
                   command: 'finish',
@@ -1043,7 +1036,7 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
       mocks.question.mockImplementation(async (prompt: string) => {
         if (prompt.startsWith('  Choice ')) return 'approve';
         if (prompt.startsWith('  Agent output')) {
-          const { loadWorkflowFromString, executeStep } = await import('@sensigo/realm');
+          const { executeStep } = await import('@sensigo/realm');
           const record = await readRecord();
           atPrompt = {
             inProgress: record.in_progress_steps,
@@ -1052,7 +1045,7 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
           let ran = false;
           const r = await executeStep(
             stores().runStore,
-            loadWorkflowFromString(workflowYaml({ id: 'prompt-625-c179', finish: true })),
+            await versionOfRun(stores(), await runId()),
             {
               runId: await runId(),
               command: 'finish',
@@ -1372,7 +1365,7 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
               : prompt.startsWith('  Mock output'));
           if (!isFinish) return '';
           finishPrompts += 1;
-          const { loadWorkflowFromString, executeStep } = await import('@sensigo/realm');
+          const { executeStep } = await import('@sensigo/realm');
           const store = stores().runStore;
           if (kind === 'agent') {
             // The prompt's claim is removed first (as `realm run reclaim --force` would) …
@@ -1381,7 +1374,7 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
             await store.update({ ...record, in_progress_steps: [], claims });
           }
           // … then another process runs the step, before the typed answer reaches the engine.
-          const r = await executeStep(store, loadWorkflowFromString(yaml), {
+          const r = await executeStep(store, await versionOfRun(stores(), await runId()), {
             runId: await runId(),
             command: 'finish',
             input: { by: 'other' },
@@ -1531,8 +1524,8 @@ describe('issue #625 — the terminal run prompt after a gate answer', () => {
       yaml: string,
       steps: string[],
     ): Promise<{ release: () => void; done: Promise<void> }> {
-      const { loadWorkflowFromString, executeStep } = await import('@sensigo/realm');
-      const def = loadWorkflowFromString(yaml);
+      const { executeStep } = await import('@sensigo/realm');
+      const def = await versionOfRun(stores(), await runId());
       let release!: () => void;
       const gate = new Promise<void>((resolve) => {
         release = resolve;

@@ -74,7 +74,7 @@ Do this, in this order:
    Backed up [REDACTED]/.realm/realm.db (schema version 1, 638976 bytes) to [REDACTED]/.realm-backups/realm-v1-to-v4-20261226T202015Z.db; the copy passes SQLite's quick check.
    Migrated [REDACTED]/.realm/realm.db from schema version 1 to 2: 1 statement(s) ran, the schema matches version 2's, 6 evidence entries match their stored hashes.
    Migrated [REDACTED]/.realm/realm.db from schema version 2 to 3: 10 statement(s) ran, the schema matches version 3's, 6 evidence entries match their stored hashes.
-   Migrated [REDACTED]/.realm/realm.db from schema version 3 to 4: 7 statement(s) ran, the schema matches version 4's, 6 evidence entries match their stored hashes.
+   Migrated [REDACTED]/.realm/realm.db from schema version 3 to 4: 8 statement(s) ran, the schema matches version 4's, 6 evidence entries match their stored hashes.
    Recorded this migrate in [REDACTED]/.realm-backups/migrations.jsonl.
    Re-stamped the phase index of 0 run(s) with the current derivation.
    ```
@@ -84,7 +84,7 @@ Do this, in this order:
    On a sample home that 0.51.0 wrote, with the same runs, the copy is named `realm-v3-to-v4-<UTC time>.db` and there is one `Migrated` line, version 4's:
 
    ```text
-   Migrated [REDACTED]/.realm/realm.db from schema version 3 to 4: 7 statement(s) ran, the schema matches version 4's, 6 evidence entries match their stored hashes.
+   Migrated [REDACTED]/.realm/realm.db from schema version 3 to 4: 8 statement(s) ran, the schema matches version 4's, 6 evidence entries match their stored hashes.
    ```
 
 4. **Check** with `realm db check`: its second line reads `No problems found by the checks that ran.`
@@ -103,7 +103,7 @@ To use an older Realm again and keep every run this one stored, step the store f
 
    ```text
    Backed up [REDACTED]/.realm/realm.db (schema version 4, 835584 bytes) to [REDACTED]/.realm-backups/realm-v4-to-v1-20261226T202020Z.db; the copy passes SQLite's quick check.
-   Stepped [REDACTED]/.realm/realm.db back from schema version 4 to 3: 1 statement(s) ran, the schema matches version 3's. The workflow_checks table was dropped; it held no record of a check.
+   Stepped [REDACTED]/.realm/realm.db back from schema version 4 to 3: 2 statement(s) ran, the schema matches version 3's. The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version.
    Stepped [REDACTED]/.realm/realm.db back from schema version 3 to 2: 6 statement(s) ran, the schema matches version 2's. The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.
    Stepped [REDACTED]/.realm/realm.db back from schema version 2 to 1: 1 statement(s) ran, the schema matches version 1's. The outbound table was dropped; it held no record of a reminder or escalation sent.
    Recorded this migrate in [REDACTED]/.realm-backups/migrations.jsonl.

@@ -7,7 +7,7 @@
 // (a code only as its length or by its label), never a secret.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { connect } from 'node:net';
-import { abandonRun, executeStep } from '@sensigo/realm';
+import { abandonRun, declareReleaseLine, executeStep } from '@sensigo/realm';
 import { purgeRuns } from '../commands/purge.js';
 import { makeTempHome } from '../test-support/temp-home.js';
 import { InMemoryStore } from '@sensigo/realm-testing';
@@ -196,6 +196,27 @@ describe('R1.1 — the read address: the result', () => {
         result_masked: { declared: 0, environment: 0, pattern: 0 },
       }),
     );
+  });
+
+  it('a run held to an earlier version answers the result its own map declares, not the mounted workflow’s', async () => {
+    const store = new InMemoryStore();
+    const own = workflow('refunds', sharedSecretTrigger('/refunds', READ_MAP));
+    const newer = workflow('refunds', sharedSecretTrigger('/refunds', {}), { version: 2 });
+    const runId = await completedRun(store, own, { approved: true });
+    const workflowStore = {
+      register: async () => {},
+      get: async () => newer,
+      getVersion: async () => own,
+    };
+    declareReleaseLine(workflowStore);
+    const s = await serve([newer], { store, over: { workflowStore } });
+    const r = await read(s.port, '/refunds', runId, bearer(s.code('/refunds', runId)));
+    // (a) red when the mounted workflow's map is walked: the caller loses the result; (b) prints the
+    //     body's result and its version flag, which still compares with the mounted workflow.
+    expect(json(r.body)).toMatchObject({
+      result: { approved: true },
+      workflow_version_differs: true,
+    });
   });
 
   it('G3: `__proto__` and `constructor` in a path find nothing, and a name `__proto__` is an own key', async () => {

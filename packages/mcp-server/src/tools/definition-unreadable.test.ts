@@ -92,7 +92,9 @@ describe('the MCP tools’ (retryVerb, verb) pair (issue #558 PR-T)', () => {
     ];
     for (const f of files) {
       const src = readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
-      const at = src.indexOf('getWorkflowForRun(');
+      // `get-run-state.ts` calls it for its lazy reads first (`readWorkflow`), WITH `terminalOk`.
+      const first = src.indexOf('getWorkflowForRun(');
+      const at = f === 'get-run-state.ts' ? src.indexOf('getWorkflowForRun(', first + 1) : first;
       expect(at, `${f} must call getWorkflowForRun`).toBeGreaterThan(-1);
       const call = src.slice(at, src.indexOf('})', at) + 2);
       expect(call, `${f} must ask to RETRY`).toContain("retryVerb: 'retry'");
@@ -101,18 +103,16 @@ describe('the MCP tools’ (retryVerb, verb) pair (issue #558 PR-T)', () => {
     }
   });
 
-  it('M3b get-run-state.ts calls getWorkflowForRun exactly twice, and the SECOND one discards its failure', () => {
-    // The first call (the status path) is M3's own population; the second (the #600 PR 1b view
-    // resolution) is a NEW, independent call whose `.catch` must never assign `definitionError` —
+  it('M3b get-run-state.ts calls getWorkflowForRun exactly three times, and the LAST one discards its failure', () => {
+    // The second call (the status path) is M3's own population; the last (the #600 PR 1b view
+    // resolution) is an independent call whose `.catch` must never assign `definitionError` —
     // a leak there would make the isolation this PR's own mutant (i) exists to catch untestable.
     const src = readFileSync(new URL('./get-run-state.ts', import.meta.url), 'utf8');
     const occurrences = src.split('getWorkflowForRun(').length - 1;
-    expect(occurrences, 'exactly two getWorkflowForRun( calls').toBe(2);
-    const firstAt = src.indexOf('getWorkflowForRun(');
-    const secondAt = src.indexOf('getWorkflowForRun(', firstAt + 1);
-    const secondCallAndAfter = src.slice(secondAt);
-    expect(secondCallAndAfter.slice(0, 200)).toContain('terminalOk: true');
-    expect(secondCallAndAfter).not.toContain('definitionError =');
+    expect(occurrences, 'exactly three getWorkflowForRun( calls').toBe(3);
+    const lastCallAndAfter = src.slice(src.lastIndexOf('getWorkflowForRun('));
+    expect(lastCallAndAfter.slice(0, 200)).toContain('terminalOk: true');
+    expect(lastCallAndAfter).not.toContain('definitionError =');
   });
   it('WITNESS get_run_state narrows the definition failure with instanceof — never a duck-typed `err as { code?`', async () => {
     const { readFileSync } = await import('node:fs');

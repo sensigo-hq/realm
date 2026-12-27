@@ -50,6 +50,7 @@ import {
   floorAtHolder,
   floorAtRecord,
   foldReading,
+  holdWorkflowVersion,
   isRunRecordShape,
   isStepSettledOrInFlight,
   isStoredInstant,
@@ -119,7 +120,7 @@ import {
   type CoreDocument,
 } from './run-rows.js';
 import { assertScanArguments, readHorizon, readKeyAnswer, readScanPage } from './run-scan.js';
-import { keepVersion } from './workflow-store.js';
+import { hasVersion, keepVersion } from './workflow-store.js';
 
 /** A run id's length (a version 4 uuid): the provisional record's id takes as many bytes. */
 const PROVISIONAL_ID = '00000000-0000-0000-0000-000000000000';
@@ -232,6 +233,28 @@ function insertCreated(
   insertRunRecord(db, record);
   if (row !== undefined) storeCallbackRow(db, row);
   return row;
+}
+
+/**
+ * Core's {@link holdWorkflowVersion} for a claim or a settle, in its transaction: another version than
+ * the run's is refused, and the text a run is held to from this write on is kept. Returns the
+ * `definition` the write adds to the run, or nothing.
+ */
+function holdRun(
+  db: DatabaseLike,
+  run: RunRecord,
+  definition: WorkflowDefinition | undefined,
+  at: Date,
+): () => Pick<RunRecord, 'definition'> {
+  const held = holdWorkflowVersion(run, definition, {
+    at,
+    hasText: (hash) => hasVersion(db, run.workflow_id, hash),
+  });
+  return () => {
+    if (held === undefined) return {};
+    keepVersion(db, run.workflow_id, held, at.toISOString());
+    return { definition: held.definition };
+  };
 }
 
 /**
@@ -840,11 +863,13 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
    * Claims step `stepName` of run `runId` for its next attempt, as the JSON store does: the run is
    * read in the write's own transaction; refused when no run has the id (core's `STATE_RUN_NOT_FOUND`,
    * no reading spent), when the step is already in flight or settled (`STATE_STEP_ALREADY_CLAIMED`),
-   * or when the definition does not make it eligible now (`STATE_STEP_NOT_ELIGIBLE`, a step the
-   * definition lacks included). Otherwise the step is added to `in_progress_steps` and its claim
+   * when the definition is another version than the run's (`STATE_WORKFLOW_VERSION_MISMATCH`), or when
+   * the definition does not make it eligible now (`STATE_STEP_NOT_ELIGIBLE`, a step the definition
+   * lacks included). Otherwise the step is added to `in_progress_steps` and its claim
    * stamped from the call's one reading (`deadline` from the definition, possibly `null`; a fresh
    * `token`; `since`; `holder` only when a claimant is given), with the version moved by one and
-   * `updated_at` = `since`. Only the core document changes. Returns the claimed record as `get()`
+   * `updated_at` = `since`; a run not held to a version is held to this one ({@link holdRun}). Only the
+   * core document changes. Returns the claimed record as `get()`
    * returns it, with the reading.
    *
    * With `hold` (#729 CW-2a), a lease the caller holds, the claim also names it: `lease: { id }`, in
@@ -866,6 +891,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         if (stored === undefined || run === null) throw runNotFoundError(runId);
         const at = foldReading(takeRawReading(this.clock), run);
         if (isStepSettledOrInFlight(run, stepName)) throw alreadyClaimedError(runId, stepName);
+        const holding = holdRun(db, run, definition, at);
         const eligible = findEligibleSteps(definition, run);
         if (!eligible.includes(stepName)) throw notEligibleError(runId, stepName, eligible);
         const since = at.toISOString();
@@ -879,10 +905,12 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
           ...(claimant !== undefined ? { holder: claimant } : {}),
           ...(hold !== undefined ? { lease: { id: hold.id } } : {}),
         };
-        // The same four keys replaced in place, in the stored document and in the run as read, so
-        // the claimed run keeps the stored key order.
+        const held = holding();
+        // The same keys replaced in place, in the stored document and in the run as read, so the
+        // claimed run keeps the stored key order.
         const claimed = (from: RunRecord): RunRecord => ({
           ...from,
+          ...held,
           in_progress_steps: [...from.in_progress_steps, stepName],
           claims: { ...from.claims, [stepName]: claim },
           version: from.version + 1,
@@ -909,8 +937,9 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
    * a delta too large is refused with `STATE_STORE_LIMIT_EXCEEDED` before the write lock is taken. In
    * the lock: the run is read (a missing run is core's `STATE_RUN_NOT_FOUND`, no reading spent); then
    * the call's ONE reading, floored by the run's `updated_at` with the delta's event instants folded in
-   * (core's `foldReading`); then core's `applySettlement`, which mints every instant of its output from
-   * it. Not applied: `moved` (a stale `seal_run`) is thrown as core's version conflict; every other
+   * (core's `foldReading`); then the run's version ({@link holdRun}: another one is refused with
+   * `STATE_WORKFLOW_VERSION_MISMATCH`, and a run not held is held by the write); then core's
+   * `applySettlement`, which mints every instant of its output from it. Not applied: `moved` (a stale `seal_run`) is thrown as core's version conflict; every other
    * refusal or noop is returned with the run as read and the reading, and nothing is written. Applied:
    * the seal boundary (`assertSealIntegrity`), then the transform's record with its phase derived and
    * the version moved by one is written ({@link prepareSettlementWrite}, {@link writeRunUpdate}) and
@@ -933,6 +962,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         const fresh = readRunInTransaction(db, runId);
         if (fresh === null) throw runNotFoundError(runId);
         const at = foldReading(takeRawReading(this.clock), fresh, delta);
+        const holding = holdRun(db, fresh, definition, at);
         const outcome = applySettlement(fresh, delta, definition, {
           at,
           cascadeGuards: true,
@@ -948,6 +978,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         // The store does not set `updated_at`: the transform did, from `at`.
         const updated: RunRecord = {
           ...outcome.run,
+          ...holding(),
           run_phase: deriveRunPhase(outcome.run),
           version: fresh.version + 1,
         };
@@ -971,8 +1002,8 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
    * Imports `record`, a run another store exported (realm-cloud's pull and sync; `realm run import`),
    * as a stored run: written with its own id, version, instants, evidence, write-once fields and key
    * when no run has its id (`imported`), nothing done when the run is here with the same content
-   * (`unchanged`). Not on core's `RunStore` (an import verb only this store has). It spends no reading
-   * and never runs the seal boundary: a finished record with no seal stamp imports as it is.
+   * (`unchanged`; what the upgrade to format 4 added is left out of the compare). Not on core's
+   * `RunStore` (an import verb only this store has). It spends no reading and never runs the seal boundary: a finished record with no seal stamp imports as it is.
    *
    * Refused, before `BEGIN` and with nothing spent, in this order: a value that is not a run record in
    * the current format (core's `isRunRecordShape`; `STATE_LEGACY_FORMAT`); a `created_at` or
@@ -1011,10 +1042,17 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         if (purgedAt !== undefined) throw purgedError(record.id, purgedAt);
         const stored = readRunInTransaction(db, record.id);
         if (stored !== null) {
-          if (stored.version !== record.version) {
+          // The upgrade to format 4 holds a run to its version and moves it by one: the file written
+          // before it is still the run.
+          const { definition, ...rest } = stored;
+          const before =
+            definition?.origin === 'upgrade' && record.definition === undefined
+              ? { ...rest, version: stored.version - 1 }
+              : stored;
+          if (before.version !== record.version) {
             throw divergedVersionError(record.id, stored.version, record.version);
           }
-          if (canonicalJson(stored) !== canonicalJson(written)) {
+          if (canonicalJson(before) !== canonicalJson(written)) {
             throw divergedContentError(record.id, stored.version);
           }
           return 'unchanged';

@@ -636,7 +636,8 @@ interface RunRecord {
     rerun_of?: string;
     definition?: {
         hash: string;
-        origin: 'start' | (string & {});
+        origin: 'start' | 'upgrade' | 'first_use' | (string & {});
+        at?: string;
     };
     completed_steps: string[];
     in_progress_steps: string[];

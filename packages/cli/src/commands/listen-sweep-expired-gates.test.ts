@@ -4,7 +4,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { InMemoryStore, settableClock, type SettableClock } from '@sensigo/realm-testing';
 import { scanning } from '../test-support/snapshot-double.js';
-import { WorkflowError, CURRENT_WORKFLOW_SCHEMA_VERSION, markTestClock } from '@sensigo/realm';
+import {
+  WorkflowError,
+  CURRENT_WORKFLOW_SCHEMA_VERSION,
+  declareReleaseLine,
+  markTestClock,
+  workflowVersionOf,
+} from '@sensigo/realm';
 import type { WorkflowDefinition, PendingGate, WorkflowRegistrar } from '@sensigo/realm';
 import {
   makeSweepRunner,
@@ -33,9 +39,11 @@ function wf(): WorkflowDefinition {
 /** Minimal Map-backed WorkflowRegistrar double — no on-disk registrar needed for these tests. */
 function makeWorkflowStore(
   defs: WorkflowDefinition[],
-): Pick<WorkflowRegistrar, 'register' | 'get'> {
+  heldTo?: WorkflowDefinition,
+): Pick<WorkflowRegistrar, 'register' | 'get' | 'getVersion'> {
   const byId = new Map(defs.map((d) => [d.id, d]));
-  return {
+  const store = {
+    ...(heldTo !== undefined ? { getVersion: async () => heldTo } : {}),
     register: async (d: WorkflowDefinition) => {
       byId.set(d.id, d);
     },
@@ -52,6 +60,8 @@ function makeWorkflowStore(
       return found;
     },
   };
+  declareReleaseLine(store);
+  return store;
 }
 
 function makeGate(overrides: Partial<PendingGate> = {}): PendingGate {
@@ -89,6 +99,30 @@ async function seedGatedRun(
 const NOW = new Date('2020-01-01T01:00:00.000Z'); // well past the fixture expires_at above
 
 describe('sweepExpiredGates (issue #291, Deliverable 4f)', () => {
+  it('carries out the question of a run held to an earlier version than the registered one', async () => {
+    const runStore = new InMemoryStore({ clock: settableClock(NOW) });
+    const own = wf();
+    const newer: WorkflowDefinition = { ...own, version: 2 };
+    const gate = makeGate({ on_expiry: 'settle_default', default_choice: 'approve' });
+    const seeded = await seedGatedRun(runStore, own, gate);
+    await runStore.update({
+      ...seeded,
+      definition: { hash: workflowVersionOf(own).hash, origin: 'start' },
+    });
+    const result = await sweepExpiredGates({
+      runStore,
+      workflowStore: makeWorkflowStore([newer], own),
+      logger: silentLogger,
+    });
+    // (a) red when the sweep takes the registered copy: the store refuses it, and the question stays
+    //     open for good; (b) prints the counts and the answered steps.
+    expect({
+      enacted: result.enacted,
+      errors: result.errors,
+      completed: (await runStore.get(seeded.id)).record.completed_steps,
+    }).toEqual({ enacted: 1, errors: 0, completed: ['approve'] });
+  });
+
   it('enacts an expired, enactable (settle_default) gate', async () => {
     const runStore = new InMemoryStore({ clock: settableClock(NOW) });
     const def = wf();

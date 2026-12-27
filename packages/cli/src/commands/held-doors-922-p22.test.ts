@@ -19,6 +19,7 @@ import {
   loadWorkflowFromString,
   loadWorkflowFromStringWithDiagnostics,
   reclaimStep,
+  workflowVersionOf,
   type ClaimRecord,
   type RunStore,
   type WorkflowDefinition,
@@ -406,6 +407,19 @@ describe(
 );
 
 describe('#922 P2-2 — check 9: `--all`, through the batch', { timeout: 120_000 }, () => {
+  it('picks by the version the run is held to, not by the registered one, where the step is no longer idempotent', async () => {
+    const id = await held({ i: past() });
+    const { record } = await runStore.get(id);
+    const { hash } = workflowVersionOf(await h.home.workflowStore.get(DEF.id));
+    await runStore.update({ ...record, definition: { hash, origin: 'start' } });
+    const { idempotent: _dropped, ...once } = DEF.steps['i']!;
+    await h.home.workflowStore.register({ ...DEF, steps: { ...DEF.steps, i: once } });
+    // (a) red when the registered copy decides: the step is left held; (b) prints the picks.
+    expect(
+      (await selectAutoReclaims(runStore, h.home.workflowStore, {})).map((x) => x.runId),
+    ).toEqual([id]);
+  });
+
   it('a pick whose claim changed between selection and write: its ✗ line, nothing removed, and the batch goes on; a freed pick’s record holds no definition_absent', async () => {
     const changed = await held({ i: past() });
     const freed = await held({ i: past() });

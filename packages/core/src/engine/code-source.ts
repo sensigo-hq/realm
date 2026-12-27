@@ -12,6 +12,7 @@ import type { StepDefinition, WorkflowDefinition } from '../types/workflow-defin
 import { codeTextOf } from '../extensions/code-text.js';
 import { replacesBuiltIn } from '../extensions/built-in-requirements.js';
 import { VERSION } from '../version.js';
+import { workflowVersionOf } from '../workflow/workflow-version.js';
 import { codeRequirementForStep } from './capability.js';
 
 /** One attempt's slot: the code it chose, set at the lookup and read when its entry is minted. */
@@ -150,21 +151,24 @@ export const CODE_SOURCE_ABSENT_CAUSES = [
 export type CodeSourceAbsentCause = (typeof CODE_SOURCE_ABSENT_CAUSES)[number];
 
 /**
- * #828 unit 3a-ii: the definition `codeSourceOf` may read for a run — `definition` when its `version`
- * is the run's `workflow_version`, else none. The copy registered now is the run's own version only
- * when the two numbers match (as `workflow_version_differs` compares them), so an entry that recorded
- * its code reads it at any version, and one that did not reads `definition_unavailable`, never a
- * cause taken from another version's steps. A workflow registered again under the same number counts
- * as the run's own (#493 pins a run to its copy). The one rule for every view and line that reads a
- * run's code: it gates the reader's argument only.
+ * #828 unit 3a-ii: the definition `codeSourceOf` may read for a run: `definition` when it is the run's
+ * own version, else none. A held run says which text that is (`definition.hash`). For a run that is not
+ * held, the copy registered now is taken for the run's own when the two version numbers match (as
+ * `workflow_version_differs` compares them), so a workflow registered again under the same number
+ * counts. An entry that recorded its code reads it at any version, and one that did not reads
+ * `definition_unavailable`, never a cause taken from another version's steps. The one rule for every
+ * view and line that reads a run's code: it gates the reader's argument only.
  */
-export function codeDefinitionFor<D extends Pick<WorkflowDefinition, 'version'>>(
-  run: Pick<RunRecord, 'workflow_version'>,
-  definition: D | undefined,
-): D | undefined {
-  return definition !== undefined && definition.version === run.workflow_version
-    ? definition
-    : undefined;
+export function codeDefinitionFor(
+  run: Pick<RunRecord, 'workflow_version' | 'definition'>,
+  definition: WorkflowDefinition | undefined,
+): WorkflowDefinition | undefined {
+  if (definition === undefined) return undefined;
+  const own =
+    run.definition === undefined
+      ? definition.version === run.workflow_version
+      : workflowVersionOf(definition).hash === run.definition.hash;
+  return own ? definition : undefined;
 }
 
 // #828 unit 3a-ii: the words of `StepCodeSource` and its `from`, for the published shape of the

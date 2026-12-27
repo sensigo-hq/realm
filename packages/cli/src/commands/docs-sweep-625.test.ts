@@ -267,7 +267,6 @@ describe(
         page.indexOf('```yaml\n') + 8,
         page.indexOf('\n```', page.indexOf('```yaml\n')),
       );
-      const def = wf(yaml);
       // Registered from its folder, as the guide does (`realm workflow register ./`).
       const project = mkdtempSync(join(tmpdir(), 'realm-625-announce-'));
       writeFileSync(join(project, 'workflow.yaml'), yaml);
@@ -277,6 +276,7 @@ describe(
         encoding: 'utf8',
       });
       expect(reg.status, reg.stderr).toBe(0);
+      const def = await h.home.workflowStore.get(wf(yaml).id);
       const { record: run } = await runStore.create({
         workflowId: def.id,
         workflowVersion: 1,

@@ -76,6 +76,7 @@ async function drive(
   answer: Record<string, unknown> = {},
   during?: (store: InMemoryStore) => Promise<void>,
   atClaim?: (store: InMemoryStore, runId: string) => Promise<void>,
+  params: Record<string, unknown> = {},
 ): Promise<Drive> {
   const store = new InMemoryStore({ leases: createLeaseDouble() });
   if (atClaim !== undefined) {
@@ -120,7 +121,7 @@ async function drive(
         provider,
         registry: createDefaultRegistry(),
       },
-      { definition: def, params: {}, inFlightPollMs: 5, inFlightWatchMs: 20 },
+      { definition: def, params, inFlightPollMs: 5, inFlightWatchMs: 20 },
     );
   } finally {
     vi.restoreAllMocks();
@@ -271,12 +272,26 @@ describe('#625 PR-2a, C82 (4) — the cannot-go-on exit, never while a step is i
 describe('#625 PR-2a, C82 (5) — the drive’s blocked arm never prints ✓', () => {
   it('a precondition that fails on the engine’s own read (after this drive read the record): the reply’s hint, and the drive stops', async () => {
     // The step passes the view when the drive picks it; while the model answers, its precondition
-    // stops holding (here: the definition the engine reads changes — any change after the drive's
-    // read reaches the same reply), so the engine refuses it before its claim.
-    const def = wf({ ask: agent() });
-    const d = await drive(def, {}, async () => {
-      def.steps['ask']!.preconditions = ['nothing.ok == true'];
+    // stops holding (here: the output it reads changes — any change after the drive's read reaches
+    // the same reply), so the engine refuses it before its claim. `look`, an engine step with no
+    // handler, records the run's params as its output.
+    const def = wf({
+      look: { description: 'Look.', execution: 'auto', depends_on: [] },
+      ask: agent({ preconditions: ['look.ok == true'] }, ['look']),
     });
+    const d = await drive(
+      def,
+      {},
+      async (store) => {
+        const { record } = (await runsOf(store))[0]!;
+        const evidence = record.evidence.map((e) =>
+          e.step_id === 'look' ? { ...e, output_summary: { ok: false } } : e,
+        );
+        await store.update({ ...record, evidence });
+      },
+      undefined,
+      { ok: true },
+    );
     // (a) red when the arm prints `✓ → running` (and the loop goes on); #729 CW-5a: red when the
     //     drive's own held claim is read as another program's (the line then names this drive as
     //     the holder and the drive waits on it), or the claim is not given back (class (c): the
@@ -290,7 +305,8 @@ describe('#625 PR-2a, C82 (5) — the drive’s blocked arm never prints ✓', (
         "error: \n✗ Precondition failed for step 'ask'.",
       ],
     });
-    expect(d.lines.filter((l) => l.includes('✓'))).toEqual([]);
+    // The one `✓` is `look`'s, which ran before `ask`.
+    expect(d.lines.filter((l) => l.includes('✓'))).toHaveLength(1);
   });
 
   it('a step another process completed between this drive’s read and its claim: never asked, never ✓, the drive goes on', async () => {

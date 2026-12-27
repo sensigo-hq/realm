@@ -54,6 +54,9 @@ const NEWEST_REGISTRATION =
 const REGISTRATION_AT =
   'SELECT hash, registered_at FROM workflow_registrations WHERE id = ? AND seq = ?';
 const VERSION_OF = 'SELECT definition FROM workflow_versions WHERE hash = ? AND id = ?';
+const HAS_VERSION = 'SELECT 1 FROM workflow_versions WHERE hash = ? AND id = ?';
+const VERSION_SIZE =
+  'SELECT octet_length(definition) AS bytes FROM workflow_versions WHERE hash = ? AND id = ?';
 const INSERT_VERSION =
   'INSERT INTO workflow_versions (hash, id, definition, first_registered_at) VALUES (?, ?, ?, ?)';
 const INSERT_REGISTRATION =
@@ -179,6 +182,11 @@ export function keepVersion(
   return stored === undefined;
 }
 
+/** Whether the store has the text of workflow `id` stored under `hash`, in the caller's read. */
+export function hasVersion(db: DatabaseLike, id: string, hash: string): boolean {
+  return db.prepare(HAS_VERSION).get(hash, id) !== undefined;
+}
+
 /** The stored text of the workflow's current copy, or `undefined` when nothing is registered. */
 function currentText(db: DatabaseLike, id: string): unknown {
   const row = db.prepare(`${CURRENT_COPY} WHERE w.id = ?`).get(id) as
@@ -260,18 +268,23 @@ export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
    * #616 PR-2c c5b: the current copy read under a size cap, in one snapshot. The stored text's size
    * in UTF-8 bytes is read first; a copy over `capBytes` answers that size and its text is never
    * read. Otherwise the text is read and judged exactly as `get` judges it, refusals included (a
-   * damaged pointer's size is a byte count, 0 or NULL, and it answers as `get` does).
+   * damaged pointer's size is a byte count, 0 or NULL, and it answers as `get` does). With `hash`, the
+   * text stored under it is read instead, when the store has it.
    */
-  async getCapped(workflowId: string, capBytes: number): Promise<CappedRead> {
+  async getCapped(workflowId: string, capBytes: number, hash?: string): Promise<CappedRead> {
     const read = await this.#db.snapshot((db) => {
-      const sized = db.prepare(CURRENT_SIZE).get(workflowId) as { bytes: unknown } | undefined;
+      const held = hash !== undefined ? db.prepare(VERSION_SIZE).get(hash, workflowId) : undefined;
+      const sized = (held ?? db.prepare(CURRENT_SIZE).get(workflowId)) as
+        { bytes: unknown } | undefined;
       if (sized === undefined) return { found: false as const };
       if (typeof sized.bytes === 'number' && sized.bytes > capBytes) {
         return { found: true as const, over: sized.bytes };
       }
-      const row = db.prepare(`${CURRENT_COPY} WHERE w.id = ?`).get(workflowId) as {
-        definition: unknown;
-      };
+      const row = (
+        held !== undefined
+          ? db.prepare(VERSION_OF).get(hash, workflowId)
+          : db.prepare(`${CURRENT_COPY} WHERE w.id = ?`).get(workflowId)
+      ) as { definition: unknown };
       return { found: true as const, definition: row.definition };
     });
     if (!read.found) throw workflowNotFoundError(workflowId);

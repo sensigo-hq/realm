@@ -422,46 +422,53 @@ describe(
       expect(Object.keys(rec).filter((k) => /attend|lease|watch/.test(k))).toEqual([]);
     });
 
-    it('C166, W1-Y3: realm run respond, advance and drain act on a run only once its workflow is registered', async () => {
+    it('C166, W1-Y3: realm run respond, advance and drain, and the listen sweep, act on a run whose workflow was never registered: the run keeps the text it is held to', async () => {
       claim(
         'cli/realm-workflow.md',
-        "Those read the workflow from the registry, so they act on the run only once it is registered (`realm workflow register <file>`): for a workflow never registered, `realm run respond`, `realm run advance` and `realm run drain` are refused with `Workflow '<id>' is not registered in this workflow store, …`, and `realm listen` skips the run.",
+        'Those read the version of the workflow the run is held to, so they act on the run although its file was never registered.',
       );
       const def = gateThenAuto('dc-unregistered', 'settle_default');
-      const { record: run } = await runStore.create({
-        workflowId: def.id,
-        workflowVersion: 1,
-        params: {},
-      });
-      const opened = await executeStep(runStore, def, {
-        runId: run.id,
-        command: 'confirm',
-        input: {},
-        dispatcher: async () => ({}),
-      });
-      const gateId = opened.gate!.gate_id;
-      // The question's time is up, so `drain --expired` has something to act on.
-      const { record: open } = await runStore.get(run.id);
-      await runStore.update({
-        ...open,
-        pending_gate: { ...open.pending_gate!, expires_at: '2020-01-01T00:00:00.000Z' },
-      });
-      for (const args of [
-        ['run', 'respond', run.id, '--gate', gateId, '--choice', 'approve'],
-        ['run', 'advance', run.id],
-        ['run', 'drain', run.id, '--expired', '--force'],
-      ]) {
-        const r = realm(...args);
-        // (a) red when one of them acts on a run whose workflow is not registered; (b) prints stderr.
-        // #729 PR-0 (T-21): what is so, by cause.
-        expect([...r.out, ...r.err].join('\n'), args.join(' ')).toContain(
-          `Workflow '${def.id}' is not registered in this workflow store, `,
-        );
+      /** A run waiting at its question, its time up when `late`. */
+      const waiting = async (late: boolean): Promise<{ id: string; gateId: string }> => {
+        const { record: run } = await runStore.create({
+          workflowId: def.id,
+          workflowVersion: 1,
+          params: {},
+        });
+        const opened = await executeStep(runStore, def, {
+          runId: run.id,
+          command: 'confirm',
+          input: {},
+          dispatcher: async () => ({}),
+        });
+        const { record: open } = await runStore.get(run.id);
+        if (late)
+          await runStore.update({
+            ...open,
+            pending_gate: { ...open.pending_gate!, expires_at: '2020-01-01T00:00:00.000Z' },
+          });
+        return { id: run.id, gateId: opened.gate!.gate_id };
+      };
+      const answered = async (id: string) =>
+        (await runStore.get(id)).record.completed_steps.includes('confirm');
+      const said: unknown[] = [];
+      for (const [verb, ...more] of [['respond'], ['advance'], ['drain', '--expired', '--force']]) {
+        const { id, gateId } = await waiting(verb !== 'respond');
+        const flags = verb === 'respond' ? ['--gate', gateId, '--choice', 'approve'] : more;
+        const r = realm('run', verb!, id, ...flags);
+        said.push([verb, r.code, await answered(id)]);
       }
-      expect((await runStore.get(run.id)).record.pending_gate?.gate_id).toBe(gateId);
+      // (a) red when one of them asks for the registered copy; (b) prints each command's exit and
+      //     whether the question is settled.
+      expect(said).toEqual([
+        ['respond', 0, true],
+        ['advance', 0, true],
+        ['drain', 0, true],
+      ]);
+      await waiting(true);
       const logger = { info: () => {}, warn: () => {}, error: () => {} };
       const swept = await sweepExpiredGates({ runStore, workflowStore, logger } as never);
-      expect([swept.enacted, swept.skipped_unregistered]).toEqual([0, 1]);
+      expect([swept.enacted, swept.skipped_unregistered]).toEqual([1, 0]);
     });
 
     it('C170 gates.md: an answer after the abort is told the time limit ended the run, then the aborted run’s way out (realm run respond; #729 PR-6a)', async () => {

@@ -24,6 +24,7 @@ import { InMemoryStore } from '@sensigo/realm-testing';
 import { buildExportBundle } from './export.js';
 import { lagless } from '../test-support/lag.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '../../../..');
@@ -1456,6 +1457,7 @@ describe(
       // Registered again with a check `a` fails: the step and the way out.
       const id2 = await started(proj.def);
       await failedOnce(id2);
+      await letGoOfVersion(runStore, id2);
       writeFileSync(
         join(proj.dir, 'workflows', 'wf', 'workflow.yaml'),
         yamlOf(
@@ -2371,6 +2373,7 @@ describe(
       realm(['run', 'advance', failed]);
       const withStep = realm(['run', 'purge', failed]);
       // The workflow no longer readable: its stored copy damaged (no steps).
+      await letGoOfVersion(runStore, id);
       await workflowStore.register({ id: 'c213-purge', schema_version: 1 } as never);
       const unread = realm(['run', 'purge', id]);
       const line = (r: { out: string[] }) => r.out.find((l) => l.includes("'realm run resume'"));

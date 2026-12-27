@@ -572,7 +572,7 @@ that says how to register it. It is the one place every run-context site calls (
 raw `store.get(run.workflow_id)`.
 
 The `store` and `run` parameters are narrowed to exactly what this function uses
-(`Pick<WorkflowRegistrar, 'get'>` / `Pick<RunRecord, 'workflow_id'>`) — by necessity, not taste:
+(`get`, `getVersion` when the registrar has it, and the run's record) — by necessity, not taste:
 `resolveRunAttach`'s own dependency type IS that narrower `Pick` (its test doubles are get-only,
 and a full `WorkflowRegistrar` parameter here would not compile at that call site). Every other
 caller passes a full registrar and a full run record, both structurally assignable to the
@@ -593,8 +593,11 @@ Every OTHER `WorkflowError` (e.g. `STATE_LEGACY_FORMAT`, which already carries i
 "Re-register it with: …" remedy) passes through completely untouched, by identity — wrapping it
 would double-remedy. A non-`WorkflowError` throw also passes through untouched.
 
-issue #493 seam: if definition snapshots ever land on the run record, the snapshot-wins
-resolution order belongs INSIDE this function — every run-context caller updates for free.
+A held run (`RunRecord.definition`) gets the version it is held to, whatever is registered now
+(issue #493). A run that is not held, or whose version this registrar does not have (a run imported
+from another store), gets the newest registered copy, as does every run on a registrar without
+`getVersion`. Read a run's workflow only here: a claim or a settlement that brings another version is
+refused with `STATE_WORKFLOW_VERSION_MISMATCH`.
 
 `@param` store Anything that can `.get()` a workflow by id.
 
@@ -605,7 +608,7 @@ resolution order belongs INSIDE this function — every run-context caller updat
 `'drain again'`, or the MCP-neutral `'retry'`).
 
 ```ts
-function getWorkflowForRun(store: Pick<WorkflowRegistrar, 'get'>, run: ListedRecord, opts: {
+function getWorkflowForRun(store: Pick<WorkflowRegistrar, 'get' | 'getVersion'>, run: ListedRecord, opts: {
     retryVerb: string;
     verb: string;
     terminalOk?: boolean;

@@ -12,6 +12,7 @@ import {
   executeStep,
   loadWorkflowFromString,
   memoryKeyHashOf,
+  type RunRecord,
   type StepHandler,
 } from '@sensigo/realm';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -65,7 +66,7 @@ async function rowsByTable(home: string): Promise<Record<string, string[]>> {
 }
 
 describe('CP-3b check 2 — version 4 and back on a home that holds memory', () => {
-  it('a version-3 home with a saved memory, a reservation and an open run: every row is the same at 4 and back at 3, and the step back names the one record it drops', async () => {
+  it('a version-3 home with a saved memory, a reservation and an open run: every row is the same at 4 and back at 3 but the open run’s, held to its version and let go again, and the step back names what it drops', async () => {
     const root = mkdtempSync(join(tmpdir(), 'realm-cp3b-memory-'));
     dirs.push(root);
     const home = join(root, '.realm');
@@ -133,13 +134,34 @@ describe('CP-3b check 2 — version 4 and back on a home that holds memory', () 
       before['memory_reservations']?.length,
       before['runs']?.length,
     ]).toEqual([1, 1, 2]);
-    // (1) red when version 4's step, up or back, changes or drops a row of version 3's tables, or
-    //     the step back says other words; (2) prints the rows by table that differ, and the words.
-    expect({ atFour, back: await rowsByTable(home), said }).toEqual({
-      atFour: before,
-      back: before,
+    /** The rows with the open run's `definition` left out and its version as at 3; and both. */
+    const openRunApart = (rows: Record<string, string[]>) => {
+      let apart: unknown;
+      const runs = rows['runs']!.map((text) => {
+        const row = JSON.parse(text) as { id: string; record: string };
+        if (row.id !== open.record.id) return text;
+        const { definition, ...record } = JSON.parse(row.record) as RunRecord;
+        apart = [definition?.origin, record.version - open.record.version];
+        return JSON.stringify({
+          ...row,
+          version: open.record.version,
+          record: JSON.stringify({ ...record, version: open.record.version }),
+        });
+      });
+      return { rows: { ...rows, runs }, apart };
+    };
+    // (1) red when version 4's step, up or back, changes or drops any other row of version 3's
+    //     tables, does not hold the open run or let it go, or the step back says other words; (2)
+    //     prints the rows by table that differ, the open run's facts and the words.
+    expect({
+      atFour: openRunApart(atFour),
+      back: openRunApart(await rowsByTable(home)),
+      said,
+    }).toEqual({
+      atFour: { rows: before, apart: ['upgrade', 1] },
+      back: { rows: before, apart: [undefined, 2] },
       said: [
-        "The workflow_checks table was dropped: the record of 1 check(s) of registered copies against a version's rules is no longer in the file.",
+        "The workflow_checks table was dropped: the record of 1 check(s) of registered copies against a version's rules is no longer in the file. 1 run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again.",
       ],
     });
   });

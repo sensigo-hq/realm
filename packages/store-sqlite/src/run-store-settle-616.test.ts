@@ -677,7 +677,7 @@ describe('#616 unit 13a — evidence and the write-once value', () => {
     return { run: record, token: tokenOf(record, 'a'), def };
   }
 
-  it('check 5 (a): on a run with 200 earlier entries a settle reads none of them back to compare: its statements are the read of the run, the UPDATE and the INSERT of its one new entry', async () => {
+  it('check 5 (a): on a run with 200 earlier entries a settle reads none of them back to compare: its statements are the read of the run, the look-up of the version it is held to, the UPDATE and the INSERT of its one new entry', async () => {
     const sent: string[] = [];
     const recording = (real: DatabaseLike): DatabaseLike => ({
       exec: (sql) => {
@@ -710,6 +710,7 @@ describe('#616 unit 13a — evidence and the write-once value', () => {
         'SELECT record FROM runs WHERE id = ?',
         'SELECT seq, entry FROM evidence WHERE run_id = ? ORDER BY seq',
         'SELECT name, value FROM run_blobs WHERE run_id = ?',
+        'SELECT 1 FROM workflow_versions WHERE hash = ? AND id = ?',
         'SAVEPOINT realm_update_run',
         'UPDATE runs SET record = ?, run_phase = ?, phase_version = ? WHERE id = ?',
         'INSERT INTO evidence (run_id, seq, entry, entry_sha256) VALUES (?, ?, ?, ?)',

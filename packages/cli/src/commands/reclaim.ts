@@ -362,7 +362,7 @@ export interface AutoReclaimPick {
  */
 export async function selectAutoReclaims(
   store: RunStore,
-  workflowStore: Pick<WorkflowRegistrar, 'get'>,
+  workflowStore: Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
   opts: { workflow?: string; olderThanMs?: number },
 ): Promise<AutoReclaimPick[]> {
   // #715 (b) (D-26): no clock read here — each row is judged at its own snapshot's `at`.
@@ -382,7 +382,10 @@ export async function selectAutoReclaims(
     if (claims.length === 0) continue;
     // Resolve the definition to read the `idempotent` hint. Unresolvable → cannot confirm
     // idempotent → exclude every claim (safe: never auto-reclaim an unverifiable step).
-    const def = await workflowStore.get(run.workflow_id).catch(() => undefined);
+    const def = await getWorkflowForRun(workflowStore, run, {
+      retryVerb: 'reclaim again',
+      verb: 'reclaim',
+    }).catch(() => undefined);
     if (def === undefined) continue;
     for (const claim of claims) {
       const selOpts =

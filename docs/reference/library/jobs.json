@@ -200,6 +200,7 @@
         "findEligibleSteps",
         "floorAtHolder",
         "floorAtRecord",
+        "holdWorkflowVersion",
         "isCopyOfReadableRun",
         "leaseFactOf",
         "leaseFactsOf",

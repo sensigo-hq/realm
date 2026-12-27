@@ -1103,6 +1103,7 @@ export {
   workflowVersionHash,
   workflowVersionOf,
   createdFrom,
+  holdWorkflowVersion,
   runDefinitionOf,
 } from './workflow/workflow-version.js';
 export type { WorkflowVersion } from './workflow/workflow-version.js';

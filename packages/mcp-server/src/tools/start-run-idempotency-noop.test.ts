@@ -96,3 +96,37 @@ describe('start_run / start_run_batch on a terminal aborted run (idempotency no-
     expect(after.version).toBe(before.version);
   });
 });
+
+describe('start_run / start_run_batch that find an open run held to an earlier version', () => {
+  it('both say what comes next by the run’s own version', async () => {
+    const h = await makeTempHome();
+    try {
+      const { runStore, workflowStore } = h.stores;
+      const step = { description: 'S', execution: 'agent' as const, depends_on: [] };
+      const v1: WorkflowDefinition = { ...workflow, id: 'refund', steps: { ask_finance: step } };
+      await workflowStore.register(v1);
+      const key = { idempotency_key: 'order-1' };
+      const stores = { runStore, workflowStore };
+      const { run_id } = await handleStartRun({ workflow_id: 'refund', ...key }, stores);
+      await workflowStore.register({ ...v1, version: 2, steps: { pay: step } });
+      const again = await handleStartRun({ workflow_id: 'refund', ...key }, stores);
+      const batch = await handleStartRunBatch(
+        { workflow_id: 'refund', items: [{ params: {}, ...key }] },
+        stores,
+      );
+      // (a) red when the registered version describes the run found: the reply then sends the assistant
+      //     to 'pay', a step the run does not have; (b) prints the run found and the steps named.
+      const named = (said: string): string[] =>
+        ['ask_finance', 'pay'].filter((x) => said.includes(`'${x}'`));
+      expect([
+        [again.run_id, named(JSON.stringify(again))],
+        [batch.started[0]!.run_id, named(JSON.stringify(batch.started[0]))],
+      ]).toEqual([
+        [run_id, ['ask_finance']],
+        [run_id, ['ask_finance']],
+      ]);
+    } finally {
+      await h.cleanup();
+    }
+  });
+});

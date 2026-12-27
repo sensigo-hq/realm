@@ -16,6 +16,7 @@ import {
 } from '@sensigo/realm';
 import { handleGetRunState } from './get-run-state.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -69,6 +70,8 @@ describe('#625 PR-2a, F14 — get_run_state never says claim_unknown_age with no
       params: {},
     });
     await advanceRun(runStore, GATED, { runId: run.id });
+    // Held to no version when its workflow must not be readable.
+    if (!register) await letGoOfVersion(runStore, run.id);
     const { record: open } = await runStore.get(run.id);
     await runStore.update({
       ...open,

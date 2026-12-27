@@ -1,10 +1,10 @@
 // entry-workflow-version.test.ts — every history entry the engine makes while it holds a definition names
-// that definition's text (`definition_hash`): the whole text its call was given, not the run's own and
-// not the copy the settlement works on. The real engine over InMemoryStore; one case per writer.
+// that definition's text (`definition_hash`): the whole text its call was given, not the copy the
+// settlement works on. The real engine over InMemoryStore; one case per writer.
 //
-// Each run is created from version 1 of its workflow and driven with version 2, as an open run is after
-// its file was registered again. So an entry that took the run's own hash shows `the run's text`, and one
-// hashed from a changed copy `another text`.
+// Each run is created without a definition, so it names no text until its first step is claimed, and is
+// driven with version 2. So an entry that names no text shows `none`, and one hashed from a changed copy
+// `another text`.
 import { describe, expect, it } from 'vitest';
 import { createLeaseDouble, InMemoryStore, settableClock } from '@sensigo/realm-testing';
 import {
@@ -96,7 +96,7 @@ function handlers(): ExtensionRegistry {
   return registry;
 }
 
-/** A run created from version 1 of a workflow with `steps`, and what drives it with version 2. */
+/** A run of a workflow with `steps`, held to no version yet, and what drives it with version 2. */
 async function start(steps: Record<string, StepDefinition>) {
   const clock = settableClock(new Date());
   const leases = createLeaseDouble();
@@ -107,7 +107,6 @@ async function start(steps: Record<string, StepDefinition>) {
     workflowId: v1.id,
     workflowVersion: 1,
     params: {},
-    definition: v1,
   });
   const runId = record.id;
   const registry = handlers();
@@ -134,7 +133,6 @@ async function start(steps: Record<string, StepDefinition>) {
       const { record: run } = await store.get(runId);
       const texts = new Map<string | undefined, string>([
         [undefined, 'none'],
-        [run.definition!.hash, "the run's text"],
         [workflowVersionOf(v2).hash, "the call's text"],
       ]);
       return run.evidence.map((e) => [

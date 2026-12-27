@@ -15,7 +15,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   executeStep,
   instantText,
-  loadWorkflowFromString,
   submitHumanResponse,
   type PendingGate,
   type RunStore,
@@ -26,6 +25,7 @@ import { startSlackGateServer, type SlackGateEvent } from './slack-gate-server.j
 import { slackPostPath, takeOverSlackPostFile, readSlackPostFile } from './slack-post-file.js';
 import { slackResponse } from '../test-support/slack-response.js';
 import { makeTempHome, type TempHome } from '../../test-support/temp-home.js';
+import { versionOfRun } from '../../test-support/run-version.js';
 
 vi.mock('./slack-gate-server.js', () => ({
   startSlackGateServer: vi.fn().mockReturnValue({ close: vi.fn() }),
@@ -628,7 +628,7 @@ describe('#729 PR-6b — the Slack question post', () => {
     const file = slackPostPath(h.path, runId, gate.gate_id);
     const written = fileIn(file);
     // The second agent, in this process (a listener set).
-    const def = loadWorkflowFromString(yaml);
+    const def = await versionOfRun(h.home, runId);
     const run = handler(def)(runId, gate);
     await until(
       () =>

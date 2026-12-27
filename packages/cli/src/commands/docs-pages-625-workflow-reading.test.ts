@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTempHome, type TempHome, runIds } from '../test-support/temp-home.js';
+import { versionOfRun } from '../test-support/run-version.js';
 
 const mocks = vi.hoisted(() => ({ question: vi.fn(), close: vi.fn() }));
 vi.mock('node:readline/promises', () => ({
@@ -1255,14 +1256,14 @@ describe(
         return map.slice(at).map((l) => l.split(id).join('<id>'));
       };
 
-      it("an `auto` step's prompt (W2-1): `Advance:` with the owed call, no `Drive it`; the page's screen; the call, once the workflow is registered, runs the step", async () => {
+      it("an `auto` step's prompt (W2-1): `Advance:` with the owed call, no `Drive it`; the page's screen; the call runs the step, though the workflow was never registered", async () => {
         claim(
           WF_PAGE,
           "The lines after the first are the ways on that fit the run as its record stands when you leave. `Drive it` is printed only when an agent step is ready. When the engine owes work, as when you leave an `auto` step's prompt, `Advance:` gives the call that runs it with no model, above `Drive it` when both hold (the line under them then ends `the lines above are for when none is.`), and in place of `Respond` for a question whose time is up and that declares `on_expiry`:",
         );
         claim(
           WF_PAGE,
-          '`realm run advance` reads the workflow from the registry, as `realm agent` does: register a workflow file never registered first.',
+          '`realm run advance` reads the version of the workflow the run is held to, as `realm agent`, `realm run respond` and `realm run drain` do, so it runs a workflow file that was never registered.',
         );
         mocks.question.mockImplementation(async () => {
           throw leave();
@@ -1278,33 +1279,24 @@ describe(
         ];
         const code = await run(lines);
         const id = (await runIds(h.home.runStore))[0]!;
-        const before = realm(home, ['run', 'advance', id]);
-        const registered = realm(home, ['workflow', 'register', join(dir, 'workflow.yaml')]);
-        const after = realm(home, ['run', 'advance', id]);
+        const advanced = realm(home, ['run', 'advance', id]);
         // (a) red when the map offers `Drive it` (a model) for a step only the engine runs, or no
-        //     owed call, or differs from the page's screen; or the call does not run the step once
-        //     the workflow is registered; (b) prints them.
+        //     owed call, or differs from the page's screen; or the call asks for a registered copy
+        //     instead of the text the run is held to; (b) prints them.
         expect({
           code,
           map: mapLines(id),
-          // #729 PR-0 (T-21): the words by cause (was "Workflow not found: …").
-          before: [
-            before.code,
-            before.err
-              .join(' ')
-              .startsWith("Workflow 'leave-fetch' is not registered in this workflow store"),
+          advanced: [
+            advanced.code,
+            advanced.out.filter((l) => l.startsWith('→ ') || l.startsWith('Run ')),
           ],
-          registered: registered.code,
-          after: [after.code, after.out.filter((l) => l.startsWith('→ ') || l.startsWith('Run '))],
         }).toEqual({
           code: 1,
           map: put(block(WF_PAGE, '  Advance:   realm run advance'), {
             '5b0c2f4e-8d1a-4e7b-9c63-2a7f1e9d4b80': '<id>',
             './workflow.yaml': join(dir, 'workflow.yaml'),
           }),
-          before: [1, true],
-          registered: 0,
-          after: [0, ['→ fetch', `Run ${id}: phase 'completed'`]],
+          advanced: [0, ['→ fetch', `Run ${id}: phase 'completed'`]],
         });
       });
 
@@ -1387,21 +1379,10 @@ describe(
           WF_PAGE,
           'a step in flight in another program gets the `Go on:` line shown above and `Inspect`;',
         );
-        const def = loadWorkflowFromString(
-          [
-            'id: leave-taken',
-            'name: leave-taken',
-            'version: 1',
-            'steps:',
-            '  g:',
-            '    description: G.',
-            '    execution: auto',
-            '',
-          ].join('\n'),
-        );
         mocks.question.mockImplementation(async () => {
           const store = h.home.runStore;
-          await store.claimStep((await runIds(h.home.runStore))[0]!, 'g', def, {
+          const id = (await runIds(store))[0]!;
+          await store.claimStep(id, 'g', await versionOfRun(h.home, id), {
             by: 'other-b',
             by_source: 'ambient',
             channel: 'advance',
@@ -1449,7 +1430,6 @@ describe(
           '    execution: auto',
           '    handler: boom',
         ];
-        const def = loadWorkflowFromString([...yaml, ''].join('\n'));
         const other = new ExtensionRegistry();
         other.register('handler', 'boom', {
           id: 'boom',
@@ -1460,8 +1440,9 @@ describe(
         mocks.question.mockImplementation(async () => {
           // Another program runs what the engine owes: `g`, then `s`, which fails and ends the run.
           const store = h.home.runStore;
-          await advanceRun(store, def, {
-            runId: (await runIds(h.home.runStore))[0]!,
+          const id = (await runIds(store))[0]!;
+          await advanceRun(store, await versionOfRun(h.home, id), {
+            runId: id,
             caller: 'advance',
             registry: other,
             driver: { by: 'other-b', by_source: 'ambient', channel: 'advance' },

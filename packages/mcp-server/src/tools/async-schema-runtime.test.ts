@@ -272,7 +272,7 @@ describe('a definition stored with a root $async is refused at its first check o
     });
   });
 
-  it('4. the remedies: registered again without $async under the same id, the refused call is accepted; a refused run can be abandoned', async () => {
+  it('4. the remedies: registered again without $async under the same id, a new run accepts the call and the open one still refuses it; a refused run can be abandoned', async () => {
     const { call, workflowStore } = await connect();
     await workflowStore.register(def('heal', { a: agent({ input_schema: ASYNC as never }) }));
     const started = await call('start_run', { workflow_id: 'heal' });
@@ -288,20 +288,32 @@ describe('a definition stored with a root $async is refused at its first check o
       command: 'a',
       params: { x: 1 },
     });
+    const fresh = await call('start_run', { workflow_id: 'heal' });
+    const accepted = await call('execute_step', {
+      run_id: fresh['run_id'],
+      command: 'a',
+      params: { x: 1 },
+    });
     await workflowStore.register(def('stuck', { a: agent({ input_schema: ASYNC as never }) }));
     const other = await call('start_run', { workflow_id: 'stuck' });
     await call('execute_step', { run_id: other['run_id'], command: 'a', params: { x: 1 } });
     const abandoned = await call('abandon_run', { run_id: other['run_id'] });
-    // (a) red when a definition registered again under its id is not read by the run, or a refused
-    //     run cannot be abandoned; (b) prints the two statuses and the abandoned run's phase. The
+    // (a) red when a definition registered again under its id reaches the open run, or does not reach
+    //     a new one, or a refused run cannot be abandoned; (b) prints the three statuses and the abandoned run's phase. The
     //     abandon half pins the message's claim ("… and abandon this one"): abandon_run works on
     //     any running run, so that half is green before the fix too, by design.
     expect({
       refused: refused['status'],
       retried: retried['status'],
+      accepted: accepted['status'],
       // abandon_run's reply has its own shape (no `status`): its phase says the run ended.
       abandonedPhase: abandoned['run_phase'],
-    }).toEqual({ refused: 'error', retried: 'ok', abandonedPhase: 'abandoned' });
+    }).toEqual({
+      refused: 'error',
+      retried: 'error',
+      accepted: 'ok',
+      abandonedPhase: 'abandoned',
+    });
   });
 
   it('4. the library, one child process per kind: each refused, none leaves a rejection unawaited', () => {

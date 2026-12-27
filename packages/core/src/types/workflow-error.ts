@@ -107,6 +107,9 @@ export type ErrorCode =
   // the workflow's id is held by a project that a later Realm lets have a name (`project_holder` on the
   // registered copy), and the definition at hand comes from another folder. Nothing is registered.
   | 'STATE_WORKFLOW_HELD'
+  // a claim or a settlement brought another version of the workflow than the one the run is held to
+  // (`RunRecord.definition`). Nothing is written.
+  | 'STATE_WORKFLOW_VERSION_MISMATCH'
   | 'STATE_STEP_ALREADY_CLAIMED'
   | 'STATE_STEP_NOT_ELIGIBLE'
   // issue #279 (increment 1, PR-B): a settle_step delta refused because the step's settled entry
@@ -348,6 +351,7 @@ export const ERROR_CODES = [
   'STATE_LEGACY_FORMAT',
   'STATE_NEWER_FORMAT',
   'STATE_WORKFLOW_HELD',
+  'STATE_WORKFLOW_VERSION_MISMATCH',
   'STATE_STEP_ALREADY_CLAIMED',
   'STATE_STEP_NOT_ELIGIBLE',
   'STATE_STEP_ALREADY_SETTLED',

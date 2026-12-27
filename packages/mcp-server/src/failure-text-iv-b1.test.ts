@@ -35,6 +35,7 @@ import { InMemoryStore, settableClock } from '@sensigo/realm-testing';
 import { plantRegistryRow } from '@sensigo/realm-store-sqlite/test-support';
 import { createRealmMcpServer } from './server.js';
 import { makeTempHome, type TempHome } from './test-support/temp-home.js';
+import { letGoOfVersion } from './test-support/run-version.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const RUN_STATE = 'docs/reference/mcp/run-state-and-health.md';
@@ -857,6 +858,7 @@ describe('gap 2 (iv-b1), check 8 — fields that are not a failure’s words sta
       },
     });
     const shownBefore = await (await w.connect('shown')).state(id);
+    await letGoOfVersion(w.runStore, id);
     await plantRegistryRow(w.h.path, { id: D.pair.id, text: '{ not json' });
     const shown = await (await w.connect('shown')).state(id);
     const hidden = await (await w.connect('hidden')).state(id);

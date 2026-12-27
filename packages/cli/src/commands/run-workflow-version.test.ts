@@ -1,26 +1,31 @@
 // run-workflow-version.test.ts — a run records the workflow text it was created from, and each entry of
 // its history the text it was made with. The case behind it: Maria's refund waits for her manager while
-// the shop registers a new version of the workflow; afterwards the record must say which text asked the
-// manager and which one paid. On a real SQLite home, through the MCP tools and the BUILT `realm`.
+// the shop registers a new version of the workflow; the refund must end by the text it began with, and
+// the record must say so. On a real SQLite home, through the MCP tools and the BUILT `realm`.
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
+  advanceRun,
+  executeStep,
   loadWorkflowFromFile,
+  submitHumanResponse,
   workflowVersionOf,
   type RunRecord,
   type RunStore,
   type WorkflowDefinition,
+  type WorkflowError,
 } from '@sensigo/realm';
 import { createRealmMcpServer } from '@sensigo/realm-mcp';
 import { openForeignConnection } from '@sensigo/realm-store-sqlite/test-support';
 import { InMemoryStore } from '@sensigo/realm-testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { letGoOfVersion, versionOfRun } from '../test-support/run-version.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 
 const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
@@ -81,7 +86,13 @@ const loaded = (dir: string): WorkflowDefinition =>
   loadWorkflowFromFile(join(dir, 'workflow.yaml'));
 
 /** The built `realm` on `home`'s machine: what it printed, both streams, and its exit code. */
-async function realm(home: Home, ...args: string[]): Promise<{ code: unknown; said: string }> {
+const realm = (home: Home, ...args: string[]) => realmHeard(home, () => {}, args);
+/** The same; `hear` gets what it has printed so far, at each piece. */
+async function realmHeard(
+  home: Home,
+  hear: (said: string) => void,
+  args: string[],
+): Promise<{ code: unknown; said: string }> {
   const env = {
     PATH: process.env['PATH'] ?? '',
     HOME: home.root,
@@ -96,8 +107,8 @@ async function realm(home: Home, ...args: string[]): Promise<{ code: unknown; sa
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let said = '';
-  child.stdout.on('data', (d: Buffer) => (said += d.toString()));
-  child.stderr.on('data', (d: Buffer) => (said += d.toString()));
+  for (const stream of [child.stdout, child.stderr])
+    stream.on('data', (d: Buffer) => hear((said += d.toString())));
   const code = await new Promise((done) => child.on('close', done));
   return { code, said };
 }
@@ -152,16 +163,15 @@ async function held(home: Home): Promise<{ texts: number; runs: number }> {
 }
 
 describe('which workflow text a run was made from', { timeout: 120_000 }, () => {
-  it('check 1: a new version is registered while the manager is asked: the record names the first text on the run and what ran before, the second on what ran after', async () => {
+  it('check 1: a new version is registered while the manager is asked: the run goes on under the first text, on the record and on every entry', async () => {
     const v1 = loaded(fileOf(h, V1));
     await h.home.workflowStore.register(v1);
     const call = await assistant(h);
     const run = String((await call('start_run', { workflow_id: 'refund', params: {} }))['run_id']);
-    const v2 = loaded(fileOf(h, V2));
-    await h.home.workflowStore.register(v2);
+    await h.home.workflowStore.register(loaded(fileOf(h, V2)));
     const done = await finish(h, call, run);
-    const [first, second] = [workflowVersionOf(v1).hash, workflowVersionOf(v2).hash];
-    // (1) red when an entry copies the run's own hash, or start_run stops passing the definition;
+    const first = workflowVersionOf(v1).hash;
+    // (1) red when the run is driven with the newest text, or start_run stops passing the definition;
     //     (2) prints the run's text, its phase, and each entry's step, kind and text.
     expect([done.definition, done.terminal_state, textsOf(done)]).toEqual([
       { hash: first, origin: 'start' },
@@ -169,10 +179,248 @@ describe('which workflow text a run was made from', { timeout: 120_000 }, () => 
       [
         ['look_up', 'execution', first],
         ['manager_ok', 'execution', first],
-        ['manager_ok', 'gate_response', second],
-        ['pay', 'execution', second],
+        ['manager_ok', 'gate_response', first],
+        ['pay', 'execution', first],
       ],
     ]);
+  });
+
+  it('a new version without finance is registered while the manager is asked: finance is still asked, over MCP and by `realm agent --run-id`', async () => {
+    const asks = (who: string, after: string) => `  ${who}_ok:
+    description: ${who} decides.
+    execution: auto
+    depends_on: [${after}]
+    trust: human_confirmed
+    gate: { choices: [approve, refuse], message: '${who}: refund 5000 EUR to Maria?' }
+`;
+    const steps = (...asked: string[]) =>
+      `id: refund\nname: Refund\nversion: 1\nsteps:\n${asked.join('')}  pay:\n    description: Pay.\n    execution: agent\n    depends_on: [manager_ok]\n`;
+    const v1 = loaded(fileOf(h, steps(asks('manager', ''), asks('finance', 'manager_ok'))));
+    await h.home.workflowStore.register(v1);
+    const call = await assistant(h);
+    const start = await call('start_run', { workflow_id: 'refund', params: {} });
+    const run = String(start['run_id']);
+    await h.home.workflowStore.register(loaded(fileOf(h, steps(asks('manager', '')))));
+    const gate = async () => (await stored(h, run)).pending_gate!.gate_id;
+    await realm(h, 'run', 'respond', run, '--gate', await gate(), '--choice', 'approve');
+    await call('advance_run', { run_id: run });
+    const state = await call('get_run_state', { run_id: run });
+    const finance = 'finance: refund 5000 EUR to Maria?';
+    let answered: Promise<unknown> | undefined;
+    // The agent asks finance too and waits; the answer from another terminal lets it go on.
+    const drive = ['agent', '--run-id', run, '--provider', 'anthropic', '--model', 'm'];
+    const { said } = await realmHeard(
+      h,
+      (words) => {
+        if (!words.includes(finance)) return;
+        answered ??= gate().then((id) =>
+          realm(h, 'run', 'respond', run, '--gate', id, '--choice', 'approve'),
+        );
+      },
+      drive,
+    );
+    await answered;
+    // (1) red when the run is driven with the newest version: it goes straight to the payment; (2)
+    //     prints the question over MCP, whether the agent printed it, and each entry's text.
+    const { hash } = workflowVersionOf(v1);
+    expect({
+      mcp: (state['pending_gate'] as Json)['resolved_message'],
+      agent: said.includes(finance),
+      texts: [...new Set((await stored(h, run)).evidence.map((e) => e.definition_hash))],
+    }).toEqual({ mcp: finance, agent: true, texts: [hash] });
+  });
+
+  it('a program that brings the newest version by id: its claim and its answer are refused, nothing is written; with the run’s own version both go through', async () => {
+    const { runStore, workflowStore } = h.home;
+    const v1 = loaded(fileOf(h, V1));
+    await workflowStore.register(v1);
+    const call = await assistant(h);
+    const run = String((await call('start_run', { workflow_id: 'refund', params: {} }))['run_id']);
+    await workflowStore.register(loaded(fileOf(h, V2)));
+    const newest = await workflowStore.get('refund');
+    const own = await versionOfRun(h.home, run);
+    const answer = async (definition: WorkflowDefinition) =>
+      submitHumanResponse(runStore, definition, {
+        runId: run,
+        gateId: (await stored(h, run)).pending_gate!.gate_id,
+        choice: 'approve',
+      });
+    const before = await stored(h, run);
+    const said = [(await answer(newest)).error_code];
+    const untouched = [await stored(h, run)];
+    said.push((await answer(own)).error_code);
+    const between = await stored(h, run);
+    const claim = (definition: WorkflowDefinition) =>
+      runStore.claimStep(run, 'pay', definition).then(
+        () => undefined,
+        (err: unknown) => err as WorkflowError,
+      );
+    const refused = await claim(newest);
+    said.push(refused?.code);
+    untouched.push(await stored(h, run));
+    said.push((await claim(own))?.code);
+    // (1) red when the claim, or the answer, is not compared; (2) prints each call's code and the
+    //     record after each refusal.
+    expect(said).toEqual([
+      'STATE_WORKFLOW_VERSION_MISMATCH',
+      undefined,
+      'STATE_WORKFLOW_VERSION_MISMATCH',
+      undefined,
+    ]);
+    expect(untouched).toEqual([before, between]);
+    // (1) red when a word of the error or a hash is wrong; (2) prints both.
+    expect([refused?.message, refused?.details]).toEqual([
+      `Run ${run} is held to one version of workflow 'refund', and this call brought another one. Nothing was written. A program reads the run's own version with getWorkflowForRun.`,
+      { runId: run, held: workflowVersionOf(own).hash, brought: workflowVersionOf(newest).hash },
+    ]);
+  });
+
+  it('a run from a file never registered, its program gone: `realm run respond`, `realm agent --run-id` and `realm run export` work on it, and the export hides the declared secret', async () => {
+    const secret = 'sk-shop-fake-94f1';
+    const dir = fileOf(h, V1.replace('execution: agent', 'execution: auto'));
+    writeFileSync(join(dir, 'package.json'), '{}');
+    writeFileSync(join(dir, '.env'), `SHOP_TOKEN=${secret}\n`);
+    writeFileSync(
+      join(dir, 'realm.yaml'),
+      "version: 1\nadapters:\n  bank:\n    use: http\n    config:\n      base_url: https://bank.example.com\n      auth: { type: bearer, token: '${secret:SHOP_TOKEN}' }\n",
+    );
+    const own = loaded(dir);
+    const { record } = await h.home.runStore.create({
+      workflowId: own.id,
+      workflowVersion: own.version,
+      params: { note: `the key is ${secret}` },
+      definition: own,
+    });
+    await advanceRun(h.home.runStore, own, { runId: record.id });
+    const gate = (await stored(h, record.id)).pending_gate!.gate_id;
+    const did = [];
+    for (const args of [
+      ['run', 'respond', record.id, '--gate', gate, '--choice', 'approve'],
+      ['agent', '--run-id', record.id, '--provider', 'anthropic', '--model', 'm'],
+      ['run', 'export', record.id, '--out', 'refund.json'],
+    ])
+      did.push((await realm(h, ...args)).code);
+    const { params } = (JSON.parse(readFileSync(join(h.root, 'refund.json'), 'utf8')) as Json)[
+      'run'
+    ] as Json;
+    // (1) red when one of them asks for the registered copy, or the export reads no secret names; (2)
+    //     prints the exit codes, the run's phase and the exported params.
+    expect([did, (await stored(h, record.id)).run_phase, params]).toEqual([
+      [0, 0, 0],
+      'completed',
+      { note: 'the key is [REDACTED]' },
+    ]);
+  });
+
+  it('the upgrade holds the runs that can still go on, the failed one too; the completed one stays as it was, and one never registered is held at its first use; the step back lets them go, and forward again they are held to the version current then', async () => {
+    const gift = (text: string) => text.replace('id: refund', 'id: gift');
+    await h.home.workflowStore.register(loaded(fileOf(h, V1)));
+    const call = await assistant(h);
+    const begin = async () =>
+      String((await call('start_run', { workflow_id: 'refund', params: {} }))['run_id']);
+    const [open, failed, done] = [await begin(), await begin(), await begin()];
+    await finish(h, call, done);
+    const gateId = (await stored(h, failed)).pending_gate!.gate_id;
+    await realm(h, 'run', 'respond', failed, '--gate', gateId, '--choice', 'approve');
+    await executeStep(h.home.runStore, await h.home.workflowStore.get('refund'), {
+      runId: failed,
+      command: 'pay',
+      input: {},
+      dispatcher: async () => {
+        throw new Error('the bank is closed');
+      },
+    });
+    const own = loaded(fileOf(h, gift(V1), 'gift'));
+    const unregistered = (
+      await h.home.runStore.create({ workflowId: 'gift', workflowVersion: 1, params: {} })
+    ).record.id;
+    await advanceRun(h.home.runStore, own, { runId: unregistered });
+    // As 0.51.0 left them: no run is held.
+    const all = [open, failed, done, unregistered];
+    for (const id of all) await letGoOfVersion(h.home.runStore, id);
+    /** The home's file through `realm db migrate`, and the runs as it then holds them. */
+    const migrated = async (...args: string[]) => {
+      await h.home.close();
+      const { said } = await realm(h, 'db', 'migrate', ...args);
+      const db = await openForeignConnection(h.path);
+      const row = db.prepare('SELECT record, updated_at FROM runs WHERE id = ?');
+      const rows = all.map((id) => row.get(id) as { record: string; updated_at: string });
+      db.close();
+      return { said, rows, runs: rows.map((r) => JSON.parse(r.record) as RunRecord) };
+    };
+    const [first, second] = [V1, V2].map((text) => workflowVersionOf(loaded(fileOf(h, text))).hash);
+    const heldTo = (hash: string | undefined) => ({
+      hash,
+      origin: 'upgrade',
+      at: expect.any(String),
+    });
+    const held = (runs: RunRecord[]) => runs.map((r) => r.definition);
+
+    const at3 = await migrated('--to', '3');
+    const at4 = await migrated();
+    // (1) red when the failed run is left out, an ended one is touched, or `updated_at` moves; (2)
+    //     prints what each run is held to, whether the completed row is the same, and the times.
+    expect(held(at4.runs)).toEqual([heldTo(first), heldTo(first), undefined, undefined]);
+    expect(at4.rows[2]).toEqual(at3.rows[2]);
+    expect(at4.rows.map((r) => r.updated_at)).toEqual(at3.rows.map((r) => r.updated_at));
+    expect(at4.runs.map((r, i) => r.version - at3.runs[i]!.version)).toEqual([1, 1, 0, 0]);
+
+    const reopened = await makeTempHome({ home: h.path });
+    homes.push({ ...reopened, root: h.root });
+    const later: Home = { ...reopened, root: h.root };
+    const { workflowStore, runStore } = later.home;
+    await workflowStore.register(loaded(fileOf(h, V2)));
+    const desk = await assistant(later);
+    await realm(later, 'run', 'resume', failed, '--from', 'pay');
+    await desk('execute_step', { run_id: failed, command: 'pay', params: { paid: 100 } });
+    await workflowStore.register(own);
+    const giftGate = (await stored(later, unregistered)).pending_gate!.gate_id;
+    await realm(later, 'run', 'respond', unregistered, '--gate', giftGate, '--choice', 'approve');
+    await workflowStore.register(loaded(fileOf(h, gift(V2), 'gift')));
+    await desk('execute_step', { run_id: unregistered, command: 'pay', params: { paid: 100 } });
+    const ends = async (id: string) => {
+      const run = await stored(later, id);
+      return [run.run_phase, run.definition, textsOf(run).at(-1)];
+    };
+    const { hash } = workflowVersionOf(own);
+    // (1) red when the resumed run or the gift takes the newest version; (2) prints each one's phase,
+    //     what it is held to, and its last entry.
+    expect([await ends(failed), await ends(unregistered)]).toEqual([
+      ['completed', heldTo(first), ['pay', 'execution', first]],
+      [
+        'completed',
+        { hash, origin: 'first_use', at: expect.any(String) },
+        ['pay', 'execution', hash],
+      ],
+    ]);
+    expect((await runStore.get(open)).record.definition?.hash).toBe(first);
+
+    await reopened.home.close();
+    const back = await migrated('--to', '3');
+    // (1) red when the step back leaves `definition` on a run that can go on, or drops an ended run's;
+    //     (2) prints the sentence and what each run is held to.
+    expect(back.said).toContain(
+      '1 run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again.',
+    );
+    expect(held(back.runs).map((d) => d?.hash)).toEqual([undefined, first, undefined, hash]);
+    const forth = await migrated();
+    // (1) red when the second upgrade takes another version than the current one; (2) prints it.
+    expect(held(forth.runs)[0]).toEqual(heldTo(second));
+    expect((await realm(h, 'db', 'check')).said).toContain('No problems found by the checks');
+  });
+
+  it('a run exported before the upgrade and imported after it is unchanged', async () => {
+    await h.home.workflowStore.register(loaded(fileOf(h, V1)));
+    const call = await assistant(h);
+    const run = String((await call('start_run', { workflow_id: 'refund', params: {} }))['run_id']);
+    await letGoOfVersion(h.home.runStore, run);
+    await realm(h, 'run', 'export', run, '--out', 'before.json');
+    await h.home.close();
+    for (const args of [['--to', '3'], []]) await realm(h, 'db', 'migrate', ...args);
+    const { said } = await realm(h, 'run', 'import', 'before.json');
+    // (1) red when the upgrade's stamp, or its one version, counts as a change: the import says the run
+    //     diverged; (2) prints the import's words.
+    expect(said).toMatch(/unchanged/);
   });
 
   it('check 2: a run from a file never registered keeps its text, in no list; registering the file afterwards says what it always said and stores no second copy', async () => {
@@ -278,7 +526,7 @@ describe('which workflow text a run was made from', { timeout: 120_000 }, () => 
     },
   );
 
-  it('check 5: an open run made before the field goes on to its end: it still names no text, its old entries are untouched, and its new ones name theirs', async () => {
+  it('check 5: an open run made before the field goes on to its end: it is held to the text it is first worked on with, its old entries are untouched, and its new ones name that text', async () => {
     const dir = fileOf(h, V1);
     const v1 = loaded(dir);
     await h.home.workflowStore.register(v1);
@@ -294,15 +542,15 @@ describe('which workflow text a run was made from', { timeout: 120_000 }, () => 
     await later.home.runStore.save(old);
     await later.home.workflowStore.register(v1);
     const done = await finish(later, await assistant(later), id);
-    // (1) red when a run without a text is given one on a later write, or an old entry is; (2)
+    const { hash } = workflowVersionOf(v1);
+    // (1) red when the run's first answer does not hold it, or an old entry is given a text; (2)
     //     prints the run's text, its phase and its first entries.
     expect([done.definition, done.terminal_state, done.evidence.slice(0, 2)]).toEqual([
-      undefined,
+      { hash, origin: 'first_use', at: expect.any(String) },
       true,
       old.evidence,
     ]);
-    // (1) red when an entry names a text only on a run that has one; (2) prints the new entries.
-    const { hash } = workflowVersionOf(v1);
+    // (1) red when an entry names a text only on a run created with one; (2) prints the new entries.
     expect(textsOf(done).slice(2)).toEqual([
       ['manager_ok', 'gate_response', hash],
       ['pay', 'execution', hash],

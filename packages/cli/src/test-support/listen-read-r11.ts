@@ -10,6 +10,7 @@ import { InMemoryStore } from '@sensigo/realm-testing';
 import {
   CURRENT_WORKFLOW_SCHEMA_VERSION,
   compileDisclosure,
+  declareReleaseLine,
   executeStep,
   type DisclosureEntry,
   type DisclosureSet,
@@ -136,8 +137,13 @@ export async function serve(
   );
   const dedup = new Map<string, InMemoryDedupStore>();
   const provider = vi.fn(opts.provider ?? (async () => emptySet()));
+  const workflowStore = {
+    register: async () => {},
+    get: async (id: string) => definitions.find((d) => d.id === id)!,
+  };
+  declareReleaseLine(workflowStore);
   const deps: ListenDeps = {
-    workflowStore: { register: async () => {}, get: async () => definitions[0]! },
+    workflowStore,
     runStore: store,
     dedupStoreFor: (id) => {
       let s = dedup.get(id);

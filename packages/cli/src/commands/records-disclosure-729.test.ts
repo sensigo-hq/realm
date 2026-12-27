@@ -27,6 +27,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { buildExportBundle, exportDisclosureLine, exportDisclosureRefusal } from './export.js';
 import { inspectReceiptLine, type InspectSurfaceReceipt } from './inspect.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { letGoOfVersion } from '../test-support/run-version.js';
 import { openForeignConnection } from '@sensigo/realm-store-sqlite/test-support';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
@@ -1532,6 +1533,7 @@ async function withheldRun(
       ],
     } as unknown as RunRecord);
     if (state !== 'intact') {
+      await letGoOfVersion(h.home.runStore, run.id);
       await h.home.workflowStore.register({ id: 'held-729', schema_version: 1 } as never);
       if (state === 'gone') rmSync(path);
       else writeFileSync(path, 'version: 1\nnot_a_key: true\n');

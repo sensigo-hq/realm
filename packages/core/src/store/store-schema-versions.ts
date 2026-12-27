@@ -233,6 +233,24 @@ const WORKFLOW_CHECKS_TABLE = `CREATE TABLE workflow_checks (
   checked_at TEXT NOT NULL
 )`;
 
+/** The runs that can still go on: not ended, or ended as failed or abandoned (`realm run resume`). */
+const CAN_GO_ON = "(terminal_state IS NOT 1 OR run_phase IN ('failed', 'abandoned'))";
+
+/** The step to version 4 holds each run that can still go on to its workflow's current version, one
+ *  write each (`updated_at` stays: nothing ran). A run of a workflow never registered is held at the
+ *  first write a program makes on it. */
+const HOLD_OPEN_RUNS = `UPDATE runs SET record = json_set(record,
+  '$.definition', json_object(
+    'hash', (SELECT current_hash FROM workflows WHERE id = runs.workflow_id),
+    'origin', 'upgrade',
+    'at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  '$.version', json_extract(record, '$.version') + 1)
+WHERE ${CAN_GO_ON} AND json_type(record, '$.definition') IS NULL
+  AND EXISTS (SELECT 1 FROM workflows WHERE id = runs.workflow_id)`;
+
+/** The step back lets them go: a Realm that writes version 3 follows the newest registered version. */
+const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND json_type(record, '$.definition') IS NOT NULL`;
+
 /** Version 4's statements on top of version 3's: the table, its index and its guards. */
 const V4_STATEMENTS: readonly string[] = [
   WORKFLOW_CHECKS_TABLE,
@@ -336,14 +354,25 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
     4,
     {
       schema: [...REALM_STORE_SCHEMA_V3, ...V4_STATEMENTS],
-      upgrade: V4_STATEMENTS,
-      downgrade: ['DROP TABLE workflow_checks'],
+      upgrade: [...V4_STATEMENTS, HOLD_OPEN_RUNS],
+      downgrade: [
+        'DROP TABLE workflow_checks',
+        `UPDATE runs SET record = json_set(json_remove(record, '$.definition'),
+  '$.version', json_extract(record, '$.version') + 1)
+WHERE ${HELD_AND_CAN_GO_ON}`,
+      ],
       loses: [
         {
           words:
             "The workflow_checks table was dropped: the record of {count} check(s) of registered copies against a version's rules is no longer in the file.",
           count: 'SELECT COUNT(*) FROM workflow_checks',
           none: 'The workflow_checks table was dropped; it held no record of a check.',
+        },
+        {
+          words:
+            '{count} run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again.',
+          count: `SELECT COUNT(*) FROM runs WHERE ${HELD_AND_CAN_GO_ON}`,
+          none: 'No run was held to a workflow version.',
         },
       ],
       writtenBy: '>=0.52.0',

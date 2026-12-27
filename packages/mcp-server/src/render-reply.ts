@@ -59,6 +59,7 @@ import {
   type WayOn,
   type WayRenderer,
   type WayVerb,
+  getWorkflowForRun,
 } from '@sensigo/realm';
 import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -95,6 +96,7 @@ import {
 } from '@sensigo/realm';
 import { sseJsonStringify } from './sse-json.js';
 import type {
+  WorkflowRegistrar,
   AnswerView,
   AttemptView,
   CacheRequestedEntry,
@@ -2777,7 +2779,7 @@ export interface ReplySubject {
  */
 export async function replySubject(
   stores:
-    | { runStore?: RunStore; workflowStore?: { get(id: string): Promise<WorkflowDefinition> } }
+    | { runStore?: RunStore; workflowStore?: Pick<WorkflowRegistrar, 'get' | 'getVersion'> }
     | undefined,
   ids: { runId?: string | undefined; workflowId?: string | undefined },
 ): Promise<ReplySubject> {
@@ -2785,10 +2787,17 @@ export async function replySubject(
   if (ids.runId !== undefined && stores?.runStore !== undefined) {
     run = (await stores.runStore.get(ids.runId).catch(() => undefined))?.record;
   }
-  const workflowId = ids.workflowId ?? run?.workflow_id;
+  const workflows = stores?.workflowStore;
   let definition: WorkflowDefinition | undefined;
-  if (workflowId !== undefined && stores?.workflowStore !== undefined) {
-    definition = await stores.workflowStore.get(workflowId).catch(() => undefined);
+  if (workflows !== undefined && run !== undefined) {
+    // A run's own version: the values it declares secret are the ones to hide.
+    definition = await getWorkflowForRun(workflows, run, {
+      retryVerb: 'retry',
+      verb: 'retry',
+      terminalOk: true,
+    }).catch(() => undefined);
+  } else if (workflows !== undefined && ids.workflowId !== undefined) {
+    definition = await workflows.get(ids.workflowId).catch(() => undefined);
   }
   return {
     ...(definition !== undefined ? { definition } : {}),
