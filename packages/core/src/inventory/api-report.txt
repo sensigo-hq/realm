@@ -4139,6 +4139,7 @@ StepMeta · type · public
       modelAttempts?: ModelAttempt[];
   }
 
+StepOutcomeUnknown · both · internal
 StepScopedFencePredicate · type · public
   type StepScopedFencePredicate = Extract<FencePredicate, {
       kind: StepScopedKind;

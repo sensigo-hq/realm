@@ -176,9 +176,10 @@ jobs:
       - run: npx turbo run build --filter=@sensigo/realm-mcp --filter=@sensigo/realm-testing
       - run: node packages/mcp-server/ci/library-on-node20.mjs
 
-  # macOS: only the store package's tests, on a real runner (its mount table, `fullfsync`, the
-  # filesystem gate), on Node 24.15.0, the Node the owner's Mac runs. The wider suite has never run
-  # on macOS; this job does not take it on.
+  # macOS: the store package's tests, on a real runner (its mount table, `fullfsync`, the filesystem
+  # gate), and the two test files that keep a copy of a project's code and run it (hard links, real
+  # paths, a second process and what stops it), on Node 24.15.0, the Node the owner's Mac runs. The
+  # wider suite has never run on macOS; this job does not take it on.
   store-sqlite-macos:
     runs-on: macos-latest
     env:
@@ -192,3 +193,5 @@ jobs:
       - run: npm ci
       # The test task builds the five packages first (turbo.json), then runs this package's tests.
       - run: npx turbo run test --filter=@sensigo/realm-store-sqlite
+      - run: npx vitest run src/extensions/keep-project-code.test.ts src/extensions/old-code.test.ts
+        working-directory: packages/cli

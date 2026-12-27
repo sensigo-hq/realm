@@ -19,7 +19,7 @@
 // the operator's deployment root, or operator-typed flags — never from request data.
 import { createRequire } from 'node:module';
 import { readFileSync, realpathSync, existsSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   createDefaultRegistry,
@@ -79,8 +79,9 @@ import {
   clearCodeHashes,
   type CodeHashLoad,
 } from '@sensigo/realm-mcp/code-hashes';
-import { keepProjectCode } from './keep-project-code.js';
+import { keepProjectCode, keptCodeNamed, type KeptCode } from './keep-project-code.js';
 import { resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
+import { importOldCode } from './old-code.js';
 import { isModuleRef } from './project-code.js';
 import { namesSlackAccount } from '../agent/gate/slack-accounts.js';
 import {
@@ -110,6 +111,11 @@ export interface LoadProjectExtensionsOptions {
    * resolve to `<sentinel:NAME>` labels and construction failures downgrade to warnings.
    */
   secretMode?: SecretMode;
+  /**
+   * The name of a kept copy of the project's code (`RunRecord.project_code`): its modules and its
+   * `use:` lines are the ones loaded, in a process of their own, with today's settings and passwords.
+   */
+  keptCode?: string;
   /**
    * issue #620 PR-C: where a `REALM_RELEASE_LINE_MISMATCH` advisory goes. Fired at the two return
    * points (a cache hit and a fresh load) — never inside an attempt that throws, so the sentinel
@@ -267,6 +273,8 @@ interface ManifestContext {
   bytes: Buffer;
   contentHash: string;
   dotenvBytes: Buffer;
+  /** Where `use:` modules are, when that is a kept copy and not the manifest's folder. */
+  codeRoot?: string;
 }
 
 /**
@@ -408,6 +416,34 @@ function loadManifestContext(
   };
 }
 
+/** Where the project's folder is in a kept copy. */
+const rootInCopy = ({ copy, root }: KeptCode): string => join(copy, root);
+
+/** The definition with its `extensions:` looked for in the copy. */
+function definitionInCopy(definition: WorkflowDefinition, kept: KeptCode): WorkflowDefinition {
+  const { trust_root, source_dir } = definition;
+  if (trust_root === undefined || source_dir === undefined) return definition;
+  const root = rootInCopy(kept);
+  return {
+    ...definition,
+    trust_root: root,
+    source_dir: join(root, relative(trust_root, source_dir)),
+  };
+}
+
+/** Today's manifest with the copy's `use:` lines; an entry that exists only today is left out. */
+function manifestOfCopy(ctx: ManifestContext, kept: KeptCode): ManifestContext {
+  const document = { ...ctx.document };
+  for (const section of ['adapters', 'handlers', 'processors'] as const)
+    document[section] = Object.fromEntries(
+      Object.entries(kept.uses[section] ?? {}).map(([name, use]) => [
+        name,
+        { ...ctx.document[section]?.[name], use },
+      ]),
+    );
+  return { ...ctx, document, codeRoot: rootInCopy(kept) };
+}
+
 /**
  * Loads the project extensions and deployment configuration for a definition:
  * workflow-declared CODE modules + the deployment manifest's constructed instances,
@@ -422,8 +458,14 @@ export async function loadProjectExtensions(
   opts?: LoadProjectExtensionsOptions,
 ): Promise<LoadedProjectExtensions> {
   const secretMode: SecretMode = opts?.secretMode ?? 'real';
-  const moduleRefs = resolveModuleRefs(definition, opts?.overrideModule);
-  const manifestCtx = loadManifestContext(definition, opts?.projectDir);
+  const kept = opts?.keptCode !== undefined ? keptCodeNamed(opts.keptCode) : undefined;
+  const moduleRefs = resolveModuleRefs(
+    kept !== undefined ? definitionInCopy(definition, kept) : definition,
+    opts?.overrideModule,
+  );
+  const todays = loadManifestContext(definition, opts?.projectDir);
+  const manifestCtx =
+    kept !== undefined && todays !== undefined ? manifestOfCopy(todays, kept) : todays;
 
   if (moduleRefs === undefined && manifestCtx === undefined) {
     // Extension-free, manifest-free fallback: process-stable default registry.
@@ -493,7 +535,10 @@ export async function loadProjectExtensions(
     hashes.beforeImport(resolvedPath);
     let imported: Awaited<ReturnType<ImportModule>>;
     try {
-      imported = await importModuleNamespace(resolvedPath, label);
+      imported =
+        kept === undefined
+          ? await importModuleNamespace(resolvedPath, label)
+          : await importOldCode(kept.copy, resolvedPath, label);
     } catch (err) {
       hashes.importFailed(resolvedPath);
       throw err;
@@ -675,12 +720,12 @@ function resolveUseModuleRefs(ctx: ManifestContext): Map<string, string> {
       if (entry.use === undefined || !isModuleRef(entry.use)) continue;
       const modulePath = entry.use.split('#')[0]!;
       if (resolvedRefs.has(entry.use)) continue;
-      const resolved = resolve(ctx.dir, modulePath);
+      const resolved = resolve(ctx.codeRoot ?? ctx.dir, modulePath);
       const real = realpathOrFail(
         resolved,
         `manifest module '${modulePath}' (from '${ctx.path}', resolved: ${resolved})`,
       );
-      if (!isContainedIn(real, ctx.rootReal)) {
+      if (!isContainedIn(real, ctx.codeRoot ?? ctx.rootReal)) {
         throw new Error(
           `Deployment manifest module '${modulePath}' resolves to '${real}', which is OUTSIDE ` +
             `the deployment root '${ctx.rootReal}'. Manifest 'use:' modules must live within ` +
@@ -796,6 +841,7 @@ async function applyDeploymentManifest(
       let instance: unknown;
       try {
         instance = factory({ id: name, config });
+        if (ctx.codeRoot !== undefined) instance = await instance; // a stand-in comes from its process
       } catch (err) {
         const redacted = maskDeclared(
           `Deployment manifest '${ctx.path}': constructing ${site} (use: ${entry.use}) failed: ${errMsg(err)}`,
@@ -1114,7 +1160,7 @@ type ImportModule = typeof importModuleNamespace;
  * plus the load format (ts-jiti for TypeScript paths, cjs for .cjs / detected CJS-interop
  * wrappers, esm otherwise).
  */
-async function importModuleNamespace(
+export async function importModuleNamespace(
   resolvedPath: string,
   label: string,
 ): Promise<{ namespace: Record<string, unknown>; format: 'esm' | 'cjs' | 'ts-jiti' }> {
@@ -1173,6 +1219,12 @@ function defaultExportOf(namespace: Record<string, unknown>, declared: string): 
   return exported;
 }
 
+let jitiOptions: { alias: Record<string, string>; cache: string } | undefined;
+/** In the process of kept code: where jiti finds the project's own files, and keeps its compiled ones. */
+export function setJitiOptions(options: NonNullable<typeof jitiOptions>): void {
+  jitiOptions = options;
+}
+
 /**
  * TypeScript modules load through jiti resolved from the MODULE'S OWN directory (the consumer
  * project's node_modules) — never from the CLI install (npx/global installs carry no jiti).
@@ -1203,9 +1255,9 @@ async function importViaJiti(
     // jiti v2: createJiti(parentPath).import(path) → module namespace.
     const createJiti = jitiModule['createJiti'];
     if (typeof createJiti === 'function') {
-      const jiti = (createJiti as (parent: string) => { import: (p: string) => Promise<unknown> })(
-        resolvedPath,
-      );
+      const jiti = (
+        createJiti as (p: string, opts?: object) => { import: (p: string) => Promise<unknown> }
+      )(resolvedPath, jitiOptions);
       return (await jiti.import(resolvedPath)) as Record<string, unknown>;
     }
     // jiti v1: default export is a factory returning a require-like function.
@@ -1213,7 +1265,7 @@ async function importViaJiti(
     if (typeof factory === 'function') {
       const jitiRequire = (factory as (parent: string, opts?: object) => (p: string) => unknown)(
         resolvedPath,
-        { interopDefault: false },
+        { interopDefault: false, ...jitiOptions },
       );
       const required = jitiRequire(resolvedPath);
       if (typeof required === 'object' && required !== null && 'default' in required) {

@@ -30,6 +30,7 @@ export { leaseFactsOf, leaseFactOf, NO_LEASE_FACTS, LeaseFactsClass } from './st
 export type { LeaseFacts, Unleased } from './store/lease-facts.js';
 export { persistsField } from './store/store-fidelity.js';
 export { projectCodeToStart, setProjectCodeKeeper } from './extensions/project-code.js';
+export { StepOutcomeUnknown } from './extensions/outcome-unknown.js';
 export { JsonFileStore } from './store/json-file-store.js';
 export type {
   ReconcileSummary,

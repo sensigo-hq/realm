@@ -2,21 +2,42 @@
 // copy of it. The case behind it: Maria's refund waits for her manager while the shop saves a new
 // `pay.ts`; for the refund to go on with the code it began with, that code must be somewhere, whole,
 // under a name the run knows, and nothing that is not code may be copied with it. On a real project
-// folder, through the BUILT `realm`; nothing loads from a copy yet.
+// folder, through the BUILT `realm`. Loading from a copy: old-code.test.ts.
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
-import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import type { RunRecord, WorkflowDefinition } from '@sensigo/realm';
+import { join, relative } from 'node:path';
+import type { WorkflowDefinition } from '@sensigo/realm';
 import { openForeignConnection } from '@sensigo/realm-store-sqlite/test-support';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runCommand } from '../commands/run.js';
-import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import {
+  app,
+  beginShop,
+  codeIn,
+  copies,
+  endShop,
+  hashOf,
+  type Json,
+  listen,
+  machine,
+  mariasShop,
+  open,
+  pay,
+  pays,
+  put,
+  realm,
+  realmYaml,
+  REPO,
+  runIn,
+  SECRETS,
+  shop,
+  stored,
+  T,
+  under,
+  workflow,
+} from '../test-support/marias-shop.js';
+import type { TempHome } from '../test-support/temp-home.js';
 import { keepProjectCode } from './keep-project-code.js';
 
 /** Called before each file `keep-project-code.ts` reads, when a test sets it. */
@@ -34,173 +55,13 @@ vi.mock('node:readline/promises', () => ({
   createInterface: () => ({ question: async () => '', close: () => undefined }),
 }));
 
-const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
-const CLI = join(REPO, 'packages/cli/dist/index.js');
-const SECRETS = ['pay-pass-111', 'labels-pass-222', 'key-333', 'maria@shop.example'];
-
-let T: string;
-let shop: string;
-const open: Array<() => unknown> = [];
-beforeEach(() => {
-  T = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'realm-code-')));
-  shop = join(T, 'shop');
-});
+beforeEach(beginShop);
 afterEach(async () => {
   reading.file = undefined;
   vi.unstubAllEnvs();
-  for (const close of open.splice(0).reverse()) await close();
-  fs.rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await endShop();
 });
 
-const put = (file: string, text: string): void => {
-  fs.mkdirSync(dirname(join(T, file)), { recursive: true });
-  fs.writeFileSync(join(T, file), text);
-};
-const link = (file: string, target: string): void => {
-  fs.mkdirSync(dirname(join(T, file)), { recursive: true });
-  fs.symlinkSync(target, join(T, file));
-};
-/** Every file under `folder`, sorted; a link is not entered. */
-const under = (folder: string): string[] =>
-  fs
-    .readdirSync(folder, { withFileTypes: true })
-    .flatMap((e) => {
-      const path = join(folder, e.name);
-      return e.isDirectory() ? under(path) : e.isFile() ? [path] : [];
-    })
-    .sort();
-
-/** The pay step, as its file is found through the link in `shop/handlers`. */
-const pay = (amount: string): string => `import { amount } from '../amount.ts';
-import { money } from 'money-format';
-export const pay = () => ({ id: 'pay', async execute() { return { data: { paid: amount + '${amount} ' + money } }; } });
-`;
-const realmYaml = (use = './steps.ts#pay', more = ''): void =>
-  put(
-    'shop/realm.yaml',
-    `version: 1\nsecrets:\n  dotenv: .env\nhandlers:\n  pay:\n    use: ${use}\n    config:\n      password: \${secret:PAY_PASSWORD}\n${more}`,
-  );
-const ASK = `  ask:
-    description: Ask the manager.
-    execution: auto
-    trust: human_confirmed
-    gate:
-      choices: [approve, refuse]
-      message: Refund?
-`;
-const workflow = (id: string, more: string, ask = false): string =>
-  `id: ${id}\nname: refund\nversion: 1\n${more}steps:\n${ask ? ASK : ''}  pay:\n    description: Pay.\n    execution: auto\n${ask ? '    depends_on: [ask]\n' : ''}    handler: pay\n`;
-const TRIGGER = `trigger:
-  type: webhook
-  path: /refunds
-  auth: { mode: shared_secret, header: X-Token, secret_from: WH_SECRET }
-  dedup: { id_from: body.id }
-`;
-
-/** Maria's shop: a project in TypeScript whose steps are found in a folder, one of them linked in. */
-function mariasShop(): void {
-  put(
-    'shop/package.json',
-    JSON.stringify({
-      name: 'shop',
-      type: 'module',
-      dependencies: { 'money-format': '1.0.0', 'ledger-db': '1.0.0', '@shop/labels': '*' },
-      devDependencies: { jiti: '2.7.0', 'test-kit': '1.0.0' },
-    }),
-  );
-  put(
-    'shop/steps.ts',
-    `import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
-const found: Record<string, unknown> = {};
-const folder = join(import.meta.dirname, 'handlers');
-for (const file of readdirSync(folder)) Object.assign(found, await import(join(folder, file)));
-export const pay = found['pay'];
-export const pay_twice = found['pay'];
-`,
-  );
-  put('shop/amount.ts', "export const amount: string = 'EUR ';\n");
-  put(
-    'shop/handlers/receipt.ts',
-    `import { PrismaClient } from '@prisma/client';
-import { label } from '@shop/labels';
-import { money } from 'money-format';
-import { rate } from '../../outside/rate.ts';
-export const receipt = [PrismaClient, label, money, rate];
-`,
-  );
-  // The pay step is written in another folder, and linked in.
-  put('desk/pay.ts', pay('5000'));
-  put('desk/package.json', '{"type":"module"}');
-  put('desk/notes.ts', 'export {};\n');
-  link('shop/handlers/pay.ts', '../../desk/pay.ts');
-  put('outside/rate.ts', "export const rate = 'outside';\n");
-  put('outside/package.json', '{"type":"module"}');
-  put('outside/other.ts', 'export {};\n');
-  put('labels/package.json', '{"name":"@shop/labels","type":"module","exports":"./index.js"}');
-  put('labels/index.js', "export const label = 'linked';\n");
-  put('labels/.env', `LABELS_PASSWORD=${SECRETS[1]}\n`);
-  link('shop/node_modules/@shop/labels', '../../../labels');
-  put('shop/node_modules/money-format/package.json', '{"name":"money-format","version":"1.0.0"}');
-  put('shop/node_modules/money-format/index.js', "exports.money = 'package';\n");
-  // Installed, with a machine-built part and a package of its own.
-  put(
-    'shop/node_modules/ledger-db/package.json',
-    '{"name":"ledger-db","version":"1.0.0","dependencies":{"bindings":"1"}}',
-  );
-  put('shop/node_modules/ledger-db/build/ledger.node', 'built for this machine');
-  put('shop/node_modules/ledger-db/node_modules/bindings/package.json', '{"name":"bindings"}');
-  // Prisma, as pnpm installs it: what it generated for the project is beside it, in no package.json.
-  const store = 'shop/node_modules/.pnpm/@prisma+client@6/node_modules';
-  put(`${store}/@prisma/client/package.json`, '{"name":"@prisma/client","main":"index.js"}');
-  put(`${store}/@prisma/client/index.js`, "exports.PrismaClient = 'client';\n");
-  put(`${store}/.prisma/client/index.js`, "exports.models = ['order'];\n");
-  link('shop/node_modules/@prisma/client', '../.pnpm/@prisma+client@6/node_modules/@prisma/client');
-  // Only a test imports this one.
-  put('shop/node_modules/test-kit/package.json', '{"name":"test-kit"}');
-  put('shop/pay.test.ts', "import 'test-kit';\nimport './amount.ts';\n");
-  fs.cpSync(join(REPO, 'node_modules/jiti'), join(shop, 'node_modules/jiti'), { recursive: true });
-  link('shop/node_modules/@sensigo', join(REPO, 'node_modules/@sensigo'));
-  put('shop/.env', `PAY_PASSWORD=${SECRETS[0]}\n`);
-  realmYaml();
-  put('shop/refund.yaml', workflow('refund', '', true));
-  put('shop/quick.yaml', workflow('quick', TRIGGER));
-}
-
-/** The home of the machine the shop runs on; `at` is what its programs take as HOME. */
-async function machine(at = join(T, 'home')): Promise<TempHome> {
-  fs.mkdirSync(at, { recursive: true });
-  const h = await makeTempHome({ home: join(at, '.realm') });
-  open.push(() => h.home.close());
-  return h;
-}
-const envOf = (h: TempHome): Record<string, string> => ({
-  PATH: process.env['PATH'] ?? '',
-  HOME: h.root!,
-  NO_COLOR: '1',
-  ANTHROPIC_API_KEY: 'k-fake-shop',
-  ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
-  WH_SECRET: 'wh-secret-0123456789',
-});
-/** The built `realm` in the shop's folder: its exit code and what it printed. */
-async function realm(h: TempHome, ...args: string[]): Promise<{ code: unknown; said: string }> {
-  const child = spawn(process.execPath, [CLI, ...args], {
-    cwd: shop,
-    env: envOf(h),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let said = '';
-  for (const s of [child.stdout, child.stderr])
-    s.on('data', (d: Buffer) => {
-      // An agent that waits for the manager is stopped; the refund waits on.
-      if ((said += String(d)).includes('Waiting for approval')) child.kill();
-    });
-  const code = await new Promise((done) => child.on('close', done));
-  return { code, said };
-}
-/** The quick refund, paid at once by `realm agent`. */
-const pays = (h: TempHome, file = 'quick.yaml'): Promise<{ code: unknown; said: string }> =>
-  realm(h, 'agent', '--workflow', file, '--model', 'm', '--provider', 'anthropic');
 /** The same by `realm workflow run`, which wants a terminal: its command, in this process. */
 async function inTerminal(h: TempHome): Promise<string> {
   vi.stubEnv('HOME', h.root!);
@@ -218,77 +79,6 @@ async function inTerminal(h: TempHome): Promise<string> {
   }
   return runIn(said);
 }
-type Json = Record<string, unknown>;
-/** An AI app that keeps one `realm mcp` open: calls a tool, answers with its reply. */
-async function app(h: TempHome): Promise<(name: string, args: Json) => Promise<Json>> {
-  const client = new Client({ name: 'shop-desk', version: '1' });
-  const args = [CLI, 'mcp', '--project', shop, '--gate-answers', 'permitted'];
-  await client.connect(
-    new StdioClientTransport({
-      command: process.execPath,
-      args,
-      cwd: shop,
-      env: envOf(h),
-      stderr: 'ignore',
-    }),
-  );
-  open.push(() => client.close());
-  return async (name, input) => {
-    const reply = (await client.callTool({ name, arguments: input })) as {
-      content: Array<{ text: string }>;
-    };
-    const { text } = reply.content[0]!;
-    if (!text.startsWith('{')) throw new Error(`the tool answered: ${text}`);
-    return JSON.parse(text) as Json;
-  };
-}
-/** `realm listen`, serving the quick refund: sends it an event and answers with the run's id. */
-async function listen(h: TempHome): Promise<(id: string) => Promise<string>> {
-  const args = [CLI, 'listen', 'quick.yaml', '--model', 'm', '--provider', 'anthropic'];
-  const child = spawn(process.execPath, [...args, '--port', '0'], {
-    cwd: shop,
-    env: envOf(h),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const gone = new Promise((done) => child.on('close', done));
-  open.push(() => (child.kill(), gone));
-  let said = '';
-  const port = await new Promise<string>((ready, fail) => {
-    for (const s of [child.stdout, child.stderr])
-      s.on('data', (d: Buffer) => {
-        const at = /realm listen on 127\.0\.0\.1:(\d+)/.exec((said += String(d)));
-        if (at !== null) ready(at[1]!);
-      });
-    void gone.then(() => fail(new Error(`realm listen ended: ${said}`)));
-  });
-  return async (id) => {
-    const reply = await fetch(`http://127.0.0.1:${port}/refunds`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-token': envOf(h)['WH_SECRET']! },
-      body: JSON.stringify({ id }),
-    });
-    return String(((await reply.json()) as Json)['run_id']);
-  };
-}
-
-const stored = async (h: TempHome, id: string): Promise<RunRecord> =>
-  (await h.home.runStore.get(id)).record;
-/** The run `realm` says it made. */
-const runIn = (said: string): string => {
-  const m = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec(said);
-  if (m === null) throw new Error(`no run in: ${said}`);
-  return m[0];
-};
-const hashOf = (run: RunRecord): string => {
-  const code = run.project_code;
-  if (code?.kept !== true) throw new Error(`no copy: ${JSON.stringify(code)}`);
-  return code.hash;
-};
-const codeIn = (h: TempHome): string => join(h.path, 'code');
-/** The names of the copies, without the store of their contents. */
-const copies = (h: TempHome): string[] =>
-  fs.existsSync(codeIn(h)) ? fs.readdirSync(codeIn(h)).filter((n) => n !== 'files') : [];
-
 it("check 1: Maria's refund records its code in each of the five ways of starting, under one name, and the copy holds the code and nothing else", async () => {
   mariasShop();
   const h = await machine();

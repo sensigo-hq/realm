@@ -16,14 +16,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { init } from 'es-module-lexer';
+import { init, parse } from 'es-module-lexer';
 import { parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
 import type { RunProjectCode, WorkflowDefinition } from '@sensigo/realm';
 import {
+  CODE,
   findProjectCode,
+  isInstalled,
   isModuleRef,
   sha256,
   TooBig,
+  TYPESCRIPT,
   type ProjectCode,
   type UseLines,
 } from './project-code.js';
@@ -103,15 +106,20 @@ function keepCopy(code: ProjectCode, home: string): boolean {
   const added: string[] = [];
   let done = false;
   try {
+    const files: Array<{ path: string; sha: string; stored?: string }> = [];
     for (const [path, sha] of code.files) {
       const bytes = readFileSync(path);
       if (sha256(bytes) !== sha) return false;
+      // An installed package stays as it is: it looks beside itself for its own parts.
+      const own = CODE.test(path) && !isInstalled(path);
+      const kept = own ? Buffer.from(addressed(bytes.toString('utf8'), path)) : bytes;
+      const stored = own ? sha256(kept) : sha;
       const to = place(path);
       const write = (at: string): void => {
-        writeFileSync(at, bytes);
+        writeFileSync(at, kept);
         chmodSync(at, 0o555);
       };
-      const content = join(contents, sha);
+      const content = join(contents, stored);
       if (!existsSync(content)) {
         write(to);
         added.push(content);
@@ -122,6 +130,7 @@ function keepCopy(code: ProjectCode, home: string): boolean {
       } catch {
         write(to); // another disk, or too many links to one file
       }
+      files.push({ path, sha, ...(stored !== sha ? { stored } : {}) });
     }
     for (const [link, target] of code.links) {
       const at = place(link);
@@ -129,10 +138,7 @@ function keepCopy(code: ProjectCode, home: string): boolean {
     }
     for (const realm of code.realm) symlinkSync(realm, place(realm));
     const { root, uses, own, notFollowed, leftOut } = code;
-    const files = [...code.files];
     const links = [...code.links];
-    // The files are kept as they are. Before a run is ever loaded from a copy, an own file's address
-    // in it is set back to the project's; no release goes out in between, so that is layout 1 too.
     const said = { layout: 1, root, uses, files, links, own, notFollowed, leftOut };
     writeFileSync(join(making, 'code.json'), JSON.stringify(said), { mode: 0o600 });
     try {
@@ -161,4 +167,57 @@ function removeHalfMade(store: string): void {
         rmSync(join(store, name), { recursive: true, force: true });
     }
   }
+}
+
+/** What a copy's `code.json` says that loading from it needs, and where the copy is. */
+export type KeptCode = Pick<ProjectCode, 'root' | 'uses' | 'own'> & { copy: string };
+export function keptCodeNamed(name: string): KeptCode {
+  const copy = join(realHome(), 'code', name);
+  return { ...(JSON.parse(readFileSync(join(copy, 'code.json'), 'utf8')) as KeptCode), copy };
+}
+
+/**
+ * The text of an own file for the copy: the address it sees is the project's, worked out as it runs, so
+ * what the code reads and writes beside itself stays where it is. (A linked file has two addresses, by
+ * how it is loaded.) `createRequire(import.meta.url)` and `new URL('./x.js', import.meta.url)` mean
+ * "load this code from beside me": they keep the copy's.
+ */
+function addressed(source: string, path: string): string {
+  const project = String.raw`.replace(/(?<=^(file:\/\/)?)\/.*\/code\/[0-9a-f]{64}(?=\/)/,"")`;
+  const loadsCode = /(createRequire\(\s*|new URL\(\s*(['"`])[^'"`]+\.[cm]?[jt]sx?\2\s*,\s*)$/;
+  const typescript = TYPESCRIPT.test(path);
+  let text = source;
+  let esm = path.endsWith('.mjs');
+  let metas: number[] = [];
+  const look = (): void => {
+    try {
+      const [imports, , , syntax] = parse(text);
+      esm ||= syntax;
+      metas = imports.filter((i) => i.type === 'import-meta').map((i) => i.importStart);
+    } catch {
+      esm = true;
+      metas = [...text.matchAll(/import\.meta\./g)].map((m) => m.index);
+    }
+  };
+  look();
+  const beside = esm || typescript ? 'import.meta.url' : 'module.filename';
+  text = text.replace(/createRequire\(\s*__filename\s*\)/g, `createRequire(${beside})`);
+  if (text !== source) look();
+  for (const at of metas.reverse()) {
+    const m = /^import\s*\.\s*meta\s*\.\s*(url|filename|dirname)\b/.exec(text.slice(at));
+    if (m === null || loadsCode.test(text.slice(0, at))) continue;
+    // An older jiti gives no `dirname`.
+    text = `${text.slice(0, at)}(${m[0]}?${project})${text.slice(at + m[0].length)}`;
+  }
+  const uses = /\b__(dirname|filename)\b/.test(text);
+  const declares = /\b(const|let|var)\s+(\{[^}]*)?__(dirname|filename)\b/.test(text);
+  if ((esm && !typescript) || !uses || declares) return text;
+  // CommonJS, or TypeScript: said on the first line, so that line numbers stay. `#!` and
+  // "use strict" count only at the very start.
+  const bang = /^#!.*\n/.exec(text)?.[0] ?? '';
+  const strict = /^\s*(\/\*[\s\S]*?\*\/|\/\/.*\n|\s)*(['"])use strict\2/.test(
+    text.slice(bang.length),
+  );
+  const lines = `__filename=__filename${project};__dirname=__dirname${project};`;
+  return bang + (strict ? '"use strict";' : '') + lines + text.slice(bang.length);
 }
