@@ -724,7 +724,8 @@ describe('registerStartRun — ResponseEnvelope error shape', () => {
     expect(envelope['error_code']).toBe('STATE_WORKFLOW_NOT_FOUND');
     expect(envelope['command']).toBe('start_run');
     expect(envelope['run_id']).toBe('');
-    expect(envelope['run_version']).toBe(0);
+    // Q1 (#592) unit e2: a refusal that names no run's state has no run_version.
+    expect('run_version' in envelope).toBe(false);
     expect(Array.isArray(envelope['next_actions'])).toBe(true);
     // C11 (issue #456) — the by-id bare control: start_run has no run context to hedge from
     // ("this run was created from a file without --register" would be false — no run exists),
@@ -755,7 +756,8 @@ describe('registerSubmitHumanResponse — ResponseEnvelope error shape', () => {
     expect(envelope['error_code']).toBe('STATE_RUN_NOT_FOUND');
     expect(envelope['command']).toBe('submit_human_response');
     expect(envelope['run_id']).toBe('no-such-run');
-    expect(envelope['run_version']).toBe(0);
+    // Q1 (#592) unit e2: a refusal that names no run's state has no run_version.
+    expect('run_version' in envelope).toBe(false);
     expect(Array.isArray(envelope['next_actions'])).toBe(true);
     await client.close();
     await home.cleanup();

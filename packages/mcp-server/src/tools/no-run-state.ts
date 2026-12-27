@@ -1,14 +1,18 @@
-// no-run-state.ts — Q1 (#592) unit e1: the refusals whose `run_version: 0` names no run's state say,
-// once per process, that the field is going away (REALM-D002, removal 0.52.0). The SET is fixed at
-// the sites that call this: the six outer catches that build `buildPreExecutionErrorEnvelope(…, 0,
-// …)`, `append_trace`'s catch when the error carried no version, `argsNumbersEnvelope` and
-// `create_workflow`'s refusal envelope. Never a reply that carries the run's real version, and never
-// a change to any reply: a deprecation is said on the door's error output (and, over the stdio
-// server, the protocol's warning notification), not in the reply.
-import { warnDeprecated } from '../deprecations.js';
+// no-run-state.ts — Q1 (#592) unit e2: a refusal that names no run's state has no `run_version`. A
+// new run is also at version 0, so the 0 these refusals carried up to 0.51.0 said nothing
+// (REALM-D002 warned of it there). The SET is fixed at the sites: the six outer catches that build
+// `buildPreExecutionErrorEnvelope(…, 0, …)`, and `append_trace`'s when the error carried no version,
+// call this; `argsNumbersEnvelope` and `create_workflow`'s refusal never write the field. Never keyed
+// on the number: a reply that carries a run's real version keeps it, a new run's 0 included.
+import type { McpEnvelope, WithPersonBlock } from '../render-reply.js';
 
-/** Says REALM-D002 (once per process) and returns `value` unchanged. */
-export function noRunState<T>(value: T): T {
-  warnDeprecated('REALM-D002');
-  return value;
+/** A refusal's envelope when it names no run's state. */
+export type NoRunStateEnvelope = Omit<McpEnvelope, 'run_version'>;
+
+/** `reply` without its `run_version`; the rest, what it carries under symbols included, as it was. */
+export function withoutRunVersion(
+  reply: WithPersonBlock<McpEnvelope>,
+): WithPersonBlock<NoRunStateEnvelope> {
+  const { run_version: _version, ...rest } = reply;
+  return rest;
 }

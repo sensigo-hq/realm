@@ -31,6 +31,8 @@ When a release retires a flag, a key, a command or a reply field, Realm says so 
 | REALM-D001 | 0.50.0 | not scheduled | The gate-answers value offered was given.                  |
 | REALM-D002 | 0.51.0 | 0.52.0        | A refusal that named no run's state carried run_version 0. |
 
+Once the release in a row's `goes away` column is out, what the row describes is gone, and so is its warning. The row stays, and its identifier is never used for anything else.
+
 ## The record so far
 
 Sixty-two releases, 0.1.0 (2026-06-01) to 0.51.0 (2026-12-26); eleven of them patch releases, none of which changed any of the above. What a correct workflow file does or may contain changed twenty-seven times, in eight releases; nineteen of the twenty-seven refused a file that was already wrong, each with a message saying what to write instead; one key was removed (0.14.0, `services.auth.token_from`; a file that still has it is refused with a message that says so). The library's exported names and the MCP replies' fields changed more often; the units below are what makes them easy to keep from here. These numbers are refreshed at each release.

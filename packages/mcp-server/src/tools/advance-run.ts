@@ -38,7 +38,7 @@ import {
   runReadError,
 } from '@sensigo/realm';
 import { boundedLines, boundedRefusal, moreUnknownKeys } from './refusal-format.js';
-import { noRunState } from './no-run-state.js';
+import { withoutRunVersion } from './no-run-state.js';
 import { workflowErrorOfThrown } from './thrown-error.js';
 
 /** The arguments this tool takes. Anything else is named in the reply's `warnings`, not dropped. */
@@ -212,12 +212,10 @@ export function registerAdvanceRun(
               ? `Run '${args.run_id}' not found.`
               : `An error occurred before the run could be advanced.`;
         const envelope = renderReply(
-          noRunState(
-            buildPreExecutionErrorEnvelope('advance_run', args.run_id, 0, workflowErr, contextHint),
-          ),
+          buildPreExecutionErrorEnvelope('advance_run', args.run_id, 0, workflowErr, contextHint),
           mcpHostOf(opts),
         );
-        return toolContentOf(mcpReplyOf(envelope), {
+        return toolContentOf(withoutRunVersion(mcpReplyOf(envelope)), {
           set: await setForSubject(door, await replySubject(opts, { runId: args.run_id })),
           audience: 'agent',
           table: MCP_ENVELOPE_TABLE,

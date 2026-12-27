@@ -47,7 +47,7 @@ import { ArgsNumbersRefusal, argsNumbersEnvelope, checkArgsNumbers } from './arg
 import { assertToolStores, markServedByTool, registryRole } from './assert-tool-stores.js';
 import { assertRegistryLine, ExtensionRegistry as RealmExtensionRegistry } from '@sensigo/realm';
 import { boundedLines, boundedRefusal, moreUnmetSteps } from './refusal-format.js';
-import { noRunState } from './no-run-state.js';
+import { withoutRunVersion } from './no-run-state.js';
 import { workflowErrorOfThrown } from './thrown-error.js';
 
 /**
@@ -471,12 +471,10 @@ export function registerStartRunBatch(
                 ? `One or more items failed schema validation. No runs were created.`
                 : `An error occurred before any runs were created.`;
         const rendered = renderReply(
-          noRunState(
-            buildPreExecutionErrorEnvelope('start_run_batch', '', 0, workflowErr, contextHint),
-          ),
+          buildPreExecutionErrorEnvelope('start_run_batch', '', 0, workflowErr, contextHint),
           mcpHostOf(opts),
         );
-        return toolContentOf(mcpReplyOf(rendered), {
+        return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
           set: await setForSubject(
             door,
             await replySubject(opts, { workflowId: args.workflow_id }),

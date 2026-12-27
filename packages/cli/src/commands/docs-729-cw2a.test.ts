@@ -36,10 +36,11 @@ describe('#729 CW-2a — the leased claim’s words', () => {
     // contract's LC_CLAIM_NAMES_HOLD, LC_ONE_CLAIM_PER_HOLD and LC_REFUSED_CLAIM_USES_HOLD (the
     // testing package's leased-claim-in-memory-cw2a and store-sqlite's contract-leased-claim-cw2a);
     // "never given one": core's drive-claim-cw2a check 5 (unleased_store before any hold, read or
-    // write, for a store without leases).
+    // write, for a store without leases). The run's version: the store kit's
+    // RECORD_KEEPS_WORKFLOW_VERSION.
     claim(
       CORE,
-      '| `claimStep(runId, stepName, definition, claimant?, hold?)` | Yes | As one atomic act: read the record afresh, check that the step is not started or settled and can still run, add it to `in_progress_steps`, add 1 to the version, write, and return `{ record, at }`. Throw `STATE_STEP_ALREADY_CLAIMED` or `STATE_STEP_NOT_ELIGIBLE` otherwise. With `hold`, a lease the caller holds, a store that keeps leases also writes `lease: { id }` in the claim, and throws if that lease was already given to a `claimStep` call. A store without leases is never given one. |',
+      '| `claimStep(runId, stepName, definition, claimant?, hold?)` | Yes | As one atomic act: read the record afresh, check that the step is not started or settled and can still run, add it to `in_progress_steps`, add 1 to the version, write, and return `{ record, at }`. In a store that lists `definition`, hold the run to one version with [`holdWorkflowVersion`](#writing-a-run-store): it refuses another one with `STATE_WORKFLOW_VERSION_MISMATCH`, or gives the `definition` to write with the claim. Throw `STATE_STEP_ALREADY_CLAIMED` or `STATE_STEP_NOT_ELIGIBLE` otherwise. With `hold`, a lease the caller holds, a store that keeps leases also writes `lease: { id }` in the claim, and throws if that lease was already given to a `claimStep` call. A store without leases is never given one. |',
     );
   });
 

@@ -53,7 +53,7 @@ import {
   runReadError,
 } from '@sensigo/realm';
 import { boundedRefusal } from './refusal-format.js';
-import { noRunState } from './no-run-state.js';
+import { withoutRunVersion } from './no-run-state.js';
 import { workflowErrorOfThrown } from './thrown-error.js';
 
 /** Maximum `writer_nonce` length (issue #197 PR-2, design §6). */
@@ -473,12 +473,10 @@ export async function handleExecuteStepTool(
             ? `Run '${args.run_id}' not found.`
             : `An error occurred before step '${args.command}' could begin.`;
       const rendered = renderReply(
-        noRunState(
-          buildPreExecutionErrorEnvelope(args.command, args.run_id, 0, workflowErr, contextHint),
-        ),
+        buildPreExecutionErrorEnvelope(args.command, args.run_id, 0, workflowErr, contextHint),
         mcpHostOf(stores),
       );
-      return toolContentOf(mcpReplyOf(rendered), {
+      return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
         set: await setForSubject(door, await replySubject(stores, { runId: args.run_id })),
         audience: 'agent',
         table: MCP_ENVELOPE_TABLE,
