@@ -1222,6 +1222,11 @@ Names this job reaches whose entry is on another page.
 - [`UnreadableFileEntry`](implement-a-store.md#unreadablefileentry): A registered copy a registry of files could not read, named by its file.
 - [`UnreadableIdEntry`](implement-a-store.md#unreadableidentry): A registered copy a registry with no files (the SQLite registry) could not read, named by its workflow's id.
 - [`UnreadableRegistryEntry`](implement-a-store.md#unreadableregistryentry): A registered copy a listing could not read (`RegistryListing.unreadable`).
+- [`UnsavedToolCall`](implement-a-store.md#unsavedtoolcall): One tool call of a try.
+- [`UnsavedTry`](implement-a-store.md#unsavedtry): A saved try.
+- [`UnsavedTryRequest`](implement-a-store.md#unsavedtryrequest): One try of one agent step, as its driver saves it before the step's result is on the record.
+- [`UnsavedTryResult`](implement-a-store.md#unsavedtryresult): What a save answers: `run_not_found` when the store has no such run, and then nothing is written, so that no row outlives a purged run.
+- [`UnsavedTryStore`](implement-a-store.md#unsavedtrystore): A store's tries that are not on the record yet (`RunStore.unsavedTries`).
 - [`UsageRecord`](read-a-runs-record.md#usagerecord): One request a step sent to a model provider, as the record keeps it: its index and start, its token counts and its cache facts (`StepCacheDetail.requests`, `DriveFailureRecord.usage`).
 - [`ValidationErrorSummaryEntry`](implement-a-store.md#validationerrorsummaryentry): A single whitelisted Ajv error — value echoes (`params`/`data`) are intentionally excluded.
 - [`WAY_VERBS`](run-and-drive-a-run.md#way_verbs): Every verb a way can name, as a closed list (`WayVerb`).

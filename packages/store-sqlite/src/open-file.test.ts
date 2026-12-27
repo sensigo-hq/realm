@@ -1339,6 +1339,8 @@ describe("#616 unit 7b — the mapper's guard slice", () => {
       // CP-3b: the verdict record's guards (store format v4), no code.
       'realm.db: a check must name a stored workflow version and list its findings',
       'realm.db: a recorded check cannot change',
+      // The guards of an agent step's unsaved tries (store format v4), no code.
+      'realm.db: a try must list its tool calls and keep its texts as JSON',
     ];
     // Every version's schema, so a guard a later version adds is scanned too (gap 3 unit 2b).
     const inSchema = new Set<string>();

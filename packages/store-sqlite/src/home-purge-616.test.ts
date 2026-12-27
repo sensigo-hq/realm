@@ -388,6 +388,9 @@ describe('#616 PR-2c c9 — the home’s purge: what one batch deletes, and how 
         memory: 0,
         // Gap 3, the reservation: kept by a run's purge too. No run of this cell holds one.
         memory_reservations: 0,
+        // Schema version 4's tries of an agent step. No step of this cell saves one; the purge of a
+        // run's tries, with their bytes, is `unsaved-tries.contract.test.ts`'s.
+        unsaved_tries: 0,
         run_blobs: 1,
         trace_buffer: 1,
         trace_sealed: 1,

@@ -107,6 +107,7 @@ import {
 } from './callback-store.js';
 import { SqliteMemoryStore } from './memory-store.js';
 import { SqliteOutboundLedger } from './outbound-ledger.js';
+import { SqliteUnsavedTryStore } from './unsaved-try-store.js';
 import {
   assertRunRecordWithinLimits,
   deleteRunRows,
@@ -628,6 +629,13 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
   readonly memory: SqliteMemoryStore;
 
   /**
+   * What the tries of an agent step had already done before their result was saved (core's
+   * `UnsavedTryStore`): the `unsaved_tries` table beside the runs, over the same primitive. It never
+   * writes the run, and a run's purge deletes its rows. No Realm command writes one yet.
+   */
+  readonly unsavedTries: SqliteUnsavedTryStore;
+
+  /**
    * Callback B1a: the home's signing keys (`callback_keys`, store format 3), over the same primitive.
    * Package-internal and not on `RunStore` yet: callback B1b puts them on the home's callback store.
    */
@@ -647,6 +655,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
     this.keys = new SqliteCallbackKeys(db);
     this.callbacks = new SqliteCallbackStore(db, this.keys);
     this.memory = new SqliteMemoryStore(db);
+    this.unsavedTries = new SqliteUnsavedTryStore(db);
   }
 
   /**

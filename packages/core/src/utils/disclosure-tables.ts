@@ -33,6 +33,7 @@ import type {
   WorkflowContextSnapshot,
 } from '../types/run-record.js';
 import type { OutboundEntryView } from '../store/outbound-ledger.js';
+import type { UnsavedTry } from '../store/unsaved-tries.js';
 import type { CallbackView } from '../store/callback-store.js';
 import {
   CACHE_REQUESTERS,
@@ -536,6 +537,19 @@ export const OUTBOUND_VIEW_TABLE = {
   sent_at: 'fact',
   created_at: 'fact',
 } as const satisfies Row<OutboundEntryView>;
+
+/** A try of an agent step that is not on the record yet, as the port's `read` returns it: its calls and
+ *  texts are values, as an evidence entry's are. A field added to it fails to compile here until it is
+ *  classed. Shown by nothing yet. */
+export const UNSAVED_TRY_TABLE = {
+  run_id: 'fact',
+  step_id: 'fact',
+  try_id: 'fact',
+  started_at: 'fact',
+  saved_at: 'fact',
+  tools: 'value',
+  model_text: 'value',
+} as const satisfies Row<UnsavedTry>;
 
 /** R1.3 callback A1a: a callback row as the port's `read` returns it (never its address, body, token or webhook
  *  id): closed words, counts, a host label and times, each a fact. A field added to the view fails to

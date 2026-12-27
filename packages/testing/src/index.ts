@@ -105,6 +105,13 @@ export type {
   OutboundLedgerContractAdapter,
   OutboundLedgerContractCase,
 } from './store/outbound-ledger-contract.js';
+// The laws of a store's unsaved tries (`RunStore.unsavedTries`).
+export { unsavedTriesContract, UNSAVED_TRIES_LAWS } from './store/unsaved-tries-contract.js';
+export type {
+  UnsavedTriesLaw,
+  UnsavedTriesContractAdapter,
+  UnsavedTriesContractCase,
+} from './store/unsaved-tries-contract.js';
 // R1.3 callback A1a and A1b: the laws of a store's callback store (`RunStore.callbacks`), the door
 // side and the sender side.
 export { callbackStoreContract, CALLBACK_STORE_LAWS } from './store/callback-store-contract.js';

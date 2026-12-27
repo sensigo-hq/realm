@@ -116,7 +116,7 @@ const rowsOf = (c: DatabaseLike): unknown[] =>
     .map((r) => ({ ...r }));
 
 describe('CP-3b check 1 — the store step to version 4 and back', () => {
-  it('a version-2 home climbs to 4 in one migrate (2→3, 3→4 with its 8 statements); db check passes at 4; the schema is version 4’s exactly; --to 3 drops the table, counts the checks and names version 3’s range', async () => {
+  it('a version-2 home climbs to 4 in one migrate (2→3, 3→4 with its 11 statements); db check passes at 4; the schema is version 4’s exactly; --to 3 drops the table, counts the checks and names version 3’s range', async () => {
     const { home, file } = nestedHome();
     (await openHome({ home }, { schemaVersion: 2 })).close();
     const up = await openMaintenance({ home, verb: 'migrate' }, {});
@@ -160,12 +160,12 @@ describe('CP-3b check 1 — the store step to version 4 and back', () => {
     }).toEqual({
       steps: [
         [2, 3, 10],
-        [3, 4, 8],
+        [3, 4, 11],
       ],
       atFour: { version: 4, difference: { missing: [], extra: [], changed: [] } },
       check: { status: 'ok', findings: [], schema: 4 },
       back: [
-        "back 4 to 3: The workflow_checks table was dropped: the record of 2 check(s) of registered copies against a version's rules is no longer in the file. No run was held to a workflow version.",
+        "back 4 to 3: The workflow_checks table was dropped: the record of 2 check(s) of registered copies against a version's rules is no longer in the file. No run was held to a workflow version. The unsaved_tries table was dropped; it held no cut try.",
         'install >=0.51.0 <0.52.0 for 3',
       ],
       after: { version: 3, difference: { missing: [], extra: [], changed: [] } },
@@ -187,7 +187,7 @@ describe('CP-3b check 1 — the store step to version 4 and back', () => {
       steps: report.steps.map((s) => [s.from, s.to, s.statements]),
       migrated: onFile(three.file, userVersion),
       fresh: onFile(fresh.file, userVersion),
-    }).toEqual({ steps: [[3, 4, 8]], migrated: 4, fresh: 4 });
+    }).toEqual({ steps: [[3, 4, 11]], migrated: 4, fresh: 4 });
   });
 });
 

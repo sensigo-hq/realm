@@ -10,7 +10,8 @@
 // before any of its rows go ({@link deleteRunIfDeletable}); a refused run writes nothing and leaves the
 // batch's other runs deleted. A deletable run's rows go by each store's own code: the run's rows
 // (stamped with the batch's one reading, the primitive's), then its trace lines and seals, then its
-// failed attempts, then its outbound ledger rows (#597 D1c-1), then its callback row (callback B1a).
+// failed attempts, then its outbound ledger rows (#597 D1c-1), then its callback row (callback B1a),
+// then its unsaved tries.
 // The replay store keeps nothing per run, the signing keys belong to no run, and the duplicate-webhook
 // memory clears its own expired ids.
 //
@@ -55,6 +56,7 @@ import {
 import { ARTIFACT as OUTBOUND, deleteOutboundRowsOfRun } from './outbound-ledger.js';
 import { ARTIFACT as RUNS, deleteRunIfDeletable } from './run-store.js';
 import { ARTIFACT as TRACE_BUFFER, deleteTraceRowsOfRun } from './trace-buffer-store.js';
+import { ARTIFACT as UNSAVED_TRIES, deleteUnsavedTryRowsOfRun } from './unsaved-try-store.js';
 
 /** How many runs one batch deletes, in one write transaction (design §8: ≤ 39.7 ms per 100 runs). */
 export const PURGE_BATCH_RUNS = 100;
@@ -225,13 +227,14 @@ async function purgeBatch(
           const outbound = own(OUTBOUND)(() => deleteOutboundRowsOfRun(tx, runId));
           // Callback B1a: the run's callback row, with the run, in the same transaction.
           const callback = own(CALLBACKS)(() => deleteCallbackRowsOfRun(tx, runId));
+          const tries = own(UNSAVED_TRIES)(() => deleteUnsavedTryRowsOfRun(tx, runId));
+          const deleted = [judged, trace, attempts, outbound, callback, tries];
           outcomes.push({
             runId,
             outcome: 'purged',
-            bytes_deleted:
-              judged.bytes + trace.bytes + attempts.bytes + outbound.bytes + callback.bytes,
+            bytes_deleted: deleted.reduce((sum, { bytes }) => sum + bytes, 0),
           });
-          checks.push(judged, trace, attempts, outbound, callback);
+          checks.push(...deleted);
         }
         return { outcomes, checks };
       },

@@ -2,7 +2,7 @@
 
 <!-- description: Reference for @sensigo/realm-testing, the package for testing workflows, handlers, adapters and stores: every value and type it exports. -->
 
-`@sensigo/realm-testing` is the package for testing workflows, handlers, adapters and stores from your own test files. It exports 50 values and 59 types. This page lists every one, with its signature and what it returns. The lists come from the package's built `index.js` and `index.d.ts`, and every output shown came from a call to the built package.
+`@sensigo/realm-testing` is the package for testing workflows, handlers, adapters and stores from your own test files. It exports 52 values and 62 types. This page lists every one, with its signature and what it returns. The lists come from the package's built `index.js` and `index.d.ts`, and every output shown came from a call to the built package.
 
 ```bash
 npm install --save-dev @sensigo/realm-testing
@@ -27,9 +27,10 @@ To test a workflow from the command line, with no test file, see [Test a workflo
 | [Store contracts](#store-contracts)                      | `runStoreFidelityContract`, `settlementContract`, `defaultSettlementFixture`, `perRunArtifactStoreContract`, `fencedTraceBufferContract`, `createFenceRunSource`, `fenceTestRun`, `storeReleaseLineLaw`, `RUN_STORE_FIDELITY_LAWS`, `SETTLEMENT_LAWS`, `ARTIFACT_STORE_LAWS`, `FENCED_TRACE_BUFFER_LAWS`, `storeClockContract`, `STORE_CLOCK_LAWS`, `leasePortContract`, `LEASE_PORT_LAWS`, `createLeaseDouble`, `leaseFactsContract`, `LEASE_FACTS_LAWS`, `leasedClaimContract`, `LEASED_CLAIM_LAWS`, `takeBackContract`, `TAKE_BACK_LAWS` |
 | [Store contracts](#store-contracts): the outbound ledger | `outboundLedgerContract`, `OUTBOUND_LEDGER_LAWS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | [Store contracts](#store-contracts): the callback store  | `callbackStoreContract`, `CALLBACK_STORE_LAWS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| [Store contracts](#store-contracts): the unsaved tries   | `unsavedTriesContract`, `UNSAVED_TRIES_LAWS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Version                                                  | `VERSION`, the package's version as a string, for example `"0.46.0"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-The 59 types are named in the group that uses them.
+The 62 types are named in the group that uses them.
 
 ## Fixtures
 
@@ -261,7 +262,7 @@ new InMemoryStore();
 new InMemoryStore({ clock });
 ```
 
-A run store that keeps runs in memory. It has the 10 functions of a run store: `create`, `get`, `update`, `claimStep`, `settleStep`, `stampSeal`, `scan`, `scanListed`, `resolveKey` and `tombstonesSince`, and it purges nothing: `purgesRuns` is `false`, so `resolveKey` answers `held` or `unseen`, never `purged`. It keeps every field of a run's record. It keeps no claim leases unless it is given a lease port, `new InMemoryStore({ leases })` (the lease double, for example); then a run it returns carries `lease_facts` for each in-progress claim that names a lease. It keeps an outbound ledger, `store.outbound`, unless it is built with `new InMemoryStore({ outbound: null })` (added after version 0.49.0). It keeps a callback store, `store.callbacks`, unless it is built with `new InMemoryStore({ callbacks: null })` (added after version 0.50.0). It keeps memory, `store.memory`, unless it is built with `new InMemoryStore({ memory: null })` (added after version 0.50.0); it keeps no record of anything forgotten. `store.seedMemory(earlier)` puts in it what an earlier run saved, without storing that run: `earlier` is an `EarlierRun`, the run's `id`, `workflow_id`, `workflow_version` and `evidence`. A fixture's [`remembered`](#remembered) list does this for you. See [Core library](core-library.md) for what each function does.
+A run store that keeps runs in memory. It has the 10 functions of a run store: `create`, `get`, `update`, `claimStep`, `settleStep`, `stampSeal`, `scan`, `scanListed`, `resolveKey` and `tombstonesSince`, and it purges nothing: `purgesRuns` is `false`, so `resolveKey` answers `held` or `unseen`, never `purged`. It keeps every field of a run's record. It keeps no claim leases unless it is given a lease port, `new InMemoryStore({ leases })` (the lease double, for example); then a run it returns carries `lease_facts` for each in-progress claim that names a lease. It keeps an outbound ledger, `store.outbound`, unless it is built with `new InMemoryStore({ outbound: null })` (added after version 0.49.0). It keeps a callback store, `store.callbacks`, unless it is built with `new InMemoryStore({ callbacks: null })` (added after version 0.50.0). It keeps memory, `store.memory`, unless it is built with `new InMemoryStore({ memory: null })` (added after version 0.50.0); it keeps no record of anything forgotten. It keeps the tries of an agent step that are not on the record yet, `store.unsavedTries`, unless it is built with `new InMemoryStore({ unsavedTries: null })` (added after version 0.51.0). `store.seedMemory(earlier)` puts in it what an earlier run saved, without storing that run: `earlier` is an `EarlierRun`, the run's `id`, `workflow_id`, `workflow_version` and `evidence`. A fixture's [`remembered`](#remembered) list does this for you. See [Core library](core-library.md) for what each function does.
 
 Given a `clock`, it stamps its writes with that clock; without one, with this computer's (added after version 0.48.0). See [A store's clock](core-library.md#a-stores-clock).
 
@@ -436,7 +437,7 @@ Types: `SettableClock`, `SettableClockOptions`, `TestLocation`, `TestHome`.
 
 ## Store contracts
 
-A store contract is a set of tests for a store you wrote. Each of the 11 contract functions takes an adapter that describes your store and returns a list of cases. A case has a `law`, a `name`, and a `run` function that throws if your store breaks the law.
+A store contract is a set of tests for a store you wrote. Each of the 12 contract functions takes an adapter that describes your store and returns a list of cases. A case has a `law`, a `name`, and a `run` function that throws if your store breaks the law.
 
 ```js
 import { it } from 'vitest';
@@ -467,6 +468,7 @@ Build a new adapter and store for each case, as above. Several cases delete or d
 | `takeBackContract`            | `RunStore` with `leases`: the engine's take-back of a step whose lease no program holds | 11   | 11, with `InMemoryStore` and the lease double  |
 | `outboundLedgerContract`      | `RunStore` with `outbound`: its outbound ledger                                         | 29   | 29, with `InMemoryStore` and the SQLite store  |
 | `callbackStoreContract`       | `RunStore` with `callbacks`: its callback store                                         | 27   | 26, with `InMemoryStore` (below)               |
+| `unsavedTriesContract`        | `RunStore` with `unsavedTries`: the tries of an agent step not on the record yet        | 8    | 8, with `InMemoryStore` and the SQLite store   |
 
 Every case in the last column passed, except the 2 it reports as skipped for `InMemoryTraceBufferStore` (it supplies neither byte hook), the 1 the settlement contract reports as skipped for `InMemoryStore` (it keeps claims, so the no-claims case does not apply), and the 6 the fidelity contract reports as skipped for `InMemoryStore` (it never deletes a run, so the purge laws' cases are skipped, and this run gives the contract no `save`, so the memory import law's cases are skipped). The store interfaces are in [Core library](core-library.md).
 
@@ -474,7 +476,7 @@ Each of the first four contracts has the law `STORE_RELEASE_LINE_TRUE`: the rele
 
 #### Running every law
 
-Each contract exports the names of its laws as a list, so that a test file does not keep its own copy of them: `RUN_STORE_FIDELITY_LAWS`, `SETTLEMENT_LAWS`, `ARTIFACT_STORE_LAWS` and `FENCED_TRACE_BUFFER_LAWS`, added in 0.46.0, `STORE_CLOCK_LAWS`, added after version 0.48.0, and `LEASE_PORT_LAWS`, `LEASE_FACTS_LAWS` and `LEASED_CLAIM_LAWS`, added after version 0.49.0. `OUTBOUND_LEDGER_LAWS`, added after version 0.49.0 too, lists the outbound ledger's laws. `TAKE_BACK_LAWS`, added after version 0.50.0, lists the take-back laws. Run the list, minus the laws that the file names in a `NOT_RUN` object with a reason for each:
+Each contract exports the names of its laws as a list, so that a test file does not keep its own copy of them: `RUN_STORE_FIDELITY_LAWS`, `SETTLEMENT_LAWS`, `ARTIFACT_STORE_LAWS` and `FENCED_TRACE_BUFFER_LAWS`, added in 0.46.0, `STORE_CLOCK_LAWS`, added after version 0.48.0, and `LEASE_PORT_LAWS`, `LEASE_FACTS_LAWS` and `LEASED_CLAIM_LAWS`, added after version 0.49.0. `OUTBOUND_LEDGER_LAWS`, added after version 0.49.0 too, lists the outbound ledger's laws. `TAKE_BACK_LAWS`, added after version 0.50.0, lists the take-back laws. `UNSAVED_TRIES_LAWS`, added after version 0.51.0, lists the laws of the unsaved tries. Run the list, minus the laws that the file names in a `NOT_RUN` object with a reason for each:
 
 ```js
 import { SETTLEMENT_LAWS } from '@sensigo/realm-testing';
@@ -815,6 +817,25 @@ The laws of a store's callback store, `RunStore.callbacks` (added after version 
 The callback store's purge pair is a `PerRunArtifactStore` too: run `perRunArtifactStoreContract` on `store.callbacks` as well.
 
 Types: `CallbackStoreContractAdapter`, `CallbackStoreContractCase`, `CallbackStoreLaw`.
+
+### `unsavedTriesContract(adapter)`
+
+The laws of a store's unsaved tries, `RunStore.unsavedTries` (added after version 0.51.0): what the tries of an agent step had already done before their result was saved, kept beside the run record. Each case builds its own store through the adapter's `makeStore({ clock })`, on a clock the case moves and counts, and creates its run through the store.
+
+| Law                | What it checks                                                                                                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UT_SAVE_REPLACES` | A second save of a try replaces it whole: a text not given again is gone. The same try id on another step or run is a row of its own.                                                                    |
+| `UT_TIMES`         | `started_at` is the store's time at the first save and stays; `saved_at` is its time at each save, also when the clock went back. A save reads the clock once; `clear`, `read` and the purge pair never. |
+| `UT_KEEPS_FIVE`    | After a save a step has at most 5 tries: those without a tool call go first, then the oldest, never the one just saved. Another step's tries stay.                                                       |
+| `UT_CLEAR`         | `clear` deletes that one try; a try or a run that is not there is fine.                                                                                                                                  |
+| `UT_READ_ORDER`    | `read` gives a run's tries by `started_at`, then `step_id`, then `try_id`, and none for a run without any.                                                                                               |
+| `UT_KEEPS_FIELDS`  | A field of a tool call the store does not know comes back as it was given, and the texts too.                                                                                                            |
+| `UT_NO_RUN`        | A save for a run the store does not have answers `run_not_found` and writes nothing.                                                                                                                     |
+| `UT_NO_RUN_WRITE`  | A save, a dropped try and a `clear` leave the run's `version` and `updated_at`.                                                                                                                          |
+
+The purge pair is a `PerRunArtifactStore` too: run `perRunArtifactStoreContract` on `store.unsavedTries` as well.
+
+Types: `UnsavedTriesContractAdapter`, `UnsavedTriesContractCase`, `UnsavedTriesLaw`.
 
 ### `createFenceRunSource()`
 

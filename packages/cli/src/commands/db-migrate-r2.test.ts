@@ -202,9 +202,10 @@ const NONE = 'The outbound table was dropped; it held no record of a reminder or
 const NONE_3 =
   'The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. ' +
   'The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.';
-/** Version 4's step back (two statements) on a file with no recorded check and no run it must let go. */
+/** Version 4's step back (three statements) on a file with no recorded check, no run to let go and no try. */
 const NONE_4 =
-  'The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version.';
+  'The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. ' +
+  'The unsaved_tries table was dropped; it held no cut try.';
 const INSTALL = (n: number, r: number, range: string): string =>
   'Every command of this Realm that uses the store, except `realm db check`, `realm db backup`, ' +
   '`realm db migrate` and `realm db restore`, now refuses the file, because it is at schema ' +
@@ -258,7 +259,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
       lines: [
         `Backed up ${shown(file)} (schema version ${REALM_STORE_SCHEMA_VERSION}, ${existsSync(copy) ? statSync(copy).size : 0} bytes) to ${shown(copy)}; the copy passes SQLite's quick check.`,
         // Callback B1a: version 3's step back first, then version 2's. CP-3b: version 4's before them.
-        STEPPED(4, 3, NONE_4, 2),
+        STEPPED(4, 3, NONE_4, 3),
         STEPPED(3, 2, NONE_3, 6),
         STEPPED(2, 1, SENT(1)),
         `Recorded this migrate in ${shown(join(folder, 'migrations.jsonl'))}.`,
@@ -292,7 +293,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
       printed: lines(run.stdout).join('\n').replace(STAMP, '<stamp>'),
     }).toEqual({ code: 0, printed: guideExample().replace(STAMP, '<stamp>') });
     expect(lines(run.stdout).slice(1, 4)).toEqual([
-      STEPPED(4, 3, NONE_4, 2),
+      STEPPED(4, 3, NONE_4, 3),
       STEPPED(3, 2, NONE_3, 6),
       STEPPED(2, 1, NONE),
     ]);
@@ -399,7 +400,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
     for (const [version, letters] of [
       [2, 'k'],
       [3, 'knmr'],
-      [4, 'kn'],
+      [4, 'knm'],
     ] as const) {
       // (1) red when a word of a step's `loses` and its paragraph differ; (2) prints the sentence.
       for (const [i, { words, none }] of REALM_STORE_VERSIONS.get(version)!.loses!.entries()) {

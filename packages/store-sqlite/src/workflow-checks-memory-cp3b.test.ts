@@ -158,10 +158,10 @@ describe('CP-3b check 2 — version 4 and back on a home that holds memory', () 
       back: openRunApart(await rowsByTable(home)),
       said,
     }).toEqual({
-      atFour: { rows: before, apart: ['upgrade', 1] },
+      atFour: { rows: { ...before, unsaved_tries: [] }, apart: ['upgrade', 1] },
       back: { rows: before, apart: [undefined, 2] },
       said: [
-        "The workflow_checks table was dropped: the record of 1 check(s) of registered copies against a version's rules is no longer in the file. 1 run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again.",
+        "The workflow_checks table was dropped: the record of 1 check(s) of registered copies against a version's rules is no longer in the file. 1 run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again. The unsaved_tries table was dropped; it held no cut try.",
       ],
     });
   });

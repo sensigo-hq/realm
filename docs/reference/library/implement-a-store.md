@@ -103,6 +103,10 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`UnreadableFileEntry`](#unreadablefileentry) | interface | A registered copy a registry of files could not read, named by its file. |
 | [`UnreadableIdEntry`](#unreadableidentry) | interface | A registered copy a registry with no files (the SQLite registry) could not read, named by its workflow's id. |
 | [`UnreadableRunFileEntry`](#unreadablerunfileentry) | interface | One run file the JSON store could not read as a run, as a listing reports it (`RunListing.unreadable`). |
+| [`UnsavedToolCall`](#unsavedtoolcall) | interface | One tool call of a try. |
+| [`UnsavedTry`](#unsavedtry) | interface | A saved try. |
+| [`UnsavedTryRequest`](#unsavedtryrequest) | interface | One try of one agent step, as its driver saves it before the step's result is on the record. |
+| [`UnsavedTryStore`](#unsavedtrystore) | interface | A store's tries that are not on the record yet (`RunStore.unsavedTries`). |
 | [`ValidationErrorSummaryEntry`](#validationerrorsummaryentry) | interface | A single whitelisted Ajv error — value echoes (`params`/`data`) are intentionally excluded. |
 | [`WorkflowCheck`](#workflowcheck) | interface | One verdict on a registered copy, by the rules of one Realm version. |
 | [`WorkflowRegistrar`](#workflowregistrar) | interface | Where a program registers its workflows and reads them back by id. |
@@ -162,6 +166,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`TraceCapability`](#tracecapability) | type | The optional rungs a trace buffer store can declare, `seal` and `writer_nonce_carriage` (`TraceBufferStore.traceCapabilities`). |
 | [`Unleased`](#unleased) | type | What `leaseFactOf` answers for a claim that names no lease. |
 | [`UnreadableRegistryEntry`](#unreadableregistryentry) | type | A registered copy a listing could not read (`RegistryListing.unreadable`). |
+| [`UnsavedTryResult`](#unsavedtryresult) | type | What a save answers: `run_not_found` when the store has no such run, and then nothing is written, so that no row outlives a purged run. |
 | [`WorkflowCheckNotRun`](#workflowchecknotrun) | type | A context check `realm workflow validate --registered` cannot run for a copy that never recorded the path it needs (a copy `create_workflow` made, or one registered before v0.14). |
 | [`CALLBACK_KEY_SLOTS`](#callback_key_slots) | const | The two places a pair keeps a key, one list for every use of the word. |
 | [`CALLBACK_LAST_STATUS_WORDS`](#callback_last_status_words) | const | The words a try's last answer can be when it got no HTTP status. |
@@ -1679,7 +1684,7 @@ interface RunRow {
 
 ### RunStore
 
-interface · public (beta: callbacks, claimStep.hold, leases, memory, outbound): those members may change in a minor release until they settle
+interface · public (beta: callbacks, claimStep.hold, leases, memory, outbound, unsavedTries): those members may change in a minor release until they settle
 
 Where a program keeps its runs: it creates, reads, updates, lists, claims and settles them,
 reading the time from its own clock.
@@ -1691,6 +1696,7 @@ interface RunStore {
     readonly purgesRuns: boolean;
     readonly leases?: LeasePort | null;
     readonly outbound?: OutboundLedger | null;
+    readonly unsavedTries?: UnsavedTryStore | null;
     readonly callbacks?: CallbackStore | null;
     readonly memory?: MemoryStore | null;
     readonly persistedRunRecordFields?: ReadonlySet<LoadBearingRunRecordField>;
@@ -2029,6 +2035,68 @@ interface UnreadableRunFileEntry {
     reason: string;
     repair: string;
     facts: UnreadableFileFacts;
+}
+```
+
+### UnsavedToolCall
+
+interface · beta: may change in a minor release until it settles
+
+One tool call of a try. `answered` is false while the tool has not answered, as far as the last save
+knew. A store gives back every other field it was given, as JSON keeps it.
+
+```ts
+interface UnsavedToolCall {
+    readonly name: string;
+    readonly answered: boolean;
+    readonly [field: string]: unknown;
+}
+```
+
+### UnsavedTry
+
+interface · beta: may change in a minor release until it settles
+
+A saved try. `started_at` is the store's time when the try was first saved, `saved_at` its time at
+the last save.
+
+```ts
+interface UnsavedTry extends UnsavedTryRequest {
+    readonly started_at: string;
+    readonly saved_at: string;
+}
+```
+
+### UnsavedTryRequest
+
+interface · beta: may change in a minor release until it settles
+
+One try of one agent step, as its driver saves it before the step's result is on the record.
+`try_id` tells the tries of a step apart; `tools` has every call, in order; `model_text` is the text
+of the try's model requests, absent when it is not kept.
+
+```ts
+interface UnsavedTryRequest {
+    readonly run_id: string;
+    readonly step_id: string;
+    readonly try_id: string;
+    readonly tools: readonly UnsavedToolCall[];
+    readonly model_text?: DriveFailureModelText;
+}
+```
+
+### UnsavedTryStore
+
+interface · beta: may change in a minor release until it settles
+
+A store's tries that are not on the record yet (`RunStore.unsavedTries`). Its purge pair deletes and
+measures a run's rows with the run. Nothing here writes the run: its `version` and `updated_at` stay.
+
+```ts
+interface UnsavedTryStore extends PerRunArtifactStore {
+    save(request: UnsavedTryRequest): Promise<UnsavedTryResult>;
+    clear(runId: string, stepId: string, tryId: string): Promise<void>;
+    read(runId: string): Promise<UnsavedTry[]>;
 }
 ```
 
@@ -3061,6 +3129,22 @@ Each entry carries exactly one of
 
 ```ts
 type UnreadableRegistryEntry = UnreadableFileEntry | UnreadableIdEntry;
+```
+
+### UnsavedTryResult
+
+type · beta: may change in a minor release until it settles
+
+What a save answers: `run_not_found` when the store has no such run, and then nothing is written, so
+that no row outlives a purged run.
+
+```ts
+type UnsavedTryResult = {
+    readonly saved: true;
+} | {
+    readonly saved: false;
+    readonly reason: 'run_not_found';
+};
 ```
 
 ### WorkflowCheckNotRun

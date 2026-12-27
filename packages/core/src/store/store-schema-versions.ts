@@ -233,6 +233,36 @@ const WORKFLOW_CHECKS_TABLE = `CREATE TABLE workflow_checks (
   checked_at TEXT NOT NULL
 )`;
 
+// ---- unsaved_tries: one row per try of an agent step whose result is not on the record yet, beside the
+// run record and never in it, deleted with its run: core's `UnsavedTry`, with `tools` (an array) and
+// `model_text` (an object, or NULL) as JSON. A row is replaced whole while its try goes on, and its texts
+// can be long, so it is a rowid table. The guards keep its JSON readable, on an insert and on an
+// update ----
+const UNSAVED_TRIES_TABLE = `CREATE TABLE unsaved_tries (
+  run_id TEXT NOT NULL,
+  step_id TEXT NOT NULL,
+  try_id TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  saved_at TEXT NOT NULL,
+  tools TEXT NOT NULL,
+  model_text TEXT,
+  PRIMARY KEY (run_id, step_id, try_id)
+)`;
+
+/** The guard of `unsaved_tries`, on `event`. */
+const unsavedTriesGuard = (
+  event: 'insert' | 'update',
+): string => `CREATE TRIGGER unsaved_tries_${event}_valid BEFORE ${event.toUpperCase()} ON unsaved_tries
+WHEN CASE
+    WHEN json_valid(new.tools) IS NOT 1 THEN 1
+    WHEN json_type(new.tools) IS NOT 'array' THEN 1
+    WHEN new.model_text IS NULL THEN 0
+    WHEN json_valid(new.model_text) IS NOT 1 THEN 1
+    WHEN json_type(new.model_text) IS NOT 'object' THEN 1
+    ELSE 0
+  END
+BEGIN SELECT RAISE(ABORT, 'realm.db: a try must list its tool calls and keep its texts as JSON'); END`;
+
 /** The runs that can still go on: not ended, or ended as failed or abandoned (`realm run resume`). */
 const CAN_GO_ON = "(terminal_state IS NOT 1 OR run_phase IN ('failed', 'abandoned'))";
 
@@ -257,7 +287,7 @@ WHERE ${CAN_GO_ON} AND json_type(record, '$.definition') IS NULL
 const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND json_type(record, '$.definition') IS NOT NULL
   AND json_extract(record, '$.definition.follows') IS NOT 1`;
 
-/** Version 4's statements on top of version 3's: the table, its index and its guards. */
+/** Version 4's statements on top of version 3's: each table with its index and its guards. */
 const V4_STATEMENTS: readonly string[] = [
   WORKFLOW_CHECKS_TABLE,
   `CREATE INDEX workflow_checks_by_hash ON workflow_checks (hash)`,
@@ -279,6 +309,9 @@ BEGIN SELECT RAISE(ABORT, 'realm.db: a recorded check cannot change'); END`,
   `CREATE TRIGGER workflow_checks_rowid_positive AFTER INSERT ON workflow_checks
 WHEN new.rowid < 1
 BEGIN SELECT RAISE(ABORT, 'realm.db: a row number must be 1 or more'); END`,
+  UNSAVED_TRIES_TABLE,
+  unsavedTriesGuard('insert'),
+  unsavedTriesGuard('update'),
 ];
 
 /** This Realm's versions of the store's schema. */
@@ -355,7 +388,8 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
       writtenBy: '>=0.51.0 <0.52.0',
     },
   ],
-  // CP-3b: the verdict record, created empty (no backfill). The step back drops it with its guards.
+  // CP-3b: the verdict record, created empty (no backfill), and the tries not on the record yet,
+  // created empty too. The step back drops both with their guards.
   [
     4,
     {
@@ -363,6 +397,7 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
       upgrade: [...V4_STATEMENTS, HOLD_OPEN_RUNS],
       downgrade: [
         'DROP TABLE workflow_checks',
+        'DROP TABLE unsaved_tries',
         `UPDATE runs SET record = json_set(json_remove(record, '$.definition'),
   '$.version', json_extract(record, '$.version') + 1)
 WHERE ${HELD_AND_CAN_GO_ON}`,
@@ -379,6 +414,12 @@ WHERE ${HELD_AND_CAN_GO_ON}`,
             '{count} run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again.',
           count: `SELECT COUNT(*) FROM runs WHERE ${HELD_AND_CAN_GO_ON}`,
           none: 'No run was held to a workflow version.',
+        },
+        {
+          words:
+            'The unsaved_tries table was dropped: what {count} cut try(s) of an agent step had already done is no longer in the file.',
+          count: 'SELECT COUNT(*) FROM unsaved_tries',
+          none: 'The unsaved_tries table was dropped; it held no cut try.',
         },
       ],
       writtenBy: '>=0.52.0',
