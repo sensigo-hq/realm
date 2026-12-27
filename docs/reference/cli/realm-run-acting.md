@@ -2,13 +2,14 @@
 
 <!-- description: Reference for the realm run subcommands that change a run or the store: their arguments, flags, output and exit codes. -->
 
-`realm run` has sixteen subcommands. This page covers the ten that change a run or the store. The six that only read are in [`realm run`: commands that read](realm-run-reading.md). Every output shown came from a run of the command.
+`realm run` has seventeen subcommands. This page covers the eleven that change a run or the store. The six that only read are in [`realm run`: commands that read](realm-run-reading.md). Every output shown came from a run of the command.
 
 | Subcommand            | What it does                                                   | Acts when                   |
 | --------------------- | -------------------------------------------------------------- | --------------------------- |
 | [`respond`](#respond) | Answers a gate.                                                | Always                      |
 | [`advance`](#advance) | Runs what a run owes the engine, with no model.                | Always                      |
 | [`resume`](#resume)   | Makes a failed step runnable again.                            | Always                      |
+| [`move`](#move)       | Brings an open run to the newest version of its workflow.      | Only with `--force`         |
 | [`abandon`](#abandon) | Ends an open run.                                              | Always                      |
 | [`cleanup`](#cleanup) | Abandons every open run that has been idle for a given time.   | Unless `--dry-run` is given |
 | [`reclaim`](#reclaim) | Frees a step that was started and never finished.              | Only with `--force`         |
@@ -288,6 +289,62 @@ Run 729eaab3-6203-46cb-9c5c-3714070723a8 stays open (phase 'running'): for 'a', 
 | A step is in progress under a lease whose state cannot be checked, also with `--force` (added after version 0.50.0)        | `Step '<step>' was taken by <program> at <time>; <what the lease check found>. Resume does not release it, with or without --force.`                                                    |
 | A step is in progress under a lease its program held when it was checked, also with `--force` (added after version 0.50.0) | `Step '<step>' was taken by <program> at <time>; its program held the claim's lease when it was checked, so resume does not release it, with or without --force.`                       |
 | A cleanup step is being run now                                                                                            | `Run <id> has an active drain lease on finalizer '<name>' (expires <time>) — a drainer is executing NOW. …`                                                                             |
+
+## `move`
+
+```text
+realm run move <run-id> [--dropped <step>]... [--force]
+realm run move --workflow <id> [--dropped <step>]... [--force]
+```
+
+An open run stays on the version of its workflow it began with. `move` brings it to the newest registered version. Without `--force` it shows what would change and writes nothing. A failed or abandoned run can be moved too, by its ID: it stays ended, and [`resume`](#resume) goes on from there. Added after version 0.51.0.
+
+| Flag               | What it does                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--workflow <id>`  | Every run of this workflow that has not ended, in place of one run. Runs that fit are moved; the others are named with the reason and left alone. |
+| `--force`          | Moves. Without it nothing is written.                                                                                                             |
+| `--dropped <step>` | A finished or failed step that the newest version removed on purpose. Repeat it for each step. It is kept on the run.                             |
+
+`--workflow` and `--dropped` refuse a value that starts with `-`, except a lone `-`; write `--option=value` for one.
+
+Here a refund waits for the manager's answer, and the newest version no longer asks finance:
+
+```bash
+realm run move ed60b977-444e-4456-8d45-7b9d566480f1
+```
+
+```text
+Run ed60b977-444e-4456-8d45-7b9d566480f1 (refund, waiting for an answer to 'manager_ok'):
+  Will not run any more: finance_ok
+  Changed, still to come: pay
+It fits. Nothing was changed. To move it:
+  realm run move ed60b977-444e-4456-8d45-7b9d566480f1 --force
+```
+
+With `--force` it prints the same lines, then what comes next:
+
+```text
+Run ed60b977-444e-4456-8d45-7b9d566480f1 (refund, waiting for an answer to 'manager_ok'):
+  Will not run any more: finance_ok
+  Changed, still to come: pay
+Moved.
+A question is open — realm run respond ed60b977-444e-4456-8d45-7b9d566480f1 --gate 069d338c-e619-4df3-adc1-57e02ea3146c --choice <one of: approve, refuse>
+```
+
+What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. When it has nothing left for the run to do, the run ends in the same write, and the preview says so. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
+
+A run does not fit, and is left exactly as it was, when:
+
+- **its open question is gone:** the newest version has no such step, or the step asks nothing there. Answer the question first.
+- **a step is being worked on:** wait until it is done. When the program that took it is gone, the line prints the [`reclaim`](#reclaim) command that frees it.
+- **a finished or failed step is gone and the version has new steps.** A new step may do the same work under another name, and moving would do it twice: a `pay` that already ran, now called `pay_refund`. When the step was really removed, name it with `--dropped`.
+- **the run was not given an input the newest version needs,** or an input does not pass its `params_schema`.
+- **a cleanup step it still owes is gone:** the line prints the [`drain`](#drain) command that delivers it first.
+- **it has failed or been abandoned, and nothing in it could be resumed on the newest version.** `--dropped` does not change this.
+
+A completed or aborted run is never moved.
+
+**Exit code:** 0 when every chosen run fits, was moved, or had nothing to move. 1 when any did not fit or was not moved, and when the command was refused.
 
 ## `abandon`
 

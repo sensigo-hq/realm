@@ -20,7 +20,7 @@ export interface GuardedOption {
 }
 
 /**
- * The options whose value is refused when it is a flag-like word typed as the next word (30). Keyed by
+ * The options whose value is refused when it is a flag-like word typed as the next word (32). Keyed by
  * the leaf command's name (a command parsed on its own has no parent, so a path cannot be read) and
  * the long flag. Each takes any word without a check of its own (the census, `plans/issue-920/census/`).
  * `option-value-guard-classes.test.ts` holds the other class: the options that already refuse such a
@@ -70,6 +70,9 @@ export const GUARDED_OPTIONS: readonly GuardedOption[] = [
   // R1.3 C2c: two repeatable options (their value is an array: each word is judged).
   { command: 'listen', option: '--callback-allow' },
   { command: 'listen', option: '--callback-allow-private' },
+  // realm run move: `--dropped` is repeatable too.
+  { command: 'move', option: '--workflow' },
+  { command: 'move', option: '--dropped' },
 ];
 
 /** A string of two or more characters that starts with `-` (Commander's option-looking token). A lone

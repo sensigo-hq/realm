@@ -12,6 +12,7 @@ import { purgeCommand } from './commands/purge.js';
 import { exportCommand } from './commands/export.js';
 import { attemptsCommand } from './commands/attempts.js';
 import { drainCommand } from './commands/drain.js';
+import { runMoveCommand } from './commands/run-move.js';
 import { respondCommand } from './commands/respond.js';
 import { runAdvanceCommand } from './commands/run-advance.js';
 import { inspectCommand } from './commands/inspect.js';
@@ -82,6 +83,7 @@ export const runCommands = [
   runMigrateCommand,
   // #616 PR-2c c11b: `realm run import <path…>`.
   runImportCommand,
+  runMoveCommand,
 ];
 
 /** Commands that maintain the store file (realm db <cmd>; #616 PR-2c). */
