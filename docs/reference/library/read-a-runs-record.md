@@ -76,6 +76,7 @@ Where the docs teach it: [Run record and export bundle format](../run-record-and
 | [`RememberedStamp`](#rememberedstamp) | type | What a step's entry records about its `remember:` (`EvidenceSnapshot.remembered`): what it remembered, or why it remembered nothing. |
 | [`RequestEndpoint`](#requestendpoint) | type | One of the words in `REQUEST_ENDPOINTS`: whether a request went to the provider's own default address or a custom one (`UsageRecord.endpoint`). |
 | [`RunPhase`](#runphase) | type | Derived phase of a workflow run. |
+| [`RunProjectCode`](#runprojectcode) | type | The project code a run was started with, as `RunRecord.project_code` keeps it. |
 | [`SealArm`](#sealarm) | type | Which code path sealed a run, named as a fact about the code, never a verdict on the run (`SealedBy.arm`). |
 | [`SealDoor`](#sealdoor) | type | The command or tool that ended a run on request: `realm_run_abandon`, `abandon_run` or `realm_run_cleanup` (`SealedBy.door`). |
 | [`SkipDetail`](#skipdetail) | type | Why a step was skipped, keyed by step name (`RunRecord.skip_details`). |
@@ -662,6 +663,7 @@ interface RunRecord {
         follows?: true;
     };
     moves?: RunMove[];
+    project_code?: RunProjectCode;
     completed_steps: string[];
     in_progress_steps: string[];
     failed_steps: string[];
@@ -1415,6 +1417,25 @@ never set directly by callers outside the engine.
 
 ```ts
 type RunPhase = 'running' | 'gate_waiting' | 'completed' | 'failed' | 'abandoned' | 'aborted';
+```
+
+### RunProjectCode
+
+type · public
+
+The project code a run was started with, as `RunRecord.project_code` keeps it. `kept: true`: Realm
+has a copy, named by `hash`, under `code` in its home. `kept: false`: it has none, and `why` says
+why: `too_big` (over 50,000 files or 500 MB) or `could_not_copy`. A later version may write other
+reasons, so accept a word you don't know. Added after version 0.51.0.
+
+```ts
+type RunProjectCode = {
+    hash: string;
+    kept: true;
+} | {
+    kept: false;
+    why: 'too_big' | 'could_not_copy' | (string & {});
+};
 ```
 
 ### SealArm

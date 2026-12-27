@@ -284,8 +284,18 @@ WHERE ${CAN_GO_ON} AND json_type(record, '$.definition') IS NULL
 
 /** The step back lets them go: a Realm that writes version 3 follows the newest registered version. A
  *  run that follows it already was never held, and keeps its mark. */
-const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND json_type(record, '$.definition') IS NOT NULL
+const HELD_TO_ONE = `json_type(record, '$.definition') IS NOT NULL
   AND json_extract(record, '$.definition.follows') IS NOT 1`;
+const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND ${HELD_TO_ONE}`;
+
+/** It also forgets which project code such a run was started with: that Realm goes on with today's.
+ *  One write for each run that loses either. */
+const LET_OPEN_RUNS_GO = `UPDATE runs SET record = json_set(
+  CASE WHEN ${HELD_TO_ONE}
+    THEN json_remove(record, '$.definition', '$.project_code')
+    ELSE json_remove(record, '$.project_code') END,
+  '$.version', json_extract(record, '$.version') + 1)
+WHERE ${CAN_GO_ON} AND ((${HELD_TO_ONE}) OR json_type(record, '$.project_code') IS NOT NULL)`;
 
 /** Version 4's statements on top of version 3's: each table with its index and its guards. */
 const V4_STATEMENTS: readonly string[] = [
@@ -395,13 +405,7 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
     {
       schema: [...REALM_STORE_SCHEMA_V3, ...V4_STATEMENTS],
       upgrade: [...V4_STATEMENTS, HOLD_OPEN_RUNS],
-      downgrade: [
-        'DROP TABLE workflow_checks',
-        'DROP TABLE unsaved_tries',
-        `UPDATE runs SET record = json_set(json_remove(record, '$.definition'),
-  '$.version', json_extract(record, '$.version') + 1)
-WHERE ${HELD_AND_CAN_GO_ON}`,
-      ],
+      downgrade: ['DROP TABLE workflow_checks', 'DROP TABLE unsaved_tries', LET_OPEN_RUNS_GO],
       loses: [
         {
           words:

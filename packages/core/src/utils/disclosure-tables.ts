@@ -19,6 +19,7 @@ import type {
   RememberedItem,
   RememberedStamp,
   RunMove,
+  RunProjectCode,
   RunRecord,
   SealedBy,
   SkipDetail,
@@ -708,6 +709,13 @@ const RUN_MOVE_TABLE = {
   dropped: 'fact',
 } as const satisfies Row<RunMove>;
 
+/** The project code a run was started with: a hash, whether Realm has it, and one of a few words. */
+const RUN_PROJECT_CODE_TABLE = {
+  hash: 'fact',
+  kept: 'fact',
+  why: 'fact',
+} as const satisfies Record<KeysOfUnion<RunProjectCode>, DisclosureClass>;
+
 /** A stored run: params and every step's data are values; ids, step sets, times and ledgers are
  *  facts; the terminal reason is a diagnostic copy. */
 export const RUN_RECORD_TABLE = {
@@ -719,6 +727,7 @@ export const RUN_RECORD_TABLE = {
   rerun_of: 'fact',
   definition: { nested: RUN_DEFINITION_TABLE },
   moves: { nested: RUN_MOVE_TABLE },
+  project_code: { nested: RUN_PROJECT_CODE_TABLE },
   completed_steps: 'fact',
   in_progress_steps: 'fact',
   failed_steps: 'fact',
@@ -1082,6 +1091,11 @@ export const RUN_MOVE_FACTS = {
   door: 'enum',
   dropped: 'author_literal',
 } as const satisfies FactProducers<typeof RUN_MOVE_TABLE, RunMove>;
+
+export const RUN_PROJECT_CODE_FACTS = {
+  hash: 'hash',
+  why: 'enum',
+} as const satisfies FactProducers<typeof RUN_PROJECT_CODE_TABLE, RunProjectCode>;
 
 export const RUN_RECORD_FACTS = {
   id: 'id',

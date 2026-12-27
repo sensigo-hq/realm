@@ -35,6 +35,7 @@ import {
   markersIn,
   inboundMarkerWarning,
   persistsField,
+  projectCodeToStart,
   startIdentityEntry,
   type EvidenceSnapshot,
   isRecallStep,
@@ -865,6 +866,7 @@ export const runCommand = new Command('run')
         workflowVersion: definition.version,
         definition,
         params,
+        ...(await projectCodeToStart(registry, store, definition)),
         // #729 PR-3 correction 5 (J-5): the run is born with this program's identity, the manifest
         // reference included (a never-executed run still names its manifest).
         ...(startIdentityEntry(registry) !== undefined && persistsField(store, 'extension_identity')
