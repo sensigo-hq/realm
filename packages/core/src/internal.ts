@@ -324,6 +324,7 @@ export {
   // #872 (a): the one bounded renderer of a cannot-run entry's parts, and the hand-back hint's
   // grouped summary (door-neutral: the MCP door adds its pointer).
   cannotRunParts,
+  missingCodeKind,
   cannotRunSummary,
   // #627 W: the door's gate answers, the condition its fallback carries, `present`.
   COND_TAGS,
@@ -371,6 +372,7 @@ export type {
   InspectWay,
   AbandonWay,
   RegisterWay,
+  MoveWay,
   PresentWay,
   ReclaimWay,
   HeldState,

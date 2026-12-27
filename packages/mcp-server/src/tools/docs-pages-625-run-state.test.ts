@@ -159,8 +159,9 @@ function withOrderTotal(): ExtensionRegistry {
   return registry;
 }
 
-const WAY_OUT =
-  'Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.';
+/** The way out: the run stays on its version, so a person moves it (versions piece 4). */
+const wayOut = (id: unknown): string =>
+  `Correct the workflow and register it again, have someone run \`realm run move ${String(id)} --force\`, then call advance_run; or end the run with abandon_run.`;
 
 const BOGUS_TRUST = 'bogus_value' as unknown as NonNullable<StepDefinition['trust']>;
 
@@ -766,19 +767,19 @@ describe('#625 PR-2a, C174 pin lane B — run-state-and-health.md, from the real
   );
 
   it(
-    'the way out: waiting does not help; every reply that says what comes next ends with it; the run picks up the corrected definition, or abandon_run ends it; a handler refusal says basis registry',
+    'the way out: waiting does not help; every reply that says what comes next ends with it; the move and the corrected definition, or abandon_run ends it; a handler refusal says basis registry',
     { timeout: 30_000 },
     async () => {
       claim(
         PAGE,
         // F15: the one fix is for a refused `trust` or precondition (this cell's steps).
-        'Waiting does not help then: for a refused `trust` or precondition the run cannot go on until the workflow is corrected and registered again (the run picks up the corrected definition), or it is ended with `abandon_run`;',
+        'Waiting does not help then: for a refused `trust` or precondition the run cannot go on until the workflow is corrected and registered again and the run is moved to it (`realm run move`, added after version 0.51.0), or it is ended with `abandon_run`;',
       );
       claim(
         PAGE,
-        "Every reply that says what comes next ends with that way out — the reply of the step or the answer that left the run there, `start_run`'s creation reply, and `advance_run`'s reply, which runs nothing: `Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.`, or, with a step refused for its input, each step's own way and then the run's ([MCP tools](tools.md#advance_run); added after version 0.46.0). A step refused for its handler or adapter also says what it was judged from, in `basis` (added after version 0.46.0): `registry` — the server's own extensions lack it (`refusal`: `handler '<name>' is not registered here`).",
+        "Every reply that says what comes next ends with that way out — the reply of the step or the answer that left the run there, `start_run`'s creation reply, and `advance_run`'s reply, which runs nothing: ``Correct the workflow and register it again, have someone run `realm run move <id> --force`, then call advance_run; or end the run with abandon_run.``, or, with a step refused for its input, each step's own way and then the run's ([MCP tools](tools.md#advance_run); added after version 0.46.0). A step refused for its handler or adapter also says what it was judged from, in `basis` (added after version 0.46.0): `registry` — the server's own extensions lack it (`refusal`: `handler '<name>' is not registered here`).",
       );
-      const { call, workflowStore } = await connect();
+      const { call, runStore, workflowStore } = await connect();
       // start_run's creation reply: the head auto step is refused.
       const broken = def('fixme', {
         x: { description: 'X.', execution: 'auto', preconditions: ['run.params.ok == true'] },
@@ -838,10 +839,10 @@ describe('#625 PR-2a, C174 pin lane B — run-state-and-health.md, from the real
       // (a) red when any of the four replies does not end with the way out, advance_run runs
       //     something, or waiting changes the run; (b) prints the four hints.
       expect({
-        start: hint(created).endsWith(WAY_OUT),
-        advance: [hint(advanced).endsWith(WAY_OUT), hint(advanced).includes('nothing ran')],
-        step: hint(stepped).endsWith(WAY_OUT),
-        answer: hint(answered).endsWith(WAY_OUT),
+        start: hint(created).endsWith(wayOut(runId)),
+        advance: [hint(advanced).endsWith(wayOut(runId)), hint(advanced).includes('nothing ran')],
+        step: hint(stepped).endsWith(wayOut(sRun)),
+        answer: hint(answered).endsWith(wayOut(aRun)),
         waited: [waited['next_actions_status'], waited['completed_steps']],
       }).toEqual({
         start: true,
@@ -850,18 +851,25 @@ describe('#625 PR-2a, C174 pin lane B — run-state-and-health.md, from the real
         answer: true,
         waited: ['ok', []],
       });
-      // Corrected and registered again: the run stays on the version it was started from.
-      await workflowStore.register(def('fixme', { x: { description: 'X.', execution: 'auto' } }));
+      // Corrected, registered again, and the run moved to it.
+      const fix = def('fixme', { x: { description: 'X.', execution: 'auto' } });
+      await workflowStore.register(fix);
+      const { record: stuck } = await runStore.get(runId);
+      await runStore.settleStep(
+        runId,
+        { kind: 'move_run', expected_version: stuck.version, door: 'realm_run_move' },
+        fix,
+      );
       const fixed = await call('advance_run', { run_id: runId });
       // Or it is ended with abandon_run.
       const ended = await call('abandon_run', { run_id: sRun });
-      // (a) red when the corrected definition reaches the open run, or abandon_run does not end it;
+      // (a) red when the moved run is still held to its mistake, or abandon_run does not end one;
       //     (b) prints both phases.
       expect([
         fixed['run_phase'],
         ended['run_phase'] ?? ended['_text'] ?? ended,
         (await call('get_run_state', { run_id: sRun }))['run_phase'],
-      ]).toEqual(['running', 'abandoned', 'abandoned']);
+      ]).toEqual(['completed', 'abandoned', 'abandoned']);
       // basis registry: the server's own extensions lack the handler.
       await workflowStore.register(
         def('nohandler', {

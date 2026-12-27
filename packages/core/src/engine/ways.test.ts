@@ -1740,6 +1740,7 @@ describe('CP-1 word lists — withLibraryWords: a program words the verbs it wan
       step: 'draft',
       claimed_at: '2026-11-17T00:00:00.000Z',
     },
+    move: { verb: 'move', conditions: [], run_id: 'r1' },
   };
   type AnyEntry = (way: WayOn, basis: undefined, host: object) => string | null;
   /** Each verb's words from `renderer`, or `(no function)` where it has none for the verb. */

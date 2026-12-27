@@ -125,7 +125,7 @@ Where the docs teach it: [Core library: run a workflow from your own program](..
 | [`WayOf`](#wayof) | type | The way of one verb. |
 | [`WayOn`](#wayon) | type | One act a party can take on a run, told apart by its `verb`. |
 | [`WayRenderer`](#wayrenderer) | type | A door's renderer table, keyed by verb: it must cover every `WayVerb`, so a new verb is a compile-time decision in every table. |
-| [`WayVerb`](#wayverb) | type | The acts a way names: answer a question, run a step, have the engine carry out what it owes, read the run, end it, register its workflow again, or send a question's form to the person (`Base.verb`). |
+| [`WayVerb`](#wayverb) | type | The acts a way can name (`Base.verb`): answer a question, run a step, have the engine carry out what it owes, read the run, end it. |
 | [`ACTOR_ABSENT_CAUSES`](#actor_absent_causes) | const | Why a name is absent. |
 | [`CAPABILITY_BASES`](#capability_bases) | const | What a capability refusal was judged from: the caller's own registry, or the run's marker when the caller passed no registry. |
 | [`ENTRY_CALLERS`](#entry_callers) | const | The words the engine's entries name themselves by, one closed list per entry. |
@@ -2429,7 +2429,7 @@ type · public
 One act a party can take on a run, told apart by its `verb`.
 
 ```ts
-type WayOn = RespondWay | RunStepWay | AdvanceWay | InspectWay | AbandonWay | RegisterWay | PresentWay | ReclaimWay;
+type WayOn = RespondWay | RunStepWay | AdvanceWay | InspectWay | AbandonWay | RegisterWay | PresentWay | ReclaimWay | MoveWay;
 ```
 
 ### WayRenderer
@@ -2452,9 +2452,9 @@ type WayRenderer<Out, Host> = {
 
 type · public
 
-The acts a way names: answer a question, run a step, have the engine carry out what it owes, read
-the run, end it, register its workflow again, or send a question's form to the person
-(`Base.verb`).
+The acts a way can name (`Base.verb`): answer a question, run a step, have the engine carry out
+what it owes, read the run, end it. Also: register its workflow again, send a question's form to
+the person, free a held step, or bring the run to its workflow's newest version.
 
 ```ts
 type WayVerb = (typeof WAY_VERBS)[number];
@@ -2845,7 +2845,8 @@ const UNAVAILABLE_CODES: {
             "abandon",
             "register",
             "present",
-            "reclaim"
+            "reclaim",
+            "move"
         ];
     };
     readonly no_form_here: {
@@ -2893,7 +2894,8 @@ const WAY_VERBS: readonly [
     "abandon",
     "register",
     "present",
-    "reclaim"
+    "reclaim",
+    "move"
 ];
 ```
 
@@ -3065,6 +3067,7 @@ Names this job reaches whose entry is on another page.
 - [`ModelFailureKind`](read-a-runs-record.md#modelfailurekind): What a failed model request needs before it can succeed: one of `MODEL_FAILURE_KINDS`.
 - [`ModelText`](read-a-runs-record.md#modeltext): The text of each model call made for a step, on its evidence entry (`EvidenceSnapshot.model_text`).
 - [`MoveRunDelta`](implement-a-store.md#moverundelta): Moves a run to another version of its workflow: the definition given with it.
+- [`MoveWay`](write-a-handler.md#moveway): Bring the run to the newest registered version of its workflow: a person's act (`realm run move --force`), never an agent's.
 - [`NewerDefinitionFacts`](write-a-handler.md#newerdefinitionfacts): The facts of a registered workflow copy written by a later Realm: the copy's path, the definition format it states, and the latest this version reads.
 - [`NOT_REMEMBERED_REASONS`](read-a-runs-record.md#not_remembered_reasons): Why a step with `remember:` remembered nothing on its entry (`NotRemembered.not_remembered`).
 - [`NotRemembered`](read-a-runs-record.md#notremembered): A step with `remember:` that remembered nothing, and why (`EvidenceSnapshot.remembered`).

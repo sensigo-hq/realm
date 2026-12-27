@@ -169,8 +169,7 @@ describe('#625 PR-2a, C174 lane E2 — guides, reference pages and READMEs: MCP 
     const e = await call('execute_step', { run_id: runId, command: 'open', params: {} });
     const { record: after } = await runStore.get(runId);
     const state = await call('get_run_state', { run_id: runId });
-    const CAPABILITY =
-      "'open' cannot run here (capability): adapter 'github' is not registered here — load the missing extension, or run the step on a runner that has it.";
+    const CAPABILITY = `'open' cannot run here (capability): adapter 'github' is not registered here — load the missing extension, or run the step on a runner that has it. If the workflow names the wrong adapter: correct it and register it again, have someone run \`realm run move ${runId} --force\`, then call advance_run.`;
     // (a) red when the run fails or ends; when advance_run attempts the step again or names no
     //     capability; or when execute_step naming the step is attempted (a claim or a new write)
     //     instead of refused as the engine's step; (b) prints what each said and the record's facts.

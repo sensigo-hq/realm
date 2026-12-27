@@ -50,13 +50,13 @@ const HEADER = [
 const PRE_LINE =
   "log: • Step 'ask' cannot run (precondition): Precondition failed for step 'ask'. Precondition failed: 'run.params.ok == true'. Resolved value: undefined.";
 const TRUST_LINE =
-  "log: • Step 'ask' cannot run (trust): 'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>'.";
+  "log: • Step 'ask' cannot run (trust): 'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>', then 'realm run move <run> --force'.";
 // decision C179 (round 23): for the agent step whose answer the model gave, the line says the
 // answer was not recorded (it said `not run here`, the line an engine step another process took gets).
 const TAKEN_IN_FLIGHT =
   "log: • Step 'ask' is in flight, taken by a program whose name was not recorded since <since>: waiting up to 0s for the run's record to change.";
 const stopLine = (check: string, step = 'ask'): string =>
-  `error: \n✗ The drive stops: nothing else can run, and '${step}' cannot run (${check}). Run <run> stays open (phase 'running'): correct the workflow, register it again, then realm run advance <run> — or end it: realm run abandon <run>`;
+  `error: \n✗ The drive stops: nothing else can run, and '${step}' cannot run (${check}). Run <run> stays open (phase 'running'): correct the workflow, register it again, then realm run move <run> --force and realm run advance <run> — or end it: realm run abandon <run>`;
 
 interface Drive {
   result: string;

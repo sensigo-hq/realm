@@ -95,17 +95,18 @@ const PARAMS_FIX = {
   remedy: ['register'],
   new_run: true,
 };
+/** The run keeps the version it began with, so a corrected workflow reaches it by a move. */
 const MAP_FIX = {
   code: 'refused_before_claim',
   check: 'input_schema',
-  remedy: ['register'],
+  remedy: ['register', 'move'],
   new_run: false,
 };
 /** A step that consumes no map: the engine gives it no input — the operator's lever beside the fix (Q4). */
 const NO_INPUT_FIX = {
   code: 'refused_before_claim',
   check: 'input_schema',
-  remedy: ['register', 'run_step'],
+  remedy: ['register', 'move', 'run_step'],
   new_run: false,
 };
 
@@ -272,7 +273,8 @@ describe('#688 cell 5 — when a new run can change what the schema checks (thro
         },
         { sku: 5 },
       ),
-    ).toEqual(MAP_WAY);
+      // Nothing has run yet, so the run is not held to a version: nothing to move.
+    ).toEqual({ ...MAP_WAY, remedy: ['register'] });
   });
 
   it('a leaf that is exactly run.params reads the params: a new run is offered', async () => {

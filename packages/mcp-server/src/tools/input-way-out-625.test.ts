@@ -43,8 +43,10 @@ const wf = (id: string, steps: Record<string, StepDefinition>): WorkflowDefiniti
   schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION,
   steps,
 });
-const RUN_WAY = 'then, after a fix, call advance_run; or end the run with abandon_run.';
+const runWay = (id: string): string =>
+  `then, after a fix, have someone run \`realm run move ${id} --force\`, then call advance_run; or end the run with abandon_run.`;
 // #729 PR-0 (T-20 (i)): when a new run is a way out, the run's way says THIS run stays open.
+// The runs of these cells name no version of their workflow and nothing ran: nothing to move.
 const RUN_WAY_NEW_RUN =
   'this run stays open — after a fix, call advance_run on it; or end it with abandon_run.';
 
@@ -68,7 +70,7 @@ describe('#625 PR-2a, F15 — the input-schema way out is true for both kinds of
   it('a step with no depends_on (the engine gives it the run’s params): a run with params that fit, or a corrected input_schema', async () => {
     claim(
       'docs/reference/mcp/tools.md',
-      "`For '<step>', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, call advance_run on it; or end it with abandon_run.` for a step with no `depends_on` (the engine gives it the run's params)",
+      "``For '<step>', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, have someone run `realm run move <id> --force`, then call advance_run on it; or end it with abandon_run.`` for a step with no `depends_on` (the engine gives it the run's params)",
     );
     claim(
       'docs/reference/mcp/run-state-and-health.md',
@@ -134,7 +136,7 @@ describe('#625 PR-2a, F15 — the input-schema way out is true for both kinds of
     // (a) red when the way out sends the caller to a new run's params, which this step never gets;
     //     (b) prints the hint's end.
     expect(r.reply.context_hint.slice(r.reply.context_hint.indexOf(' For '))).toBe(
-      ` For 'second', the engine gives it no input, so correct its input_schema and register the workflow again; ${RUN_WAY}`,
+      ` For 'second', the engine gives it no input, so correct its input_schema and register the workflow again; ${runWay(r.id)}`,
     );
   });
 

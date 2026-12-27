@@ -1749,7 +1749,8 @@
                       "abandon",
                       "register",
                       "present",
-                      "reclaim"
+                      "reclaim",
+                      "move"
                     ]
                   },
                   {

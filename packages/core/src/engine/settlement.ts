@@ -67,6 +67,7 @@ import { DRAIN_LEASE_MAX, RESUMABLE_PHASES } from './lifecycle.js';
 import { parseStamp, isPastDeadline } from './instants.js';
 import { evaluateGuardConditions, type GuardConditionResult } from './precondition.js';
 import { boundWhole } from '../utils/redaction.js';
+import { requirementForStep } from './capability.js';
 import { workflowVersionOf } from '../workflow/workflow-version.js';
 
 /** Projects the per-step settled-map entry shape directly off `RunRecord` — avoids a second,
@@ -1771,8 +1772,16 @@ function applyMoveRun(
       `applySettlement contract violation: move_run needs a run held to another version of the workflow given`,
     );
   }
+  // What a program lacked for a step says nothing of the code the new version names for it.
+  const { capability_blocks, ...rest } = fresh;
+  const blocks = Object.entries(capability_blocks ?? {}).filter(([step, { requirement }]) => {
+    const def = given.steps[step];
+    const needs = def && requirementForStep(step, def, given);
+    return needs?.kind === requirement.kind && needs.name === requirement.name;
+  });
   const moved: RunRecord = {
-    ...fresh,
+    ...rest,
+    ...(blocks.length > 0 ? { capability_blocks: Object.fromEntries(blocks) } : {}),
     definition: { hash: to, origin: 'move', at: at.toISOString() },
     moves: [
       ...(fresh.moves ?? []),

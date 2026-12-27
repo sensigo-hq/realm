@@ -66,6 +66,7 @@ async function advance(def: WorkflowDefinition, params: Record<string, unknown>)
   }
 }
 
+/** A run no step of which has run is not held to a version yet: nothing to move. */
 const RUN_WAY = 'then, after a fix, realm run advance <run> — or end it: realm run abandon <run>';
 
 describe('#625 PR-2a, F15 — realm run advance: the input-schema way out is true for both kinds of step', () => {
@@ -100,7 +101,7 @@ describe('#625 PR-2a, F15 — realm run advance: the input-schema way out is tru
     //     (b) prints the last line and the exit.
     expect(r).toEqual({
       code: 1,
-      last: `Run <run> stays open (phase 'running'): for 'second', the engine gives it no input, so correct its input_schema and register the workflow again; ${RUN_WAY}`,
+      last: `Run <run> stays open (phase 'running'): for 'second', the engine gives it no input, so correct its input_schema and register the workflow again; ${RUN_WAY.replace('realm run', 'realm run move <run> --force and realm run')}`,
     });
   });
 

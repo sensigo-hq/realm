@@ -228,7 +228,7 @@ function realm(p: Place, command: string): { code: number | null; out: string } 
   });
   return { code: done.status, out: done.stdout + done.stderr };
 }
-/** The command after a label of the stop lines (`First:     `, `Free it:   `, …). */
+/** The command after a label of the stop lines (`Free it:   `, `Then:      `, …). */
 function printed(screen: string, label: string): string {
   const line = screen.split('\n').find((l) => l.startsWith(`  ${label}:`)) ?? '';
   return line.slice(line.indexOf('realm '));
@@ -249,20 +249,17 @@ async function expectCutCleanupAndFinish(p: Place, seen: Seen, phase: string): P
   expect(seen.ms, `ms to the end; screen:\n${seen.screen}`).toBeLessThan(AT_ONCE_MS);
   // Break: the stop goes elsewhere than the process group, or the command exits by itself.
   expect(seen.code, seen.screen).toBe(-2);
-  // Break: any of the lines, `First:` above all.
+  // Break: any of the lines.
   expect(stopBlock(seen.screen)).toMatch(
     new RegExp(
       [
         `^Stopped — detached from run '${seen.run}' \\(phase: ${phase}\\)\\. The run is saved\\.`,
         `(  Ended: [^\\n]*\n)?  Cleanup not finished: 'tidy' was running and may have done part of its work\\. Not started: 'notify'\\.`,
-        `  First:     realm workflow register \\./workflow\\.yaml`,
         `  Clean up:  after ${STAMP}: realm run drain ${seen.run} --force`,
         `  Inspect:   realm run inspect ${seen.run}$`,
       ].join('\n'),
     ),
   );
-  const first = realm(p, printed(seen.screen, 'First'));
-  expect(first.code, first.out).toBe(0);
   const until = Date.parse(new RegExp(`after (${STAMP}):`).exec(seen.screen)![1]!);
   await new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now()) + 500));
   const drain = realm(p, printed(seen.screen, 'Clean up').replace(/^.*?: (?=realm)/, ''));
@@ -325,7 +322,6 @@ describe.skipIf(process.platform === 'win32')('a stop with no question open', ()
           [
             `^Stopped — detached from run '${seen.run}' at step 'work' \\(phase: running\\)\\. The run is saved\\.`,
             `  Cut off:   'work' was running and may have done part of its work\\. Realm keeps it marked as running until you free it\\.`,
-            `  First:     realm workflow register \\./workflow\\.yaml`,
             `  Free it:   realm run reclaim ${seen.run} --step work --claimed-at ${STAMP} --force`,
             `  Then:      realm run advance ${seen.run}`,
             `  Inspect:   realm run inspect ${seen.run}$`,
@@ -334,7 +330,7 @@ describe.skipIf(process.platform === 'win32')('a stop with no question open', ()
       );
       // Break: the program the step started is left running.
       expect(seen.alive, 'the program the step started is still running').toBe(false);
-      for (const label of ['First', 'Free it', 'Then']) {
+      for (const label of ['Free it', 'Then']) {
         const done = realm(p, printed(seen.screen, label));
         expect(done.code, `${label}: ${done.out}`).toBe(0);
       }

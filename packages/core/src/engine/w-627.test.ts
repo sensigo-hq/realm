@@ -878,7 +878,7 @@ describe('#627 W — R25: the loader and the registry refuse what this version c
         },
       ],
       words: `Workflow 'g' (${join(dir, 'g.json')}) was registered by a later version of Realm (definition format ${CURRENT_WORKFLOW_SCHEMA_VERSION + 1}; this version reads up to ${CURRENT_WORKFLOW_SCHEMA_VERSION}), so this version would ignore requirements it cannot read`,
-      remedy: ['register'],
+      remedy: ['register', 'move'],
     });
   });
 });

@@ -35,6 +35,9 @@ const BLOCKED_LINE =
   "log: • Step 'compute' cannot run here (capability): handler 'missing_h' is not registered here — load the missing extension, or run the step on a runner that has it";
 const EXIT_LINE =
   "error: \n⚠ Step 'compute' is blocked: handler 'missing_h' is not registered in this runner. The run is NOT failed — add handler 'missing_h' and re-attach (`realm agent --run-id <run> --provider <provider> --model <model>`).";
+/** The way on when it is the workflow that is wrong. */
+const WRONG_NAME_LINE =
+  'error: If the workflow names the wrong handler: correct it, register it again, then realm run move <run> --force and realm run advance <run>';
 
 function fixture(secondAgentStep: boolean): WorkflowDefinition {
   return {
@@ -110,6 +113,7 @@ describe('#625 PR-2a, C64 — realm agent: a chained step this runner lacks the 
       'log: → [auto] compute',
       BLOCKED_LINE,
       EXIT_LINE,
+      WRONG_NAME_LINE,
     ]);
     expect(d.lines.join('\n')).not.toContain("Step 'ask' is blocked");
   });
@@ -123,7 +127,7 @@ describe('#625 PR-2a, C64 — realm agent: a chained step this runner lacks the 
     expect(named).toBeGreaterThan(-1);
     expect(d.lines.indexOf('log: \n→ [agent] ask2')).toBeGreaterThan(named);
     expect(d.lines.filter((l) => l === BLOCKED_LINE)).toHaveLength(1);
-    expect(d.lines.at(-1)).toBe(EXIT_LINE);
+    expect(d.lines.slice(-2)).toEqual([EXIT_LINE, WRONG_NAME_LINE]);
   });
 });
 

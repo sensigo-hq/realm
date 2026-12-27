@@ -584,7 +584,7 @@ describe("gap 2 (iv-a2-i), correction 1 — start_run_batch's hand-back hint for
     return { hint: entry.context_hint.split(runId).join('<run>'), receipt: receiptOf(batch) };
   };
   const hint = (step: string, expression: string, value: string): string =>
-    `Matched existing run '<run>' (idempotent) in phase 'running'; no new run created. '${step}' cannot run (precondition): Precondition failed for step '${step}'. Precondition failed: '${expression}'. Resolved value: ${value}. Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.`;
+    `Matched existing run '<run>' (idempotent) in phase 'running'; no new run created. '${step}' cannot run (precondition): Precondition failed for step '${step}'. Precondition failed: '${expression}'. Resolved value: ${value}. Correct the workflow and register it again, have someone run \`realm run move <run> --force\`, then call advance_run; or end the run with abandon_run.`;
   const MSG_TIMEOUT = '$settlement.boom.message == "timeout"';
 
   it("under hidden: the refused step's precondition in the hint as core's shaped twin, the expression kept; the path listed", async () => {

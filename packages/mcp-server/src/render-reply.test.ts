@@ -86,8 +86,8 @@ const TOOLS_WAY_OUT_TEXT =
  * F15 + T-20 (i): the tools' way out for a step refused for its input — with no `depends_on` (the
  * run's params) — saying that this run stays open, and how to end it.
  */
-const inputWayOutParams = (step: string): string =>
-  `For '${step}', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, call advance_run on it; or end it with abandon_run.`;
+const inputWayOutParams = (step: string, move = ''): string =>
+  `For '${step}', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, ${move}call advance_run on it; or end it with abandon_run.`;
 
 const gateThenAuto = def({
   confirm: {
@@ -185,7 +185,7 @@ describe('#729 PR-0 — the MCP door words what comes next (formerly core descri
         new ExtensionRegistry(),
       ),
     ).toBe(
-      " 'x' cannot run here (capability): handler 'h' is not registered here — load the missing extension, or run the step on a runner that has it.",
+      " 'x' cannot run here (capability): handler 'h' is not registered here — load the missing extension, or run the step on a runner that has it. If the workflow names the wrong handler: correct it and register it again, then call advance_run.",
     );
     // decision C57: a step refused before its claim with nothing else ready — the way out follows.
     expect(
@@ -349,12 +349,12 @@ describe('#729 PR-0 — the MCP door words what comes next (formerly core descri
     expect(capable.next_actions.map((a) => a.instruction?.tool)).toEqual(['advance_run']);
     const lacking = await answer(new ExtensionRegistry());
     expect(lacking.context_hint).toBe(
-      "Gate 'b' resolved with choice 'approve'. 'act' cannot run here (capability): handler 'note' is not registered here — load the missing extension, or run the step on a runner that has it.",
+      `Gate 'b' resolved with choice 'approve'. 'act' cannot run here (capability): handler 'note' is not registered here — load the missing extension, or run the step on a runner that has it. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${String(lacking.run_id)} --force\`, then call advance_run.`,
     );
     expect(lacking.next_actions).toEqual([]);
     const none = await answer(undefined);
     expect(none.context_hint).toBe(
-      "Gate 'b' resolved with choice 'approve'. 'act' could not run (capability): handler 'note' was not registered in the runner that last attempted it.",
+      `Gate 'b' resolved with choice 'approve'. 'act' could not run (capability): handler 'note' was not registered in the runner that last attempted it. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${String(none.run_id)} --force\`, then call advance_run.`,
     );
     expect(none.next_actions).toEqual([]);
   });
@@ -386,7 +386,7 @@ describe('#729 PR-0 — the MCP door words what comes next (formerly core descri
       expect(reply.status).toBe('ok');
       expect(reply.next_actions).toEqual([]);
       expect(reply.context_hint).toBe(
-        `Step 'w' completed. 'x' cannot run (precondition): Precondition failed for step 'x'. Precondition failed: 'w.ok == true'. Resolved value: false. ${TOOLS_WAY_OUT_TEXT}`,
+        `Step 'w' completed. 'x' cannot run (precondition): Precondition failed for step 'x'. Precondition failed: 'w.ok == true'. Resolved value: false. ${TOOLS_WAY_OUT_TEXT.replace('then call', `have someone run \`realm run move ${run.id} --force\`, then call`)}`,
       );
     });
   });
@@ -875,6 +875,9 @@ describe('#872 (a) — the hand-back hint: two or more steps that cannot run her
   // correction 1 (C4): one missing handler or adapter takes the singular way out.
   const TAIL_ONE =
     ' — load the missing extension, or run these steps on a runner that has it. See engine_runnable in get_run_state.';
+  // These runs name no version of their workflow, so nothing has to be moved.
+  const WRONG =
+    ' If the workflow names the wrong handler: correct it and register it again, then call advance_run.';
   const here = (s: string) => s.split('cannot run here').length - 1;
 
   it('B3: two steps needing one handler — the count first, one group, the way out once; no way out of the workflow', () => {
@@ -887,7 +890,7 @@ describe('#872 (a) — the hand-back hint: two or more steps that cannot run her
     //     twice), or the workflow's way out is added to a capability-only set; (b) prints the
     //     sentence and the counts.
     expect({ s, here: here(s), wayOut: s.includes('Correct the workflow') }).toEqual({
-      s: ` 2 steps cannot run here (capability): handler 'h' ('s1', 's2')${TAIL_ONE}`,
+      s: ` 2 steps cannot run here (capability): handler 'h' ('s1', 's2')${TAIL_ONE}${WRONG}`,
       here: 1,
       wayOut: false,
     });
@@ -915,7 +918,7 @@ describe('#872 (a) — the hand-back hint: two or more steps that cannot run her
     // (a) red when the groups are ordered by name (alpha, mid, zeta), a count is wrong, or the
     //     singular is not said; (b) prints the sentence.
     expect(s).toBe(
-      ` 12 steps cannot run here (capability): handler 'zeta' ('z1', 'z2', 'z3' and 4 more); adapter 'mid' ('m1', 'm2', 'm3' and 1 more); handler 'alpha' ('a1')${TAIL}`,
+      ` 12 steps cannot run here (capability): handler 'zeta' ('z1', 'z2', 'z3' and 4 more); adapter 'mid' ('m1', 'm2', 'm3' and 1 more); handler 'alpha' ('a1')${TAIL}${WRONG.replace('handler', 'handler or adapter')}`,
     );
   });
 
@@ -929,8 +932,8 @@ describe('#872 (a) — the hand-back hint: two or more steps that cannot run her
       nextSentenceOf(openRun(), stepsOn(12), new ExtensionRegistry()),
       nextSentenceOf(openRun(), stepsOn(11), new ExtensionRegistry()),
     ]).toEqual([
-      ` 12 steps cannot run here (capability): ${ten}; and 2 more handlers or adapters (12 in all)${TAIL}`,
-      ` 11 steps cannot run here (capability): ${ten}; and 1 more handler or adapter (11 in all)${TAIL}`,
+      ` 12 steps cannot run here (capability): ${ten}; and 2 more handlers or adapters (12 in all)${TAIL}${WRONG}`,
+      ` 11 steps cannot run here (capability): ${ten}; and 1 more handler or adapter (11 in all)${TAIL}${WRONG}`,
     ]);
   });
 

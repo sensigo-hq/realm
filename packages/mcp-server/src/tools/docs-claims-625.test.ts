@@ -845,8 +845,9 @@ const TRUSTY: WorkflowDefinition = {
   },
 } as unknown as WorkflowDefinition;
 
-const WAY_OUT =
-  'Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.';
+/** The way out: the run stays on its version, so a person moves it (versions piece 4). */
+const wayOut = (id: unknown): string =>
+  `Correct the workflow and register it again, have someone run \`realm run move ${String(id)} --force\`, then call advance_run; or end the run with abandon_run.`;
 
 describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentence by sentence', () => {
   it('C163: the server has 12 tools, advance_run among them', async () => {
@@ -1128,7 +1129,7 @@ describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentenc
     // #729 PR-0 (T-22): the empty list's word — a step cannot run: `report_to_user`.
     expect([r['status'], next(r), r['agent_action']]).toEqual(['ok', [], 'report_to_user']);
     expect(String(r['context_hint'])).toContain("'a' cannot run (precondition)");
-    expect(String(r['context_hint']).endsWith(WAY_OUT)).toBe(true);
+    expect(String(r['context_hint']).endsWith(wayOut(r['run_id']))).toBe(true);
   });
 
   it('C163 ok: next_actions empty while a held step can still finish — No step is ready, with the step and its state (decision C205; #922 P2-1), step_claims names it', async () => {
@@ -1340,7 +1341,7 @@ describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentenc
   it('C163: a step refused before its claim with nothing else to run — report_to_user and the way out', async () => {
     claim(
       'mcp/tools.md',
-      "When nothing else can run, its `context_hint` ends with the way out: `Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.` An input its schema refuses is the caller's own input for an agent step, and that reply is unchanged. For an `auto` step the schema checks the input the engine builds — what its `input_map` builds; else the run's params (no `depends_on`) or an empty input (with `depends_on`) — never your `params`, so the reply routes as that refusal: `resolve_precondition` when another step can be called, else `report_to_user` (added after version 0.47.0, which said `report_to_user` for a step with an `input_map` and, for any other `auto` step, `provide_input` — or ran the step on params that fit), and when nothing else can run its `context_hint` ends with the way out, each refused step's own way first.",
+      "When nothing else can run, its `context_hint` ends with the way out: ``Correct the workflow and register it again, have someone run `realm run move <id> --force`, then call advance_run; or end the run with abandon_run.`` An input its schema refuses is the caller's own input for an agent step, and that reply is unchanged. For an `auto` step the schema checks the input the engine builds — what its `input_map` builds; else the run's params (no `depends_on`) or an empty input (with `depends_on`) — never your `params`, so the reply routes as that refusal: `resolve_precondition` when another step can be called, else `report_to_user` (added after version 0.47.0, which said `report_to_user` for a step with an `input_map` and, for any other `auto` step, `provide_input` — or ran the step on params that fit), and when nothing else can run its `context_hint` ends with the way out, each refused step's own way first.",
     );
     // #729 Q3 correction 1 (C6): the auto-step half is executed by q3-729.test.ts F1-a…F1-f; the
     // agent step's own input (`ask` below) keeps `provide_input`.
@@ -1350,7 +1351,7 @@ describe('#625 PR-2a, C163 — tools.md: the rest of the reply sections, sentenc
     await call('execute_step', { run_id: runId, command: 'b', params: { go: false } });
     const r = await call('execute_step', { run_id: runId, command: 'a', params: {} });
     expect([r['agent_action'], next(r)]).toEqual(['report_to_user', []]);
-    expect(String(r['context_hint']).endsWith(WAY_OUT)).toBe(true);
+    expect(String(r['context_hint']).endsWith(wayOut(r['run_id']))).toBe(true);
     await workflowStore.register(SCHEMA);
     const s = (await call('start_run', { workflow_id: SCHEMA.id }))['run_id'] as string;
     const refused = await call('execute_step', { run_id: s, command: 'ask', params: { n: 'x' } });
@@ -1420,13 +1421,13 @@ describe('#625 PR-2a, C163 — tools.md: start_run, start_run_batch, submit_huma
     // .test.ts D1 (the count after ten) (correction 2, D).
     claim(
       'mcp/tools.md',
-      "When nothing else is ready and the new run's only owed steps are refused before their claim, the hint ends with the way out `advance_run`'s reply gives (below): `Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.` for a refused `trust` or precondition, and, for steps refused for their input, one way for each group of steps that share it — at most ten, then a count.",
+      "When nothing else is ready and the new run's only owed steps are refused before their claim, the hint ends with the way out `advance_run`'s reply gives (below): ``Correct the workflow and register it again, have someone run `realm run move <id> --force`, then call advance_run; or end the run with abandon_run.`` for a refused `trust` or precondition, and, for steps refused for their input, one way for each group of steps that share it — at most ten, then a count.",
     );
     const { call, workflowStore } = await connect();
     await workflowStore.register(CANNOT_GO_ON);
     const r = await call('start_run', { workflow_id: CANNOT_GO_ON.id });
     expect(String(r['context_hint'])).toContain("'blk' cannot run (precondition)");
-    expect(String(r['context_hint']).endsWith(WAY_OUT)).toBe(true);
+    expect(String(r['context_hint']).endsWith(wayOut(r['run_id']))).toBe(true);
     expect(r['status']).toBe('ok');
   });
 
@@ -1532,7 +1533,7 @@ describe('#625 PR-2a, C163 — tools.md: start_run, start_run_batch, submit_huma
   it("C163 start_run_batch: each entry's next_actions names its run's first call, its hint the creation sentence and what comes next", async () => {
     claim(
       'mcp/tools.md',
-      "Each entry's `next_actions` names its run's first call — empty when what the run owes needs a handler or adapter this server lacks (its `context_hint` then names the step: `'<step>' cannot run here (capability): …`; with two or more such steps it gives the one sentence that counts them, as `start_run`'s hint does — added after version 0.48.0) — and its `context_hint` is the sentence `start_run`'s reply carries for a run on which nothing ran: `Run '<id>' created for workflow '<workflow>'.` (or `Matched existing run …` for a repeat), then what comes next",
+      "Each entry's `next_actions` names its run's first call — empty when what the run owes needs a handler or adapter this server lacks (its `context_hint` then names the step: `'<step>' cannot run here (capability): …`; with two or more such steps it gives the one sentence that counts them, as `start_run`'s hint does — added after version 0.48.0 — and then, as there, the way on for a name the workflow has wrong) — and its `context_hint` is the sentence `start_run`'s reply carries for a run on which nothing ran: `Run '<id>' created for workflow '<workflow>'.` (or `Matched existing run …` for a repeat), then what comes next",
     );
     const { call, workflowStore } = await connect();
     await workflowStore.register(AGENT_THEN_AUTO);
@@ -1862,7 +1863,7 @@ describe('#625 PR-2a, C163 — tools.md: start_run, start_run_batch, submit_huma
   it('#872 (a) correction 1 (AC7b): advance_run — two or more steps that cannot run here are said in the one sentence that counts them', async () => {
     claim(
       'mcp/tools.md',
-      "two or more steps that cannot run here are said in the one sentence that counts them, as `start_run`'s hint does — added after version 0.48.0); `No step is ready.` only when none of these holds",
+      "two or more steps that cannot run here are said in the one sentence that counts them, as `start_run`'s hint does — added after version 0.48.0 — and, when nothing else is ready, the way on for a name the workflow has wrong follows, as there); `No step is ready.` only when none of these holds",
     );
     const { call, workflowStore } = await connect();
     await workflowStore.register({
@@ -1886,7 +1887,7 @@ describe('#625 PR-2a, C163 — tools.md: start_run, start_run_batch, submit_huma
     expect({ attempt: attempt['status'], status: r['status'], hint: r['context_hint'] }).toEqual({
       attempt: 'error',
       status: 'ok',
-      hint: `Run '${runId}': nothing ran. 2 steps cannot run here (capability): handler 'h' ('s1', 's2') — load the missing extension, or run these steps on a runner that has it. See engine_runnable in get_run_state.`,
+      hint: `Run '${runId}': nothing ran. 2 steps cannot run here (capability): handler 'h' ('s1', 's2') — load the missing extension, or run these steps on a runner that has it. See engine_runnable in get_run_state. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${runId} --force\`, then call advance_run.`,
     });
   });
 
@@ -1908,7 +1909,7 @@ describe('#625 PR-2a, C163 — tools.md: start_run, start_run_batch, submit_huma
     expect(String(r['context_hint'])).toBe(
       `Run '${runId}': nothing ran. 'blk' cannot run (precondition): ${String(r['context_hint']).split('cannot run (precondition): ')[1]}`,
     );
-    expect(String(r['context_hint']).endsWith(WAY_OUT)).toBe(true);
+    expect(String(r['context_hint']).endsWith(wayOut(r['run_id']))).toBe(true);
     expect(next(r)).toEqual([]);
     expect((await runStore.get(runId)).record.completed_steps).not.toContain('blk');
     const state = await call('get_run_state', { run_id: runId });
@@ -2263,7 +2264,7 @@ describe('#625 PR-2a, C163 — tools.md: each tool and case a sentence names tha
     expect(String(r['context_hint'])).toMatch(
       /^Step 'c' cannot be called now: a step it depends on cannot run \('a'\)/,
     );
-    expect(String(r['context_hint']).endsWith(WAY_OUT)).toBe(true);
+    expect(String(r['context_hint']).endsWith(wayOut(r['run_id']))).toBe(true);
     expect([r['agent_action'], next(r)]).toEqual(['report_to_user', []]);
   });
 

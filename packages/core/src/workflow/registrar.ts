@@ -16,6 +16,7 @@ import { deriveRunPhase } from '../engine/eligibility.js';
 import { withFullStop } from '../engine/pending.js';
 import {
   isUnusableCopy,
+  moveWayOf,
   renderDefinitionAbsent,
   type DefinitionAbsence,
   type RegisterWay,
@@ -405,6 +406,16 @@ export interface RepairAct {
  * the SQLite registry's damaged pointer, whose own words carry its way on.)
  */
 export function gateRepairOf(err: unknown): string {
+  const act = gateRepairAct(err);
+  const move = err instanceof WorkflowError && err.remedy?.find((way) => way.verb === 'move');
+  // The version the run is held to is the one that cannot be read. A damaged copy's own words
+  // name the move already.
+  return move && !act.includes(`realm run move ${move.run_id}`)
+    ? `${withFullStop(act)} Once it is registered again: realm run move ${move.run_id} --force`
+    : act;
+}
+
+function gateRepairAct(err: unknown): string {
   const lead = `Its question ${GATE_UNANSWERABLE}.`;
   if (err instanceof WorkflowError) {
     switch (err.code) {
@@ -1134,10 +1145,12 @@ export async function getWorkflowForRun(
   opts: { retryVerb: string; verb: string; terminalOk?: boolean },
 ): Promise<WorkflowDefinition> {
   admitEntry('getWorkflowForRun', { store, storeKind: 'workflow store', parts: { run, opts } });
+  const held = run.definition?.hash;
+  // The version the run is held to is here and cannot be used: registering again does not reach it.
+  let heldUnusable = held !== undefined;
   try {
-    const held = run.definition;
-    const own =
-      held === undefined ? undefined : await store.getVersion?.(run.workflow_id, held.hash);
+    const own = held === undefined ? undefined : await store.getVersion?.(run.workflow_id, held);
+    heldUnusable = false;
     return own ?? (await store.get(run.workflow_id));
   } catch (err) {
     if (!(err instanceof WorkflowError)) throw err;
@@ -1146,6 +1159,9 @@ export async function getWorkflowForRun(
     // is the REPAIR, not the answer — answering waits on the definition, as core's own listing says
     // (`respond` is `definition_absent`, remedy `[register]`) — so the remedy is the listing's
     // `register` way, with the copy's file when the error carries one.
+    const phase = deriveRunPhase(run);
+    const move =
+      heldUnusable && phase !== 'completed' && phase !== 'aborted' ? moveWayOf(run.id) : undefined;
     const gateRemedy = (): readonly WayOn[] | undefined => {
       const live = run.terminal_state === true ? undefined : run.pending_gate;
       if (live === undefined) return undefined;
@@ -1161,7 +1177,7 @@ export async function getWorkflowForRun(
           ? { copy: 'unusable' as const }
           : {}),
       };
-      return [register];
+      return [register, ...(move !== undefined ? [move] : [])];
     };
     // G7: the repair's shell command rides the copy's details, so a renderer prints it whole.
     const repairCommand = repairActFor(err)?.command;
@@ -1196,6 +1212,13 @@ export async function getWorkflowForRun(
     // gate itself, since that is what the operator was trying to do (review fold C12). #729 PR-0:
     // the answer is the error's `remedy` (a `respond` way), worded by the door that shows it.
     const then = gate === undefined ? opts.retryVerb : 'answer the gate';
+    // Registering again does not reach a run held to a copy that cannot be used: the move does.
+    const afterRegistering =
+      move !== undefined
+        ? `Once it is registered again: realm run move ${run.id} --force, then ${then}.`
+        : gate !== undefined && run.terminal_state !== true
+          ? 'Once re-registered, answer the gate.'
+          : undefined;
     // Review fold R1: the act is keyed on the CLASS (`repairActFor`), never the code — three
     // classes share STATE_WORKFLOW_UNREADABLE and their acts differ. One joiner: the act, then
     // the retry. (`missing`/`legacy` yield no act — see `repairActFor`.)
@@ -1206,7 +1229,7 @@ export async function getWorkflowForRun(
       if (r === undefined) return undefined;
       const alternative = gate === undefined ? r.alternative : undefined;
       return (
-        `To repair: ${r.act}${withRetry ? `, then ${then}` : ''}` +
+        `To repair: ${r.act}${withRetry ? `, then ${move !== undefined ? `realm run move ${run.id} --force, then ` : ''}${then}` : ''}` +
         `${alternative !== undefined ? `; ${alternative}` : ''}.`
       );
     };
@@ -1292,15 +1315,11 @@ export async function getWorkflowForRun(
         // its own way on, registering again first; a gate-waiting run is told what comes after it,
         // as the legacy arm tells it.
         const repair = repairClause(true);
-        const afterRegistering =
-          repair === undefined && copyPathOf(err) === undefined && gate !== undefined
-            ? 'Once re-registered, answer the gate.'
-            : undefined;
         throw copy(
           join(
             withFullStop(err.message),
             terminal ? undefined : disposalSentence('To end the run:'),
-            repair ?? afterRegistering,
+            repair ?? (copyPathOf(err) === undefined ? afterRegistering : undefined),
           ),
         );
       }
@@ -1311,7 +1330,7 @@ export async function getWorkflowForRun(
           join(
             withFullStop(err.message),
             terminal ? undefined : disposalSentence('To end the run instead:'),
-            terminal || gate === undefined ? undefined : 'Once re-registered, answer the gate.',
+            afterRegistering,
           ),
         );
       case 'STATE_NEWER_FORMAT':
@@ -1322,7 +1341,7 @@ export async function getWorkflowForRun(
           join(
             withFullStop(err.message),
             terminal ? undefined : disposalSentence('To end the run instead:'),
-            terminal || gate === undefined ? undefined : 'Once re-registered, answer the gate.',
+            afterRegistering,
           ),
         );
       default:

@@ -9,6 +9,7 @@ import {
   applySettlement,
   classifyInProgressClaims,
   composeWaysAt,
+  definitionAbsenceOf,
   deriveRunPhase,
   describeGuardLines,
   isGateTrust,
@@ -156,14 +157,17 @@ function stillToCome(
   return Object.keys(definition.steps).filter((step) => !done.has(step));
 }
 
-/** What the move changes for `run`: the lines between its first line and the verdict. */
+/**
+ * What the move changes for `run`: the lines between its first line and the verdict. `held`: the version
+ * it is held to, when that can be read.
+ */
 function changeLines(
   run: RunRecord,
   moved: Extract<SettlementResult, { applied: true }>,
-  held: WorkflowDefinition,
+  held: WorkflowDefinition | undefined,
   target: WorkflowDefinition,
 ): string[] {
-  const now = stillToCome(held, run, run);
+  const now = held === undefined ? [] : stillToCome(held, run, run);
   const then = stillToCome(target, run, moved.run);
   // A step's text and the text of the agent profile it runs with.
   const textOf = (definition: WorkflowDefinition, step: string): string => {
@@ -191,7 +195,9 @@ function changeLines(
       ],
       [
         'Changed, still to come',
-        then.filter((step) => now.includes(step) && textOf(held, step) !== textOf(target, step)),
+        then.filter(
+          (step) => held && now.includes(step) && textOf(held, step) !== textOf(target, step),
+        ),
       ],
       [
         'Stays skipped',
@@ -215,7 +221,9 @@ function changeLines(
         : `Guard step '${guard.step}' decides at once: moving it ends the run.`,
     );
   }
-  if (lines.length === 0) lines.push('The steps still to come are the same.');
+  if (held === undefined) {
+    lines.push("The version it is held to can't be read, so the steps it had are not compared.");
+  } else if (lines.length === 0) lines.push('The steps still to come are the same.');
   return lines.map((line) => `  ${line}`);
 }
 
@@ -237,8 +245,19 @@ async function judge(
     return line('refused', `has ended (${word}), so it can't be moved. Nothing was changed.`);
   }
   const hash = run.definition?.hash;
-  const held =
-    hash === undefined ? undefined : await home.workflowStore.getVersion(run.workflow_id, hash);
+  let held: WorkflowDefinition | undefined;
+  let own: WorkflowDefinition | undefined;
+  try {
+    own = (hash && (await home.workflowStore.getVersion(run.workflow_id, hash))) || undefined;
+    held = own;
+  } catch (err) {
+    // Moving is the way on from a version that cannot be used any more. Which of the newest version's
+    // steps are new cannot be told then, so every one this run has not run counts as new.
+    if (definitionAbsenceOf(err, run) === undefined) throw err;
+    const ran = [...run.completed_steps, ...run.failed_steps];
+    const steps = Object.entries(target.steps).filter(([step]) => ran.includes(step));
+    held = { ...target, steps: Object.fromEntries(steps) };
+  }
   if (held === undefined) {
     return line('nothing', "isn't held to a version: it takes the newest one at its next step.");
   }
@@ -266,7 +285,7 @@ async function judge(
   };
   const moved = applySettlement(run, delta, target, { at: snap.at, cascadeGuards: true });
   if (!moved.applied) throw new Error(`move_run was refused: ${moved.reason}`);
-  return { id, kind: 'fits', lines: [head, ...changeLines(run, moved, held, target)], gone, delta };
+  return { id, kind: 'fits', lines: [head, ...changeLines(run, moved, own, target)], gone, delta };
 }
 
 /** What comes next for a run that was moved, as the other commands say it for such a run. */

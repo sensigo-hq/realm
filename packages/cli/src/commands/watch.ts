@@ -7,7 +7,12 @@ import {
   renderLoaderWarning,
   WorkflowError,
 } from '@sensigo/realm';
-import type { RealmWorkflowRegistrar, LoaderWarning } from '@sensigo/realm';
+import type {
+  RealmWorkflowRegistrar,
+  LoaderWarning,
+  RunStore,
+  WorkflowRegistrar,
+} from '@sensigo/realm';
 import {
   loadWorkflowForAdmission,
   ExtensionLoadError,
@@ -33,6 +38,7 @@ import {
 import { openCliHome } from '../lib/home.js';
 import { recordAcceptance } from '../lib/workflow-check-record.js';
 import { registerNamingTakeover } from '../lib/two-projects.js';
+import { newestVersionHash, runsLeftBehind } from '../lib/run-version.js';
 
 /**
  * issue #425: watch's own lines are timestamped and its warnings block was not, so on a busy
@@ -83,11 +89,14 @@ function printWarningsBlock(
  * @param store    The registrar to register into.
  * @param cache    Issue #600 caching PR 5: the cache flags, and the last cache block printed — a save
  *                 prints the block only when it differs from that one (compared without the times).
+ *                 `runs`: where the open runs left on an earlier version are counted; `behind`: how
+ *                 many it last said.
  */
 async function registerFile(
   filePath: string,
-  store: Pick<RealmWorkflowRegistrar, 'get' | 'register' | 'recordCheck'>,
-  cache: { flags: CacheFlags; last?: string },
+  store: Pick<RealmWorkflowRegistrar, 'register' | 'recordCheck'> &
+    Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
+  cache: { flags: CacheFlags; last?: string; runs?: RunStore; behind?: number },
 ): Promise<void> {
   const timestamp = new Date().toISOString();
   try {
@@ -102,6 +111,7 @@ async function registerFile(
       console.error(`[${timestamp}] ${renderEscalationLine(warnings)} — refusing to register.`);
       return;
     }
+    const before = await newestVersionHash(store, definition.id);
     const takeover = await registerNamingTakeover(store, definition);
     // CP-3b: the same record register writes, through the same helper, with watch's prefix.
     await recordAcceptance(store, definition.id, `[${timestamp}] `);
@@ -118,6 +128,11 @@ async function registerFile(
     console.log(
       `[${timestamp}] Registered: ${definition.id} v${definition.version} (${stepCount} ${stepCount === 1 ? 'step' : 'steps'})${extensionTail}`,
     );
+    const behind = cache.runs && (await runsLeftBehind(cache.runs, store, definition.id, before));
+    if (behind !== undefined && behind.count !== cache.behind) {
+      cache.behind = behind.count;
+      console.log(`[${timestamp}] ${behind.line}`);
+    }
     // issue #600 caching PR 5 (Δ10): watch prints no description line, so the cache block follows the
     // Registered line, each line with the same time; on the first save, and afterwards only when it
     // changed.
@@ -251,12 +266,14 @@ function renderProfilesGone(): string {
  */
 export async function watchWorkflow(
   filePath: string,
-  store: Pick<RealmWorkflowRegistrar, 'get' | 'register' | 'recordCheck'>,
+  store: Pick<RealmWorkflowRegistrar, 'register' | 'recordCheck'> &
+    Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
   signal?: AbortSignal,
   profilesDir?: string,
   cacheFlags: CacheFlags = {},
+  runs?: RunStore,
 ): Promise<void> {
-  const cache: { flags: CacheFlags; last?: string } = { flags: cacheFlags };
+  const cache = { flags: cacheFlags, ...(runs !== undefined ? { runs } : {}) };
   await registerFile(filePath, store, cache);
 
   // Derive the profiles directory: caller override → YAML profiles_dir → default.
@@ -555,11 +572,11 @@ export const watchCommand = new Command('watch')
           : join(inputPath, 'workflow.yaml');
 
       // #616 PR-2a (iii): the one door, opened once.
-      const store = (await openCliHome()).workflowStore;
+      const { workflowStore: store, runStore } = await openCliHome();
 
       console.log(`Watching ${filePath} — press Ctrl+C to stop`);
       try {
-        await watchWorkflow(filePath, store, undefined, undefined, cacheChecked.flags);
+        await watchWorkflow(filePath, store, undefined, undefined, cacheChecked.flags, runStore);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         console.error(`Error: ${message}`);

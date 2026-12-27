@@ -53,6 +53,7 @@ import { capabilityRefusalWords, requirementForStep } from './capability.js';
 import { capText, tierFor, type DisclosureSet } from '../utils/redaction.js';
 import { NAMES_SHOWN, quotedNames } from '../utils/list-words.js';
 import { isPastDeadline, parseStamp } from './instants.js';
+import { moveCommandOf } from '../workflow/workflow-version.js';
 import { consumesInputMap, newRunCanChangeInput, refusedInputField } from './input-map.js';
 
 // ─── Parties and slots ──────────────────────────────────────────────────────────────────────────
@@ -154,11 +155,12 @@ export const WAY_VERBS = [
   'register',
   'present',
   'reclaim',
+  'move',
 ] as const;
 /**
- * The acts a way names: answer a question, run a step, have the engine carry out what it owes, read
- * the run, end it, register its workflow again, or send a question's form to the person
- * (`Base.verb`).
+ * The acts a way can name (`Base.verb`): answer a question, run a step, have the engine carry out
+ * what it owes, read the run, end it. Also: register its workflow again, send a question's form to
+ * the person, free a held step, or bring the run to its workflow's newest version.
  * @public
  */
 export type WayVerb = (typeof WAY_VERBS)[number];
@@ -301,6 +303,14 @@ export type PresentWay = Base<'present'> & { run_id: string; gate_id: string };
 export type ReclaimWay = Base<'reclaim'> & { run_id: string; step: string; claimed_at?: string };
 
 /**
+ * Bring the run to the newest registered version of its workflow: a person's act (`realm run move
+ * --force`), never an agent's. Offered beside `register` for a run that stays on the version it
+ * began with: registering a corrected workflow alone does not reach it. Added after version 0.51.0.
+ * @public
+ */
+export type MoveWay = Base<'move'> & { run_id: string };
+
+/**
  * One act a party can take on a run, told apart by its `verb`.
  * @public
  */
@@ -312,7 +322,8 @@ export type WayOn =
   | AbandonWay
   | RegisterWay
   | PresentWay
-  | ReclaimWay;
+  | ReclaimWay
+  | MoveWay;
 
 /**
  * The way of one verb.
@@ -337,6 +348,7 @@ export const WAY_PARTIES: { readonly [V in WayVerb]: readonly Party[] } = {
   present: ['agent'],
   // #922: a person's act, never in an agent's `next_actions`.
   reclaim: ['operator'],
+  move: ['operator'],
 };
 
 // ─── Why a way is not available ─────────────────────────────────────────────────────────────────
@@ -407,6 +419,7 @@ export const UNAVAILABLE_CODES = {
       'register',
       'present',
       'reclaim',
+      'move',
     ],
   },
   // #627 W's door codes (§5.2, §5.2b; Amendments 2, 3): judged by the door from its own facts.
@@ -631,7 +644,8 @@ export function renderDefinitionAbsent(facts: FactsOf<'definition_absent'>): str
  * schedule; Amendment 15: the law is answered per code). `operator_command_untyped`: the way on is
  * an operator's command no typed way exists for yet (an ended run's resume, drain or purge — T-5; a
  * new run — T-12); the CLI has the command. `requires_other_program`: the step needs a handler or
- * adapter this program does not have. `another_program_holds_it`: another call holds the step (T-11's
+ * adapter this program does not have (beside the remedies for a name the workflow has wrong).
+ * `another_program_holds_it`: another call holds the step (T-11's
  * facts carry its deadline or `unknown_age`; the wait is the act — `agent_action` `await`).
  * `already_settled`: nothing is left to do about this step or question. `engine_runs_it_when_owed`:
  * a guard or cleanup step, and the engine owes nothing now.
@@ -738,6 +752,10 @@ export const ARGS: { readonly [V in WayVerb]: Readonly<Record<string, ArgSpec>> 
       ],
     },
     claimed_at: { type: 'string', required: false, discharges: [] },
+  },
+  move: {
+    run_id: { type: 'string', required: true, discharges: [] },
+    force: { type: 'boolean', required: true, discharges: [] },
   },
 };
 
@@ -1684,6 +1702,22 @@ function registerWayOf(
 }
 
 /**
+ * What brings a corrected workflow to a run: registering it, and for a run that stays on the version it
+ * began with, moving it there ({@link moveCommandOf}'s rule).
+ */
+function correctedWays(run: RunRecord, read: WorkflowDefinition): WayOn[] {
+  const register = registerWayOf(read.id, run.id);
+  return moveCommandOf(run, read) !== undefined ? [register, moveWayOf(run.id)] : [register];
+}
+
+/** The way that brings a run to its workflow's newest version. */
+export const moveWayOf = (runId: string): MoveWay => ({
+  verb: 'move',
+  conditions: [],
+  run_id: runId,
+});
+
+/**
  * T-20 (v): the run param a refused input comes from — for a step that consumes its `input_map`,
  * the `run.params.<path>` its refused key reads (`run.params.t` → `t`). `undefined` otherwise.
  */
@@ -1905,10 +1939,10 @@ function offerReclaims(
 
 /**
  * The `Unavailable` entry of one step the view refuses before its claim or cannot run here (C82):
- * trust, precondition, input schema — remedy `[register]`, plus (T-17) the operator's `run_step`
+ * trust, precondition, input schema — remedy {@link correctedWays}, plus (T-17) the operator's `run_step`
  * lever for an engine step refused for its input that does not consume its `input_map`, and (T-12)
  * a new run named as an untyped command when a run with other params could change the input; or a
- * capability this program lacks (Amendment 13 Q9) — no way on here.
+ * capability this program lacks (Amendment 13 Q9) — no way on here, unless the workflow names it wrongly.
  */
 function refusedEntry(
   entry: EngineRunnable,
@@ -1934,7 +1968,8 @@ function refusedEntry(
         requirement: { kind: req.kind, name: req.name },
         basis: entry.basis === 'marker' ? 'marker' : 'registry',
       },
-      remedy: [],
+      // The workflow may name it wrongly.
+      remedy: correctedWays(run, definition),
       no_remedy: {
         cause: 'requires_other_program',
         requirement: { kind: req.kind, name: req.name },
@@ -1942,7 +1977,7 @@ function refusedEntry(
     };
   }
   const check: RefusedCheck = entry.refused_by ?? 'trust';
-  const remedy: WayOn[] = [registerWayOf(definition.id, run.id)];
+  const remedy: WayOn[] = correctedWays(run, definition);
   const engineStep = def !== undefined && def.execution !== 'agent';
   if (check === 'input_schema' && engineStep && def !== undefined && !consumesInputMap(def)) {
     remedy.push({
@@ -2009,8 +2044,13 @@ export function composeWaysOn(snap: Snapshot, ctx: WaysContext): ComposedWays {
     const noFile =
       ctx.definition.absent === 'agent_copy_gone' && !(gate !== undefined && !run.terminal_state);
     const abandon: AbandonWay = { verb: 'abandon', conditions: [], run_id: run.id };
-    const repair: WayOn[] = noFile ? [abandon] : [register];
-    if (!noFile) ways.push(register);
+    // A copy that is there and cannot be read is the run's own when it is held to one.
+    const move =
+      run.definition !== undefined && isUnusableCopy(ctx.definition.absent)
+        ? [moveWayOf(run.id)]
+        : [];
+    const repair: WayOn[] = noFile ? [abandon] : [register, ...move];
+    if (!noFile) ways.push(...repair);
     if (run.terminal_state) {
       const ended = { phase: deriveRunPhase(run) };
       const noRemedy = {
@@ -2347,8 +2387,8 @@ function listedKey(u: Unavailable): string {
 }
 
 /**
- * The linking pass (P-4, REMEDY_IS_JUDGED): every remedy is offered or listed. A `register` remedy is
- * offered (it has no JUDGE, A-10); an operator's `run_step` lever (T-17) is offered for the operator
+ * The linking pass (P-4, REMEDY_IS_JUDGED): every remedy is offered or listed. A `register` or `move`
+ * remedy is offered (it has no JUDGE, A-10); an operator's `run_step` lever (T-17) is offered for the operator
  * (the narrowing keeps it from the agent, Q4); any other remedy is already judged by its verb above.
  */
 function linkRemedies(ways: WayOn[], unavailable: readonly Unavailable[]): void {
@@ -2360,6 +2400,7 @@ function linkRemedies(ways: WayOn[], unavailable: readonly Unavailable[]): void 
       if (offered.has(key) || listed.has(key)) continue;
       if (
         remedy.verb === 'register' ||
+        remedy.verb === 'move' ||
         (remedy.verb === 'run_step' && remedy.brief.execution !== 'agent')
       ) {
         ways.push(remedy);
@@ -2788,7 +2829,7 @@ export function admitWay(
 ): Admission {
   const contract = argumentOutOfContract(verb, input);
   if (contract !== undefined) return withSameWay(contract, verb, input, composeWaysOn(snap, ctx));
-  if (verb === 'inspect' || verb === 'register') return { ok: true };
+  if (verb === 'inspect' || verb === 'register' || verb === 'move') return { ok: true };
   if (verb === 'reclaim') {
     // #922 P1a correction 1: `force` discharges the conditions only when it is `true`; any other
     // value is out of contract (its type alone is boolean)
@@ -3191,6 +3232,8 @@ export const LIBRARY_WORDS: WayRenderer<string, LibraryHost> = {
   // #922: the person's act, through the library's own function.
   reclaim: (way) =>
     `free step '${way.step}' of run '${way.run_id}' with reclaimStep, passing force: true${way.claimed_at !== undefined ? ` and claimed_at '${way.claimed_at}'` : ''}`,
+  move: (way) =>
+    `bring run '${way.run_id}' to the newest version of its workflow with the store's settleStep, passing a move_run change`,
 };
 
 /** #922: the progress ways among `ways` (the act of a reclaim refusal on a step not in progress). */
@@ -3669,6 +3712,14 @@ export function cannotRunParts(
     };
   }
   return undefined;
+}
+
+/** What the steps that cannot run here lack, as a sentence names it without its name. */
+export function missingCodeKind(entries: readonly Unavailable[]): string {
+  const kinds = entries.flatMap((e) =>
+    e.code === 'capability_missing' ? [e.facts.requirement.kind] : [],
+  );
+  return [...new Set(kinds)].join(' or ');
 }
 
 /** #872 (a): a summary names at most this many missing requirements, then counts the rest. */

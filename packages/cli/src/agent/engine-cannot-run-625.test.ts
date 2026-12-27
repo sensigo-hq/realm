@@ -56,7 +56,7 @@ const MEMBERS: Member[] = [
 // decision C49: the view's trust refusal is #508's read-time voice (`finding`), never the dispatch
 // voice — nothing was dispatched, and the agent step beside it runs.
 const TRUST_REFUSAL =
-  "'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>'.";
+  "'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>', then 'realm run move <run> --force'.";
 const PRECONDITION_REFUSAL =
   "Precondition failed for step 'x'. Precondition failed: 'nothing.ok == true'. Resolved value: undefined.";
 // decision C37: the view's input-schema refusal names the field and what it must be; the engine's own
@@ -95,14 +95,17 @@ const stopLine = (check: PreClaimMember | string, step = 'x'): string =>
   `error: \n✗ The drive stops: nothing else can run, and '${step}' cannot run (${check}). Run <run> stays open (phase 'running'): ${
     // F15: a step refused for its input (here with no `depends_on`) gets its own way out.
     check === 'input_schema'
-      ? `for '${step}', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run advance <run>`
-      : 'correct the workflow, register it again, then realm run advance <run>'
+      ? `for '${step}', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run move <run> --force and realm run advance <run>`
+      : 'correct the workflow, register it again, then realm run move <run> --force and realm run advance <run>'
   } — or end it: realm run abandon <run>`;
 
-/** `d2f0b3cf`'s screen for a capability block on the single-branch fixture (captured). */
+/** Added after 0.51.0: the way on for a name the workflow has wrong. */
+const WRONG_NAME =
+  'error: If the workflow names the wrong handler: correct it, register it again, then realm run move <run> --force and realm run advance <run>';
+/** `d2f0b3cf`'s screen for a capability block on the single-branch fixture (captured), and that line. */
 const BASE_CAPABILITY_LINES: Record<'capability_first' | 'capability_later', string[]> = {
-  capability_first: [CAPABILITY_WARN, ...HEADER, 'log: → [auto] x', CAPABILITY_EXIT],
-  capability_later: [...HEADER, 'log: → [auto] x', CAPABILITY_EXIT],
+  capability_first: [CAPABILITY_WARN, ...HEADER, 'log: → [auto] x', CAPABILITY_EXIT, WRONG_NAME],
+  capability_later: [...HEADER, 'log: → [auto] x', CAPABILITY_EXIT, WRONG_NAME],
 };
 
 /** `d2f0b3cf`'s `drive_failures` entries on the single-branch fixture, without `at`/`elapsed_ms`. */
@@ -273,7 +276,7 @@ describe('#625 PR-2a, decision C23 — an engine step that cannot run here', () 
     }
   });
 
-  describe('a single branch: after the cannot-run line, the screen and the record are d2f0b3cf’s', () => {
+  describe('a single branch: after the cannot-run line, the screen (but for the way on for a wrong name) and the record are d2f0b3cf’s', () => {
     for (const member of MEMBERS) {
       it(`${member}`, async () => {
         const d = await drive(member, false);
@@ -365,7 +368,7 @@ describe('#625 PR-2a, decision C23 — an engine step that cannot run here', () 
     // F15: `alpha` beside it is refused for its input — each step's own way out, in the workflow's
     // order, then the run's once.
     expect(lines.at(-1)!.split(runId).join('<run>')).toBe(
-      "error: \n✗ The drive stops: nothing else can run, and 'zeta' cannot run (precondition). Run <run> stays open (phase 'running'): for 'zeta', correct the workflow and register it again; for 'alpha', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run advance <run> — or end it: realm run abandon <run>",
+      "error: \n✗ The drive stops: nothing else can run, and 'zeta' cannot run (precondition). Run <run> stays open (phase 'running'): for 'zeta', correct the workflow and register it again; for 'alpha', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run move <run> --force and realm run advance <run> — or end it: realm run abandon <run>",
     );
     // Both are named, in definition order; only the first is the stop.
     const named = lines.filter((l) => l.startsWith('log: • Step '));

@@ -164,6 +164,8 @@ const TABLE: ReadonlyArray<readonly [Page, string, string, string, Cell]> = [
   ['docs/guides/operate-runs.md', 'realm run advance <run-id>', 'bash', 'run on a run that owes an auto step', 'operate'],
   ['docs/guides/operate-runs.md', 'realm agent --run-id <run-id> --model <model>', 'bash', 'EXCLUDED: a model provider and its key; the flags are checked', 'operate'],
   ['docs/guides/operate-runs.md', 'realm run resume <run-id> --from <step>', 'bash', 'run on a failed run', 'operate'],
+  ['docs/guides/operate-runs.md', 'realm workflow register refund', 'bash', 'run, with a run of its earlier version open', 'operate'],
+  ['docs/guides/operate-runs.md', 'realm run move <run-id>', 'bash', 'run on that run', 'operate'],
   ['docs/guides/operate-runs.md', 'realm run abandon <run-id> --reason "docs test"', 'bash', 'run on an open run', 'operate'],
   ['docs/guides/operate-runs.md', 'realm run cleanup --older-than 7d --dry-run', 'bash', 'run', 'operate'],
   ['docs/guides/operate-runs.md', 'realm run export <run-id> --out ./run-44df45a3.json', 'bash', 'run on a real run', 'operate'],
@@ -790,10 +792,13 @@ describe(
     });
 
     /** The human-gates workflow registered, and a run of it at its gate. */
-    async function atGate(label: string): Promise<{ runId: string; gateId: string }> {
+    async function atGate(
+      label: string,
+      workflow = 'announce',
+    ): Promise<{ runId: string; gateId: string }> {
       const c = await client('realm', ['mcp']);
       try {
-        const s = await call(c, 'start_run', { workflow_id: 'announce' });
+        const s = await call(c, 'start_run', { workflow_id: workflow });
         const runId = s['run_id'] as string;
         await call(c, 'execute_step', {
           run_id: runId,
@@ -970,6 +975,21 @@ describe(
           line('realm run resume <run-id>').replace('<run-id>', broken).replace('<step>', 'total'),
         ),
       );
+      const refund = fence('docs/guides/human-gates.md', 'id: announce').replace(
+        'id: announce',
+        'id: refund',
+      );
+      registered('refund', { 'workflow.yaml': `${refund}\n` });
+      const waits = await atGate('refund', 'refund');
+      writeFileSync(
+        join(project, 'refund', 'workflow.yaml'),
+        `${refund}\n`.replace('version: 1', 'version: 2'),
+      );
+      exit('register', sh(line('realm workflow register refund')));
+      const moves = exit(
+        'move',
+        sh(line('realm run move <run-id>').replace('<run-id>', waits.runId)),
+      );
       const open = await owed(4);
       exit('abandon', sh(line('realm run abandon <run-id>').replace('<run-id>', open)));
       exit('cleanup', sh(line('realm run cleanup')));
@@ -994,6 +1014,7 @@ describe(
         ran,
         runs,
         agentFlags,
+        fits: moves.out.includes('It fits. Nothing was changed.'),
         exported: existsSync(join(project, 'run-44df45a3.json')),
       }).toEqual({
         ran: {
@@ -1003,6 +1024,8 @@ describe(
           respond: 0,
           advance: 0,
           resume: 0,
+          register: 0,
+          move: 0,
           abandon: 0,
           cleanup: 0,
           export: 0,
@@ -1015,6 +1038,7 @@ describe(
           abandoned: ['abandoned', []],
         },
         agentFlags: [],
+        fits: true,
         exported: true,
       });
     });

@@ -497,7 +497,7 @@ describe('#625 PR-2a — the owed call over the MCP handlers', () => {
     );
     expect(answer.status).toBe('ok');
     expect(answer.context_hint).toBe(
-      "Gate 'review' resolved with choice 'approve'. 'process' cannot run here (capability): handler 'p' is not registered here — load the missing extension, or run the step on a runner that has it.",
+      `Gate 'review' resolved with choice 'approve'. 'process' cannot run here (capability): handler 'p' is not registered here — load the missing extension, or run the step on a runner that has it. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${s.run_id} --force\`, then call advance_run.`,
     );
     expect(answer.next_actions).toEqual([]);
   });
@@ -525,18 +525,18 @@ describe('#625 PR-2a — the owed call over the MCP handlers', () => {
     );
     expect(r.status).toBe('ok');
     expect(r.context_hint).toBe(
-      `Run '${r.run_id}' created for workflow 'trust-head-wf'. Ready for the agent: 'ask'. 'compute' cannot run (trust): 'trust: "human_confimred"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed; did you mean 'human_confirmed'? — correct the value and 'realm workflow register <path>'.`,
+      `Run '${r.run_id}' created for workflow 'trust-head-wf'. Ready for the agent: 'ask'. 'compute' cannot run (trust): 'trust: "human_confimred"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed; did you mean 'human_confirmed'? — correct the value and 'realm workflow register <path>', then 'realm run move ${r.run_id} --force'.`,
     );
     expect(r.context_hint).not.toContain('parked');
   });
   // decision C57: every reply that says what comes next ends with the tools' way out when the run
   // cannot go on until its workflow is corrected — not only advance_run's nothing-ran reply.
   // F15: `compute` is refused for its input — its own way out, by whether it has `depends_on`.
-  const TOOLS_WAY_OUT =
+  const toolsWayOut = (id: unknown): string =>
     // #729 PR-0 (T-20 (i)): a new run is a way out, so the run's way says THIS run stays open.
-    "For 'compute', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, call advance_run on it; or end it with abandon_run.";
-  const TOOLS_WAY_OUT_DEPS =
-    "For 'compute', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, call advance_run; or end the run with abandon_run.";
+    `For 'compute', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, have someone run \`realm run move ${String(id)} --force\`, then call advance_run on it; or end it with abandon_run.`;
+  const toolsWayOutDeps = (id: unknown): string =>
+    `For 'compute', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, have someone run \`realm run move ${String(id)} --force\`, then call advance_run; or end the run with abandon_run.`;
   const needsN = { type: 'object', required: ['n'], properties: { n: { type: 'number' } } };
   const C57_REFUSAL =
     "'compute' cannot run (input_schema): Invalid input for step 'compute': the input must have required property 'n'.";
@@ -559,7 +559,7 @@ describe('#625 PR-2a — the owed call over the MCP handlers', () => {
     expect(r.status).toBe('ok');
     expect(r.next_actions).toEqual([]);
     expect(r.context_hint).toBe(
-      `Run '${r.run_id}' created for workflow 'c57-only-wf'. ${C57_REFUSAL} ${TOOLS_WAY_OUT}`,
+      `Run '${r.run_id}' created for workflow 'c57-only-wf'. ${C57_REFUSAL} ${toolsWayOut(r.run_id)}`,
     );
   });
 
@@ -602,7 +602,9 @@ describe('#625 PR-2a — the owed call over the MCP handlers', () => {
     const e = await handleExecuteStep({ run_id: a.run_id, command: 'ask', params: {} }, stores);
     expect(e.status).toBe('ok');
     expect(e.next_actions).toEqual([]);
-    expect(e.context_hint).toBe(`Step 'ask' completed. ${C57_REFUSAL} ${TOOLS_WAY_OUT_DEPS}`);
+    expect(e.context_hint).toBe(
+      `Step 'ask' completed. ${C57_REFUSAL} ${toolsWayOutDeps(a.run_id)}`,
+    );
     const b = await handleStartRun({ workflow_id: notLastDef.id, params: {} }, stores);
     const f = await handleExecuteStep({ run_id: b.run_id, command: 'ask', params: {} }, stores);
     expect(f.context_hint).toBe(
@@ -679,7 +681,7 @@ describe('#872 (a) — the hand-back hint and engine_runnable.requirement over t
       wayOut: hint.includes('Correct the workflow'),
     }).toEqual({
       status: 'ok',
-      hint: `Run '${r.run_id}' created for workflow 'two-roots-wf'. 2 steps cannot run here (capability): handler 'h' ('s1', 's2')${TAIL}`,
+      hint: `Run '${r.run_id}' created for workflow 'two-roots-wf'. 2 steps cannot run here (capability): handler 'h' ('s1', 's2')${TAIL} If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${r.run_id} --force\`, then call advance_run.`,
       here: 1,
       wayOut: false,
     });
@@ -705,7 +707,7 @@ describe('#872 (a) — the hand-back hint and engine_runnable.requirement over t
     //     two steps are said one sentence each; (b) prints the markers and the hint.
     expect({ marked, tail: hint.slice(hint.indexOf('2 steps')) }).toEqual({
       marked: ['s1', 's2'],
-      tail: "2 steps could not run (capability): handler 'h' ('s1', 's2'). See engine_runnable in get_run_state.",
+      tail: `2 steps could not run (capability): handler 'h' ('s1', 's2'). See engine_runnable in get_run_state. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${runId} --force\`, then call advance_run.`,
     });
   });
 

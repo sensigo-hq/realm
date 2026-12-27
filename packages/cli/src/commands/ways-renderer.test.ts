@@ -92,6 +92,8 @@ describe('#625 C64 → #729 PR-0 — cannotGoOnLines, the CLI door’s one compo
         cannotGoOnLines(ways(run, def({ y: missing }), new ExtensionRegistry()), run.id, 'running'),
       ).toEqual([
         "'y' cannot run here (capability): handler 'missing_h' is not registered here — load the missing extension, or run the step on a runner that has it.",
+        // This run names no version of its workflow, so nothing has to be moved.
+        `If the workflow names the wrong handler: correct it, register it again, then realm run advance ${run.id}`,
         `To end the run instead: realm run abandon ${run.id}`,
       ]);
     });
@@ -111,6 +113,7 @@ describe('#625 C64 → #729 PR-0 — cannotGoOnLines, the CLI door’s one compo
       };
       expect(cannotGoOnLines(ways(marked, def({ y: missing })), run.id, 'running')).toEqual([
         `'y' could not run (capability): handler 'missing_h' was not registered in the runner that last attempted it — from a program that has it: realm run advance ${run.id}`,
+        `If the workflow names the wrong handler: correct it, register it again, then realm run advance ${run.id}`,
         `To end the run instead: realm run abandon ${run.id}`,
       ]);
     });

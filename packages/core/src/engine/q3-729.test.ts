@@ -167,14 +167,14 @@ describe('#729 Q3 — the agent party: an eligible engine step called by name is
     );
   });
 
-  it('cell 1 (K): the only owed step lacks its handler here → step_engine_decided, remedy [], no_remedy requires_other_program (the listed advance entry’s)', async () => {
+  it('cell 1 (K): the only owed step lacks its handler here → step_engine_decided, no_remedy requires_other_program (the listed advance entry’s), beside the remedies for a name the workflow has wrong', async () => {
     const { record } = await answered(WK);
     // (a) red when the arm says the engine runs it on a program that cannot, or admits it; (b)
     //     prints the verdict.
     expect(shapeOf(admit(record, ctx(WK, { party: 'agent' }), 'k'))).toEqual({
       code: 'step_engine_decided',
       execution: 'auto',
-      remedy: [],
+      remedy: ['register', 'move'],
       no_remedy: 'requires_other_program',
     });
   });

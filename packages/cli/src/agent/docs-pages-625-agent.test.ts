@@ -93,8 +93,8 @@ const stopLine = (check: string, step: string): string =>
   `error: \n✗ The drive stops: nothing else can run, and '${step}' cannot run (${check}). Run <run> stays open (phase 'running'): ${
     // F15: a step refused for its input (in these fixtures, with `depends_on`) gets its own way out.
     check === 'input_schema'
-      ? `for '${step}', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run advance <run>`
-      : 'correct the workflow, register it again, then realm run advance <run>'
+      ? `for '${step}', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run move <run> --force and realm run advance <run>`
+      : 'correct the workflow, register it again, then realm run move <run> --force and realm run advance <run>'
   } — or end it: realm run abandon <run>`;
 
 interface Drive {
@@ -335,7 +335,7 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
     };
     const LINE: Record<Exclude<Member, 'handler_here'>, string> = {
       trust:
-        "log: • Step 'x' cannot run (trust): 'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>'.",
+        "log: • Step 'x' cannot run (trust): 'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>', then 'realm run move <run> --force'.",
       precondition:
         "log: • Step 'x' cannot run (precondition): Precondition failed for step 'x'. Precondition failed: 'nothing.ok == true'. Resolved value: undefined.",
       input_type:
@@ -369,7 +369,7 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
         //     property not allowed), is printed other than once, or the ready agent step does not
         //     run; (b) prints the count, the model calls and the completed steps.
         expect({
-          once: d.lines.filter((l) => l === LINE[m]).length,
+          once: d.lines.map((l) => l.replace(d.runId, '<run>')).filter((l) => l === LINE[m]).length,
           calls: d.calls,
           completed: run.completed_steps,
         }).toEqual({ once: 1, calls: 1, completed: ['review'] });
@@ -444,9 +444,16 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
         ]);
         expect(d.lines.filter((l) => l === NAMED)).toHaveLength(1);
         expect(d.lines.indexOf('log: \n→ [agent] ask2')).toBeGreaterThan(d.lines.indexOf(NAMED));
-        expect({ result: d.result, stop: d.lines.at(-1) }).toEqual({
+        const stop =
+          kind === 'input_schema'
+            ? [STOP]
+            : [
+                STOP,
+                'error: If the workflow names the wrong handler: correct it, register it again, then realm run move <run> --force and realm run advance <run>',
+              ];
+        expect({ result: d.result, stop: d.lines.slice(-stop.length) }).toEqual({
           result: 'failed',
-          stop: STOP,
+          stop,
         });
         expect(d.lines.join('\n')).not.toContain("'classify' cannot run");
         expect(d.lines.join('\n')).not.toContain("Step 'classify' is blocked");
@@ -492,9 +499,10 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
     ]);
     expect(d.lines.filter((l) => l === NAMED)).toHaveLength(1);
     expect(d.lines.indexOf('log: \n→ [agent] ask2')).toBeGreaterThan(d.lines.indexOf(NAMED));
-    expect(bare(d.lines.at(-1))).toBe(
+    expect(d.lines.slice(-2).map(bare)).toEqual([
       `error: ${above.split('d1a87150-33b5-4126-86c2-60350446794d').join('<run>')}`,
-    );
+      'error: If the workflow names the wrong handler: correct it, register it again, then realm run move <run> --force and realm run advance <run>',
+    ]);
   });
 
   describe('an agent step refused before its claim is named the same way, never sent to the model, and the drive stops on it', () => {
@@ -548,7 +556,7 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
         calls: 0,
         lines: [
           ...HEADER,
-          "log: • Step 'ask' cannot run (trust): 'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>'.",
+          "log: • Step 'ask' cannot run (trust): 'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>', then 'realm run move <run> --force'.",
           stopLine('trust', 'ask'),
         ],
       });
@@ -799,7 +807,8 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
     //     with a failed step `realm run resume` takes) — the reason is the line before it.
     expect([
       [failed.result, bare(failed.lines.at(-2)), bare(failed.lines.at(-1))],
-      ...[refused, handler, adapter].map((d) => [d.result, bare(d.lines.at(-1))]),
+      [refused.result, bare(refused.lines.at(-1))],
+      ...[handler, adapter].map((d) => [d.result, ...d.lines.slice(-2).map(bare)]),
     ]).toEqual([
       [
         'failed',
@@ -810,10 +819,12 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
       [
         'failed',
         "error: ⚠ Step 'x' is blocked: handler 'missing_h' is not registered in this runner. The run is NOT failed — add handler 'missing_h' and re-attach (`realm agent --run-id <run> --provider <provider> --model <model>`).",
+        'error: If the workflow names the wrong handler: correct it, register it again, then realm run move <run> --force and realm run advance <run>',
       ],
       [
         'failed',
         "error: ⚠ Step 'x' is blocked: adapter 'salesforce' is not registered in this runner. The run is NOT failed — add adapter 'salesforce' and re-attach (`realm agent --run-id <run> --provider <provider> --model <model>`).",
+        'error: If the workflow names the wrong adapter: correct it, register it again, then realm run move <run> --force and realm run advance <run>',
       ],
     ]);
   });
@@ -866,7 +877,7 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
 
     it('the row for an auto step refused before its claim (nothing else can run), and its input_schema case: the schema refused the input the engine built; open, in running', async () => {
       const LINE =
-        "✗ The drive stops: nothing else can run, and 'file' cannot run (input_schema). Run 50e31961-… stays open (phase 'running'): for 'file', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run advance 50e31961-… — or end it: realm run abandon 50e31961-…";
+        "✗ The drive stops: nothing else can run, and 'file' cannot run (input_schema). Run 50e31961-… stays open (phase 'running'): for 'file', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run move 50e31961-… --force and realm run advance 50e31961-… — or end it: realm run abandon 50e31961-…";
       claim(
         AGENT_PAGE,
         `| Nothing else can run, and an \`auto\` step is refused before it is claimed | \`${LINE}\` | Open, in \`running\`. |`,
@@ -912,7 +923,7 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
 
     it('the tenth row (an agent step refused before its claim, nothing else): the page’s line; open, in running', async () => {
       const LINE =
-        "✗ The drive stops: nothing else can run, and 'ask' cannot run (precondition). Run f0fef02d-… stays open (phase 'running'): correct the workflow, register it again, then realm run advance f0fef02d-… — or end it: realm run abandon f0fef02d-…";
+        "✗ The drive stops: nothing else can run, and 'ask' cannot run (precondition). Run f0fef02d-… stays open (phase 'running'): correct the workflow, register it again, then realm run move f0fef02d-… --force and realm run advance f0fef02d-… — or end it: realm run abandon f0fef02d-…";
       claim(
         AGENT_PAGE,
         `| Nothing else can run, and an agent step is refused before it is claimed | \`${LINE}\` | Open, in \`running\`. |`,
@@ -950,7 +961,8 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
       // (a) red when the stop line differs from the page's (run id put in place) or the run does
       //     not stay open in running; (b) prints them.
       expect({
-        last: bare(d.lines.at(-1)).split('<run>').join('b179423b-…'),
+        // The line after it is for a name the workflow has wrong.
+        last: bare(d.lines.at(-2)).split('<run>').join('b179423b-…'),
         result: d.result,
         phase: run.run_phase,
         terminal: run.terminal_state,

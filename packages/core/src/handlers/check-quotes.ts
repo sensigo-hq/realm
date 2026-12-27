@@ -54,7 +54,8 @@ const CONSEQUENCE = 'so the quote check did not run and this step failed';
  *  said conditionally (the handler cannot know how the run will end). */
 const READMISSION =
   'then register the workflow again and start a new run; if this run ended failed, ' +
-  'realm run resume <run-id> --from <step> runs the step again instead.';
+  'realm run move <run-id> --force, then realm run resume <run-id> --from <step>, runs the step ' +
+  'again on the corrected workflow instead.';
 
 /** #845 1b-ii-c (A1): how a step whose output has no field to point at is got past — this run keeps
  *  that output, so running the check again in it reads the same one. */

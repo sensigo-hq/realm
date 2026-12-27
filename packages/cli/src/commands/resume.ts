@@ -8,6 +8,7 @@
 // doc). issue #281 rides here too: applyResume strips `abandoned_at` alongside `terminal_reason`.
 import { Command } from 'commander';
 import type {
+  RunRecord,
   RunStore,
   WorkflowRegistrar,
   ApplyResumeVoidedFinalizer,
@@ -70,6 +71,7 @@ export async function resumeRun(
     DRAIN_LEASE_MAX,
     deriveRunPhase,
     getWorkflowForRun,
+    workflowVersionOf,
     shellWord,
     quotedCommand,
     parseStamp,
@@ -127,12 +129,19 @@ export async function resumeRun(
 
   const targetStep = workflow.steps[stepName];
   if (targetStep === undefined) {
-    throw new WorkflowError(`Step '${stepName}' not found in workflow '${run.workflow_id}'.`, {
-      code: 'STEP_NOT_FOUND',
-      category: 'ENGINE',
-      agentAction: 'report_to_user',
-      retryable: false,
-    });
+    const held = run.definition?.hash === workflowVersionOf(workflow).hash;
+    throw new WorkflowError(
+      held
+        ? `Step '${stepName}' is not in the version of workflow '${run.workflow_id}' this run is held to. ` +
+            `If a copy registered since has it: ${writerCtx().cmd(`realm run move ${runId} --force`)}`
+        : `Step '${stepName}' not found in workflow '${run.workflow_id}'.`,
+      {
+        code: 'STEP_NOT_FOUND',
+        category: 'ENGINE',
+        agentAction: 'report_to_user',
+        retryable: false,
+      },
+    );
   }
 
   // §5.2 — a finalizer `--from` target is refused (finalizers settle via the drain verb, not
@@ -254,6 +263,27 @@ export async function resumeRun(
   return { voided, disclosures, resumed };
 }
 
+/** Said when the run goes on by an earlier version than the one registered now: the move first. */
+async function earlierVersionLine(
+  run: RunRecord,
+  workflowStore: Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
+): Promise<string | undefined> {
+  const { workflowVersionOf } = await import('@sensigo/realm');
+  const held = run.definition?.hash;
+  if (held === undefined) return undefined;
+  try {
+    const own = await workflowStore.getVersion?.(run.workflow_id, held);
+    const newest = workflowVersionOf(await workflowStore.get(run.workflow_id)).hash;
+    if (own === undefined || newest === held) return undefined;
+  } catch {
+    return undefined; // the resume itself succeeded; the line is advice
+  }
+  return (
+    `It goes on with an earlier version of ${run.workflow_id}. To use the newest: ` +
+    writerCtx().cmd(`realm run move ${run.id} --force`)
+  );
+}
+
 export const resumeCommand = new Command('resume')
   .description('Remove a step from failed_steps so it can be re-executed')
   .argument('<run-id>', 'ID of the run to resume')
@@ -336,9 +366,11 @@ export const resumeCommand = new Command('resume')
       // cannot-run exit — the steps and the way out (below) take the drive line's place. Decision
       // C205 (round 27 finding 5): the drive only when an agent step is ready — engine work alone is
       // the owed call's (below), which needs no model. With no view, the drive as before.
+      const earlier = await earlierVersionLine(written.record, workflowStore);
       const noDrive = view !== undefined && (view.stuck || !view.agentReady);
       console.log(
         `Resumed run '${runId}': step '${opts.from}' re-enabled and run reset to '${writerCtx().word('running', RUN_PHASE_WORDS)}'.` +
+          (earlier === undefined ? '' : `\n${earlier}`) +
           (noDrive
             ? ''
             : `\nDrive it with: realm agent --run-id ${runId} --provider <provider> --model <model>\n` +

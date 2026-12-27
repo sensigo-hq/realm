@@ -204,13 +204,13 @@ Stopped with `kill -9`, the server was started again by systemd and answered the
 
 ## After a change
 
-| You changed          | What to do                                                     |
-| -------------------- | -------------------------------------------------------------- |
-| A value in `.env`    | Nothing. The next run uses the new value.                      |
-| `realm.yaml`         | Nothing. The next run uses the new settings.                   |
-| Your own code        | Restart the server. A running server keeps the code it loaded. |
-| A `workflow.yaml`    | Register it again.                                             |
-| Where the project is | Register each workflow again from the new place.               |
+| You changed          | What to do                                                                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A value in `.env`    | Nothing. The next run uses the new value.                                                                                                                            |
+| `realm.yaml`         | Nothing. The next run uses the new settings.                                                                                                                         |
+| Your own code        | Restart the server. A running server keeps the code it loaded.                                                                                                       |
+| A `workflow.yaml`    | Register it again. Runs that are open keep the version they began with; [move](operate-runs.md#move-an-open-run-to-a-new-version) those that should take the change. |
+| Where the project is | Register each workflow again from the new place, and move its open runs.                                                                                             |
 
 To see whether the code or settings on disk still match what a run used, ask:
 
@@ -240,7 +240,7 @@ Step 'check' is blocked: its adapter 'stock' is not registered in this runner. T
 1 check not run: project extensions (modules, manifest, config_schema) (trust_root /srv/shop no longer exists)
 ```
 
-Registering the workflow again from the new place fixed it, and the blocked run then completed when its step was called again.
+Register the workflow again from the new place, then move the blocked run to it with `realm run move <run-id> --force`: it completes when its step is called again.
 
 ## Workflows that have no project
 

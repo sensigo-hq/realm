@@ -384,7 +384,7 @@ describe('#729 Q3 — the agent’s execute_step naming an engine step', () => {
       status: 'blocked',
       next: [],
       action: 'report_to_user',
-      hint: `${engines('k')} 'k' cannot run here (capability): handler 'missing' is not registered here — load the missing extension, or run the step on a runner that has it.`,
+      hint: `${engines('k')} 'k' cannot run here (capability): handler 'missing' is not registered here — load the missing extension, or run the step on a runner that has it. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${runId} --force\`, then call advance_run.`,
       written: [true, [], []],
       health: [],
     });
@@ -401,8 +401,7 @@ describe('#729 Q3, Part C — the dispatch-time capability block names no door w
     });
     const r = await c.call('execute_step', { run_id: run.id, command: 'first', params: {} });
     const advanced = await c.call('advance_run', { run_id: run.id });
-    const CAPABILITY =
-      "'nope' cannot run here (capability): handler 'nope' is not registered here — load the missing extension, or run the step on a runner that has it.";
+    const CAPABILITY = `'nope' cannot run here (capability): handler 'nope' is not registered here — load the missing extension, or run the step on a runner that has it. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${run.id} --force\`, then call advance_run.`;
     // (a) red when core's hint keeps the door word or the MCP reply drops the door's sentence, or the
     //     two replies word the block differently; (b) prints both hints.
     expect({
@@ -451,8 +450,8 @@ describe('#729 Q3 correction 1 — at the agent’s door an engine step’s inpu
         }
       )?.errors ?? []
     ).map((e) => `${e.keyword}:${e.params?.missingProperty ?? ''}`);
-  const wayOut = (step: string) =>
-    `For '${step}', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, call advance_run on it; or end it with abandon_run.`;
+  const wayOut = (step: string, r: Reply) =>
+    `For '${step}', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, have someone run \`realm run move ${String(r['run_id'])} --force\`, then call advance_run on it; or end it with abandon_run.`;
 
   it('F1-a: a handler step (no map, no depends_on) named with params that FIT is refused on the engine’s input — the run’s params — nothing claimed, written or recorded of the agent’s', async () => {
     claim(
@@ -474,7 +473,7 @@ describe('#729 Q3 correction 1 — at the agent’s door an engine step’s inpu
       code: 'VALIDATION_INPUT_SCHEMA',
       action: 'report_to_user',
       rules: ['required:text'],
-      hint: `Error during 'pub'. Run phase: 'running'. ${wayOut('pub')}`,
+      hint: `Error during 'pub'. Run phase: 'running'. ${wayOut('pub', r)}`,
       record: UNTOUCHED,
     });
   });
@@ -504,7 +503,7 @@ describe('#729 Q3 correction 1 — at the agent’s door an engine step’s inpu
       bare: [bare.r['error_code'], bare.r['agent_action'], rules(bare.r), bare.record],
       dep: [dep.r['error_code'], dep.r['agent_action'], rules(dep.r), dep.record],
       depWay: String(dep.r['context_hint']).endsWith(
-        "For 'pub', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, call advance_run; or end the run with abandon_run.",
+        `For 'pub', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, have someone run \`realm run move ${String(dep.r['run_id'])} --force\`, then call advance_run; or end the run with abandon_run.`,
       ),
     }).toEqual({
       bare: ['VALIDATION_INPUT_SCHEMA', 'report_to_user', ['required:text'], UNTOUCHED],
@@ -570,7 +569,7 @@ describe('#729 Q3 correction 1 — at the agent’s door an engine step’s inpu
       alone: [
         alone.r['agent_action'],
         tools(alone.r),
-        String(alone.r['context_hint']).endsWith(wayOut('pub')),
+        String(alone.r['context_hint']).endsWith(wayOut('pub', alone.r)),
       ],
     }).toEqual({
       beside: [
@@ -663,7 +662,7 @@ describe('#872 (a) — execute_step by name: two or more steps this server canno
     //     `cannot run here` twice); (b) prints the status and the hint.
     expect({ status: r['status'], hint, here: hint.split('cannot run here').length - 1 }).toEqual({
       status: 'blocked',
-      hint: `${engines('k1')} 2 steps cannot run here (capability): handler 'missing' ('k1', 'k2') — load the missing extension, or run these steps on a runner that has it. See engine_runnable in get_run_state.`,
+      hint: `${engines('k1')} 2 steps cannot run here (capability): handler 'missing' ('k1', 'k2') — load the missing extension, or run these steps on a runner that has it. See engine_runnable in get_run_state. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${runId} --force\`, then call advance_run.`,
       here: 1,
     });
   });
@@ -686,7 +685,7 @@ describe('#872 (a) correction 1 (C5) — the attempt’s error reply counts ever
     expect({ status: r['status'], stopped, hint }).toEqual({
       status: 'error',
       stopped: 'r2',
-      hint: `${blockedLine('r2', 'missing_a')} 3 steps cannot run here (capability): handler 'missing_a' ('r1', 'r2'); handler 'missing_b' ('r3') — load the missing extensions, or run these steps on a runner that has them.${POINTER}`,
+      hint: `${blockedLine('r2', 'missing_a')} 3 steps cannot run here (capability): handler 'missing_a' ('r1', 'r2'); handler 'missing_b' ('r3') — load the missing extensions, or run these steps on a runner that has them.${POINTER} If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${runId} --force\`, then call advance_run.`,
     });
     expect(
       hint.includes(
@@ -709,7 +708,7 @@ describe('#872 (a) correction 1 (C5) — the attempt’s error reply counts ever
       status: 'error',
       stopped: 'k1',
       // #625 A1a: the chained reply opens with the called step's own act.
-      hint: `Step 'first' completed. ${blockedLine('k1', 'missing')} 2 steps cannot run here (capability): handler 'missing' ('k1', 'k2') — load the missing extension, or run these steps on a runner that has it.${POINTER}`,
+      hint: `Step 'first' completed. ${blockedLine('k1', 'missing')} 2 steps cannot run here (capability): handler 'missing' ('k1', 'k2') — load the missing extension, or run these steps on a runner that has it.${POINTER} If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${run.id} --force\`, then call advance_run.`,
     });
   });
 });

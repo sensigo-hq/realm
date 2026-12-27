@@ -313,7 +313,7 @@ describe('#625 PR-2a, C82 — what every consumer reads', () => {
               'ask',
               'precondition',
               "Precondition failed for step 'ask'. Precondition failed: 'first.ok == true'. Resolved value: false.",
-              ['register'],
+              ['register', 'move'],
             ],
           ],
           here: true,

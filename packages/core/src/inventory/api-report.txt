@@ -2567,6 +2567,11 @@ MoveRunDelta · type · public
       expected_version: number;
   }
 
+MoveWay · type · public
+  type MoveWay = Base<'move'> & {
+      run_id: string;
+  };
+
 NAMES_SHOWN · value · internal
 NAME_CAP_MARKER · value · internal
 NAME_MAX_LENGTH · value · internal
@@ -4559,7 +4564,8 @@ UNAVAILABLE_CODES · value · public
               "abandon",
               "register",
               "present",
-              "reclaim"
+              "reclaim",
+              "move"
           ];
       };
       readonly no_form_here: {
@@ -4743,7 +4749,8 @@ WAY_VERBS · value · public
       "abandon",
       "register",
       "present",
-      "reclaim"
+      "reclaim",
+      "move"
   ];
 
 WITHHELD_CAUSES · value · internal
@@ -4760,7 +4767,7 @@ WayOf · type · public
   }>;
 
 WayOn · type · public
-  type WayOn = RespondWay | RunStepWay | AdvanceWay | InspectWay | AbandonWay | RegisterWay | PresentWay | ReclaimWay;
+  type WayOn = RespondWay | RunStepWay | AdvanceWay | InspectWay | AbandonWay | RegisterWay | PresentWay | ReclaimWay | MoveWay;
 
 WayRenderer · type · public
   type WayRenderer<Out, Host> = {
@@ -5392,6 +5399,7 @@ memoryKeyHashOf · value · internal
 memoryRowsOf · value · internal
 minCacheableTokensFor · value · internal
 mintQuestionView · value · internal
+missingCodeKind · value · internal
 modelRetryScheduleMs · value · internal
 modelRetryWaitMs · value · internal
 moreOf · value · internal

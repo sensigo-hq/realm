@@ -17,9 +17,9 @@ import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 
 // F15: `compute` is refused for its input and has no `depends_on` (the engine gives it the run's
 // params): its own way out, never "correct the workflow" alone.
-const WAY_OUT =
+const wayOut = (id: unknown): string =>
   // #729 PR-0 (T-20 (i)): a new run is a way out, so the run's way says THIS run stays open.
-  "For 'compute', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, call advance_run on it; or end it with abandon_run.";
+  `For 'compute', start a run with params that fit, or correct its input_schema and register the workflow again; this run stays open — after a fix, have someone run \`realm run move ${String(id)} --force\`, then call advance_run on it; or end it with abandon_run.`;
 const CANNOT =
   "'compute' cannot run (input_schema): Invalid input for step 'compute': the input must have required property 'n'.";
 
@@ -63,7 +63,7 @@ describe('#625 PR-2a, C64 and C65 — one hint for a run handed back with nothin
     );
     const entry = batch.started[0]!;
     expect(entry.context_hint).toBe(
-      `Run '${entry.run_id}' created for workflow 'hb-stuck'. ${CANNOT} ${WAY_OUT}`,
+      `Run '${entry.run_id}' created for workflow 'hb-stuck'. ${CANNOT} ${wayOut(entry.run_id)}`,
     );
     expect(entry.next_actions).toEqual([]);
   });
@@ -92,7 +92,7 @@ describe('#625 PR-2a, C64 and C65 — one hint for a run handed back with nothin
       { workflow_id: 'hb-stuck', params: {}, idempotency_key: 'k' },
       { runStore, workflowStore, registry: new ExtensionRegistry() },
     );
-    const matched = `Matched existing run '${first.run_id}' (idempotent) in phase 'running'; no new run created. ${CANNOT} ${WAY_OUT}`;
+    const matched = `Matched existing run '${first.run_id}' (idempotent) in phase 'running'; no new run created. ${CANNOT} ${wayOut(first.run_id)}`;
     expect(batch.started[0]!.deduped).toBe(true);
     expect(batch.started[0]!.context_hint).toBe(matched);
     expect(again.context_hint).toBe(matched);
@@ -109,7 +109,7 @@ describe('#625 PR-2a, C64 and C65 — one hint for a run handed back with nothin
     );
     expect(deduped.deduped).toBe(true);
     expect(deduped.context_hint).toBe(
-      `Matched existing run '${deduped.run_id}' (idempotent) in phase 'running'; no new run created. ${CANNOT} ${WAY_OUT}`,
+      `Matched existing run '${deduped.run_id}' (idempotent) in phase 'running'; no new run created. ${CANNOT} ${wayOut(deduped.run_id)}`,
     );
     expect(deduped.next_actions).toEqual([]);
   });

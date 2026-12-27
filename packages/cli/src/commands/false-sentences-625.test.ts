@@ -158,9 +158,10 @@ describe('#625 PR-2a, F17 — the CHANGELOG and step-kinds.md quote what the CLI
         new ExtensionRegistry(),
       );
       // (a) red when the CHANGELOG quotes the line with a full stop the build does not print
-      //     (G6-R2), or the line is not the last; (b) prints the last two lines.
-      expect(out.lastLine.split('\n').slice(-2)).toEqual([
+      //     (G6-R2), or the line is not the last; (b) prints the last three lines.
+      expect(out.lastLine.split('\n').slice(-3)).toEqual([
         "'compute' cannot run here (capability): handler 'missing_here' is not registered here — load the missing extension, or run the step on a runner that has it.",
+        `If the workflow names the wrong handler: correct it, register it again, then realm run move ${run.id} --force and realm run advance ${run.id}`,
         line.replace('<id>', run.id),
       ]);
     } finally {
@@ -173,7 +174,7 @@ describe('#625 PR-2a, F17 — the CHANGELOG and step-kinds.md quote what the CLI
     async (kind) => {
       claim(
         'docs/concepts/step-kinds.md',
-        "Correcting the workflow and registering it again is the fix: the run picks up the corrected definition, and `realm run advance` then runs the step when it is an `auto` step; for an agent step it names the drive (`Nothing is owed to the engine: an agent step is ready: '<step>' — drive it with realm agent --run-id <id> --provider <provider> --model <model>`).",
+        "Correcting the workflow, registering it again and moving the run to it is the fix (the move added after version 0.51.0, up to which a run took the registered copy by itself); `realm run advance` then runs the step when it is an `auto` step; for an agent step it names the drive (`Nothing is owed to the engine: an agent step is ready: '<step>' — drive it with realm agent --run-id <id> --provider <provider> --model <model>`).",
       );
       const h = await makeTempHome();
       const home = h.root;

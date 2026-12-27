@@ -53,6 +53,7 @@ Where the docs teach it: [Handlers](../handlers.md), [Project extensions](../pro
 | [`ErrorCategory`](#errorcategory) | type | The broad kind of failure a `WorkflowError` reports: network, an outside service, the run's state, invalid input, the engine itself, or a resource (`WorkflowError.category`). |
 | [`ErrorFacts`](#errorfacts) | type | Any typed error facts. |
 | [`ExtensionIdentityLockfile`](#extensionidentitylockfile) | type | The project's lockfile, as an identity entry records it: its files and a sha256 over them, none found, or unreadable. |
+| [`MoveWay`](#moveway) | type | Bring the run to the newest registered version of its workflow: a person's act (`realm run move --force`), never an agent's. |
 | [`QuoteState`](#quotestate) | type | How a quote was found in its source: whole, reformatted, stitched from parts in order or out of order, or not found; `unquoted` is for a value given with no quote. |
 | [`SideFileKind`](#sidefilekind) | type | One of `SIDE_FILE_KINDS`. |
 | [`Slot`](#slot) | type | A value the caller picks from a closed set, printed by each door's own rule (`RespondWay.choice`). |
@@ -841,6 +842,20 @@ type ExtensionIdentityLockfile = {
 };
 ```
 
+### MoveWay
+
+type · public
+
+Bring the run to the newest registered version of its workflow: a person's act (`realm run move
+--force`), never an agent's. Offered beside `register` for a run that stays on the version it
+began with: registering a corrected workflow alone does not reach it. Added after version 0.51.0.
+
+```ts
+type MoveWay = Base<'move'> & {
+    run_id: string;
+};
+```
+
 ### QuoteState
 
 type · public
@@ -1066,4 +1081,4 @@ Names this job reaches whose entry is on another page.
 - [`UnreadableFileFacts`](run-and-drive-a-run.md#unreadablefilefacts): The facts of one damaged stored file: names, classes and type words, never its content.
 - [`WAY_VERBS`](run-and-drive-a-run.md#way_verbs): Every verb a way can name, as a closed list (`WayVerb`).
 - [`WayOn`](run-and-drive-a-run.md#wayon): One act a party can take on a run, told apart by its `verb`.
-- [`WayVerb`](run-and-drive-a-run.md#wayverb): The acts a way names: answer a question, run a step, have the engine carry out what it owes, read the run, end it, register its workflow again, or send a question's form to the person (`Base.verb`).
+- [`WayVerb`](run-and-drive-a-run.md#wayverb): The acts a way can name (`Base.verb`): answer a question, run a step, have the engine carry out what it owes, read the run, end it.

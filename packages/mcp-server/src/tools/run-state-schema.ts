@@ -198,6 +198,8 @@ export const RUN_STATE_ADDED_AFTER: Record<
     words: {
       // #625 named keys unit 2: the code of a call outside the caller's limits.
       'basis.enactor.error_code': ERROR_CODES_ADDED_AFTER_050,
+      // Versions piece 4: a person moves the run to its workflow's newest version.
+      'elsewhere[].verb': { move: '0.51.0' },
       // Watcher W2: why values were withheld.
       'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
       'steps.*.attempts[].started_at_absent': {

@@ -129,7 +129,7 @@ describe('#688 — realm workflow run stops on a mapped step whose built input d
       lines: [
         '\nWorkflow stalled: nothing else can run.',
         "'publish' cannot run (input_schema): Invalid input for step 'publish': the input must have required property 'text'.",
-        `Run ${await runId()} stays open (phase 'running'): for 'publish', correct its input_map or its input_schema and register the workflow again; then, after a fix, realm run advance ${await runId()} — or end it: realm run abandon ${await runId()}`,
+        `Run ${await runId()} stays open (phase 'running'): for 'publish', correct its input_map or its input_schema and register the workflow again; then, after a fix, realm run move ${await runId()} --force and realm run advance ${await runId()} — or end it: realm run abandon ${await runId()}`,
       ],
     });
   });

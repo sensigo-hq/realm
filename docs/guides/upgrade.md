@@ -6,8 +6,9 @@ This guide takes an installation from one Realm version to a newer one without s
 
 ## What an upgrade can change
 
-Realm's version starts with 0, and a release such as 0.44.0 may change behaviour that 0.43.0 had. Four things are worth knowing before you start:
+Realm's version starts with 0, and a release such as 0.44.0 may change behaviour that 0.43.0 had. Five things are worth knowing before you start:
 
+- **From the version after 0.51.0, an open run keeps the workflow version it has.** Up to 0.51.0, registering a workflow again also changed the runs of it that were open. Now they end by the version they began with, and only new runs use the new one. At the upgrade, `realm db migrate` holds each run that can still go on, failed ones included, to the version registered at that moment. If you relied on registering a correction to get a stuck run going, there is one more step now: `realm run move <run-id> --force`, which the lines Realm prints for such a run name. See [Move an open run to a new version](operate-runs.md#move-an-open-run-to-a-new-version).
 - **Workflows you registered keep working as they were, with three exceptions.** A new version often checks workflow files more strictly. Those checks apply when a workflow is loaded from its file. A copy that is already registered is not checked again until you register it again. The first is the version after 0.48.0: it does not carry registered copies over, so after the move you register each workflow from its file (the first section, step 4), and the new version's checks apply then. The second is the version after 0.49.0: in Slack, a registered gate whose `owner` is not a Slack member ID can no longer be answered in its thread (see [In Slack, only the people a question names can answer](#in-slack-only-the-people-a-question-names-can-answer)). The third is the version after 0.50.0: a `{% for %}` or `{% if %}` in a registered workflow's text, sent as written before, now runs, and an approval question with one that can't run no longer opens. `realm workflow validate --registered <id>` names each one that can't run (see [Loops and conditions](../reference/workflow/input-map-and-templates.md#loops-and-conditions)).
 - **Runs carry over, with one exception.** Runs started on the old version can be listed, inspected and continued on the new one. The exception is the version after 0.48.0, which keeps runs in one SQLite file instead of JSON files: its first command on an old home refuses to run until you move the old folders out and import the runs. Do [the first section](#move-your-runs-into-the-sqlite-store) before anything else.
 - **A home of 0.49.0, 0.50.0 or 0.51.0 needs one command.** The store file moves to format version 2 from the version after 0.49.0, and to format version 3 from the version after 0.50.0, and to format version 4 from the version after 0.51.0. Every command that opens the store, except `realm db check`, `realm db backup`, `realm db migrate` and `realm db restore`, refuses an older home with one line until you run `realm db migrate` with Realm stopped; a 0.50.0 home takes two steps in that one command, a 0.49.0 home all three. See [A store version change](#a-store-version-change).
@@ -115,6 +116,8 @@ To use an older Realm again and keep every run this one stored, step the store f
 3. **Install that Realm**, and give every Realm package in a project the same exact version (section 2 below).
 4. **Check your workflows with it.** An older Realm runs a workflow without the parts it doesn't know, and an app connected over MCP isn't told. A workflow that uses `recall` and `remember` then looks nothing up and saves nothing, so a customer can get a second offer. Before you start the older Realm, run `realm workflow validate --registered <id>` with it on each workflow, and don't start the ones it refuses.
 5. **Start the processes again.**
+
+A step back to version 3 or lower also lets go of the workflow versions that runs were held to: the older Realm reads the registered copy for every run, so an open run then follows the newest version from its next step. The `Stepped` line from version 4 to 3 says how many runs that is. Before you start the older Realm, register the version those runs should go on with, if it is not the one registered now.
 
 `realm rollback` finds the version for you: in step 2, run it instead of `realm db migrate --to <n>`. It reads the last migrate recorded for this home in `~/.realm-backups/migrations.jsonl` and steps the store file back to the version before it, the same way: a 0.49.0 home that one migrate took to version 4 goes back to version 1, in three steps. A home that no migrate of Realm 0.50.0 or later has touched (one created at version 2, 3 or 4, or one whose record was deleted) has no record: there, `realm db migrate --to <n>` is the way. See [`realm rollback`](../reference/cli/realm-db.md#realm-rollback).
 
@@ -298,7 +301,7 @@ Recorded for this copy: passes realm 0.51.0's rules.
 …
 ```
 
-Registering again replaces the stored copy. Runs that are still open use the new copy from their next step. Then one run of `intake`, started after the fix, completed over the MCP server, `realm mcp`: `start_run`, then `execute_step` with a summary of ten characters or more.
+New runs use the copy registered last. A run that is still open stays on the version it is on, until you [move it](operate-runs.md#move-an-open-run-to-a-new-version). Then one run of `intake`, started after the fix, completed over the MCP server, `realm mcp`: `start_run`, then `execute_step` with a summary of ten characters or more.
 
 ## 6. Check the runs
 

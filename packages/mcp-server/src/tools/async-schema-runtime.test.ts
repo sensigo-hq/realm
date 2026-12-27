@@ -272,8 +272,8 @@ describe('a definition stored with a root $async is refused at its first check o
     });
   });
 
-  it('4. the remedies: registered again without $async under the same id, a new run accepts the call and the open one still refuses it; a refused run can be abandoned', async () => {
-    const { call, workflowStore } = await connect();
+  it('4. the remedies: registered again without $async under the same id, a new run accepts the call, and the open one once it is moved; a refused run can be abandoned', async () => {
+    const { call, runStore, workflowStore } = await connect();
     await workflowStore.register(def('heal', { a: agent({ input_schema: ASYNC as never }) }));
     const started = await call('start_run', { workflow_id: 'heal' });
     const refused = await call('execute_step', {
@@ -282,7 +282,15 @@ describe('a definition stored with a root $async is refused at its first check o
       params: { x: 1 },
     });
     const { $async: _dropped, ...fixed } = ASYNC;
-    await workflowStore.register(def('heal', { a: agent({ input_schema: fixed as never }) }));
+    const healed = def('heal', { a: agent({ input_schema: fixed as never }) });
+    await workflowStore.register(healed);
+    const id = String(started['run_id']);
+    const move = { kind: 'move_run', door: 'realm_run_move' } as const;
+    await runStore.settleStep(
+      id,
+      { ...move, expected_version: (await runStore.get(id)).record.version },
+      healed,
+    );
     const retried = await call('execute_step', {
       run_id: started['run_id'],
       command: 'a',
@@ -298,8 +306,8 @@ describe('a definition stored with a root $async is refused at its first check o
     const other = await call('start_run', { workflow_id: 'stuck' });
     await call('execute_step', { run_id: other['run_id'], command: 'a', params: { x: 1 } });
     const abandoned = await call('abandon_run', { run_id: other['run_id'] });
-    // (a) red when a definition registered again under its id reaches the open run, or does not reach
-    //     a new one, or a refused run cannot be abandoned; (b) prints the three statuses and the abandoned run's phase. The
+    // (a) red when a definition registered again under its id does not reach a new run, or an open one
+    //     moved to it, or a refused run cannot be abandoned; (b) prints the three statuses and the abandoned run's phase. The
     //     abandon half pins the message's claim ("… and abandon this one"): abandon_run works on
     //     any running run, so that half is green before the fix too, by design.
     expect({
@@ -310,7 +318,7 @@ describe('a definition stored with a root $async is refused at its first check o
       abandonedPhase: abandoned['run_phase'],
     }).toEqual({
       refused: 'error',
-      retried: 'error',
+      retried: 'ok',
       accepted: 'ok',
       abandonedPhase: 'abandoned',
     });

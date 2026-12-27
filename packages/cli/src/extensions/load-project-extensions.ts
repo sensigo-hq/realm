@@ -1039,6 +1039,10 @@ function unwrapCjsNamespace(namespace: Record<string, unknown>): Record<string, 
   return namespace;
 }
 
+/** What a run already started needs after its workflow is registered again. */
+const KEEPS_ITS_VERSION =
+  'A run already started keeps its version until it is moved: realm run move <run-id> --force';
+
 /**
  * Resolves the list of extension CODE modules. Returns undefined when none are declared.
  * Enforces the trust model: agent-origin refusal, re-register guidance when resolution
@@ -1074,7 +1078,7 @@ function resolveModuleRefs(
     throw new Error(
       `Workflow '${definition.id}' declares 'extensions' but its stored definition carries no ` +
         `source_dir/trust_root resolution metadata (registered by an older Realm version). ` +
-        `Re-register this workflow: realm workflow register <path-to-workflow>`,
+        `Re-register this workflow: realm workflow register <path-to-workflow>. ${KEEPS_ITS_VERSION}`,
     );
   }
 
@@ -1095,7 +1099,7 @@ function resolveModuleRefs(
           `workflow's trust root '${trustRootReal}'. Extension modules must live within the ` +
           `project containing the workflow (nearest package.json/.git ancestor of the workflow ` +
           `directory). Move the module inside the project, or re-register the workflow from ` +
-          `its real location.`,
+          `its real location. ${KEEPS_ITS_VERSION}`,
       );
     }
     return { declared: declaredPath, resolved: real };
