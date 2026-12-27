@@ -758,7 +758,7 @@ describe('#625 PR-2a, C163 — core-library.md, sentence by sentence, through th
   const STEP_CANNOT_READ =
     "`executeStep`, `executeChain` and `submitHumanResponse` answer a run they cannot read with an error reply, never a throw (`submitHumanResponse`'s names `command: submit_gate`): `STATE_RUN_NOT_FOUND` for a run that does not exist, the store's own code for an error it throws as a `WorkflowError` (a `JsonFileStore` run file that cannot be read as a run, for one: `RESOURCE_FORMAT_INVALID`, `STATE_LEGACY_FORMAT` or `ENGINE_STORE_FAILED`, naming the file and its way out), and `ENGINE_STORE_FAILED` for any other, naming its cause (`Failed to load run from store: <its message>`).";
   const NO_PHASE =
-    "Such a reply names no `run_phase`: no run was read. Its `run_version` is `0`, which is no run's version;";
+    'Such a reply names no `run_phase`: no run was read. Its `run_version` is `0`, a placeholder: a new run is also at `0`, so tell the two apart by `status` and `error_code`.';
   /** A store whose every read throws the store's own typed error. */
   const offline = () => {
     const typed = Object.create(store) as RunStore;
