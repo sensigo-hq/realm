@@ -239,6 +239,8 @@ realm run resume <run-id> --from <step> [--force]
 
 Takes a failed step off the run's list of failed steps and opens the run again. The run must be in `failed` or `abandoned`, and `<step>` must be listed under `Failed` by `realm run inspect`. Steps that completed stay completed.
 
+The step runs from its start again, so look first at what it had already done. If Maria's step sent her refund and then failed, `realm run inspect` shows `send_refund` as called: in the step's entry or, for a step `realm agent` drove, among the [tries that are not on the record](realm-run-reading.md#a-try-that-is-not-on-the-record) (added after version 0.51.0).
+
 | Flag            | Required | What it does                                                                                                                                                                                                     |
 | --------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--from <step>` | Yes      | The failed step to make runnable again.                                                                                                                                                                          |
@@ -458,7 +460,7 @@ realm run reclaim <run-id> --step <name> [--claimed-at <stamp>] --force
 realm run reclaim --all [--workflow <id>] [--older-than <duration>] [--force]
 ```
 
-When a step starts, Realm marks it in progress and, where it can, records a time by which the step must have finished. If the process running the step dies, the mark stays and the run cannot move. `reclaim` reports such marks and, with `--force`, removes one so that the step can run again. The step's work may then happen twice.
+When a step starts, Realm marks it in progress and, where it can, records a time by which the step must have finished. If the process running the step dies, the mark stays and the run cannot move. `reclaim` reports such marks and, with `--force`, removes one so that the step can run again. The step's work may then happen twice: if Maria's step had sent her refund when its program died, she may get a second one. For a step `realm agent` drove, [`realm run inspect`](realm-run-reading.md#a-try-that-is-not-on-the-record) shows which tools it had called (added after version 0.51.0).
 
 | Flag                      | What it does                                                                                                                                                                                |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -889,7 +891,7 @@ Each file gets one line, in the order of the arguments, a folder's files in the 
 | `legacy`    | A run or an export in a format this Realm does not read: an old `state`-shaped record, a record whose times are not in the current form, or an export older than version 4.         |
 | `not_a_run` | Not a run record or an export, or a file that could not be read. The line says which.                                                                                               |
 
-A line ends with notes in square brackets when there is more to say: `run_phase re-derived` when the phase a record carried is not the one its record gives (the store keeps the one it works out), `exported with <n> values hidden` for an export that hid values, and, in this version, `wal_not_imported`, `attempts_not_imported` and `sealed_not_imported` for an export's write-ahead log, failed attempts and sealed artifacts, which are not imported. An export is masked when it is written, and an import takes a file's values as they are: a run imported from an export holds its hidden values, and over the same run already in the store it reads `diverged`. The old store's `<id>.attempts.jsonl` files are not `.json` files: they are not imported.
+A line ends with notes in square brackets when there is more to say: `run_phase re-derived` when the phase a record carried is not the one its record gives (the store keeps the one it works out), `exported with <n> values hidden` for an export that hid values, and, in this version, `wal_not_imported`, `attempts_not_imported`, `sealed_not_imported` and `unsaved_tries_not_imported` (added after version 0.51.0) for an export's write-ahead log, failed attempts, sealed artifacts and unsaved tries, which are not imported. An export is masked when it is written, and an import takes a file's values as they are: a run imported from an export holds its hidden values, and over the same run already in the store it reads `diverged`. The old store's `<id>.attempts.jsonl` files are not `.json` files: they are not imported.
 
 On a folder holding a run record, an export, a file that is not a run and a note:
 

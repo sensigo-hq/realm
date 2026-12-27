@@ -265,7 +265,7 @@ describe('#729 PR-3 — export v5', () => {
     ]);
   });
 
-  it('the bundle is version 5, masked by the file audience, carries its receipt; the record stays raw', async () => {
+  it('the bundle is version 6, masked by the file audience, carries its receipt; the record stays raw', async () => {
     const h = await makeTempHome();
     homes.push(h);
     const store = h.home.runStore;
@@ -298,7 +298,7 @@ describe('#729 PR-3 — export v5', () => {
       receipt: [bundle.disclosure.declared, bundle.disclosure.hidden.declared],
       storeRaw: (await store.get(run.id)).record.params['key'] === SECRET,
     }).toEqual({
-      version: 5,
+      version: 6,
       params: { key: '[REDACTED]', note: 'ordinary' },
       receipt: ['resolved', 1],
       storeRaw: true,

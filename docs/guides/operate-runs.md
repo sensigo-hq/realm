@@ -312,7 +312,7 @@ Output that is piped or redirected reads as a log, so to see the full values, ru
 
 ## Two rarer cases
 
-- **A step was started and never finished**, for example because the process running it was killed. `realm run reclaim <run-id>` lists such steps, each with what holds for it and the command that makes it runnable again. The step's work may then happen twice, so read what it lists first.
+- **A step was started and never finished**, for example because the process running it was killed. `realm run reclaim <run-id>` lists such steps, each with what holds for it and the command that makes it runnable again. The step's work may then happen twice, so read what it lists first. For a step `realm agent` was driving, `realm run inspect <run-id>` shows [which tools it had called](../reference/cli/realm-run-reading.md#a-try-that-is-not-on-the-record) (added after version 0.51.0).
 - **A run ended but its cleanup steps did not finish.** `realm run drain <run-id>` reports them, and with `--force` runs them.
 
 ## If you see something else

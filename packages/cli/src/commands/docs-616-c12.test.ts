@@ -338,7 +338,7 @@ describe(
         '7. Once every line read `imported` or `unchanged`, you may delete the moved folders. Running the import again is safe: the runs it imported read `unchanged`.',
         '**What is not carried over** stays in the moved folders:',
         // run-import-core-616.test.ts (the three notes); run-import-616.test.ts (`.attempts.jsonl` not read).
-        "- The import reads the files and moves none of them: the records stay in the moved folder until you delete it. Not imported from it: a run's refused answers (the old `<id>.attempts.jsonl` files), its trace buffer and sealed traces (the old `trace-buffer-…` and `sealed-trace-…` `.jsonl` files) and the `keys` folder (the store works out which run holds a key from the runs themselves). From an export bundle, its failed attempts, trace buffer and sealed traces are not imported either (the line's notes `attempts_not_imported`, `wal_not_imported`, `sealed_not_imported`).",
+        "- The import reads the files and moves none of them: the records stay in the moved folder until you delete it. Not imported from it: a run's refused answers (the old `<id>.attempts.jsonl` files), its trace buffer and sealed traces (the old `trace-buffer-…` and `sealed-trace-…` `.jsonl` files) and the `keys` folder (the store works out which run holds a key from the runs themselves). From an export bundle, its failed attempts, trace buffer, sealed traces and unsaved tries are not imported either (the line's notes `attempts_not_imported`, `wal_not_imported`, `sealed_not_imported` and, after version 0.51.0, `unsaved_tries_not_imported`).",
         '- The registered workflows (`workflows/`): register each again from its source (step 4).',
         // listen.ts: a delivery whose id matches an existing run (`created: false`) spawns nothing.
         "- Saved replays (`replays/`), and `realm listen`'s duplicate-webhook marks (`dedup/`). A delivery whose event id belongs to an imported run still starts nothing: the id is that run's idempotency key.",
@@ -1033,7 +1033,7 @@ describe('#616 PR-2c c12 — the other pages’ sentences, each with what pins i
       ],
       [
         'docs/reference/run-record-and-export.md',
-        "with the run's refused answers, trace lines and sealed lines, into one bundle.",
+        "with the run's refused answers, trace lines, sealed lines and unsaved tries, into one bundle.",
       ],
       [
         'docs/reference/run-record-and-export.md',
@@ -1043,10 +1043,10 @@ describe('#616 PR-2c c12 — the other pages’ sentences, each with what pins i
         'docs/reference/run-record-and-export.md',
         'and a program that reads the record should do the same with `deriveRunPhase`',
       ],
-      // export.ts (the three lines on stderr, the three labels; C13 below).
+      // export.ts (the three lines on stderr, the four labels; C13 below).
       [
         'docs/reference/run-record-and-export.md',
-        "When the store cannot read one of a run's artifacts — its refused answers (`failed-attempt sidecar`), its trace buffer (`trace-buffer WAL`) or its sealed traces (`sealed trace artifacts`) — the bundle is still written: `complete` is `false` and `artifact_errors` lists each artifact with the failure's `code` and `message`. The command prints `⚠ INCOMPLETE export: <n> artifact(s) could not be read`, one `  ✗ <artifact> (<code>): <message>` line each (indented two spaces), and `The bundle was still written to '<path>' — inspect it for what could be recovered.`, all on standard error.",
+        "When the store cannot read one of a run's artifacts — its refused answers (`failed-attempt sidecar`), its trace buffer (`trace-buffer WAL`), its sealed traces (`sealed trace artifacts`) or its unsaved tries (`unsaved tries`) — the bundle is still written: `complete` is `false` and `artifact_errors` lists each artifact with the failure's `code` and `message`. The command prints `⚠ INCOMPLETE export: <n> artifact(s) could not be read`, one `  ✗ <artifact> (<code>): <message>` line each (indented two spaces), and `The bundle was still written to '<path>' — inspect it for what could be recovered.`, all on standard error.",
       ],
       [
         'docs/reference/workflow/top-level-fields.md',
@@ -1097,7 +1097,7 @@ describe('#616 PR-2c c12 — the other pages’ sentences, each with what pins i
       'store-sqlite/src/driver.ts',
       "Realm's store needs Node 22.22.3 or a later 22.x release, or Node 24.15.0 or later.",
     );
-    // The export's three lines and three labels (run-record-and-export.md).
+    // The export's three lines and four labels (run-record-and-export.md).
     inSource(
       'cli/src/commands/export.ts',
       '`⚠ INCOMPLETE export: ${bundle.artifact_errors.length} artifact(s) could not be read`',
@@ -1107,7 +1107,12 @@ describe('#616 PR-2c c12 — the other pages’ sentences, each with what pins i
       'cli/src/commands/export.ts',
       "`The bundle was still written to '${target}' — inspect it for what could be recovered.`",
     );
-    for (const label of ['failed-attempt sidecar', 'trace-buffer WAL', 'sealed trace artifacts'])
+    for (const label of [
+      'failed-attempt sidecar',
+      'trace-buffer WAL',
+      'sealed trace artifacts',
+      'unsaved tries',
+    ])
       inSource('cli/src/commands/export.ts', `'${label}'`);
     // The damaged copy's message (error-codes.md's RESOURCE_FORMAT_INVALID row).
     inSource('store-sqlite/src/workflow-store.ts', "' is missing from the store or is not JSON: ");

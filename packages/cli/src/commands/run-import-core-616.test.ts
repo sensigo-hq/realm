@@ -223,14 +223,14 @@ describe('#616 PR-2c c11a — check 1: the classification of a file, through to 
       'v3.json',
       { realm_export_version: 3, run: record({ id: 'run-v3' }) },
       (p) =>
-        `legacy  ${p}: an export of version 3, older than the versions this Realm reads (4 and 5)`,
+        `legacy  ${p}: an export of version 3, older than the versions this Realm reads (4 to 6)`,
     ],
     [
       'a version-3 bundle with no run (the version comes first)',
       'v3-no-run.json',
       { realm_export_version: 3 },
       (p) =>
-        `legacy  ${p}: an export of version 3, older than the versions this Realm reads (4 and 5)`,
+        `legacy  ${p}: an export of version 3, older than the versions this Realm reads (4 to 6)`,
     ],
     [
       'a version-4 bundle (run only)',
@@ -252,13 +252,13 @@ describe('#616 PR-2c c11a — check 1: the classification of a file, through to 
       (p) => `imported  ${p}`,
     ],
     [
-      'a version-6 bundle',
-      'v6.json',
-      { realm_export_version: 6, run: record({ id: 'run-v6' }) },
+      'a version-7 bundle',
+      'v7.json',
+      { realm_export_version: 7, run: record({ id: 'run-v7' }) },
       (p) =>
-        `not_a_run  ${p}: an export of version 6, written by a later Realm (this one reads 4 and 5)`,
+        `not_a_run  ${p}: an export of version 7, written by a later Realm (this one reads 4 to 6)`,
     ],
-    // Only the integers 4 and 5 are read (MA 3's ruling, correction 1): a number that is not an
+    // Only the integers 4 to 6 are read (MA 3's ruling, correction 1): a number that is not an
     // integer is not a version Realm wrote; `4.0` in the file's text parses to the integer 4.
     ...([3.5, 4.5, 5.5] as const).map(
       (n) =>
@@ -267,7 +267,7 @@ describe('#616 PR-2c c11a — check 1: the classification of a file, through to 
           `v${n}.json`,
           { realm_export_version: n, run: record({ id: `run-v${n}` }) },
           (p: string) =>
-            `not_a_run  ${p}: an export of version ${n}, which this Realm does not read (it reads 4 and 5)`,
+            `not_a_run  ${p}: an export of version ${n}, which this Realm does not read (it reads 4 to 6)`,
         ] as const,
     ),
     [
@@ -289,15 +289,15 @@ describe('#616 PR-2c c11a — check 1: the classification of a file, through to 
       (p) => `not_a_run  ${p}: an export whose run has no id`,
     ],
     [
-      'a version-6 bundle with values hidden (no note on a not_a_run line)',
-      'v6-hidden.json',
+      'a version-7 bundle with values hidden (no note on a not_a_run line)',
+      'v7-hidden.json',
       {
-        realm_export_version: 6,
-        run: record({ id: 'run-v6h' }),
+        realm_export_version: 7,
+        run: record({ id: 'run-v7h' }),
         disclosure: { hidden: { declared: 2, environment: 0, pattern: 0 } },
       },
       (p) =>
-        `not_a_run  ${p}: an export of version 6, written by a later Realm (this one reads 4 and 5)`,
+        `not_a_run  ${p}: an export of version 7, written by a later Realm (this one reads 4 to 6)`,
     ],
     [
       'a bundle without a run, with values hidden',

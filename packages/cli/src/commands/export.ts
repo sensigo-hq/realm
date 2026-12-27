@@ -28,6 +28,7 @@ import type {
   DisclosureReceipt,
   DisclosureSet,
   ClassTable,
+  UnsavedTry,
 } from '@sensigo/realm';
 import {
   WorkflowError,
@@ -75,9 +76,10 @@ export interface ExportBundle {
    * is three-way ambiguous — the run predates #367, or the exporter predates it, or the seal was
    * genuinely never stamped. The version is what disambiguates. Bumped 4 → 5 (#729 PR-3): the
    * bundle is masked by default (the file audience: every tier but the operator's own home folder
-   * and user name) and carries its `disclosure` receipt; no reader of an older bundle exists.
+   * and user name) and carries its `disclosure` receipt; no reader of an older bundle exists. Bumped
+   * 5 → 6: adds `unsaved_tries`. `realm run import` reads versions 4 to 6.
    */
-  realm_export_version: 5;
+  realm_export_version: 6;
   /**
    * #729 PR-3 (RECORD 01 #7, #17): what the masking knew and hid — the declared secrets' state and
    * its cause (`resolved`, `partial` with `manifest_changed`, `unknown` with `load_failed` or
@@ -113,7 +115,13 @@ export interface ExportBundle {
    */
   sealed: Record<string, SealedArtifact[]> | null;
   /**
-   * False iff any artifact below (`attempts`/`wal`/`sealed`) could not be read (issue #186) — a
+   * What the tries of an agent step had done that are not on the record, oldest first
+   * (`RunStore.unsavedTries`). `null` = the run store keeps none, ever; `[]` = it has none of this run,
+   * OR the read failed (see `artifact_errors`; check `complete` first).
+   */
+  unsaved_tries: UnsavedTry[] | null;
+  /**
+   * False iff any artifact (`attempts`/`wal`/`sealed`/`unsaved_tries`) could not be read (issue #186) — a
    * real I/O failure, not a genuine ENOENT absence (an absent artifact is legitimately `[]`/`{}`
    * and `complete: true`). The bundle NEVER lies by omission: every readable artifact is still
    * written, and the run record itself is always present when `complete` is `false` (a run-record
@@ -148,13 +156,14 @@ export const EXPORT_BUNDLE_TABLE: ClassTable = {
   attempts_capped: 'fact',
   wal: 'value',
   sealed: 'value',
+  unsaved_tries: 'value',
   complete: 'fact',
   artifact_errors: 'bounded',
   disclosure: 'fact',
 };
 
 export interface ExportStores {
-  runStore: Pick<RunStore, 'get'>;
+  runStore: Pick<RunStore, 'get' | 'unsavedTries'>;
   failedAttemptStore: {
     read(runId: string): Promise<{ records: FailedAttemptRecord[]; capped: boolean }>;
   };
@@ -311,6 +320,20 @@ export async function buildExportBundle(
     }
   }
 
+  let unsavedTries: UnsavedTry[] | null = null;
+  if (stores.runStore.unsavedTries !== undefined && stores.runStore.unsavedTries !== null) {
+    unsavedTries = [];
+    try {
+      unsavedTries = await stores.runStore.unsavedTries.read(runId);
+    } catch (err) {
+      artifactErrors.push({
+        artifact: 'unsaved tries',
+        code: errnoCodeOf(err),
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   // issue #197 PR-2 (design §6, the implementation pin): claims never persist their nonce (only
   // the stateless step-liveness proxy is available), so a NON-terminal export redacts every
   // `nonce` on a line belonging to a step CURRENTLY in `run.in_progress_steps` — conservative
@@ -328,13 +351,14 @@ export async function buildExportBundle(
   // #729 PR-3: the bundle as the file audience is shown it, walked by its table; the receipt from
   // the same walk. The records the stores hold are not changed.
   const raw = {
-    realm_export_version: 5 as const,
+    realm_export_version: 6 as const,
     exported_at: now.toISOString(),
     run,
     attempts,
     attempts_capped: attemptsCapped,
     wal: finalWal,
     sealed: finalSealed,
+    unsaved_tries: unsavedTries,
     complete: artifactErrors.length === 0,
     artifact_errors: artifactErrors,
   };

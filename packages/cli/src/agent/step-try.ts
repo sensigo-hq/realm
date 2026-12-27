@@ -114,7 +114,7 @@ export class StepTry {
     return this.#inTurn(
       () => store.clear(runId, step, tryId),
       (reason) =>
-        `⚠ What step '${step}' did is on the record, but Realm's working copy of it could not be removed (${reason}). Realm may list it as a try that did not save its result.`,
+        `⚠ What step '${step}' did is on the record, but Realm's working copy of it could not be removed (${reason}). Realm may list it as a try that is not on the record.`,
     );
   }
 

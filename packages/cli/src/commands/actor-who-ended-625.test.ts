@@ -417,7 +417,7 @@ describe(
       });
     });
 
-    it('check 8 — export and import: a run with a program and a door round-trips at bundle version 5', async () => {
+    it('check 8 — export and import: a run with a program and a door round-trips at bundle version 6', async () => {
       const id = await fresh();
       realm(['run', 'abandon', id, '--reason', 'duplicate order'], { REALM_OPERATOR: 'tester' });
       const outDir = mkdtempSync(join(tmpdir(), 'realm-actor-export-'));
@@ -450,7 +450,7 @@ describe(
           version: bundle.realm_export_version,
           inFile: bundle.run.sealed_by,
           back,
-        }).toEqual({ codes: [0, 0], version: 5, inFile: expected, back: expected });
+        }).toEqual({ codes: [0, 0], version: 6, inFile: expected, back: expected });
       } finally {
         await other.cleanup();
         rmSync(outDir, { recursive: true, force: true });
