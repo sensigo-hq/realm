@@ -174,10 +174,21 @@ function changeLines(
   // Skipped earlier, though this version, asked afresh, would not skip it.
   const afresh = propagateSkips({ ...moved.run, skipped_steps: [] }, target).skipped;
   const gone = goneFrom(run, target);
+  // A step's condition is read once every step before it has finished: until then it can still skip it.
+  const undecided = (step: string): boolean =>
+    target.steps[step]?.when !== undefined &&
+    (target.steps[step].depends_on ?? []).some(
+      (before) => then.includes(before) || before === run.pending_gate?.step_name,
+    );
   const lines = (
     [
       ['Will not run any more', now.filter((step) => !then.includes(step))],
-      ['Will run now', then.filter((step) => !now.includes(step))],
+      [
+        'Will run now',
+        then
+          .filter((step) => !now.includes(step))
+          .map((step) => (undecided(step) ? `${step} (only if its condition holds)` : step)),
+      ],
       [
         'Changed, still to come',
         then.filter((step) => now.includes(step) && textOf(held, step) !== textOf(target, step)),

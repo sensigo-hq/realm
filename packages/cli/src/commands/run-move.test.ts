@@ -208,6 +208,7 @@ it('check 2: runs that do not fit are refused, each for its own reason, and stay
     busy: about(ids.busy),
     failedStep: about(ids.failedStep),
     input: about(ids.input),
+    fits: about(ids.fits).slice(1, 4),
     last: moved.said.at(-1),
     code: moved.code,
   }).toEqual({
@@ -226,6 +227,12 @@ it('check 2: runs that do not fit are refused, each for its own reason, and stay
       `Run ${ids.input} (payout, running):`,
       no,
       "  The newest version needs an input this run wasn't given: (root) must have required property 'region'.",
+    ],
+    // (1) also red when a step is promised that its condition can still skip.
+    fits: [
+      '  Will not run any more: boss_ok, pay, charge',
+      '  Will run now: pay_refund (only if its condition holds)',
+      '  Changed, still to come: note',
     ],
     last: '1 of 5 runs was moved.',
     code: 1,
