@@ -381,6 +381,7 @@ function applySettleStep(
   delta: SettleStepDelta,
   definition: WorkflowDefinition,
   now: Date,
+  given: WorkflowDefinition,
 ): SettlementResult {
   const { step, outcome, claimToken, evidence, failureMessage, abort } = delta;
 
@@ -431,7 +432,7 @@ function applySettleStep(
   };
 
   if (outcome === 'abort') {
-    return applyAbortEdge(fresh, withMembership, step, abort!, definition, now);
+    return applyAbortEdge(fresh, withMembership, step, abort!, definition, now, given);
   }
   return applyCompleteOrFailEdge(withMembership, step, outcome, failureMessage, definition);
 }
@@ -448,6 +449,7 @@ function applyAbortEdge(
   abort: NonNullable<SettleStepDelta['abort']>,
   definition: WorkflowDefinition,
   now: Date,
+  given: WorkflowDefinition,
 ): SettlementResult {
   const propagated = propagateSkips(withMembership, definition);
   const withSkipped: RunRecord = {
@@ -485,6 +487,7 @@ function applyAbortEdge(
       evidence: [
         ...withoutGate.evidence,
         captureEvidence({
+          definition: given,
           stepId: gateStepName,
           startedAt: now,
           completedAt: now,
@@ -876,6 +879,7 @@ function applySettleGate(
   // issue #625 (holder slice): whether the store keeping this record keeps claims at all — the
   // verdict's `store_keeps_no_claims` cause is minted here, once, from this input.
   storeKeepsClaims: boolean,
+  given: WorkflowDefinition,
 ): SettlementResult {
   const { gateId, choice, evidence } = delta;
 
@@ -933,7 +937,13 @@ function applySettleGate(
       isPastDeadline(fresh.pending_gate.expires_at, now)
     ) {
       const expiresAt = fresh.pending_gate.expires_at;
-      const enacted = applyExpireGate(fresh, { kind: 'expire_gate', gateId }, definition, now);
+      const enacted = applyExpireGate(
+        fresh,
+        { kind: 'expire_gate', gateId },
+        definition,
+        now,
+        given,
+      );
       // Unreachable by the conjuncts above (the gate is live, matches, is due and has a
       // disposition); defensive: an expiry that did not apply is returned as it is.
       if (!enacted.applied) return enacted;
@@ -1035,6 +1045,7 @@ function applyExpireGate(
   delta: ExpireGateDelta,
   definition: WorkflowDefinition,
   now: Date,
+  given: WorkflowDefinition,
 ): SettlementResult {
   const { gateId } = delta;
 
@@ -1096,6 +1107,7 @@ function applyExpireGate(
     // beyond the F3 addition above), attributed `resolved_by: 'timeout'`.
     const choice = gate.default_choice!; // E2/[F10]-enforced at load: required-iff-settle_default.
     const evidence = captureEvidence({
+      definition: given,
       stepId: stepName,
       startedAt: new Date(gate.opened_at),
       completedAt: respondedAt,
@@ -1160,6 +1172,7 @@ function applyExpireGate(
   // writes NEITHER a settled entry NOR a completed_steps membership; the step lands in
   // skipped_steps instead, mirroring every other abort disposition in this file).
   const evidence = captureEvidence({
+    definition: given,
     stepId: stepName,
     startedAt: new Date(gate.opened_at),
     completedAt: respondedAt,
@@ -1650,17 +1663,18 @@ export function applySettlement(
   // settled, and every throw it had. Only a store's own `settleStep` sets the option on a write
   // (plus the drain dry run, which predicts and never persists).
   if (options.cascadeGuards !== true || !CASCADING_KINDS.has(delta.kind)) {
-    return stampApplied(applyDelta(fresh, delta, definition, at, storeKeepsClaims), at);
+    return stampApplied(applyDelta(fresh, delta, definition, at, storeKeepsClaims, definition), at);
   }
   // With the option set, a guard whose `when` cannot be evaluated must not make THIS write
   // unrecordable: the base arm, the loop's eligibility read and `applySettleGuard` all get a copy
   // of the definition in which such a guard has no `when`, so it reads as eligible and the loop
   // settles it as a resolution error.
+  // Every entry still names the text of the definition GIVEN, never the copy's.
   const total = totalGuardDefinition(definition, fresh);
-  const base = applyDelta(fresh, delta, total.definition, at, storeKeepsClaims);
+  const base = applyDelta(fresh, delta, total.definition, at, storeKeepsClaims, definition);
   // Only an APPLIED delta cascades: a refusal or a no-op stays write-free.
   if (!base.applied) return base;
-  return stampApplied(settleEligibleGuards(base, total, at, fresh.version), at);
+  return stampApplied(settleEligibleGuards(base, total, definition, at, fresh.version), at);
 }
 
 /**
@@ -1777,6 +1791,7 @@ export function buildGuardDelta(
       outcome: 'resolution_error',
       evidence: {
         ...captureEvidence({
+          definition,
           stepId: stepName,
           startedAt: now,
           completedAt: now,
@@ -1809,6 +1824,7 @@ export function buildGuardDelta(
       step: stepName,
       outcome: 'pass',
       evidence: captureEvidence({
+        definition,
         stepId: stepName,
         startedAt: now,
         completedAt: now,
@@ -1826,6 +1842,7 @@ export function buildGuardDelta(
     step: stepName,
     outcome: 'abort',
     evidence: captureEvidence({
+      definition,
       stepId: stepName,
       startedAt: now,
       completedAt: now,
@@ -1912,6 +1929,7 @@ function totalGuardDefinition(
  * resolve; the expression itself could not be read).
  */
 function unevaluableGuardDelta(
+  given: WorkflowDefinition,
   stepName: string,
   key: 'when' | 'abort_unless',
   declared: unknown,
@@ -1927,6 +1945,7 @@ function unevaluableGuardDelta(
     outcome: 'resolution_error',
     evidence: {
       ...captureEvidence({
+        definition: given,
         stepId: stepName,
         startedAt: now,
         completedAt: now,
@@ -1966,6 +1985,7 @@ function renderDeclared(declared: unknown): string {
 function settleEligibleGuards(
   base: Extract<SettlementResult, { applied: true }>,
   total: TotalGuardDefinition,
+  given: WorkflowDefinition,
   now: Date,
   evaluatedAtVersion: number,
 ): SettlementResult {
@@ -1985,6 +2005,7 @@ function settleEligibleGuards(
       const whenFailure = whenFailures.get(stepName);
       if (whenFailure !== undefined) {
         guardDelta = unevaluableGuardDelta(
+          given,
           stepName,
           'when',
           whenFailure.declared,
@@ -1994,9 +2015,10 @@ function settleEligibleGuards(
         );
       } else {
         try {
-          guardDelta = buildGuardDelta(stepName, definition, run, now, evaluatedAtVersion);
+          guardDelta = buildGuardDelta(stepName, given, run, now, evaluatedAtVersion);
         } catch (err) {
           guardDelta = unevaluableGuardDelta(
+            given,
             stepName,
             'abort_unless',
             definition.steps[stepName]!.abort_unless,
@@ -2034,10 +2056,13 @@ function applyDelta(
   definition: WorkflowDefinition,
   now: Date,
   storeKeepsClaims: boolean,
+  // The definition the transform was given: what an entry made here names. `definition` may be the
+  // copy whose unevaluable guards lost their `when`.
+  given: WorkflowDefinition,
 ): SettlementResult {
   switch (delta.kind) {
     case 'settle_step':
-      return applySettleStep(fresh, delta, definition, now);
+      return applySettleStep(fresh, delta, definition, now, given);
     case 'lease_finalizer':
       return applyLeaseFinalizer(fresh, delta, now);
     case 'mark_finalizer':
@@ -2045,13 +2070,13 @@ function applyDelta(
     case 'open_gate':
       return applyOpenGate(fresh, delta, now);
     case 'settle_gate':
-      return applySettleGate(fresh, delta, definition, now, storeKeepsClaims);
+      return applySettleGate(fresh, delta, definition, now, storeKeepsClaims, given);
     case 'settle_guard':
       return applySettleGuard(fresh, delta, definition);
     case 'release_step':
       return applyReleaseStep(fresh, delta, now);
     case 'expire_gate':
-      return applyExpireGate(fresh, delta, definition, now);
+      return applyExpireGate(fresh, delta, definition, now, given);
   }
 }
 

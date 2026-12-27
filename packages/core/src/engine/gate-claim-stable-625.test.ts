@@ -20,7 +20,7 @@ import { executeStep, submitHumanResponse } from './execution-loop.js';
 import type { StepDispatcher } from './execution-loop.js';
 import { reclaimStep } from './reclaim-step.js';
 import { abandonRun } from './abandon-run.js';
-import { captureEvidence } from '../evidence/snapshot.js';
+import { captureEvidence } from '../evidence/capture-evidence.js';
 import type { Attributed } from './holder.js';
 import type { ClaimRecord, PendingGate, RunRecord } from '../types/run-record.js';
 import type { StepDefinition, WorkflowDefinition } from '../types/workflow-definition.js';

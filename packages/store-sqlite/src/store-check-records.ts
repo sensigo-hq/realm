@@ -30,13 +30,13 @@ import {
   deriveRunPhase,
   REALM_STORE_SCHEMA,
   WRITE_ONCE_RUN_FIELDS,
+  workflowVersionHash,
   type RunRecord,
 } from '@sensigo/realm';
 import { isBusy, type RealmDb } from './connection.js';
 import type { DatabaseLike } from './driver.js';
 import { isEvidencePlaceholder, isFieldPlaceholder, keyHashOf } from './run-rows.js';
 import { checkEvidenceEntries } from './schema-ladder.js';
-import { workflowVersionHash } from './workflow-store.js';
 import { scanDeclaredForms, type FormHit } from './store-check-forms.js';
 
 /**

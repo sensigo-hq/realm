@@ -17,8 +17,7 @@
 // One text plants ONCE per home: the version row's hash is its primary key and
 // `workflow_versions_insert_once` refuses a second, so a second plant of the same text in one home rolls
 // back.
-import { REALM_STORE_SCHEMA } from '@sensigo/realm';
-import { workflowVersionHash } from '../workflow-store.js';
+import { REALM_STORE_SCHEMA, workflowVersionHash } from '@sensigo/realm';
 import { openForeignConnection } from './foreign-connection.js';
 
 const VERSION_GUARD = 'workflow_versions_insert_valid';

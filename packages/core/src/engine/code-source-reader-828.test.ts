@@ -20,7 +20,7 @@ import {
 } from './execution-loop.js';
 import { reclaimStep } from './reclaim-step.js';
 import { codeSourceOf } from './code-source.js';
-import { captureEvidence } from '../evidence/snapshot.js';
+import { captureEvidence } from '../evidence/capture-evidence.js';
 import { ExtensionRegistry } from '../extensions/registry.js';
 import { createDefaultRegistry } from '../extensions/default-registry.js';
 import type { StepHandler } from '../extensions/step-handler.js';

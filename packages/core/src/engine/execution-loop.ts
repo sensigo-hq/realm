@@ -1247,8 +1247,13 @@ function mergeWarnings(
  * `buildCompensatingUnclaim` below AND the migrated `release_step` delta's `evidence` field share
  * verbatim).
  */
-function buildCompensatingUnclaimEvidence(stepName: string, now: Date): EvidenceSnapshot {
+function buildCompensatingUnclaimEvidence(
+  stepName: string,
+  definition: WorkflowDefinition,
+  now: Date,
+): EvidenceSnapshot {
   return captureEvidence({
+    definition,
     stepId: stepName,
     startedAt: now,
     completedAt: now,
@@ -3475,7 +3480,9 @@ async function executeStepBody(
           step: options.command,
           ...(unclaimToken !== undefined ? { claimToken: unclaimToken } : {}),
           // #715 (b): an EVENT instant — the store's clock, read when the un-claim's work ends.
-          evidence: [buildCompensatingUnclaimEvidence(options.command, store.clock.now())],
+          evidence: [
+            buildCompensatingUnclaimEvidence(options.command, definition, store.clock.now()),
+          ],
         };
         try {
           await store.settleStep(options.runId, delta, definition);
@@ -3958,6 +3965,7 @@ async function executeStepBody(
           const now = store.clock.now(); // #715 (b): an EVENT instant, read when the abort ends
           const abortEvidence: EvidenceSnapshot = {
             ...captureEvidence({
+              definition,
               stepId: options.command,
               ...(options.driver !== undefined ? { drivenBy: options.driver } : {}),
               startedAt: now,
@@ -4133,6 +4141,7 @@ async function executeStepBody(
       const profileData =
         profile !== undefined ? definition.resolved_profiles?.[profile] : undefined;
       const capturedSnap = captureEvidence({
+        definition,
         stepId: options.command,
         ...(options.driver !== undefined ? { drivenBy: options.driver } : {}),
         // issue #625 PR-2a (decision C3): a bare auto step's entry says where its output came from.
@@ -4288,6 +4297,7 @@ async function executeStepBody(
     const defaultProfileData =
       defaultProfile !== undefined ? definition.resolved_profiles?.[defaultProfile] : undefined;
     const defaultSnap: EvidenceSnapshot = captureEvidence({
+      definition,
       stepId: options.command,
       ...(options.driver !== undefined ? { drivenBy: options.driver } : {}),
       startedAt: settledAt,
@@ -4353,6 +4363,7 @@ async function executeStepBody(
     const failedProfileData =
       failedProfile !== undefined ? definition.resolved_profiles?.[failedProfile] : undefined;
     const failedSnap: EvidenceSnapshot = captureEvidence({
+      definition,
       stepId: options.command,
       ...(options.driver !== undefined ? { drivenBy: options.driver } : {}),
       startedAt: failedAt,
@@ -4408,6 +4419,7 @@ async function executeStepBody(
       output = defaultOutput;
       allEvidence.push(
         captureEvidence({
+          definition,
           stepId: options.command,
           ...(options.driver !== undefined ? { drivenBy: options.driver } : {}),
           startedAt: failedAt,
@@ -4460,6 +4472,7 @@ async function executeStepBody(
     const exhaustedProfileData =
       exhaustedProfile !== undefined ? definition.resolved_profiles?.[exhaustedProfile] : undefined;
     const exhaustedSnap: EvidenceSnapshot = captureEvidence({
+      definition,
       stepId: options.command,
       ...(options.driver !== undefined ? { drivenBy: options.driver } : {}),
       startedAt: exhaustedAt,
@@ -6141,6 +6154,7 @@ function findGateStepName(run: RunRecord, gateId: string): string | undefined {
  *  `respondedBy`, when supplied, populates the snapshot's own `responded_by` field (design record
  *  D-5) in addition to the delta's own field. */
 function buildGateResponseSnapshot(
+  definition: WorkflowDefinition,
   gate: PendingGate,
   choice: string,
   respondedAt: Date,
@@ -6148,6 +6162,7 @@ function buildGateResponseSnapshot(
   answerFacts: AnswerEntryFacts,
 ): EvidenceSnapshot {
   const gateEvidence = captureEvidence({
+    definition,
     stepId: gate.step_name,
     startedAt: new Date(gate.opened_at),
     completedAt: respondedAt,
@@ -6571,6 +6586,7 @@ async function submitHumanResponseBody(
       run.pending_gate !== undefined && run.pending_gate.gate_id === options.gateId
         ? [
             buildGateResponseSnapshot(
+              definition,
               run.pending_gate,
               options.choice,
               respondedAt,
@@ -7413,6 +7429,7 @@ export async function drainFinalizers(
         markResult = 'failed';
         evidenceSnapshot = {
           ...captureEvidence({
+            definition,
             stepId: finalizerName,
             ...(driver !== undefined ? { drivenBy: driver } : {}),
             startedAt,
@@ -7432,6 +7449,7 @@ export async function drainFinalizers(
       } else {
         markResult = 'completed';
         evidenceSnapshot = captureEvidence({
+          definition,
           stepId: finalizerName,
           ...(driver !== undefined ? { drivenBy: driver } : {}),
           startedAt,
@@ -7447,6 +7465,7 @@ export async function drainFinalizers(
       const message = err instanceof Error ? err.message : String(err);
       evidenceSnapshot = {
         ...captureEvidence({
+          definition,
           stepId: finalizerName,
           ...(driver !== undefined ? { drivenBy: driver } : {}),
           startedAt,

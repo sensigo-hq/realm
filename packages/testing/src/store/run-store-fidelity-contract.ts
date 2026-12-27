@@ -19,6 +19,7 @@ import { crossCopyNote } from './cross-copy-note.js';
 import { storeReleaseLineLaw } from './store-release-line-law.js';
 import {
   WorkflowError,
+  workflowVersionOf,
   SCAN_MAX_PAGE_SIZE,
   memoryRowsOf,
   memoryKeyHashOf,
@@ -118,6 +119,9 @@ import {
  * field for field, from `get` and from a listing, and an `update` that keeps them unchanged is
  * accepted; an entry written without it reads back without it (its listing case is skipped for a
  * store with no `scanListed`).
+ * `RECORD_KEEPS_WORKFLOW_VERSION`: a run created with its definition names that text (`definition`)
+ * after the create, a claim, a settle and an update, and the entry the settle wrote keeps its
+ * `definition_hash`. Skipped for a store that does not declare `definition`.
  * Gap 3, unit 2c, adds three laws for a store that keeps memory (`RunStore.memory`):
  * `MEMORY_ROW_PER_STAMP`, `MEMORY_OUTLIVES_PURGE` and `MEMORY_IMPORT_SKIPS_EXPIRED`. Their cases are
  * skipped for a store with no `memory`.
@@ -160,6 +164,7 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'CLAIM_HOLDER_KEEPS_KEY_SOURCE',
   'EVIDENCE_KEEPS_REMEMBERED',
   'EVIDENCE_KEEPS_CODE_SOURCE',
+  'RECORD_KEEPS_WORKFLOW_VERSION',
   'MEMORY_ROW_PER_STAMP',
   'MEMORY_OUTLIVES_PURGE',
   'MEMORY_IMPORT_SKIPS_EXPIRED',
@@ -1679,6 +1684,10 @@ const SAMPLE_VALUES: {
   // (nothing writes these until PR-B), but real/valid ones per their own RunRecord doc.
   settled: { 'tck-step': { token: 'tck-fidelity-token', outcome: 'complete' } },
   finalizer_ledger: { 'tck-finalizer': { status: 'pending', rank: 0 } },
+  definition: {
+    hash: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+    origin: 'start',
+  },
   // Gap 2, unit (iv-a2-ii): a stored gate whose question read a failure message, its twin beside it.
   pending_gate: {
     gate_id: 'tck-gate',
@@ -3395,6 +3404,79 @@ export function runStoreFidelityContract(
         }
       },
     ),
+  );
+
+  // RECORD_KEEPS_WORKFLOW_VERSION. Active only for a store that declares `definition`.
+  const versionCase =
+    'a run created with its definition names that text after a claim, a settle and an update, and its entry keeps its own';
+  cases.push(
+    declaredFields.has('definition')
+      ? {
+          law: 'RECORD_KEEPS_WORKFLOW_VERSION',
+          name: versionCase,
+          run: async () => {
+            const { store, definition, stepName } = adapter;
+            const own = { hash: workflowVersionOf(definition).hash, origin: 'start' };
+            // Another text than the run's: an open run follows the newest registered version.
+            const newer = workflowVersionOf({
+              ...definition,
+              version: definition.version + 1,
+            }).hash;
+            const check = async (after: string, entries: readonly string[]): Promise<RunRecord> => {
+              const { record } = await store.get(run.id);
+              const read = [record.definition, record.evidence.map((e) => e.definition_hash)];
+              if (!isDeepStrictEqual(read, [own, entries])) {
+                throw new Error(
+                  `RECORD_KEEPS_WORKFLOW_VERSION: after ${after}, the run must name its text and its entries ` +
+                    `theirs: ${JSON.stringify([own, entries])}; read back ${JSON.stringify(read)}`,
+                );
+              }
+              return record;
+            };
+            const { record: run } = await store.create({
+              workflowId: definition.id,
+              workflowVersion: definition.version,
+              params: {},
+              definition,
+            });
+            await check('the create', []);
+            const { record: claimed } = await store.claimStep(run.id, stepName, definition);
+            await check('a claim', []);
+            const token = claimed.claims?.[stepName]?.token;
+            const entry: EvidenceSnapshot = {
+              step_id: stepName,
+              started_at: '2026-01-01T00:00:00.000Z',
+              completed_at: '2026-01-01T00:00:00.000Z',
+              duration_ms: 0,
+              input_summary: {},
+              output_summary: {},
+              status: 'success',
+              evidence_hash: 'tck-workflow-version',
+              definition_hash: newer,
+            };
+            await store.settleStep(
+              run.id,
+              {
+                kind: 'settle_step',
+                step: stepName,
+                outcome: 'complete',
+                ...(token !== undefined ? { claimToken: token } : {}),
+                evidence: [entry],
+              },
+              definition,
+            );
+            await store.update({ ...(await check('a settle', [newer])) });
+            await check('an update', [newer]);
+          },
+        }
+      : {
+          law: 'RECORD_KEEPS_WORKFLOW_VERSION',
+          name: `SKIPPED — store does not declare 'definition' in persistedRunRecordFields: ${versionCase}`,
+          skipped: true,
+          run: async () => {
+            // Intentional no-op — see the case name for why.
+          },
+        },
   );
 
   // Q1 (#592), unit f2 — CLAIM_KEEPS_DEADLINE_CAUSE. Active only for a store that keeps claims, as

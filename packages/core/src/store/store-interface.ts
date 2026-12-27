@@ -57,6 +57,10 @@ import type { MemoryStore } from './memory-store.js';
  *  - `'pending_gate'`: the stored gate, every key kept. A store that does not declare it makes
  *    `--failure-text hidden` show a gate's whole question as its length on a run with a failure
  *    message, unless the gate's `resolved_message_shaped` survived. Added after version 0.50.0.
+ *  - `definition`: the workflow text the run was created from (`RunRecord.definition`). A store that
+ *    drops it leaves a run that cannot say which text it began with. Declaring it also says that the
+ *    store keeps each history entry's `definition_hash` (the store kit's law
+ *    `RECORD_KEEPS_WORKFLOW_VERSION`). Added after version 0.51.0.
  * @public
  */
 export type LoadBearingRunRecordField =
@@ -75,11 +79,15 @@ export type LoadBearingRunRecordField =
   // declare it makes `--failure-text hidden` show a gate's whole question as its length on a run with
   // a failure message, unless the gate's `resolved_message_shaped` survived. Added after version
   // 0.50.0.
-  | 'pending_gate';
+  | 'pending_gate'
+  // The workflow text the run was created from. Added after version 0.51.0.
+  | 'definition';
 
 /**
  * What a run store is given to create a run: the workflow and its version, the params, and an
- * idempotency key with the rule for a key already used (`RunStore.create`).
+ * idempotency key with the rule for a key already used (`RunStore.create`). `definition`, the
+ * definition the run is created from, is for the run to say which text that was; a store refuses one
+ * of another workflow before it reads or writes anything. Added after version 0.51.0.
  * @public
  */
 export interface CreateRunOptions {
@@ -112,6 +120,14 @@ export interface CreateRunOptions {
    * leaves them out.
    */
   extensionIdentity?: ExtensionIdentityEntry[];
+  /**
+   * The definition the run is created from. A store that keeps `definition` writes its hash on the new
+   * run (`RunRecord.definition`); the SQLite store also keeps the text, in the same write, without
+   * registering it. A definition whose `id` is not `workflowId` is refused, `VALIDATION_OPTION_INVALID`,
+   * before anything is read or written. A run the call does not create (an idempotent match) is not
+   * changed. Without it the run carries no `definition`. Added after version 0.51.0.
+   */
+  definition?: WorkflowDefinition;
   /**
    * Where to tell the caller this run finished (R1.3, callback A1a). A store with a callback store writes its
    * row in the same step as the run; `InMemoryStore` built without one refuses it,

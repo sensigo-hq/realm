@@ -60,11 +60,11 @@ describe('gap 2 (iv-a2-ii), check 10 — the words', () => {
     claim('docs/reference/library/implement-a-store.md', member);
   });
 
-  it('core-library.md: the nine fields and the pending_gate row (Words 7)', () => {
+  it('core-library.md: the ten fields and the pending_gate row (Words 7)', () => {
     // Executed by check 9 (the three stores declare it) and check 7 (what not declaring it does).
     claim(
       'docs/reference/core-library.md',
-      'A store that keeps the whole record, as the file store does, lists all 9 fields.',
+      "A store that keeps the whole record, as a Realm home's does, lists all 10 fields; `JsonFileStore` lists all but `definition`.",
     );
     claim(
       'docs/reference/core-library.md',

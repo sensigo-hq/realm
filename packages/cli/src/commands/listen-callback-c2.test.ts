@@ -119,7 +119,7 @@ describe('C2 — a request without the header', () => {
       fields: Object.keys(json(r.body)).sort(),
     }).toEqual({
       status: 202,
-      keys: ['idempotencyKey', 'params', 'workflowId', 'workflowVersion'],
+      keys: ['definition', 'idempotencyKey', 'params', 'workflowId', 'workflowVersion'],
       fields: ['run_id', 'run_phase', 'status', 'status_path', 'token'],
     });
   });

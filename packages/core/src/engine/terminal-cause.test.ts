@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest';
 import { executeStep, executeChain } from './execution-loop.js';
 import { GUARD_INPUT, renderFailCause } from './settlement.js';
 import { applyResume } from './apply-resume.js';
-import { captureEvidence } from '../evidence/snapshot.js';
+import { captureEvidence } from '../evidence/capture-evidence.js';
 import { InMemoryStore } from '@sensigo/realm-testing';
 import { ExtensionRegistry } from '../extensions/registry.js';
 import type { RunStore } from '../store/store-interface.js';

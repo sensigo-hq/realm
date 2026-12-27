@@ -826,6 +826,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
     const { record: initialRecord } = await deps.store.create({
       workflowId: definition.id,
       workflowVersion: definition.version,
+      definition,
       params: options.params,
       // #729 PR-3 correction 5 (J-5): the run is born with this program's identity, the manifest
       // reference included (a never-executed run still names its manifest).
@@ -1359,6 +1360,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
           outcome = await takeBackStep(deps.store, runId, step, {
             expectToken: token,
             drivenBy: deps.driver,
+            definition,
             ...(deps.traceBufferStore !== undefined
               ? { traceBufferStore: deps.traceBufferStore }
               : {}),

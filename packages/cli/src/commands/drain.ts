@@ -12,7 +12,7 @@ import type {
   WorkflowDefinition,
   ExtensionRegistry,
   EvidenceSnapshot,
-  CaptureEvidenceParams,
+  EngineEvidenceParams,
   SettlementResult,
   Attributed,
   ComposedWays,
@@ -576,7 +576,7 @@ export interface DrainRuntimeDeps {
     /** #828 unit 3b: the finalizers the pass ran whose code replaced one of Realm's built-ins. */
     replaced_built_ins?: Array<{ step: string; kind: 'handler' | 'adapter'; name: string }>;
   }>;
-  captureEvidence: (params: CaptureEvidenceParams) => EvidenceSnapshot;
+  captureEvidence: (params: EngineEvidenceParams) => EvidenceSnapshot;
   drainLeaseMax: number;
   /**
    * Issue #625 (the holder slice): the program this `realm run drain` runs as (channel `drain`) —
@@ -651,6 +651,8 @@ export async function runDrainAction(
       // #715 (b) (A.9): the void's instant is an EVENT on the store's clock (start = end, zero-ms).
       const voidAt = runStore.clock.now();
       const voidEvidence = deps.captureEvidence({
+        // An operator's act on the record: no definition was read for it.
+        definition: undefined,
         stepId: opts.void,
         startedAt: voidAt,
         completedAt: voidAt,
@@ -1104,14 +1106,15 @@ export const drainCommand = new Command('drain')
     // issue #625 (holder slice): this program's name, made once, before any other output. A name
     // that cannot be used prints one line and exits 1 here; nothing has been started.
     const driver = resolveProgramIdentity('drain');
-    const { drainFinalizers, captureEvidence, DRAIN_LEASE_MAX } = await import('@sensigo/realm');
+    const { drainFinalizers, captureEngineEvidence, DRAIN_LEASE_MAX } =
+      await import('@sensigo/realm');
     // #616 PR-2a (iii): the one door, opened once.
     const home = await openCliHome();
     const runStore = home.runStore;
     const workflowStore = home.workflowStore;
     await runDrainAction(runId, opts, runStore, workflowStore, {
       drainFinalizers,
-      captureEvidence,
+      captureEvidence: captureEngineEvidence,
       drainLeaseMax: DRAIN_LEASE_MAX,
       ...(driver !== undefined ? { driver } : {}),
     });

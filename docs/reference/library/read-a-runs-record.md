@@ -494,6 +494,7 @@ interface EvidenceSnapshot {
     agent_action?: AgentAction;
     stop_reason?: 'no_retry_policy' | 'total_timeout' | 'non_retryable' | 'attempts';
     remembered?: RememberedStamp;
+    definition_hash?: string;
 }
 ```
 
@@ -633,6 +634,10 @@ interface RunRecord {
     parent_run_id?: string;
     idempotency_key?: string;
     rerun_of?: string;
+    definition?: {
+        hash: string;
+        origin: 'start' | (string & {});
+    };
     completed_steps: string[];
     in_progress_steps: string[];
     failed_steps: string[];
