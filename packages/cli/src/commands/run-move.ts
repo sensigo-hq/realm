@@ -264,7 +264,7 @@ function nextLines(
   settled: Extract<StoreSettlement, { applied: true }>,
   target: WorkflowDefinition,
 ): string[] {
-  const { run, at } = settled;
+  const { run, at, lease_facts } = settled;
   const ctx = writerCtx();
   const phase = deriveRunPhase(run);
   if (phase === 'failed' || phase === 'abandoned') {
@@ -274,6 +274,7 @@ function nextLines(
   const ways = composeWaysAt(run, at, {
     definition: target,
     persistsClaims: home.runStore.persistsClaims === true,
+    lease_facts,
   });
   const cleanup = pendingCleanupLine(run, at);
   return [

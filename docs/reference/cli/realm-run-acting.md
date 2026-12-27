@@ -331,7 +331,7 @@ Moved.
 A question is open — realm run respond ed60b977-444e-4456-8d45-7b9d566480f1 --gate 069d338c-e619-4df3-adc1-57e02ea3146c --choice <one of: approve, refuse>
 ```
 
-What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. When it has nothing left for the run to do, the run ends in the same write, and the preview says so. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
+What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version; one with a `when` that is listed may still be skipped when its turn comes. When it has nothing left for the run to do, the run ends in the same write, and the preview says so. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
 
 A run does not fit, and is left exactly as it was, when:
 
