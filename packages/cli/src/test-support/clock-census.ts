@@ -99,8 +99,8 @@ export const CENSUS: Record<string, Entry> = {
     REQUEST_START,
   ],
   'cli/src/agent/run-agent.ts#onStep#performance.now()': [1, 'duration', MONOTONIC],
-  'cli/src/agent/run-agent.ts#runAgent#performance.now()': [5, 'duration', MONOTONIC],
-  'cli/src/agent/run-agent.ts#runAgent#clock.now()': [
+  'cli/src/agent/run-agent.ts#driveRun#performance.now()': [5, 'duration', MONOTONIC],
+  'cli/src/agent/run-agent.ts#driveRun#clock.now()': [
     5,
     'event',
     "a drive failure's instant (drive_failures[].at), written with the entry (02 §D.2)",

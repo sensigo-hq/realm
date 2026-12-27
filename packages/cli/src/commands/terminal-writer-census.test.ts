@@ -147,11 +147,11 @@ const EXPECTED: Record<string, CensusEntry> = {
       "`executeGuardStep`'s drafts: 3 stamped terminal writes, 1 non-terminal fork that carries no seal.",
   },
   'packages/core/src/engine/settlement.ts': {
-    count: 8,
+    count: 9,
     classes: ['writer-stamped'],
     reason:
-      'The eight settlement arms. Each builds a draft; `applyTerminalPostconditions` applies the ' +
-      'seal. THIS COUNT IS THE POINT: the file is lint-suppressed, so a ninth writer that ' +
+      'The nine settlement arms. Each builds a draft; `applyTerminalPostconditions` applies the ' +
+      'seal. THIS COUNT IS THE POINT: the file is lint-suppressed, so a tenth writer that ' +
       'bypasses the chokepoint is caught here and nowhere else in the source layer.',
     suppression:
       'Per-file: the layer stamps through the applyTerminalPostconditions chokepoint, which is ' +
@@ -497,10 +497,11 @@ describe('#367 — the terminal-writer census', () => {
   // #616 PR-2c c4-i: +2 (in-memory-store.ts, the facts row's read; run-store-fidelity-contract.ts,
   // `endRun`), in two mapped files.
   // Q1 (#592) d2a: +1 (run-state-schema.ts, the published schema's ok arm), in a new file.
-  it('the post-strip total is 86 across 21 files — the figure the map is built from', () => {
+  // `realm run move`: +1 (settlement.ts, a moved run with nothing left to do), in a mapped file.
+  it('the post-strip total is 87 across 21 files — the figure the map is built from', () => {
     const scan = scanTerminalWriters(REPO_ROOT);
     const total = Object.values(scan.hits).reduce((n, l) => n + l.length, 0);
-    expect(total).toBe(86);
+    expect(total).toBe(87);
     expect(Object.keys(scan.hits)).toHaveLength(21);
   });
 });
