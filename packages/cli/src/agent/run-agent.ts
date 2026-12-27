@@ -109,8 +109,10 @@ import {
   joinModelTexts,
   modelTextOf,
   type StepModelTexts,
+  beforeEachSend,
 } from './providers/model-text.js';
 import { isToolCapable } from './providers/llm-provider.js';
+import { earlierTriesLines, StepTry } from './step-try.js';
 import type { McpClient, ToolDefinition, ToolExecutor } from './mcp/mcp-extensions.js';
 import { McpClient as McpClientImpl } from './mcp/mcp-client.js';
 import { scheduleGateExpiryTimer } from './gate/gate-expiry-timer.js';
@@ -903,6 +905,9 @@ async function driveRun(
   // Gap 2, unit (i-b): the current step's retry policy, which records its failed model tries
   // (`undefined` for a step without `retry`); reset where each step begins.
   let retryForStep: ModelRetryPolicy | undefined;
+  // The write-ahead: what the current agent step's try has done so far, saved while it works. Set once
+  // the step is claimed; `undefined` for any other step, and on a store that keeps no such copy.
+  let stepTry: StepTry | undefined;
   // Gap 2, unit (i-b), Words 2: the steps whose `retry` this drive has said it cannot apply.
   const retryNotApplied = new Set<string>();
   // Gap 2, unit (i-b): the step's failed tries as an entry keeps them, closed as the evidence entry's
@@ -1085,8 +1090,14 @@ async function driveRun(
    * A drive failure's entry (#401), except once a signal stopped the drive: its give-back says why.
    * Q1 (#592) unit c: what the write did is returned, and ignored here.
    */
-  const recordFailure = (entry: Parameters<typeof recordDriveFailure>[2]): Promise<unknown> =>
-    stopCause === undefined ? recordDriveFailure(deps.store, runId, entry) : Promise.resolve();
+  const recordFailure = async (
+    entry: Parameters<typeof recordDriveFailure>[2],
+  ): Promise<unknown> => {
+    if (stopCause !== undefined) return undefined;
+    const wrote = await recordDriveFailure(deps.store, runId, entry);
+    if (wrote === 'written') await stepTry?.onFailureEntry();
+    return wrote;
+  };
   const namesHeldLease = (record: RunRecord, h: NonNullable<typeof held>): boolean =>
     record.in_progress_steps.includes(h.step) && record.claims?.[h.step]?.lease?.id === h.hold.id;
   /** A snapshot whose record no longer has this drive's claim on `step`: judged as no program's. */
@@ -1266,6 +1277,9 @@ async function driveRun(
         ]);
         over = true;
         clearTimeout(bound);
+        // The step's evidence landed while the signal waited: nothing of this try is unsaved.
+        if (stepTry !== undefined && (await callsAlreadyRecorded(stepTry.step, usageForStep ?? [])))
+          await stepTry.onEvidence();
       }
       // Before the give-back: a program the step started got the signal too, and its end can be
       // recorded at any moment from here.
@@ -2095,6 +2109,7 @@ async function driveRun(
         usageForStep = undefined;
         textsForStep = undefined;
         stepUsageSaved = false;
+        stepTry = undefined;
         let result: Awaited<ReturnType<typeof executeChain>>;
         // Gap 2, unit (ii-b2): the call that fails the step through `modelFailure`, with the
         // drive-failure entry its catch built (written only when the reply records no failure).
@@ -2152,6 +2167,20 @@ async function driveRun(
               `\n✗ The drive stops: claiming '${stepName}' answered '${kind}', which this drive does not know.`,
             );
             return 'failed';
+          }
+          const unsaved = deps.store.unsavedTries ?? undefined;
+          if (unsaved !== undefined && stepDef.execution === 'agent') {
+            for (const line of await earlierTriesLines(unsaved, runId, stepName, deps.store.clock))
+              console.log(line);
+            stepTry = new StepTry({
+              store: unsaved,
+              runId,
+              step: stepName,
+              tryId: held?.hold.id ?? crypto.randomUUID(),
+              recordText: deps.recordModelText !== false,
+              endedCalls: () => textsForStep,
+            });
+            beforeEachSend(llmClock, stepTry.beforeSend);
           }
         }
 
@@ -2327,6 +2356,9 @@ async function driveRun(
                 );
               }
             }
+            // A provider module tells nothing of its requests while it works: the calls that ended are
+            // saved here, and its tools as they run.
+            if (fromModule) await stepTry?.save();
 
             // Gap 2, unit (ii-b2): `toolsStep` — a failure taking `modelFailure` leaves the tools
             // path from its catch, past the reads of the tools result, for the call below.
@@ -2552,6 +2584,7 @@ async function driveRun(
                 // Counts calls to start_run and start_run_batch (regardless of server prefix).
                 let fanOutCallCount = 0;
                 const maxFanOut = stepDef.max_fan_out;
+                const thisTry = stepTry;
                 const executor: ToolExecutor = async (namespacedName, args) => {
                   const toolName = namespacedName.includes(':')
                     ? namespacedName.split(':')[1]!
@@ -2571,7 +2604,12 @@ async function driveRun(
                       );
                     }
                   }
-                  return baseExecutor(namespacedName, args);
+                  if (thisTry === undefined) return baseExecutor(namespacedName, args);
+                  return thisTry.callTool(namespacedName, async () => {
+                    // A signal that came during the save: the tool is not started.
+                    if (stopCause !== undefined) await halt();
+                    return baseExecutor(namespacedName, args);
+                  });
                 };
 
                 if (!isToolCapable(deps.provider)) {
@@ -2948,6 +2986,7 @@ async function driveRun(
           if (stopCause !== undefined) await halt();
           // #625 A1a: re-seeded for each call, each repair attempt included.
           chainStartedNotDone = stepName;
+          if (stepTry !== undefined) stepTry.callsOnEvidence = toolCallsForMeta?.length ?? 0;
           // #729 CW-5a: the held step's own save in flight, which a signal waits for. It settles at
           // the chain's first callback (the step's save is done before the chain runs anything after
           // it), at the call's return, or from the outer `finally` when the call throws.
@@ -2965,6 +3004,8 @@ async function driveRun(
               // attaches this step's billed calls by them.
               onStep: (step) => {
                 endSave();
+                // This step's evidence is saved: its copy goes before the next step does anything.
+                void stepTry?.onEvidence();
                 if (chainStartedNotDone !== undefined)
                   console.log(`  ✓ → ${writerCtx().word('running', RUN_PHASE_WORDS)}`);
                 chainStartedNotDone = step;
@@ -3158,6 +3199,20 @@ async function driveRun(
           }
 
           break;
+        }
+        // The try's copy goes once the engine recorded the step from it: its answer, or its failure.
+        if (stepTry !== undefined) {
+          const judged = judgedSnapshotOf(result)?.record;
+          const failed =
+            judged !== undefined &&
+            result.stopped_step === stepName &&
+            classifyStop(result, stepName, judged)?.kind === 'failed';
+          if (
+            failed ||
+            answerRecordedByCall(result, stepName) ||
+            (await callsAlreadyRecorded(stepName, usageForStep ?? []))
+          )
+            await stepTry.onEvidence();
         }
         // #729 CW-5a: after the repair loop's last reply, the hold closes with that reply's record when
         // it no longer names the lease on the step (the save released it, or another program's act
@@ -3649,6 +3704,9 @@ async function driveRun(
     // Gap 2, unit (i-b): the step's failed model tries ride along exactly when its calls do.
     const lastTries = owned && !callsSaved ? triesOf(retryForStep) : undefined;
     if (lastTries !== undefined) entry.model_attempts = lastTries;
+    if (callsSaved) await stepTry?.onEvidence();
+    // An entry that does not hold the step's texts leaves the try's copy whole.
+    if (!owned) stepTry = undefined;
     await recordFailure(entry);
     // RE-THROWS, never returns: `runAgent`'s public contract is that these propagate, and
     // commands/agent.ts stays the console floor for anything that happens before a run exists.

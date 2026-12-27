@@ -328,6 +328,19 @@ export function cutText(
 
 type Recorded = Extract<ModelText, { recorded: true }>;
 
+/** Hides what the agent audience may not read in a raw text, and counts what it hid. */
+export type Mask = typeof discloseForAgentCounted;
+
+/** A mask that remembers each raw text it masked: what a step saves many times is masked once. */
+export function rememberingMask(): Mask {
+  const seen = new Map<string, ReturnType<Mask>>();
+  return (raw) => {
+    const known = seen.get(raw) ?? discloseForAgentCounted(raw);
+    seen.set(raw, known);
+    return known;
+  };
+}
+
 /**
  * The step's `model_text`: `undefined` when no model call of this drive answered (no texts were
  * gathered), the `switched_off` marker when recording is off, `provider_did_not_report` when a
@@ -341,6 +354,7 @@ type Recorded = Extract<ModelText, { recorded: true }>;
 export function modelTextOf(
   texts: StepModelTexts | undefined,
   record: boolean,
+  mask: Mask = discloseForAgentCounted,
 ): ModelText | undefined {
   if (texts === undefined) return undefined;
   if (!record) return { recorded: false, why: 'switched_off' };
@@ -359,7 +373,7 @@ export function modelTextOf(
     const rawKey = `${kind}\n${raw}`;
     const known = byRaw.get(rawKey);
     if (known !== undefined) return known;
-    const masked = discloseForAgentCounted(raw);
+    const masked = mask(raw);
     const maskedKey = sha256Hex(`${kind}\n${masked.text}`);
     let index = byMasked.get(maskedKey);
     if (index === undefined) {
@@ -406,23 +420,45 @@ export function modelTextOf(
 export interface CallTexts {
   readonly answered: ModelTextReport[];
   unanswered: ModelTextReport | undefined;
+  /** Told of each send, and awaited, before it is made ({@link beforeEachSend}). */
+  readonly beforeSend?: BeforeSend | undefined;
 }
 
-/** A new, empty {@link CallTexts}, for an entry point to own. */
-export function newCallTexts(): CallTexts {
-  return { answered: [], unanswered: undefined };
+/** Hears a request before it is sent: the call's answered requests (the list grows), and its text. */
+export type BeforeSend = (
+  answered: readonly ModelTextReport[],
+  sending: ModelTextReport | undefined,
+) => Promise<void>;
+
+/**
+ * Who hears of the requests sent under a clock. Internal, like {@link CARRIED}: `run-agent` makes one
+ * clock per step and passes it with each of the step's calls, so Realm's own providers find the
+ * listener by it, and a provider module neither sees one nor can set one.
+ */
+const BEFORE_SEND = new WeakMap<object, BeforeSend>();
+
+/** From here on `listener` hears each request Realm's own providers send under `clock`. */
+export function beforeEachSend(clock: object, listener: BeforeSend): void {
+  BEFORE_SEND.set(clock, listener);
+}
+
+/** A new, empty {@link CallTexts}, for an entry point to own; with the listener of the call's `clock`. */
+export function newCallTexts(clock?: object): CallTexts {
+  const beforeSend = clock !== undefined ? BEFORE_SEND.get(clock) : undefined;
+  return { answered: [], unanswered: undefined, beforeSend };
 }
 
 /**
  * Runs one send. While it has no answer, the call's unanswered request is the text of what it sent
  * (`sentText`, read when the send throws: the body as last built, `undefined` when nothing was
- * built); an answer clears it. A throw is passed on unchanged.
+ * built); an answer clears it. A throw is passed on unchanged. The call's listener hears of it first.
  */
 export async function trackSend<T>(
   call: CallTexts,
   sentText: () => ModelTextReport | undefined,
   send: () => Promise<T>,
 ): Promise<T> {
+  if (call.beforeSend !== undefined) await call.beforeSend(call.answered, sentText());
   try {
     const answer = await send();
     call.unanswered = undefined;
@@ -517,6 +553,26 @@ export function joinFailedCall(
   } catch {
     return { reported: false };
   }
+}
+
+/**
+ * The texts of a try that is still going: the step's finished calls (`earlier`), then the call now
+ * under way. Every `request_id` is null, because ids are minted when a call has ended. Total.
+ */
+export function unsavedTexts(
+  earlier: StepModelTexts | undefined,
+  call: CarriedTexts | undefined,
+): StepModelTexts | undefined {
+  const own =
+    call === undefined
+      ? undefined
+      : joinFailedCall(
+          call.answered.map(() => ({ request_id: '' }) as UsageRecord),
+          call,
+        );
+  const all = own === undefined ? earlier : appendModelTexts(earlier, own);
+  if (all === undefined || !all.reported) return all;
+  return { reported: true, requests: all.requests.map((r) => ({ ...r, request_id: null })) };
 }
 
 type RecordedText = Extract<ModelText, { recorded: true }>;
@@ -625,10 +681,11 @@ export function budgetFailureText(
 export function failureModelTextOf(
   texts: StepModelTexts | undefined,
   record: boolean,
+  mask?: Mask,
 ): DriveFailureModelText {
   if (!record) return { recorded: false, why: 'switched_off' };
   if (texts === undefined) return { recorded: true, messages: [], tools: [], requests: [] };
-  const built = modelTextOf(texts, true);
+  const built = modelTextOf(texts, true, mask);
   if (built === undefined || !built.recorded) {
     return built ?? { recorded: false, why: 'provider_did_not_report' };
   }

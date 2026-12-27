@@ -349,7 +349,7 @@ export class OpenAIReasoningProvider extends LlmProvider {
     opts?: { structuredOutputStrict?: boolean; llmClock?: LlmClock; cachePrefixChars?: number },
   ): Promise<CallStepWithMetaResult> {
     const billed: UsageRecord[] = [];
-    const callTexts = newCallTexts();
+    const callTexts = newCallTexts(opts?.llmClock);
     try {
       return await this.callStepInternal(
         prompt,

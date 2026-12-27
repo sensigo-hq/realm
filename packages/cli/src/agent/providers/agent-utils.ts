@@ -397,8 +397,19 @@ export function renderSubmissionProblems(
 /** Returns a Promise that rejects with a timeout error after `ms` milliseconds. */
 export function rejectAfter(ms: number): Promise<never> {
   return new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error(`tool call timed out after ${ms}ms`)), ms),
+    setTimeout(() => reject(new ToolTimeout(`tool call timed out after ${ms}ms`)), ms),
   );
+}
+
+/** Realm stopped waiting for a tool ({@link rejectAfter}). The tool was not stopped: it may go on. */
+class ToolTimeout extends Error {}
+
+/** What the model reads of a tool call that threw; `said` is the error's text as the record keeps it. */
+export function toolErrorForModel(err: unknown, said: string): string {
+  if (said.length === 0) return 'Error: (redacted)';
+  return err instanceof ToolTimeout
+    ? `Error: ${said}. It may still have run: check before calling it again.`
+    : `Error: ${said}`;
 }
 
 /**

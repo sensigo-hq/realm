@@ -56,6 +56,7 @@ import {
   sha256Hex,
   sendUnderGatewayRule,
   type CacheFieldMemory,
+  toolErrorForModel,
 } from './agent-utils.js';
 import { SUBMIT_TOOL_NAME, buildSubmitTool } from './request-layout.js';
 import {
@@ -1135,6 +1136,8 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       };
       // Gap 1, unit A2b: while the ladder has no answer, the call's unanswered request is the body
       // last built (`sent`: the ladder's drop-retry, a gateway re-send), each build followed by its send.
+      // A listener is told before the ladder builds one, so the body is built for it here.
+      if (callTexts.beforeSend !== undefined) buildOpts(state.strict, true);
       const response = await trackSend(
         callTexts,
         () => (Object.keys(sent).length > 0 ? anthropicSentText(sent) : undefined),
@@ -1299,7 +1302,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     },
   ): Promise<CallStepWithMetaResult> {
     const billed: UsageRecord[] = [];
-    const callTexts = newCallTexts();
+    const callTexts = newCallTexts(opts?.llmClock);
     try {
       return await this.callStepInternal(
         prompt,
@@ -1349,7 +1352,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     const requests: UsageRecord[] = [];
     // Gap 1, unit A1: each answered request's text, one per entry of `requests` (unit A2b: and the
     // last send while it has no answer).
-    const callTexts = newCallTexts();
+    const callTexts = newCallTexts(options.llmClock);
     try {
       const result = await this.callStepWithToolsInternal(
         prompt,
@@ -1922,7 +1925,6 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
             resultContent = serialized;
           } catch (err) {
             const sanitized = sanitizeError(err);
-            const content = sanitized.length > 0 ? `Error: ${sanitized}` : 'Error: (redacted)';
             record = {
               server_id: serverId,
               tool: toolName,
@@ -1931,7 +1933,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
               duration_ms: Math.max(0, Math.round(performance.now() - start)),
               error: sanitized,
             };
-            resultContent = content;
+            resultContent = toolErrorForModel(err, sanitized);
           }
 
           tool_call_records.push(record);

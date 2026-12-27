@@ -633,7 +633,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
   /**
    * What the tries of an agent step had already done before their result was saved (core's
    * `UnsavedTryStore`): the `unsaved_tries` table beside the runs, over the same primitive. It never
-   * writes the run, and a run's purge deletes its rows. No Realm command writes one yet.
+   * writes the run, and a run's purge deletes its rows. `realm agent` writes them.
    */
   readonly unsavedTries: SqliteUnsavedTryStore;
 

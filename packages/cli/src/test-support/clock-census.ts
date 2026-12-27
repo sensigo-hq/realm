@@ -127,6 +127,11 @@ export const CENSUS: Record<string, Entry> = {
     'outside',
     "the end of a step's last gap, standing for the next request's start; compared only with an earlier request's start",
   ],
+  'cli/src/agent/step-try.ts#earlierTriesLines#clock.now()': [
+    1,
+    'read',
+    "an earlier try's age in the line printed before its step runs again, compared with the row's saved_at, the store's own stamp",
+  ],
   'cli/src/commands/drain.ts#runDrainAction#clock.now()': [
     1,
     'event',

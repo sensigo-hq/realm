@@ -256,7 +256,7 @@ The key takes `fail` or `default`. The key is refused on `auto`, `guard` and `fi
 
 [Give an agent step tools](../../guides/agent-tools.md) shows `tools` and `max_tool_calls` at work.
 
-**`tool_timeout`.** A tool that took 3 seconds, on a step with `tool_timeout: 1`, was stopped. The model was told `Error: tool call timed out after 1000ms`, and the call is in the record:
+**`tool_timeout`.** When a tool takes longer, Realm stops waiting for it and goes on without its answer. The tool itself is not stopped: it may still finish its work. With a tool that took 3 seconds, on a step with `tool_timeout: 1`, the model was told `Error: tool call timed out after 1000ms. It may still have run: check before calling it again.` (up to 0.51.0, the first sentence only), and the call is in the record:
 
 ```text
      Tool calls (1):

@@ -49,6 +49,7 @@ import {
   type WireCounters,
   attachBilledUsage,
   passedSnippet,
+  toolErrorForModel,
 } from './agent-utils.js';
 import {
   carryTexts,
@@ -686,7 +687,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     // clock dropped here unbounds that first class entirely.
     if (opts?.structuredOutputStrict !== true || inputSchema === undefined) {
       const billed: UsageRecord[] = [];
-      const callTexts = newCallTexts();
+      const callTexts = newCallTexts(clock);
       try {
         return await this.callStepInternal(
           prompt,
@@ -711,7 +712,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     }
     // Gap 1, unit A2b: the strict path's texts, carried by the catch around ALL of it below, so
     // `sdk_missing` (thrown before the inner `try`) carries them too, empty before the first send.
-    const callTexts = newCallTexts();
+    const callTexts = newCallTexts(clock);
     try {
       return await this.strictCall(prompt, inputSchema, agentProfileInstructions, opts, callTexts);
     } catch (err) {
@@ -954,7 +955,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     const requests: UsageRecord[] = [];
     // Gap 1, unit A1: each answered request's text, one per entry of `requests` (unit A2b: and the
     // last send while it has no answer).
-    const callTexts = newCallTexts();
+    const callTexts = newCallTexts(options.llmClock);
     try {
       const result = await this.callStepWithToolsInternal(
         prompt,
@@ -1294,7 +1295,6 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
             resultContent = serialized;
           } catch (err) {
             const sanitized = sanitizeError(err);
-            const content = sanitized.length > 0 ? `Error: ${sanitized}` : 'Error: (redacted)';
             record = {
               server_id: serverId,
               tool: toolName,
@@ -1303,7 +1303,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
               duration_ms: Math.max(0, Math.round(performance.now() - start)),
               error: sanitized,
             };
-            resultContent = content;
+            resultContent = toolErrorForModel(err, sanitized);
           }
 
           tool_call_records.push(record);
