@@ -4015,6 +4015,15 @@ function parseWorkflowString(
         );
       }
     }
+    const openRunsRaw = doc['open_runs'];
+    if (openRunsRaw !== undefined && openRunsRaw !== 'stay' && openRunsRaw !== 'follow') {
+      errors.push(
+        withTopLevelLine(
+          ['open_runs'],
+          `'open_runs' must be 'stay' or 'follow' (found: '${String(openRunsRaw)}')`,
+        ),
+      );
+    }
     const workflowContextRaw = doc['workflow_context'];
     if (workflowContextRaw !== undefined) {
       for (const [name, entry] of Object.entries(workflowContextRaw as Record<string, unknown>)) {

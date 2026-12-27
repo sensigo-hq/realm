@@ -681,6 +681,7 @@ const RUN_DEFINITION_TABLE = {
   hash: 'fact',
   origin: 'fact',
   at: 'fact',
+  follows: 'fact',
 } as const satisfies Row<NonNullable<RunRecord['definition']>>;
 
 /** One move to another version: two hashes, when, the program, the command, and step names. */

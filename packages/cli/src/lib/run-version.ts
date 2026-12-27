@@ -1,22 +1,125 @@
-// run-version.ts: which version of its workflow a run is on, in the words a person reads.
+// run-version.ts: which version of its workflow a run is on, in the words a person reads. The number of
+// a copy is its place in the workflow's list of registrations, never the file's own `version`.
 import {
+  deriveRunPhase,
+  formatInstantWords,
+  heldVersionHash,
+  readAttributed,
   scanListedRuns,
   shellWord,
   workflowVersionOf,
+  type EvidenceSnapshot,
+  type RunRecord,
   type RunStore,
   type WorkflowRegistrar,
+  type WorkflowVersionPlace,
 } from '@sensigo/realm';
 import { writerCtx } from '../output/writer.js';
+import { UNSHOWABLE_NAME, describeProgram } from './holder-render.js';
+
+/** What `realm run inspect` says of a run's versions. */
+export interface RunVersionWords {
+  /** The lines under `Workflow:`: the run's version, then one for each time it was moved. */
+  readonly lines: readonly string[];
+  /** What an entry's own line adds: nothing when its version is the run's. */
+  readonly ofEntry: (entry: EvidenceSnapshot) => string;
+}
+
+const NONE: RunVersionWords = { lines: [], ofEntry: () => '' };
+
+/** The words for `run`, read at `at`; none on a registrar that keeps no list of registrations. */
+export async function runVersionWords(
+  run: RunRecord,
+  at: Date,
+  registry: Pick<WorkflowRegistrar, 'describeVersion'>,
+): Promise<RunVersionWords> {
+  if (registry.describeVersion === undefined) return NONE;
+  const moves = run.moves ?? [];
+  const recorded = run.evidence.flatMap((e) => e.definition_hash ?? []);
+  const named = [run.definition?.hash ?? '', ...recorded, ...moves.flatMap((m) => [m.from, m.to])];
+  const places = new Map<string, WorkflowVersionPlace | undefined>();
+  for (const hash of new Set(named.filter((h) => h !== ''))) {
+    places.set(hash, await registry.describeVersion(run.workflow_id, hash));
+  }
+  const time = (stamp: string): string => formatInstantWords(stamp, 'past_event', at) ?? stamp;
+  // A text registered more than once: the newest registration that was there at `when`.
+  const copyAt = (place: WorkflowVersionPlace | undefined, when: string) =>
+    place?.registrations.filter((r) => r.registered_at <= when).at(-1) ?? place?.registrations[0];
+  const name = (hash: string, when: string): string => {
+    const place = places.get(hash);
+    const copy = copyAt(place, when);
+    if (copy !== undefined) return `copy ${copy.number}`;
+    return place === undefined ? 'a version this store does not have' : 'a file never registered';
+  };
+
+  const phase = deriveRunPhase(run);
+  const over = phase === 'completed' || phase === 'aborted';
+  const held = heldVersionHash(run);
+  const place = held === undefined ? undefined : places.get(held);
+  const line = (): string => {
+    if (run.definition?.follows === true) {
+      return `${over ? 'followed' : 'follows'} the newest (open_runs: follow).`;
+    }
+    if (held === undefined && over) return 'not recorded.';
+    if (held === undefined || place === undefined) {
+      return over
+        ? 'one this store does not have.'
+        : 'not held to one; its next step takes the newest.';
+    }
+    const copy = copyAt(place, run.definition?.at ?? run.created_at);
+    const own =
+      copy === undefined
+        ? `a file that was never registered, kept ${time(place.kept_at)}.`
+        : `copy ${copy.number} of ${run.workflow_id}, registered ${time(copy.registered_at)}.`;
+    const newest =
+      place.newest === undefined || place.newest.hash === held
+        ? ''
+        : ` The newest is copy ${place.newest.number}` +
+          (over
+            ? '.'
+            : `: ${writerCtx().cmd(`realm run move ${run.id}`)} shows what it would change.`);
+    const upgraded =
+      run.definition?.origin !== 'upgrade' || run.definition.at === undefined
+        ? ''
+        : ` Held to ${copy === undefined ? 'it' : `copy ${copy.number}`} since the store moved to format 4, ${time(run.definition.at)}` +
+          (recorded.length < run.evidence.length
+            ? '; which version its earlier steps ran with was not recorded.'
+            : '.');
+    return own + newest + upgraded;
+  };
+  return {
+    lines: [
+      `Version: ${line()}`,
+      ...moves.map((m) => {
+        const read = readAttributed(m.by);
+        const by =
+          read.by !== null
+            ? `, by ${describeProgram(read, writerCtx())}`
+            : read.absent_cause === 'name_unreadable'
+              ? `, by ${UNSHOWABLE_NAME}`
+              : '';
+        return `Moved from ${name(m.from, m.at)} to ${name(m.to, m.at)}, ${time(m.at)}${by}.`;
+      }),
+    ],
+    ofEntry: (entry) => {
+      const hash = entry.definition_hash;
+      if (hash === undefined) return recorded.length > 0 ? '   version not recorded' : '';
+      return hash === held && place !== undefined
+        ? ''
+        : `   with ${name(hash, entry.completed_at)}`;
+    },
+  };
+}
 
 /** The hash of the workflow's newest version; `undefined` when none can be read. */
 export async function newestVersionHash(
   registry: Pick<WorkflowRegistrar, 'get'>,
   workflowId: string,
 ): Promise<string | undefined> {
-  return registry.get(workflowId).then(
-    (definition) => workflowVersionOf(definition).hash,
-    () => undefined,
-  );
+  return registry
+    .get(workflowId)
+    .then((definition) => workflowVersionOf(definition).hash)
+    .catch(() => undefined);
 }
 
 /**
@@ -43,7 +146,7 @@ export async function runsLeftBehind(
       for (const item of page.items) {
         if (item.kind !== 'run') continue;
         const run = item.run.record;
-        const held = run.definition?.hash;
+        const held = heldVersionHash(run);
         if (held === undefined || held === newest) continue;
         if (!kept.has(held)) {
           kept.set(held, (await registry.getVersion?.(workflowId, held)) !== undefined);

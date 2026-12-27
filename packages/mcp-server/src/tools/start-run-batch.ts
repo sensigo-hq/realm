@@ -45,7 +45,11 @@ import { limitedTool } from './caller-limits.js';
 import { toolMeta } from '../tool-annotations.js';
 import { ArgsNumbersRefusal, argsNumbersEnvelope, checkArgsNumbers } from './args-numbers.js';
 import { assertToolStores, markServedByTool, registryRole } from './assert-tool-stores.js';
-import { assertRegistryLine, ExtensionRegistry as RealmExtensionRegistry } from '@sensigo/realm';
+import {
+  assertRegistryLine,
+  heldVersionHash,
+  ExtensionRegistry as RealmExtensionRegistry,
+} from '@sensigo/realm';
 import { boundedLines, boundedRefusal, moreUnmetSteps } from './refusal-format.js';
 import { withoutRunVersion } from './no-run-state.js';
 import { workflowErrorOfThrown } from './thrown-error.js';
@@ -259,7 +263,7 @@ export async function handleStartRunBatch(
   type OwnVersion = { definition: WorkflowDefinition; ways: DisclosureSet };
   const versions = new Map<string, OwnVersion>();
   const versionOf = async (run: RunRecord): Promise<OwnVersion> => {
-    const key = run.definition?.hash ?? '';
+    const key = heldVersionHash(run) ?? '';
     let own = versions.get(key);
     if (own === undefined) {
       const read = await getWorkflowForRun(workflowStore, run, {

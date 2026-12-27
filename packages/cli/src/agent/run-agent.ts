@@ -63,6 +63,7 @@ import {
   type LeaseHold,
   closeModelAttempts,
   isModelFailureDefault,
+  heldVersionHash,
 } from '@sensigo/realm';
 import type {
   RunRecord,
@@ -1447,7 +1448,7 @@ async function driveRun(
       const own = workflowVersionOf(definition).hash;
       let unread: string | undefined;
       const moved = (): boolean => {
-        const hash = currentRun.definition?.hash;
+        const hash = heldVersionHash(currentRun);
         return deps.reread !== undefined && hash !== undefined && hash !== own && hash !== unread;
       };
       while (!currentRun.terminal_state) {

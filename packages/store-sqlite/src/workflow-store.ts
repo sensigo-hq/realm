@@ -34,6 +34,7 @@ import {
   type UnreadableIdEntry,
   type WorkflowDefinition,
   type WorkflowVersion,
+  type WorkflowVersionPlace,
 } from '@sensigo/realm';
 import { REALM_STORE_SQLITE_BRAND } from './brand.js';
 import type { RealmDb } from './connection.js';
@@ -55,6 +56,9 @@ const REGISTRATION_AT =
   'SELECT hash, registered_at FROM workflow_registrations WHERE id = ? AND seq = ?';
 const VERSION_OF = 'SELECT definition FROM workflow_versions WHERE hash = ? AND id = ?';
 const HAS_VERSION = 'SELECT 1 FROM workflow_versions WHERE hash = ? AND id = ?';
+const KEPT_AT = 'SELECT first_registered_at AS at FROM workflow_versions WHERE hash = ? AND id = ?';
+const REGISTRATIONS_OF =
+  'SELECT seq + 1 AS number, registered_at FROM workflow_registrations WHERE id = ? AND hash = ? ORDER BY seq';
 const VERSION_SIZE =
   'SELECT octet_length(definition) AS bytes FROM workflow_versions WHERE hash = ? AND id = ?';
 const INSERT_VERSION =
@@ -262,6 +266,27 @@ export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
     );
     if (row === undefined) return undefined;
     return judge(workflowId, row.definition, 'throw') as WorkflowDefinition;
+  }
+
+  /** The text of `workflowId` under `hash` in that workflow's list of registrations, in one snapshot. */
+  async describeVersion(
+    workflowId: string,
+    hash: string,
+  ): Promise<WorkflowVersionPlace | undefined> {
+    return this.#db.snapshot((db) => {
+      const kept = db.prepare(KEPT_AT).get(hash, workflowId) as { at: string } | undefined;
+      if (kept === undefined) return undefined;
+      const rows = db.prepare(REGISTRATIONS_OF).all(workflowId, hash) as unknown as Array<{
+        number: number;
+        registered_at: string;
+      }>;
+      const last = db.prepare(NEWEST_REGISTRATION).get(workflowId) as Registration | undefined;
+      return {
+        kept_at: kept.at,
+        registrations: rows.map((row) => ({ ...row })),
+        ...(last !== undefined ? { newest: { number: last.seq + 1, hash: last.hash } } : {}),
+      };
+    });
   }
 
   /**

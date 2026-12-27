@@ -659,6 +659,7 @@ interface RunRecord {
         hash: string;
         origin: 'start' | 'upgrade' | 'first_use' | 'move' | (string & {});
         at?: string;
+        follows?: true;
     };
     moves?: RunMove[];
     completed_steps: string[];

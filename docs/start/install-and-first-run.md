@@ -160,6 +160,7 @@ It prints the following. Some lines are left out here and marked `…`.
 ```text
 Run: 69ae7fc8-b08e-4885-a280-464d7cd0bbd2
 Workflow: my-first v1
+Version: copy 1 of my-first, registered 25s ago (2026-12-27T13:00:40Z).
 Phase: completed  ✓
 …
 Completed: step_one, step_two

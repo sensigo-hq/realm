@@ -127,6 +127,7 @@ import {
   lockfileWords,
   recomputeIdentity,
 } from '../extensions/extension-identity.js';
+import { runVersionWords } from '../lib/run-version.js';
 import { modelTextLines } from './model-text-lines.js';
 import { autoEvidence, autoPricesText, lifetimeText } from '../agent/prompt-cache.js';
 import {
@@ -1657,6 +1658,8 @@ export async function inspectRun(
   const lines: string[] = [];
   lines.push(`Run: ${run.id}`);
   lines.push(`Workflow: ${workflowLabel}`);
+  const versions = await runVersionWords(run, runAt, workflowStore);
+  lines.push(...versions.lines);
   lines.push(`Phase: ${phaseLabel}`);
   // issue #600 caching PR P: what the run cost, priced at read.
   const costLine = runCostLine(composeRunCost(run, viewDeps));
@@ -2257,7 +2260,7 @@ export async function inspectRun(
           `hash: ${digestSpan(snap.evidence_hash.slice(0, 8), snap.output_summary)}`,
         );
         lines.push(
-          `     (attempt ${ai + 1}/${totalAttempts})  ${statusColored}   ${snap.duration_ms}ms   ${hashShort}`,
+          `     (attempt ${ai + 1}/${totalAttempts})  ${statusColored}   ${snap.duration_ms}ms   ${hashShort}${versions.ofEntry(snap)}`,
         );
         if (snap === failedBeforeDefault && typeof snap.error === 'string') {
           lines.push(`       ${formatFailureLine(composeFailureOfEntry(stepId, snap), true)}`);
@@ -2385,7 +2388,7 @@ export async function inspectRun(
       const profileLabel =
         snap.agent_profile !== undefined ? chalk.cyan(` [profile: ${snap.agent_profile}]`) : '';
       lines.push(
-        `  ${idx + 1}. ${stepId.padEnd(22)}${profileLabel}${kindLabel} ${statusColored}   ${snap.duration_ms}ms   ${hashShort}`,
+        `  ${idx + 1}. ${stepId.padEnd(22)}${profileLabel}${kindLabel} ${statusColored}   ${snap.duration_ms}ms   ${hashShort}${versions.ofEntry(snap)}`,
       );
       lines.push(...reclaimLines);
       if (snap.kind === 'gate_response') {

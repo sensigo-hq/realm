@@ -595,9 +595,9 @@ would double-remedy. A non-`WorkflowError` throw also passes through untouched.
 
 A held run (`RunRecord.definition`) gets the version it is held to, whatever is registered now
 (issue #493). A run that is not held, or whose version this registrar does not have (a run imported
-from another store), gets the newest registered copy, as does every run on a registrar without
-`getVersion`. Read a run's workflow only here: a claim or a settlement that brings another version is
-refused with `STATE_WORKFLOW_VERSION_MISMATCH`.
+from another store, or one that follows: `open_runs: follow`), gets the newest registered copy, as
+does every run on a registrar without `getVersion`. Read a run's workflow only here: a claim or a
+settlement that brings another version is refused with `STATE_WORKFLOW_VERSION_MISMATCH`.
 
 `@param` store Anything that can `.get()` a workflow by id.
 
@@ -3195,3 +3195,4 @@ Names this job reaches whose entry is on another page.
 - [`WorkflowError`](write-a-handler.md#workflowerror): The error Realm throws and records, carrying a code, a category and what the agent does next.
 - [`WorkflowErrorOptions`](write-a-handler.md#workflowerroroptions): What a `WorkflowError` is built with: its code and category, what the agent does next, whether it may be tried again, and the optional facts, step and ways on.
 - [`WorkflowRegistrar`](implement-a-store.md#workflowregistrar): Where a program registers its workflows and reads them back by id.
+- [`WorkflowVersionPlace`](implement-a-store.md#workflowversionplace): What `WorkflowRegistrar.describeVersion` gives for one text of a workflow.

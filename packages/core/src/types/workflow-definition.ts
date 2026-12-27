@@ -1163,6 +1163,12 @@ export interface WorkflowDefinition {
    */
   context_wrapper?: ContextWrapperFormat;
   /**
+   * What happens to an open run when this workflow is registered again. `stay` (the default): the run
+   * ends by the version it began with. `follow`: it takes the newest version at its next step. Read
+   * once, when a run starts. Added after version 0.51.0.
+   */
+  open_runs?: 'stay' | 'follow';
+  /**
    * How the workflow was originally created. Stamped at registration time — runtime-only.
    * Never write to workflow YAML.
    * 'human' — registered via YAML file (CLI register / watch).
@@ -1212,6 +1218,7 @@ export const KNOWN_WORKFLOW_KEYS = [
   'extensions',
   'workflow_context',
   'context_wrapper',
+  'open_runs',
   'trigger',
 ] as const;
 

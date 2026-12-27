@@ -1616,6 +1616,10 @@
       "description": "How that text is marked off in a prompt.",
       "$ref": "#/$defs/context_wrapper"
     },
+    "open_runs": {
+      "description": "Whether open runs stay on their version when you register the workflow again.",
+      "$ref": "#/$defs/open_runs"
+    },
     "trigger": {
       "description": "The webhook that starts runs.",
       "type": "object",
@@ -2130,6 +2134,13 @@
         "xml",
         "brackets",
         "none"
+      ]
+    },
+    "open_runs": {
+      "description": "The words this release accepts. A later release may add words; that release's schema carries them.",
+      "enum": [
+        "stay",
+        "follow"
       ]
     },
     "trace_validation_mode": {

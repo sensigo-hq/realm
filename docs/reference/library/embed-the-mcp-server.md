@@ -1235,3 +1235,4 @@ Names this job reaches whose entry is on another page.
 - [`WorkflowContextSnapshot`](read-a-runs-record.md#workflowcontextsnapshot): Snapshot of a single workflow context entry taken at run start.
 - [`WorkflowDefinition`](define-and-load-a-workflow.md#workflowdefinition): A workflow as the loaders return it: its id, name and version, its params schema, its steps, and its services, protocol and trigger when it has them.
 - [`WorkflowRegistrar`](implement-a-store.md#workflowregistrar): Where a program registers its workflows and reads them back by id.
+- [`WorkflowVersionPlace`](implement-a-store.md#workflowversionplace): What `WorkflowRegistrar.describeVersion` gives for one text of a workflow.
