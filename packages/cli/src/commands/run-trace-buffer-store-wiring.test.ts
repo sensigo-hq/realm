@@ -41,11 +41,14 @@ describe("realm agent's runAgent calls receive a defined traceBufferStore (issue
   const src = readFileSync(join(DIR, 'agent.ts'), 'utf8');
 
   it('both runAgent(...) call sites (attach path and fresh-workflow path) pass traceBufferStore', () => {
-    const callMatches = [...src.matchAll(/runAgent\(\s*\{[\s\S]*?\},\s*\{/g)];
-    expect(callMatches.length, 'expected exactly 2 runAgent(...) call sites').toBe(2);
-    for (const m of callMatches) {
-      expect(m[0]).toMatch(/\btraceBufferStore\b/);
-    }
+    // Both take what they need from `driveDeps`, as does a drive that goes on by another version.
+    const calls = [...src.matchAll(/\brunAgent\(\s*([^,]*)/g)].map((m) => m[1]);
+    expect(calls, 'expected exactly 2 runAgent(...) call sites').toEqual([
+      'await driveDeps(definition',
+      'await driveDeps(definition',
+    ]);
+    const made = /const driveDeps = async[\s\S]*?\n {10}return \{([\s\S]*?)\n {10}\};/.exec(src);
+    expect(made?.[1]).toMatch(/\btraceBufferStore\b/);
   });
 });
 
