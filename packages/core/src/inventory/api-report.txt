@@ -967,6 +967,7 @@ CreateRunOptions · type · public (beta: callback)
       onLiveMatch?: 'use_existing' | 'fail';
       extensionIdentity?: ExtensionIdentityEntry[];
       definition?: WorkflowDefinition;
+      projectCode?: RunProjectCode;
       callback?: CallbackRegistration;
   }
 
@@ -2318,7 +2319,7 @@ LiteralNode · type · public
   };
 
 LoadBearingRunRecordField · type · public
-  type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition';
+  type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition' | 'project_code';
 
 LoadErrorCode · type · public
   type LoadErrorCode = ErrorCode | 'uncoded';
@@ -3443,6 +3444,15 @@ RunMove · type · public
 RunPhase · type · public
   type RunPhase = 'running' | 'gate_waiting' | 'completed' | 'failed' | 'abandoned' | 'aborted';
 
+RunProjectCode · type · public
+  type RunProjectCode = {
+      hash: string;
+      kept: true;
+  } | {
+      kept: false;
+      why: 'too_big' | 'could_not_copy' | (string & {});
+  };
+
 RunRecord · type · public
   interface RunRecord {
       id: string;
@@ -3458,6 +3468,7 @@ RunRecord · type · public
           follows?: true;
       };
       moves?: RunMove[];
+      project_code?: RunProjectCode;
       completed_steps: string[];
       in_progress_steps: string[];
       failed_steps: string[];
@@ -5512,6 +5523,7 @@ principalOf · value · internal
 probeClassOf · value · internal
 probeClassToError · value · internal
 prohibitedKeysFor · value · internal
+projectCodeToStart · value · internal
 propagateSkips · value · internal
 questionHidingFailureText · value · internal
 quoteStatedName · value · internal
@@ -5626,6 +5638,7 @@ serializeFailedAttemptLine · value · internal
 setClockErrorSink · value · public
   function setClockErrorSink(sink: (err: unknown) => void): void;
 
+setProjectCodeKeeper · value · internal
 shapeOf · value · internal
 shellWord · value · internal
 shouldEnforceTimeout · value · internal

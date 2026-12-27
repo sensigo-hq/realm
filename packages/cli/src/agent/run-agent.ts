@@ -53,6 +53,7 @@ import {
   renderProblemsLines,
   validationListOf,
   persistsField,
+  projectCodeToStart,
   startIdentityEntry,
   workflowVersionOf,
   takeBackStep,
@@ -863,6 +864,7 @@ async function driveRun(
       workflowVersion: definition.version,
       definition,
       params: options.params,
+      ...(await projectCodeToStart(deps.registry, deps.store, definition)),
       // #729 PR-3 correction 5 (J-5): the run is born with this program's identity, the manifest
       // reference included (a never-executed run still names its manifest).
       ...(startIdentityEntry(deps.registry) !== undefined &&

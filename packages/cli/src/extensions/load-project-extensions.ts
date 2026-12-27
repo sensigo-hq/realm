@@ -51,6 +51,7 @@ import {
   noteFailureWords,
   carriesFailureWords,
   noteRealmProvider,
+  setProjectCodeKeeper,
 } from '@sensigo/realm';
 import type {
   CodeSource,
@@ -78,7 +79,9 @@ import {
   clearCodeHashes,
   type CodeHashLoad,
 } from '@sensigo/realm-mcp/code-hashes';
+import { keepProjectCode } from './keep-project-code.js';
 import { resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
+import { isModuleRef } from './project-code.js';
 import { namesSlackAccount } from '../agent/gate/slack-accounts.js';
 import {
   addDeclaredDisclosure,
@@ -405,12 +408,6 @@ function loadManifestContext(
   };
 }
 
-/** `use:` disambiguation — contains `/` or a module file extension → module ref. */
-function isModuleRef(use: string): boolean {
-  const beforeHash = use.split('#')[0]!;
-  return beforeHash.includes('/') || /\.(js|mjs|cjs|ts|mts|cts)$/.test(beforeHash);
-}
-
 /**
  * Loads the project extensions and deployment configuration for a definition:
  * workflow-declared CODE modules + the deployment manifest's constructed instances,
@@ -466,6 +463,8 @@ export async function loadProjectExtensions(
   // the next run without restart; rate-limiter buckets reset with the new registry).
 
   const registry = createDefaultRegistry();
+  if (opts?.overrideModule === undefined)
+    setProjectCodeKeeper(registry, (started) => keepProjectCode(started, opts?.projectDir));
   const builtinNames = {
     adapter: new Set(registry.names('adapter')),
     handler: new Set(registry.names('handler')),
