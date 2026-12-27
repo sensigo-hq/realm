@@ -215,7 +215,7 @@ function addressed(source: string, path: string): string {
   // CommonJS, or TypeScript: said on the first line, so that line numbers stay. `#!` and
   // "use strict" count only at the very start.
   const bang = /^#!.*\n/.exec(text)?.[0] ?? '';
-  const strict = /^\s*(\/\*[\s\S]*?\*\/|\/\/.*\n|\s)*(['"])use strict\2/.test(
+  const strict = /^(\s|\/\/.*\n|\/\*[^*]*\*+([^/*][^*]*\*+)*\/)*(['"])use strict\3/.test(
     text.slice(bang.length),
   );
   const lines = `__filename=__filename${project};__dirname=__dirname${project};`;

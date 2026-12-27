@@ -1,4 +1,5 @@
 // outcome-unknown.ts — a step's code that ran outside this process, and ended before it answered.
+import { brandClass, REALM_BRAND } from '../brand.js';
 
 /**
  * Thrown by a handler or an adapter whose code began a step and died with its process: nobody knows
@@ -17,3 +18,5 @@ export class StepOutcomeUnknown extends Error {
     this.name = 'StepOutcomeUnknown';
   }
 }
+
+brandClass(StepOutcomeUnknown, Symbol.for('@sensigo/realm/StepOutcomeUnknown'), REALM_BRAND);
