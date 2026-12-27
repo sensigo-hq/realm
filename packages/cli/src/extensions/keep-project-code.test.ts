@@ -312,6 +312,11 @@ it('check 8: a step back to the format of 0.51.0: the refunds that wait lose the
   const [held, follows] = [await start('refund'), await start('gift')];
   const noVersion = runIn((await pays(h, 'five.yaml')).said);
   const ended = runIn((await pays(h)).said);
+  const big = join(shop, 'node_modules/money-format/model.bin');
+  fs.writeFileSync(big, '');
+  fs.truncateSync(big, 500_000_001);
+  const tooBig = await start('refund');
+  expect((await stored(h, tooBig)).project_code).toEqual({ kept: false, why: 'too_big' }); // fixture
   // fixture: the run that follows has its code's name; so has the run without a version.
   expect(Object.keys(await stored(h, follows))).toContain('project_code');
   expect(Object.keys(await stored(h, noVersion))).toContain('project_code');
@@ -342,6 +347,10 @@ it('check 8: a step back to the format of 0.51.0: the refunds that wait lose the
   // (1) red when the count's words or its statement change; (2) prints what the command said. The run
   //     that follows its workflow was never held, so it is not counted.
   expect(said).toContain(
-    '1 run(s) that can still go on are no longer held to their workflow version',
+    '2 run(s) that can still go on are no longer held to their workflow version',
+  );
+  // (1) red when a run without a copy, one that follows or an ended one is counted; (2) as above.
+  expect(said).toContain(
+    "2 run(s) that can still go on had their own copy of the project's code: they go on with the code that is in the project's folder now.",
   );
 }, 60_000);

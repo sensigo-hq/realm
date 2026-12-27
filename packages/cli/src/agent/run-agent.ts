@@ -65,6 +65,7 @@ import {
   closeModelAttempts,
   isModelFailureDefault,
   heldVersionHash,
+  StepOutcomeUnknown,
 } from '@sensigo/realm';
 import type {
   RunRecord,
@@ -689,14 +690,14 @@ function notRecordedKindOf(record: RunRecord, step: string): NotRecordedKind {
   return ended ? 'run_ended' : 'claim_removed';
 }
 
-/** What a drive knows of its run, handed on when the run was moved to another version. */
+/** What a drive knows of its run, handed on when it goes on with another version or other code. */
 interface DriveSoFar {
   readonly snap: Snapshot;
   readonly answeredHere: Set<string>;
   readonly failedHere: string[];
 }
 
-/** How a drive goes on after a move: with that version, and what was made from it. */
+/** How a drive goes on with another version of the workflow or of the project's code. */
 interface NextDrive {
   readonly deps: AgentDeps;
   readonly options: AgentRunOptions;
@@ -1467,6 +1468,16 @@ async function driveRun(
         const hash = heldVersionHash(currentRun);
         return deps.reread !== undefined && hash !== undefined && hash !== own && hash !== unread;
       };
+      const goOnWith = (next: Awaited<ReturnType<ReadRunVersion>>): NextDrive => {
+        const { workflowPath: _path, register: _register, ...rest } = options;
+        return {
+          deps: { ...deps, ...next },
+          options: { ...rest, existingRunId: runId, definition: next.definition },
+          soFar: { snap: currentSnap, answeredHere, failedHere },
+        };
+      };
+      // The drive has waited for a person: the project's code can have changed meanwhile.
+      let waited = false;
       while (!currentRun.terminal_state) {
         // The run was moved to another version since this drive read it: go on with that one.
         if (moved()) {
@@ -1477,16 +1488,16 @@ async function driveRun(
             );
             // A version whose code cannot be loaded is no failure of the step that ran last.
             currentStepName = undefined;
-            const next = await deps.reread!(currentRun);
-            const { workflowPath: _path, register: _register, ...rest } = options;
-            return {
-              deps: { ...deps, ...next },
-              options: { ...rest, existingRunId: runId, definition: next.definition },
-              soFar: { snap: currentSnap, answeredHere, failedHere },
-            };
+            return goOnWith(await deps.reread!(currentRun));
           }
           unread = hash;
         }
+        if (waited && deps.reread !== undefined) {
+          currentStepName = undefined; // as above
+          const next = await deps.reread(currentRun);
+          if (next.registry !== deps.registry) return goOnWith(next);
+        }
+        waited = false;
         // --- Gate handling ---
         // decision C159: a question whose time is up and whose `on_expiry` the engine carries out is
         // never announced as live (no `Waiting for approval…`, no `--choice` commands an answer could
@@ -1562,6 +1573,7 @@ async function driveRun(
           }
 
           hold(await deps.store.get(runId));
+          waited = true;
           continue;
         }
 
@@ -3663,6 +3675,8 @@ async function driveRun(
       }
     }
   } catch (err) {
+    // Nobody knows whether the step did its work: nothing is recorded.
+    if (err instanceof StepOutcomeUnknown) throw err;
     // ═══ issue #401, CHOKEPOINT (3) — the last-resort catch ═══
     //
     // Sees everything the inner chokepoints did not already RETURN from: the MCP-init throws, a

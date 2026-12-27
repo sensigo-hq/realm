@@ -323,7 +323,10 @@ prices and other settings it may take.
 ```ts
 interface RealmMcpServerOptions {
     registry?: ExtensionRegistry;
-    registryProvider?: (definition: WorkflowDefinition) => Promise<ExtensionRegistry>;
+    registryProvider?: (definition: WorkflowDefinition, forRun?: {
+        run?: RunRecord;
+        reading?: boolean;
+    }) => Promise<ExtensionRegistry>;
     priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
     workflowStore: WorkflowRegistrar;
     runStore: RunStore;

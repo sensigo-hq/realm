@@ -1074,7 +1074,7 @@ export interface BidirectionalGateParams {
    * falls back to the engine's default (filesystem-only) registry.
    */
   registry?: ExtensionRegistry;
-  /** Reads the run's version again, once per answer and for the timer, when the run was moved. */
+  /** Reads the run's version and its code again, for each answer and for the timer. */
   reread?: ReadRunVersion;
   /**
    * Issue #625 (holder slice): the program this attendant runs in — named on the cleanup steps an
@@ -1308,11 +1308,9 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
             ...(registry !== undefined ? { registry } : {}),
             ...(driver !== undefined ? { driver } : {}),
           });
-        let result = await engineCall(submit);
-        if (result.error_code === 'STATE_WORKFLOW_VERSION_MISMATCH' && reread !== undefined) {
-          ({ definition, registry } = await reread((await store.get(runId)).record));
-          result = await engineCall(submit);
-        }
+        if (reread !== undefined && before !== undefined)
+          ({ definition, registry } = await reread(before.record));
+        const result = await engineCall(submit);
         if (result.answer_recorded === false) {
           // decision C146: an answer that came after the question's time was up was not recorded —
           // the expiry settled the gate (or ended the run), so there is nothing to try again. The

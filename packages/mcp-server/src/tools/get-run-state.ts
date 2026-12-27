@@ -101,6 +101,7 @@ import {
 } from '@sensigo/realm';
 import { mcpHostOf } from './start-run.js';
 import type { McpDoor } from '../door.js';
+import type { RealmMcpServerOptions } from '../server.js';
 import { toolMeta } from '../tool-annotations.js';
 import {
   ALSO_TABLE,
@@ -172,7 +173,7 @@ export interface HandleRunStateStores {
    */
   registry?: ExtensionRegistry;
   /** Per-definition registry resolution; wins over `registry`. A failure falls back to none. */
-  registryProvider?: (definition: WorkflowDefinition) => Promise<ExtensionRegistry>;
+  registryProvider?: RealmMcpServerOptions['registryProvider'];
   /** issue #729 PR-0 (P-6): the operator route the launching program injected, if any. */
   operatorRoute?: OperatorRoute;
   /**
@@ -1626,7 +1627,7 @@ export async function handleGetRunState(
       try {
         registry =
           stores?.registryProvider !== undefined
-            ? await stores.registryProvider(definition)
+            ? await stores.registryProvider(definition, { run, reading: true })
             : stores?.registry;
         assertRegistryLine(
           registry,

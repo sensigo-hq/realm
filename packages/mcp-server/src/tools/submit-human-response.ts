@@ -180,7 +180,7 @@ export async function handleSubmitHumanResponse(
   // so that resolving a gate which COMPLETES the run fires its finalizers with project handlers.
   const registry =
     stores?.registryProvider !== undefined
-      ? await stores.registryProvider(definition)
+      ? await stores.registryProvider(definition, { run })
       : stores?.registry;
   // issue #620 PR-C: the registry rule — refused only on proof (another realm version), before any
   // write. Covers the provider's result and the construction-time registry alike.

@@ -287,6 +287,8 @@ WHERE ${CAN_GO_ON} AND json_type(record, '$.definition') IS NULL
 const HELD_TO_ONE = `json_type(record, '$.definition') IS NOT NULL
   AND json_extract(record, '$.definition.follows') IS NOT 1`;
 const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND ${HELD_TO_ONE}`;
+const HAD_ITS_OWN_CODE = `${CAN_GO_ON} AND json_extract(record, '$.project_code.kept') IS 1
+  AND json_extract(record, '$.definition.follows') IS NOT 1`;
 
 /** It also forgets which project code such a run was started with: that Realm goes on with today's.
  *  One write for each run that loses either. */
@@ -418,6 +420,12 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
             '{count} run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again.',
           count: `SELECT COUNT(*) FROM runs WHERE ${HELD_AND_CAN_GO_ON}`,
           none: 'No run was held to a workflow version.',
+        },
+        {
+          words:
+            "{count} run(s) that can still go on had their own copy of the project's code: they go on with the code that is in the project's folder now.",
+          count: `SELECT COUNT(*) FROM runs WHERE ${HAD_ITS_OWN_CODE}`,
+          none: "No run that can still go on had its own copy of the project's code.",
         },
         {
           words:

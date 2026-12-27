@@ -5485,6 +5485,7 @@ openQuestionOf · value · internal
 openQuestionWords · value · internal
 openWithOwnAct · value · internal
 outcomeOf · value · internal
+outcomeUnknownError · value · internal
 outputSourceOf · value · public
   function outputSourceOf(entry: Pick<EvidenceSnapshot, 'step_id' | 'kind' | 'output_summary' | 'output_source'>, definition: Pick<WorkflowDefinition, 'steps'> | undefined): {
       source: OutputSource;

@@ -53,6 +53,7 @@ import {
   writtenSnapshot,
 } from '@sensigo/realm';
 import { loadProjectExtensions } from '../extensions/load-project-extensions.js';
+import { notLoadedLine, type ForRun } from '../extensions/run-code.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { agentReadyReason, inFlightReasons } from './run-advance.js';
 import { RUN_PHASE_WORDS, exitProcess, writerCtx } from '../output/writer.js';
@@ -506,6 +507,7 @@ function renderDryRun(
 async function resolveRegistry(
   workflow: WorkflowDefinition,
   opts: { project?: string; extensionsModule?: string },
+  run: NonNullable<ForRun['run']>,
 ): Promise<ExtensionRegistry> {
   // issue #558 PR-T (review fold C5) — the definition is fetched by the CALLER, outside the
   // `Error loading extensions:` try. #466 had adjudicated the fetch INTO it ("fetching the
@@ -516,6 +518,7 @@ async function resolveRegistry(
   const { registry } = await loadProjectExtensions(workflow, {
     ...(opts.extensionsModule !== undefined ? { overrideModule: opts.extensionsModule } : {}),
     projectDir: opts.project ?? process.cwd(),
+    forRun: { run, many: true },
   });
   return registry;
 }
@@ -762,11 +765,9 @@ export async function runDrainAction(
         // exists for respond's naked catch.
         let registry: ExtensionRegistry;
         try {
-          registry = await (deps.resolveRegistry ?? resolveRegistry)(workflow, opts);
+          registry = await (deps.resolveRegistry ?? resolveRegistry)(workflow, opts, r);
         } catch (err) {
-          console.error(
-            `  ✗ ${r.id}: Error loading extensions: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          console.error(`  ✗ ${r.id}: ${notLoadedLine(err)}`);
           continue;
         }
         const outcome = await deps.drainFinalizers(runStore, workflow, registry, r.id, deps.driver);
@@ -810,11 +811,9 @@ export async function runDrainAction(
           // broken module here means the finalizer pass didn't run, not that the gate didn't.
           let registry: ExtensionRegistry;
           try {
-            registry = await (deps.resolveRegistry ?? resolveRegistry)(workflow, opts);
+            registry = await (deps.resolveRegistry ?? resolveRegistry)(workflow, opts, enactedRun);
           } catch (err) {
-            console.error(
-              `  ✗ ${r.id}: Error loading extensions: ${err instanceof Error ? err.message : String(err)}`,
-            );
+            console.error(`  ✗ ${r.id}: ${notLoadedLine(err)}`);
             continue;
           }
           const outcome = await deps.drainFinalizers(
@@ -1017,11 +1016,9 @@ export async function runDrainAction(
     // keep succeeding on a broken module; only resolution itself gets the sentence.
     let registry: ExtensionRegistry;
     try {
-      registry = await (deps.resolveRegistry ?? resolveRegistry)(workflow, opts);
+      registry = await (deps.resolveRegistry ?? resolveRegistry)(workflow, opts, working.record);
     } catch (err) {
-      console.error(
-        `Error loading extensions: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      console.error(notLoadedLine(err));
       exitProcess(1);
       return;
     }

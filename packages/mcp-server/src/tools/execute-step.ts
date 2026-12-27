@@ -313,7 +313,7 @@ export async function handleExecuteStep(
   // provider fails the tool call before any step is claimed. Provider wins over `registry`.
   const registry =
     stores?.registryProvider !== undefined
-      ? await stores.registryProvider(definition)
+      ? await stores.registryProvider(definition, { run })
       : stores?.registry;
   // issue #620 PR-C: the registry rule — refused only on proof (another realm version), before any
   // write. Covers the provider's result and the construction-time registry alike.

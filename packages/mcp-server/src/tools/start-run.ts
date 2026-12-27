@@ -38,7 +38,7 @@ import {
 } from '@sensigo/realm';
 import type { McpDoor } from '../door.js';
 import { withQuestionForm, type FormCall, type FormDeps } from '../form-path.js';
-import type { DisclosedElicit } from '../server.js';
+import type { DisclosedElicit, RealmMcpServerOptions } from '../server.js';
 import { toolMeta } from '../tool-annotations.js';
 import { ArgsNumbersRefusal, argsNumbersEnvelope, checkArgsNumbersJoined } from './args-numbers.js';
 import { assertToolStores, markServedByTool, registryRole } from './assert-tool-stores.js';
@@ -134,6 +134,10 @@ export function formDepsOf(
     runStore,
     definition,
     ...(registry !== undefined ? { registry } : {}),
+    ...((provider) =>
+      provider !== undefined
+        ? { registryFor: (run: RunRecord) => provider(definition, { run }) }
+        : {})(stores.registryProvider),
     ...(stores.driver !== undefined ? { driver: stores.driver } : {}),
     principal: principalOfStores(stores),
     ...(disclosure !== undefined ? { disclosure } : {}),
@@ -235,9 +239,7 @@ export interface HandleRunStores extends WithDoorDisclosure {
    * (a throwing provider means no run is created) and before execution in execute_step.
    * Wins over `registry` when both are supplied.
    */
-  registryProvider?: (
-    definition: import('@sensigo/realm').WorkflowDefinition,
-  ) => Promise<ExtensionRegistry>;
+  registryProvider?: RealmMcpServerOptions['registryProvider'];
   /** Trace buffer store for incremental WAL-based trace ingestion (B-lite). */
   traceBufferStore?: TraceBufferStore;
   /** Durable per-run sidecar for failed agent-attempt telemetry (observability P3). */
@@ -310,7 +312,7 @@ export async function handleStartRun(
   // fail this tool call with NO run created. Provider wins over construction-time registry.
   const registry =
     stores?.registryProvider !== undefined
-      ? await stores.registryProvider(definition)
+      ? await stores.registryProvider(definition, {})
       : stores?.registry;
   // issue #620 PR-C: the registry rule — refused only on proof (another realm version), before any
   // write. Covers the provider's result and the construction-time registry alike.

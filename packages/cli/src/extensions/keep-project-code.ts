@@ -31,16 +31,26 @@ import {
   type UseLines,
 } from './project-code.js';
 
-/**
- * Finds the code the workflow's project has now, keeps a copy unless there is one, and says which code
- * it is. `undefined`: the project has no code of its own. Never throws: a run starts without a copy.
- */
+/** Finds the project's code, keeps a copy unless there is one, and says which code it is. */
 export async function keepProjectCode(
   definition: WorkflowDefinition,
   projectDir: string | undefined,
 ): Promise<RunProjectCode | undefined> {
+  return (await projectCodeNow(definition, projectDir, true)).said;
+}
+
+/**
+ * The code the workflow's project has now, kept as a copy when `keep` asks for one, and what a run
+ * started with it says of it. Neither: the project has no code of its own. Never throws: a run starts
+ * without a copy.
+ */
+export async function projectCodeNow(
+  definition: WorkflowDefinition,
+  projectDir: string | undefined,
+  keep: boolean,
+): Promise<{ code?: ProjectCode; said?: RunProjectCode }> {
   const folder = definition.trust_root ?? projectDir;
-  if (folder === undefined) return undefined;
+  if (folder === undefined) return {};
   try {
     await init;
     const root = realpathSync(resolve(folder));
@@ -55,18 +65,18 @@ export async function keepProjectCode(
             .map((use) => resolve(root, use.split('#')[0]!)),
           ...[definition.extensions ?? []].flat().map((e) => resolve(definition.source_dir!, e)),
         ];
-        if (entries.length === 0) return undefined;
+        if (entries.length === 0) return {};
         const code = findProjectCode(root, uses, entries, home);
-        if (keepCopy(code, home)) return { hash: code.name, kept: true };
+        if (!keep || keepCopy(code, home)) return { code, said: { hash: code.name, kept: true } };
       } catch (err) {
         // A file that was there a moment ago: the folder is being saved.
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
     }
   } catch (err) {
-    if (err instanceof TooBig) return { kept: false, why: 'too_big' };
+    if (err instanceof TooBig) return { said: { kept: false, why: 'too_big' } };
   }
-  return { kept: false, why: 'could_not_copy' };
+  return { said: { kept: false, why: 'could_not_copy' } };
 }
 
 /** Realm's home at its real path: the copies are found by it, also when the home is behind a link. */
@@ -170,10 +180,19 @@ function removeHalfMade(store: string): void {
 }
 
 /** What a copy's `code.json` says that loading from it needs, and where the copy is. */
-export type KeptCode = Pick<ProjectCode, 'root' | 'uses' | 'own'> & { copy: string };
-export function keptCodeNamed(name: string): KeptCode {
+export type KeptCode = Pick<ProjectCode, 'root' | 'uses' | 'own'> & {
+  copy: string;
+  files: Array<{ path: string; sha: string }>;
+};
+/** The copy with that name; `undefined` when its folder or its `code.json` is gone. */
+export function keptCodeNamed(name: string): KeptCode | undefined {
   const copy = join(realHome(), 'code', name);
-  return { ...(JSON.parse(readFileSync(join(copy, 'code.json'), 'utf8')) as KeptCode), copy };
+  try {
+    return { ...(JSON.parse(readFileSync(join(copy, 'code.json'), 'utf8')) as KeptCode), copy };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
+  }
 }
 
 /**

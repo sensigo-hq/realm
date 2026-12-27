@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { RunRecord } from '@sensigo/realm';
 import { makeTempHome, type TempHome } from './temp-home.js';
 
@@ -24,7 +25,6 @@ export function beginShop(): void {
 }
 export async function endShop(): Promise<void> {
   for (const close of open.splice(0).reverse()) await close();
-  for (const name of Object.keys(alsoSet)) delete alsoSet[name];
   fs.rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
@@ -150,8 +150,6 @@ export async function machine(at = join(T, 'home')): Promise<TempHome> {
   open.push(() => h.home.close());
   return h;
 }
-/** Variables that a test gives the shop's programs besides. */
-export const alsoSet: Record<string, string> = {};
 export const envOf = (h: TempHome): Record<string, string> => ({
   PATH: process.env['PATH'] ?? '',
   HOME: h.root!,
@@ -159,7 +157,6 @@ export const envOf = (h: TempHome): Record<string, string> => ({
   ANTHROPIC_API_KEY: 'k-fake-shop',
   ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
   WH_SECRET: 'wh-secret-0123456789',
-  ...alsoSet,
 });
 /** The built `realm` in the shop's folder: its exit code and what it printed. */
 export async function realm(
@@ -191,9 +188,19 @@ export interface App {
   /** What its `realm mcp` wrote to the app's log. */
   log: () => string;
 }
-export async function app(h: TempHome): Promise<App> {
-  const client = new Client({ name: 'shop-desk', version: '1' });
-  const args = [CLI, 'mcp', '--project', shop, '--gate-answers', 'permitted'];
+/** With `ask`, the app shows Realm's questions as forms, and `ask` gives the person's choice. */
+export async function app(h: TempHome, ask?: () => Promise<string>): Promise<App> {
+  const client = new Client(
+    { name: 'shop-desk', version: '1' },
+    ask !== undefined ? { capabilities: { elicitation: { form: {} } } } : {},
+  );
+  if (ask !== undefined)
+    client.setRequestHandler(ElicitRequestSchema, async () => ({
+      action: 'accept',
+      content: { choice: await ask() },
+    }));
+  const answers = ask !== undefined ? 'asked' : 'permitted';
+  const args = [CLI, 'mcp', '--project', shop, '--gate-answers', answers];
   const server = new StdioClientTransport({
     command: process.execPath,
     args,

@@ -88,6 +88,8 @@ export interface FormDeps {
   runStore: RunStore;
   definition: WorkflowDefinition;
   registry?: ExtensionRegistry;
+  /** Asked once the person has answered: the project's code can have changed while the form was open. */
+  registryFor?: (run: RunRecord) => Promise<ExtensionRegistry>;
   driver?: Attributed;
   principal: Principal;
   /** #729 PR-4: the door's set for this call, built before its engine call — the form's question is
@@ -350,6 +352,7 @@ export async function sendQuestionForm(
     // Any other form passes none: its answer is recorded, and the steps are left to `advance_run`.
     const evidence = shownViewEvidence(gate, MCP_FORM_RENDERER);
     const waysSet = waysSetOf(deps);
+    const registry = (await deps.registryFor?.(snap.record)) ?? deps.registry;
     const reply = await submitHumanResponse(deps.runStore, deps.definition, {
       runId,
       gateId: request.gate_id,
@@ -357,7 +360,7 @@ export async function sendQuestionForm(
       route: evidence.route,
       shown: evidence.shown,
       principal: deps.principal,
-      ...(deps.registry !== undefined ? { registry: deps.registry } : {}),
+      ...(registry !== undefined ? { registry } : {}),
       ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
       // The filter-mask fix (Amendment 1): the door's set, for the reply's ways.
       ...(waysSet !== undefined ? { disclosure: waysSet } : {}),

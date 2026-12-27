@@ -130,8 +130,13 @@ const listed = (value: Thing): Record<string, Record<string, Described>> =>
     ]),
   );
 
+class NotLoaded {
+  constructor(readonly why: unknown) {}
+}
 async function exportsOf({ path, label }: What): Promise<{ all: Thing; format: Format }> {
-  const { namespace, format } = await importModuleNamespace(path, label);
+  const { namespace, format } = await importModuleNamespace(path, label).catch((err: unknown) => {
+    throw new NotLoaded(err);
+  });
   const inner = namespace['default'] as Thing | undefined;
   return { all: inner?.['__esModule'] === true ? { ...namespace, ...inner } : namespace, format };
 }
@@ -170,6 +175,7 @@ async function answer(id: number, what: What): Promise<unknown> {
   }
 }
 function thrown(err: unknown): NonNullable<Told['error']> {
+  if (err instanceof NotLoaded) return { ...thrown(err.why), unloaded: true };
   if (!(err instanceof Error)) return { message: String(err), name: 'Error' };
   const { code } = err as { code?: unknown };
   return {

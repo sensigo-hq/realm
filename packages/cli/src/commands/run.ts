@@ -39,6 +39,7 @@ import {
   startIdentityEntry,
   type EvidenceSnapshot,
   isRecallStep,
+  StepOutcomeUnknown,
 } from '@sensigo/realm';
 import { renderOutcome } from '@sensigo/realm-mcp';
 import {
@@ -88,6 +89,7 @@ import {
   type HeldEntry,
 } from './ways-renderer.js';
 import { loadProjectExtensions } from '../extensions/load-project-extensions.js';
+import { isCodeGone, type ForRun } from '../extensions/run-code.js';
 import { buildReattachFlags } from './agent.js';
 import { attendingLine } from './run-advance.js';
 import { scheduleGateExpiryTimer } from '../agent/gate/gate-expiry-timer.js';
@@ -96,6 +98,7 @@ import {
   RUN_PHASE_WORDS,
   digestSpan,
   drivePid,
+  errorWithCommand,
   exitProcess,
   questionSpan,
   stdoutAudience,
@@ -757,13 +760,16 @@ export const runCommand = new Command('run')
 
       // 1b. Load project extensions BEFORE run creation (fail-before-create).
       let registry: ExtensionRegistry;
-      try {
-        ({ registry } = await loadProjectExtensions(definition, {
+      const load = (forRun: ForRun): ReturnType<typeof loadProjectExtensions> =>
+        loadProjectExtensions(definition, {
           ...(options.extensionsModule !== undefined
             ? { overrideModule: options.extensionsModule }
             : {}),
           projectDir: options.project ?? process.cwd(),
-        }));
+          forRun,
+        });
+      try {
+        ({ registry } = await load({ starting: true }));
       } catch (err) {
         console.error(
           `Error loading extensions: ${err instanceof Error ? err.message : String(err)}`,
@@ -1109,6 +1115,10 @@ export const runCommand = new Command('run')
               store,
               definition,
               registry,
+              reread: async (now) => ({
+                definition,
+                registry: (await load({ run: now })).registry,
+              }),
               ...(driver !== undefined ? { driver } : {}),
               onEndingSaid: () => {
                 endingSaid = true;
@@ -1158,6 +1168,8 @@ export const runCommand = new Command('run')
               workflow: definition,
               before: run,
             };
+            // The project's code can have changed while the question waited.
+            ({ registry } = await load({ run }));
             const respondResult = await engineCall(() =>
               submitHumanResponse(store, definition, {
                 runId,
@@ -1500,6 +1512,7 @@ export const runCommand = new Command('run')
           // apart as `debug_output`) — never the closed-over answer.
           const dispatcher: StepDispatcher = async (_command, input) => input;
 
+          ({ registry } = await load({ run })); // as after a question
           const result = await engineCall(() =>
             executeChain(store, definition, {
               runId,
@@ -1731,6 +1744,11 @@ export const runCommand = new Command('run')
           exitProcess(1);
         }
         await releaseHeldClaim();
+        if (err instanceof StepOutcomeUnknown || isCodeGone(err)) {
+          console.error(`  ✗ ${errorWithCommand(err, writerCtx())}`);
+          rl.close();
+          exitProcess(1);
+        }
         throw err;
       } finally {
         // A stop under way ends the process itself.

@@ -28,6 +28,7 @@ import {
   loadProjectExtensions,
   type LoadedProjectExtensions,
 } from '../extensions/load-project-extensions.js';
+import { isCodeGone } from '../extensions/run-code.js';
 import {
   identityDiffers,
   errorExtensionIdentityEntry,
@@ -212,6 +213,7 @@ export async function resolveRunAttach(
       ...(opts?.onReleaseLineWarning !== undefined
         ? { onReleaseLineWarning: opts.onReleaseLineWarning }
         : {}),
+      forRun: { run },
     });
     const { registry } = loaded;
 
@@ -246,6 +248,7 @@ export async function resolveRunAttach(
 
     return { definition, ...loaded };
   } catch (err) {
+    if (isCodeGone(err)) throw err; // nothing is recorded: put back, the run goes on
     // Not-yet-started guard: mark only pre-execution runs; never mutate an in-flight or
     // already-terminal run. Double failure (store write also fails) → stderr, error still
     // propagates (exit nonzero) — same handling class as listen's spawn_failed.

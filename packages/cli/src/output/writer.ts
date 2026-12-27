@@ -48,6 +48,8 @@ import {
   type WorkflowDefinition,
   stripSpanMarks,
   seedSaid,
+  outcomeUnknownError,
+  StepOutcomeUnknown,
 } from '@sensigo/realm';
 import { readRunManifest, type RunManifest } from '../lib/read-run-manifest.js';
 import { deprecationWriterInstalled, isKnownDeprecation } from './deprecations.js';
@@ -589,6 +591,7 @@ export function withCommand(text: string, command: string | undefined, ctx: Rend
 
 /** G7: an error's text, its repair command (`details.repair_command`) printed whole. */
 export function errorWithCommand(err: unknown, ctx: RenderCtx): string {
+  if (err instanceof StepOutcomeUnknown) err = outcomeUnknownError(err, false);
   if (!(err instanceof Error)) return String(err);
   const command =
     err instanceof WorkflowError
