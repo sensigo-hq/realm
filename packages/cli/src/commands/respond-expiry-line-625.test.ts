@@ -230,9 +230,10 @@ describe('#625 PR-2a, C151 — every CLI call that can carry out an expiry names
   function callersIn(file: string): string[] {
     const code = readFileSync(join(SRC, file), 'utf8');
     const out: string[] = [];
-    // A call is awaited where it stands, or handed to a driver's `engineCall` wrapper, which awaits it.
+    // A call is awaited where it stands, or handed to a driver's `engineCall` wrapper, which awaits it —
+    // the Slack answer's by name (`submit`), as it is sent again when the run was moved.
     for (const m of code.matchAll(
-      /(?:await|engineCall\(\(\) =>)\s+(executeChain|submitHumanResponse|executeEngineStep|advanceRun)\(/g,
+      /(?:await|engineCall\(\(\) =>|const submit = \(\) =>)\s+(executeChain|submitHumanResponse|executeEngineStep|advanceRun)\(/g,
     )) {
       let i = code.indexOf('{', m.index);
       const start = i;
