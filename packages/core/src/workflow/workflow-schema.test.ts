@@ -192,6 +192,7 @@ const WORDS: Record<string, (doc: Doc) => void> = {
   service_method: (d) => (d.steps.fetch.service_method = 'patch'),
   trust: (d) => (d.steps.review.trust = 'maybe'),
   context_wrapper: (d) => (d.context_wrapper = 'html'),
+  open_runs: (d) => (d.open_runs = 'always'),
   trace_validation_mode: (d) => (d.steps.review.trace_validation_mode = 'loud'),
   on_model_failure: (d) => (d.steps.review.on_model_failure = 'retry'),
   structured_output: (d) => (d.steps.review.structured_output = 'loose'),

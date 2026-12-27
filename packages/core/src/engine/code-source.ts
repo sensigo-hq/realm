@@ -12,7 +12,7 @@ import type { StepDefinition, WorkflowDefinition } from '../types/workflow-defin
 import { codeTextOf } from '../extensions/code-text.js';
 import { replacesBuiltIn } from '../extensions/built-in-requirements.js';
 import { VERSION } from '../version.js';
-import { workflowVersionOf } from '../workflow/workflow-version.js';
+import { heldVersionHash, workflowVersionOf } from '../workflow/workflow-version.js';
 import { codeRequirementForStep } from './capability.js';
 
 /** One attempt's slot: the code it chose, set at the lookup and read when its entry is minted. */
@@ -164,10 +164,11 @@ export function codeDefinitionFor(
   definition: WorkflowDefinition | undefined,
 ): WorkflowDefinition | undefined {
   if (definition === undefined) return undefined;
+  const held = heldVersionHash(run);
   const own =
-    run.definition === undefined
+    held === undefined
       ? definition.version === run.workflow_version
-      : workflowVersionOf(definition).hash === run.definition.hash;
+      : workflowVersionOf(definition).hash === held;
   return own ? definition : undefined;
 }
 

@@ -3195,7 +3195,7 @@ RealmBrand · type · public
 
 RealmClass · type · internal
 RealmWorkflowRegistrar · type · public
-  type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'getVersion' | 'recordCheck' | 'listChecks'>>;
+  type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'getVersion' | 'describeVersion' | 'recordCheck' | 'listChecks'>>;
 
 RecallConfig · type · public
   interface RecallConfig {
@@ -3464,6 +3464,7 @@ RunRecord · type · public
           hash: string;
           origin: 'start' | 'upgrade' | 'first_use' | 'move' | (string & {});
           at?: string;
+          follows?: true;
       };
       moves?: RunMove[];
       project_code?: RunProjectCode;
@@ -4850,6 +4851,7 @@ WorkflowDefinition · type · public
       schema_version?: number;
       workflow_context?: Record<string, WorkflowContextEntry>;
       context_wrapper?: ContextWrapperFormat;
+      open_runs?: 'stay' | 'follow';
       origin?: 'human' | 'agent';
       model?: string;
       agent?: string;
@@ -4901,12 +4903,26 @@ WorkflowRegistrar · type · public
       listWithDiagnostics?(): Promise<RegistryListing>;
       getCapped?(workflowId: string, capBytes: number, hash?: string): Promise<CappedRead>;
       getVersion?(workflowId: string, hash: string): Promise<WorkflowDefinition | undefined>;
+      describeVersion?(workflowId: string, hash: string): Promise<WorkflowVersionPlace | undefined>;
       recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
       listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
       checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
   }
 
 WorkflowVersion · type · internal
+WorkflowVersionPlace · type · public
+  interface WorkflowVersionPlace {
+      readonly kept_at: string;
+      readonly registrations: readonly {
+          readonly number: number;
+          readonly registered_at: string;
+      }[];
+      readonly newest?: {
+          readonly number: number;
+          readonly hash: string;
+      };
+  }
+
 WriteOnceRunField · type · internal
 abandonRun · value · public
   function abandonRun(store: RunStore, runId: string, reason?: string, actor?: {
@@ -5277,6 +5293,7 @@ heldLeaseWords · value · internal
 heldRerunOf · value · internal
 heldStateAt · value · internal
 heldStateOf · value · internal
+heldVersionHash · value · internal
 heldWordsStateOf · value · internal
 hidesFailureWords · value · internal
 holdWorkflowVersion · value · public

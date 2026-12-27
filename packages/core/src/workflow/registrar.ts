@@ -24,6 +24,7 @@ import {
 } from '../engine/ways.js';
 import { atomicWriteFile } from '../store/atomic-write.js';
 import { brandClass, REALM_BRAND } from '../brand.js';
+import { heldVersionHash } from './workflow-version.js';
 import { admitEntry } from '../admission.js';
 import {
   jsonShapeOf,
@@ -624,6 +625,12 @@ export interface WorkflowRegistrar {
    */
   getVersion?(workflowId: string, hash: string): Promise<WorkflowDefinition | undefined>;
   /**
+   * Where the text stored under `hash` stands in `workflowId`'s list of registrations; `undefined` when
+   * the registry has no such text. A registrar without it keeps no such list. Added after version
+   * 0.51.0.
+   */
+  describeVersion?(workflowId: string, hash: string): Promise<WorkflowVersionPlace | undefined>;
+  /**
    * CP-3b: records a verdict beside the workflow's current copy, unless that copy's newest record
    * already says the same (version, verdict, findings and checks not run). Resolves to the record
    * that stands; rejects for an id that is not registered. A registrar without it keeps no record.
@@ -638,6 +645,19 @@ export interface WorkflowRegistrar {
    * registering it: a run straight from a file, and a server before each run it makes.
    */
   checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
+}
+
+/**
+ * What `WorkflowRegistrar.describeVersion` gives for one text of a workflow. `kept_at`: when the store
+ * first kept it. `registrations`: each registration of it, oldest first; none for a text a run brought
+ * from a file. `newest`: the workflow's newest registration. A `number` is the registration's place in
+ * the workflow's list, from 1. Added after version 0.51.0.
+ * @public
+ */
+export interface WorkflowVersionPlace {
+  readonly kept_at: string;
+  readonly registrations: readonly { readonly number: number; readonly registered_at: string }[];
+  readonly newest?: { readonly number: number; readonly hash: string };
 }
 
 /**
@@ -657,7 +677,12 @@ export type RealmWorkflowRegistrar = WorkflowRegistrar &
   Required<
     Pick<
       WorkflowRegistrar,
-      'listWithDiagnostics' | 'getCapped' | 'getVersion' | 'recordCheck' | 'listChecks'
+      | 'listWithDiagnostics'
+      | 'getCapped'
+      | 'getVersion'
+      | 'describeVersion'
+      | 'recordCheck'
+      | 'listChecks'
     >
   >;
 
@@ -1127,9 +1152,9 @@ export function definitionAbsenceOf(
  *
  * A held run (`RunRecord.definition`) gets the version it is held to, whatever is registered now
  * (issue #493). A run that is not held, or whose version this registrar does not have (a run imported
- * from another store), gets the newest registered copy, as does every run on a registrar without
- * `getVersion`. Read a run's workflow only here: a claim or a settlement that brings another version is
- * refused with `STATE_WORKFLOW_VERSION_MISMATCH`.
+ * from another store, or one that follows: `open_runs: follow`), gets the newest registered copy, as
+ * does every run on a registrar without `getVersion`. Read a run's workflow only here: a claim or a
+ * settlement that brings another version is refused with `STATE_WORKFLOW_VERSION_MISMATCH`.
  *
  * @param store Anything that can `.get()` a workflow by id.
  * @param run   The run whose `workflow_id` to resolve.
@@ -1145,7 +1170,7 @@ export async function getWorkflowForRun(
   opts: { retryVerb: string; verb: string; terminalOk?: boolean },
 ): Promise<WorkflowDefinition> {
   admitEntry('getWorkflowForRun', { store, storeKind: 'workflow store', parts: { run, opts } });
-  const held = run.definition?.hash;
+  const held = heldVersionHash(run);
   // The version the run is held to is here and cannot be used: registering again does not reach it.
   let heldUnusable = held !== undefined;
   try {

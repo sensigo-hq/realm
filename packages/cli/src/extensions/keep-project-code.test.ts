@@ -513,21 +513,17 @@ it('check 6: two files saved while the copy is made: the copy holds both as they
 it('check 8: a step back to the format of 0.51.0: the refunds that wait lose the name of their code, the ended one keeps it', async () => {
   mariasShop();
   put('shop/five.yaml', workflow('5', '', true));
+  put('shop/gift.yaml', workflow('gift', 'open_runs: follow\n', true));
   const h = await machine();
-  await realm(h, 'workflow', 'register', 'refund.yaml');
+  for (const file of ['refund.yaml', 'gift.yaml']) await realm(h, 'workflow', 'register', file);
   const call = await app(h);
-  const start = async (): Promise<string> =>
-    String((await call('start_run', { workflow_id: 'refund', params: {} }))['run_id']);
-  const [held, follows] = [await start(), await start()];
+  const start = async (workflow_id: string): Promise<string> =>
+    String((await call('start_run', { workflow_id, params: {} }))['run_id']);
+  const [held, follows] = [await start('refund'), await start('gift')];
   const noVersion = runIn((await pays(h, 'five.yaml')).said);
   const ended = runIn((await pays(h)).said);
-  // What `open_runs: follow` will write, which this Realm does not do yet.
-  const { definition, ...rest } = await stored(h, follows);
-  await h.home.runStore.update({
-    ...rest,
-    definition: { ...definition!, follows: true },
-  } as RunRecord);
-  // fixture: that run has its code's name, and no version.
+  // fixture: the run that follows has its code's name; so has the run without a version.
+  expect(Object.keys(await stored(h, follows))).toContain('project_code');
   expect(Object.keys(await stored(h, noVersion))).toContain('project_code');
   expect(Object.keys(await stored(h, noVersion))).not.toContain('definition');
   for (const close of open.splice(0).reverse()) await close();
@@ -554,8 +550,8 @@ it('check 8: a step back to the format of 0.51.0: the refunds that wait lose the
     ended: ['definition', 'project_code'],
   });
   // (1) red when the count's words or its statement change; (2) prints what the command said. The run
-  //     that follows is counted too until this Realm knows such runs.
+  //     that follows its workflow was never held, so it is not counted.
   expect(said).toContain(
-    '2 run(s) that can still go on are no longer held to their workflow version',
+    '1 run(s) that can still go on are no longer held to their workflow version',
   );
 }, 60_000);

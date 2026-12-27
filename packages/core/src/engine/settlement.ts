@@ -68,7 +68,7 @@ import { parseStamp, isPastDeadline } from './instants.js';
 import { evaluateGuardConditions, type GuardConditionResult } from './precondition.js';
 import { boundWhole } from '../utils/redaction.js';
 import { requirementForStep } from './capability.js';
-import { workflowVersionOf } from '../workflow/workflow-version.js';
+import { heldVersionHash, workflowVersionOf } from '../workflow/workflow-version.js';
 
 /** Projects the per-step settled-map entry shape directly off `RunRecord` — avoids a second,
  *  independently-maintained type that could drift from the field it describes. */
@@ -1765,7 +1765,7 @@ function applyMoveRun(
   if (fresh.terminal_state && !RESUMABLE_PHASES.has(deriveRunPhase(fresh))) {
     return { applied: false, reason: 'already_terminal', run: fresh };
   }
-  const from = fresh.definition?.hash;
+  const from = heldVersionHash(fresh);
   const to = workflowVersionOf(given).hash;
   if (from === undefined || from === to || given.id !== fresh.workflow_id) {
     throw new Error(

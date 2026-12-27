@@ -12,6 +12,7 @@ import {
   definitionAbsenceOf,
   deriveRunPhase,
   describeGuardLines,
+  heldVersionHash,
   isGateTrust,
   pendingCleanupLine,
   propagateSkips,
@@ -244,7 +245,10 @@ async function judge(
   if (phase === 'completed' || phase === 'aborted') {
     return line('refused', `has ended (${word}), so it can't be moved. Nothing was changed.`);
   }
-  const hash = run.definition?.hash;
+  if (run.definition?.follows === true) {
+    return line('nothing', 'follows the newest version by itself (open_runs: follow).');
+  }
+  const hash = heldVersionHash(run);
   let held: WorkflowDefinition | undefined;
   let own: WorkflowDefinition | undefined;
   try {

@@ -2279,15 +2279,17 @@ export interface RunRecord {
    * name the registry keeps that text under; `origin`: `start` (the text it was created from),
    * `upgrade` (the version that was current when its store moved to format 4), `first_use` (the first
    * version a program worked on it with) or `move` (moved here on purpose, see `moves`); and `at`, the
-   * time, for all but `start`. A later version may write other origins, so accept a word you don't
-   * know. Absent on a run that is not held: one started from a file whose `id` is not text, one
-   * created without a definition that nothing has worked on since, and one that ended before its store
-   * moved.
+   * time, for all but `start`. `follows` marks a run whose workflow said `open_runs: follow` then: it
+   * takes the newest version at each step, and is held to none. A later version may write other
+   * origins, so accept a word you don't know. Absent on a run that is not held: one started from a file
+   * whose `id` is not text, one created without a definition that nothing has worked on since, and one
+   * that ended before its store moved.
    */
   definition?: {
     hash: string;
     origin: 'start' | 'upgrade' | 'first_use' | 'move' | (string & {});
     at?: string;
+    follows?: true;
   };
   /**
    * Each time the run was moved to another version of its workflow, in order. Absent on a run that

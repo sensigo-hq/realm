@@ -29,7 +29,12 @@ import { RUN_PHASE_WORDS, writerCtx } from '../output/writer.js';
 import { openCliHome } from '../lib/home.js';
 import { outboundWords, readOutboundRows, rowsOfOneQuestion } from '../lib/outbound-words.js';
 // Gap 1, unit A0: the listing that reads no model call's text.
-import { scanListedRuns, type ListedRecord, type ListedSnapshot } from '@sensigo/realm';
+import {
+  heldVersionHash,
+  scanListedRuns,
+  type ListedRecord,
+  type ListedSnapshot,
+} from '@sensigo/realm';
 
 /** Returns a chalk-coloured phase label — `phase` is the caller's already-DERIVED value (issue
  *  #279, increment 2, PR-C — D-3 leg vi: render sweep), never a raw `run.run_phase` read here.
@@ -228,7 +233,7 @@ export type StuckDefinitionProbe =
 
 /** One probe per workflow and version a run is held to (none: the current copy). */
 const probeKeyOf = (run: ListedRecord): string =>
-  `${run.workflow_id}\0${run.definition?.hash ?? ''}`;
+  `${run.workflow_id}\0${heldVersionHash(run) ?? ''}`;
 
 /**
  * Lists runs from the store, sorted by updated_at descending.
@@ -295,7 +300,7 @@ export async function listRuns(
       for (const r of runs) {
         const key = probeKeyOf(r);
         if (!probes.has(key))
-          probes.set(key, await workflowProbe(r.workflow_id, r.definition?.hash));
+          probes.set(key, await workflowProbe(r.workflow_id, heldVersionHash(r)));
       }
     }
     filtered = runs.filter((r) => {

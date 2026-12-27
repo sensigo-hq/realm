@@ -25,6 +25,7 @@ import {
   type GateConfig,
   type RetryConfig,
   type StepDefinition,
+  type WorkflowDefinition,
 } from '../types/workflow-definition.js';
 import { EXTENSION_KEY_PREFIX, RESERVED_EXTENSION_PREFIX } from './diagnostics.js';
 import { REMEMBER_JSON_SCHEMA } from './remember-block.js';
@@ -65,6 +66,7 @@ const WORD_FAMILIES = {
   service_method: SERVICE_METHODS,
   trust: TRUST_LEVELS,
   context_wrapper: CONTEXT_WRAPPER_FORMATS,
+  open_runs: wordsOf<NonNullable<WorkflowDefinition['open_runs']>>()(['stay', 'follow']),
   trace_validation_mode: wordsOf<NonNullable<StepDefinition['trace_validation_mode']>>()([
     'warn',
     'enforce',
@@ -121,6 +123,7 @@ const ROWS = {
     extensions: 'Your own code to load.',
     workflow_context: 'Files whose text any prompt can include.',
     context_wrapper: 'How that text is marked off in a prompt.',
+    open_runs: 'Whether open runs stay on their version when you register the workflow again.',
     trigger: 'The webhook that starts runs.',
   },
   protocol: {
@@ -509,6 +512,7 @@ const WORKFLOW_SHAPES = {
     ),
   },
   context_wrapper: words('context_wrapper'),
+  open_runs: words('open_runs'),
   trigger: triggerSchema(),
 } satisfies Record<(typeof KNOWN_WORKFLOW_KEYS)[number], Schema>;
 

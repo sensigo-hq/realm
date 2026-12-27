@@ -2,7 +2,7 @@
 
 <!-- description: Every field that can appear at the top level of workflow.yaml, with its type, whether it is required, what it does, and an example that was run. -->
 
-This page lists every field that can appear at the top level of `workflow.yaml`. There are 15, taken from the list the loader checks files against. For each one it gives the type, whether it is required, what it does, and an example that was run.
+This page lists every field that can appear at the top level of `workflow.yaml`. There are 16, taken from the list the loader checks files against. For each one it gives the type, whether it is required, what it does, and an example that was run.
 
 The same lists are published as a JSON Schema of the whole file, `docs/reference/workflow/workflow.schema.json` in the repository, built from them by `npm run docs:schema`; a test regenerates it and fails when it differs, so the file and the loader cannot drift; the installed version prints it with `realm workflow schema`, and an MCP client reads it with `get_workflow_schema` (added after version 0.50.0).
 
@@ -10,23 +10,24 @@ For the fields of a step, see [Step fields](step-fields.md).
 
 ## Summary
 
-| Field                                   | Type           | Required | What it holds                            |
-| --------------------------------------- | -------------- | -------- | ---------------------------------------- |
-| [`id`](#id)                             | string         | Yes      | The name runs are started by.            |
-| [`name`](#name)                         | string         | Yes      | The name shown to people.                |
-| [`description`](#description)           | string         | No       | What the workflow is for.                |
-| [`version`](#version)                   | number         | Yes      | A number you choose.                     |
-| [`params_schema`](#params_schema)       | JSON Schema    | No       | The shape of a run's parameters.         |
-| [`protocol`](#protocol)                 | map            | No       | Instructions given to an assistant.      |
-| [`services`](#services)                 | map            | No       | The services that `auto` steps call.     |
-| [`mcp_servers`](#mcp_servers)           | list           | No       | Tool servers for agent steps.            |
-| [`templates`](#templates)               | map            | No       | Groups of steps to reuse.                |
-| [`steps`](#steps)                       | map            | Yes      | The steps.                               |
-| [`profiles_dir`](#profiles_dir)         | string         | No       | The folder that holds agent profiles.    |
-| [`extensions`](#extensions)             | string or list | No       | Your own code to load.                   |
-| [`workflow_context`](#workflow_context) | map            | No       | Files whose text any prompt can include. |
-| [`context_wrapper`](#context_wrapper)   | string         | No       | How that text is marked off in a prompt. |
-| [`trigger`](#trigger)                   | map            | No       | The webhook that starts runs.            |
+| Field                                   | Type           | Required | What it holds                                                                 |
+| --------------------------------------- | -------------- | -------- | ----------------------------------------------------------------------------- |
+| [`id`](#id)                             | string         | Yes      | The name runs are started by.                                                 |
+| [`name`](#name)                         | string         | Yes      | The name shown to people.                                                     |
+| [`description`](#description)           | string         | No       | What the workflow is for.                                                     |
+| [`version`](#version)                   | number         | Yes      | A number you choose.                                                          |
+| [`params_schema`](#params_schema)       | JSON Schema    | No       | The shape of a run's parameters.                                              |
+| [`protocol`](#protocol)                 | map            | No       | Instructions given to an assistant.                                           |
+| [`services`](#services)                 | map            | No       | The services that `auto` steps call.                                          |
+| [`mcp_servers`](#mcp_servers)           | list           | No       | Tool servers for agent steps.                                                 |
+| [`templates`](#templates)               | map            | No       | Groups of steps to reuse.                                                     |
+| [`steps`](#steps)                       | map            | Yes      | The steps.                                                                    |
+| [`profiles_dir`](#profiles_dir)         | string         | No       | The folder that holds agent profiles.                                         |
+| [`extensions`](#extensions)             | string or list | No       | Your own code to load.                                                        |
+| [`workflow_context`](#workflow_context) | map            | No       | Files whose text any prompt can include.                                      |
+| [`context_wrapper`](#context_wrapper)   | string         | No       | How that text is marked off in a prompt.                                      |
+| [`open_runs`](#open_runs)               | string         | No       | Whether open runs stay on their version when you register the workflow again. |
+| [`trigger`](#trigger)                   | map            | No       | The webhook that starts runs.                                                 |
 
 The examples below are parts of one file, shown whole in [A file that uses every field](#a-file-that-uses-every-field).
 
@@ -66,7 +67,7 @@ description: Reads a note, has it reviewed, and files the result.
 ## `version`
 
 - **Type:** number. **Required.**
-- A number you choose and change yourself. It is shown after the ID, as in `review-note v1`, and stored with each run. Realm does not increase it, and registering a changed file under the same version replaces the stored copy.
+- A number you choose and change yourself. It is shown after the ID, as in `review-note v1`, and stored with each run. Realm does not increase it, and it does not decide which text a run uses: registering a changed file makes the new text the newest one, also under the same number.
 
 ```yaml
 version: 1
@@ -262,6 +263,23 @@ SKU: the code that identifies one product.
 
 Any other value is refused: `Invalid workflow: 'context_wrapper' must be 'xml', 'brackets', or 'none' (found: 'html') (line 4)`.
 
+## `open_runs`
+
+- **Type:** one of `stay`, `follow`. **Optional.** Default: `stay`.
+- What happens to an open run when you register the workflow again. With `stay`, the run ends by the version it began with, and [`realm run move`](../cli/realm-run-acting.md#move) brings it to the newest one when you want that. With `follow`, the run takes the newest version at its next step.
+
+```yaml
+open_runs: stay
+```
+
+Choose `follow` for a workflow where every correction should reach the runs that are already open, and where a run may begin by one version and end by another. A refund that waits for the manager is an example of why `stay` is the default: with `follow`, taking the finance approval out of the workflow takes it out of that refund too.
+
+Realm reads the field once, when a run starts, and keeps it on the run. A later version of the file that adds, drops or changes it applies to the runs started from then on; moving a run does not make it follow. A `realm agent` that is driving a run goes on with the version it read when it started.
+
+Any other value is refused: `Invalid workflow: 'open_runs' must be 'stay' or 'follow' (found: 'always') (line 4)`.
+
+Added after version 0.51.0. Up to 0.51.0 every run took the newest version, as with `follow`.
+
 ## `trigger`
 
 - **Type:** map. **Optional.**
@@ -369,6 +387,7 @@ workflow_context:
       path: ./glossary.md
     description: Terms used in the notes.
 context_wrapper: brackets
+open_runs: stay
 
 trigger:
   type: webhook

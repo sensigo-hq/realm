@@ -106,6 +106,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`ValidationErrorSummaryEntry`](#validationerrorsummaryentry) | interface | A single whitelisted Ajv error — value echoes (`params`/`data`) are intentionally excluded. |
 | [`WorkflowCheck`](#workflowcheck) | interface | One verdict on a registered copy, by the rules of one Realm version. |
 | [`WorkflowRegistrar`](#workflowregistrar) | interface | Where a program registers its workflows and reads them back by id. |
+| [`WorkflowVersionPlace`](#workflowversionplace) | interface | What `WorkflowRegistrar.describeVersion` gives for one text of a workflow. |
 | [`CallbackClaimedItem`](#callbackclaimeditem) | type | A claimed row: the item with the instants a sender judges its ends from. |
 | [`CallbackClaimResult`](#callbackclaimresult) | type | What a claim answers: the claimed item and the claim's one reading, or why it did not apply. |
 | [`CallbackFreezeResult`](#callbackfreezeresult) | type | What freezing the body answers. |
@@ -376,6 +377,8 @@ was passed, so a copy a program changed is another text. A run that is not held 
 write on: the store writes the returned `definition` with the change, and keeps `version`'s text if
 it keeps texts. A definition of another workflow than the run's, or one whose `id` is not text,
 holds nothing.
+
+A run that follows the newest version (`definition.follows`) takes any, and nothing is written.
 
 `change` is the kind of the settlement (a claim has none). `move_run` is the one that may bring
 another version than the run is held to: the run is held to that one from this write on.
@@ -2077,9 +2080,33 @@ interface WorkflowRegistrar {
     listWithDiagnostics?(): Promise<RegistryListing>;
     getCapped?(workflowId: string, capBytes: number, hash?: string): Promise<CappedRead>;
     getVersion?(workflowId: string, hash: string): Promise<WorkflowDefinition | undefined>;
+    describeVersion?(workflowId: string, hash: string): Promise<WorkflowVersionPlace | undefined>;
     recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
     listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
     checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
+}
+```
+
+### WorkflowVersionPlace
+
+interface · public
+
+What `WorkflowRegistrar.describeVersion` gives for one text of a workflow. `kept_at`: when the store
+first kept it. `registrations`: each registration of it, oldest first; none for a text a run brought
+from a file. `newest`: the workflow's newest registration. A `number` is the registration's place in
+the workflow's list, from 1. Added after version 0.51.0.
+
+```ts
+interface WorkflowVersionPlace {
+    readonly kept_at: string;
+    readonly registrations: readonly {
+        readonly number: number;
+        readonly registered_at: string;
+    }[];
+    readonly newest?: {
+        readonly number: number;
+        readonly hash: string;
+    };
 }
 ```
 
@@ -2780,7 +2807,7 @@ Realm's
 homes carry this type, so a command that needs a member never meets a registrar without it.
 
 ```ts
-type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'getVersion' | 'recordCheck' | 'listChecks'>>;
+type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'getVersion' | 'describeVersion' | 'recordCheck' | 'listChecks'>>;
 ```
 
 ### RunScopedFencePredicate

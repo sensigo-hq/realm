@@ -237,25 +237,29 @@ const WORKFLOW_CHECKS_TABLE = `CREATE TABLE workflow_checks (
 const CAN_GO_ON = "(terminal_state IS NOT 1 OR run_phase IN ('failed', 'abandoned'))";
 
 /** The step to version 4 holds each run that can still go on to its workflow's current version, one
- *  write each (`updated_at` stays: nothing ran). A run of a workflow never registered is held at the
- *  first write a program makes on it. */
+ *  write each (`updated_at` stays: nothing ran); one whose version says `open_runs: follow` is marked
+ *  so instead. A run of a workflow never registered is held at the first write a program makes on it. */
 const HOLD_OPEN_RUNS = `UPDATE runs SET record = json_set(record,
-  '$.definition', json_object(
+  '$.definition', json_patch(json_object(
     'hash', (SELECT current_hash FROM workflows WHERE id = runs.workflow_id),
     'origin', 'upgrade',
     'at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CASE WHEN EXISTS (SELECT 1 FROM workflows w JOIN workflow_versions v ON v.hash = w.current_hash
+      WHERE w.id = runs.workflow_id AND json_valid(v.definition)
+        AND json_extract(v.definition, '$.open_runs') = 'follow')
+    THEN '{"follows":true}' ELSE '{}' END),
   '$.version', json_extract(record, '$.version') + 1)
 WHERE ${CAN_GO_ON} AND json_type(record, '$.definition') IS NULL
   AND EXISTS (SELECT 1 FROM workflows WHERE id = runs.workflow_id)`;
 
-/** The step back lets them go: a Realm that writes version 3 follows the newest registered version. */
-const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND json_type(record, '$.definition') IS NOT NULL`;
-
-/** The step back also forgets which project code such a run was started with: a Realm that writes
- *  version 3 goes on with today's. A run that follows its workflow (`definition.follows`) keeps its
- *  `definition`. One write for each run that loses either. */
+/** The step back lets them go: a Realm that writes version 3 follows the newest registered version. A
+ *  run that follows it already was never held, and keeps its mark. */
 const HELD_TO_ONE = `json_type(record, '$.definition') IS NOT NULL
   AND json_extract(record, '$.definition.follows') IS NOT 1`;
+const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND ${HELD_TO_ONE}`;
+
+/** It also forgets which project code such a run was started with: that Realm goes on with today's.
+ *  One write for each run that loses either. */
 const LET_OPEN_RUNS_GO = `UPDATE runs SET record = json_set(
   CASE WHEN ${HELD_TO_ONE}
     THEN json_remove(record, '$.definition', '$.project_code')

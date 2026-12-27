@@ -53,7 +53,7 @@ import { capabilityRefusalWords, requirementForStep } from './capability.js';
 import { capText, tierFor, type DisclosureSet } from '../utils/redaction.js';
 import { NAMES_SHOWN, quotedNames } from '../utils/list-words.js';
 import { isPastDeadline, parseStamp } from './instants.js';
-import { moveCommandOf } from '../workflow/workflow-version.js';
+import { heldVersionHash, moveCommandOf } from '../workflow/workflow-version.js';
 import { consumesInputMap, newRunCanChangeInput, refusedInputField } from './input-map.js';
 
 // ─── Parties and slots ──────────────────────────────────────────────────────────────────────────
@@ -2046,7 +2046,7 @@ export function composeWaysOn(snap: Snapshot, ctx: WaysContext): ComposedWays {
     const abandon: AbandonWay = { verb: 'abandon', conditions: [], run_id: run.id };
     // A copy that is there and cannot be read is the run's own when it is held to one.
     const move =
-      run.definition !== undefined && isUnusableCopy(ctx.definition.absent)
+      heldVersionHash(run) !== undefined && isUnusableCopy(ctx.definition.absent)
         ? [moveWayOf(run.id)]
         : [];
     const repair: WayOn[] = noFile ? [abandon] : [register, ...move];

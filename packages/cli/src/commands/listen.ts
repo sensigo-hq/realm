@@ -85,6 +85,7 @@ import {
   startIdentityEntry,
   realmHomePath,
   getWorkflowForRun,
+  heldVersionHash,
 } from '@sensigo/realm';
 import { createCallbackKeySealer } from '@sensigo/realm-store-sqlite';
 import { cannotGoOnLines } from './ways-renderer.js';
@@ -1476,7 +1477,7 @@ function versionReaderOf(
   deps: Pick<ListenDeps, 'workflowStore'>,
 ): (run: ListedRecord) => Promise<WorkflowDefinition | undefined> {
   return async (run) =>
-    run.definition === undefined
+    heldVersionHash(run) === undefined
       ? undefined
       : getWorkflowForRun(deps.workflowStore, run, {
           retryVerb: 'retry',

@@ -35,11 +35,24 @@ export function moveCommandOf(
   run: Pick<RunRecord, 'id' | 'definition'>,
   read: WorkflowDefinition,
 ): string | undefined {
-  const held = run.definition?.hash;
+  const held = heldVersionHash(run);
   return held !== undefined && workflowVersionOf(read).hash === held
     ? `realm run move ${run.id} --force`
     : undefined;
 }
+
+/**
+ * The hash of the version a run stays on, or `undefined` for a run that stays on none: one without a
+ * `definition`, and one that follows the newest version (`open_runs: follow`). Whether the store has
+ * that text is the reader's to ask.
+ */
+export function heldVersionHash(run: Pick<RunRecord, 'definition'>): string | undefined {
+  return run.definition?.follows === true ? undefined : run.definition?.hash;
+}
+
+/** What a workflow's text says of its runs, read once: when a run starts or is first held. */
+const followsOf = (definition: WorkflowDefinition): { follows: true } | Record<string, never> =>
+  definition.open_runs === 'follow' ? { follows: true } : {};
 
 /**
  * The text a create was given (`CreateRunOptions.definition`), or `undefined` when it was given none.
@@ -51,7 +64,7 @@ export function moveCommandOf(
 export function createdFrom(options: {
   readonly workflowId: string;
   readonly definition?: WorkflowDefinition;
-}): WorkflowVersion | undefined {
+}): (WorkflowVersion & { readonly follows?: true }) | undefined {
   const { workflowId, definition } = options;
   if (definition === undefined) return undefined;
   if (definition.id !== workflowId) {
@@ -66,7 +79,9 @@ export function createdFrom(options: {
       },
     );
   }
-  return typeof definition.id === 'string' ? workflowVersionOf(definition) : undefined;
+  return typeof definition.id === 'string'
+    ? { ...workflowVersionOf(definition), ...followsOf(definition) }
+    : undefined;
 }
 
 /**
@@ -81,6 +96,8 @@ export function createdFrom(options: {
  * write on: the store writes the returned `definition` with the change, and keeps `version`'s text if
  * it keeps texts. A definition of another workflow than the run's, or one whose `id` is not text,
  * holds nothing.
+ *
+ * A run that follows the newest version (`definition.follows`) takes any, and nothing is written.
  *
  * `change` is the kind of the settlement (a claim has none). `move_run` is the one that may bring
  * another version than the run is held to: the run is held to that one from this write on.
@@ -104,7 +121,7 @@ export function holdWorkflowVersion(
       readonly definition: NonNullable<RunRecord['definition']>;
     }
   | undefined {
-  if (definition === undefined) return undefined;
+  if (definition === undefined || run.definition?.follows === true) return undefined;
   const version = workflowVersionOf(definition);
   const held = run.definition;
   if (held !== undefined && (options.hasText?.(held.hash) ?? true)) {
@@ -134,13 +151,16 @@ export function holdWorkflowVersion(
             hash: version.hash,
             origin: options.change === 'move_run' ? 'move' : 'first_use',
             at: options.at.toISOString(),
+            ...(options.change === 'move_run' ? {} : followsOf(definition)),
           },
   };
 }
 
 /** A new run's `definition`, for the text it was created from; nothing for a run created without one. */
 export function runDefinitionOf(
-  version: WorkflowVersion | undefined,
+  version: ReturnType<typeof createdFrom>,
 ): Required<Pick<RunRecord, 'definition'>> | Record<string, never> {
-  return version === undefined ? {} : { definition: { hash: version.hash, origin: 'start' } };
+  if (version === undefined) return {};
+  const follows = version.follows === true ? { follows: true as const } : {};
+  return { definition: { hash: version.hash, origin: 'start', ...follows } };
 }

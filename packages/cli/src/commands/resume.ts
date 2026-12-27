@@ -71,6 +71,7 @@ export async function resumeRun(
     DRAIN_LEASE_MAX,
     deriveRunPhase,
     getWorkflowForRun,
+    heldVersionHash,
     workflowVersionOf,
     shellWord,
     quotedCommand,
@@ -129,7 +130,7 @@ export async function resumeRun(
 
   const targetStep = workflow.steps[stepName];
   if (targetStep === undefined) {
-    const held = run.definition?.hash === workflowVersionOf(workflow).hash;
+    const held = heldVersionHash(run) === workflowVersionOf(workflow).hash;
     throw new WorkflowError(
       held
         ? `Step '${stepName}' is not in the version of workflow '${run.workflow_id}' this run is held to. ` +
@@ -268,8 +269,8 @@ async function earlierVersionLine(
   run: RunRecord,
   workflowStore: Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
 ): Promise<string | undefined> {
-  const { workflowVersionOf } = await import('@sensigo/realm');
-  const held = run.definition?.hash;
+  const { heldVersionHash, workflowVersionOf } = await import('@sensigo/realm');
+  const held = heldVersionHash(run);
   if (held === undefined) return undefined;
   try {
     const own = await workflowStore.getVersion?.(run.workflow_id, held);

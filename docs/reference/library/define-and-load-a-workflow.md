@@ -576,6 +576,7 @@ interface WorkflowDefinition {
     schema_version?: number;
     workflow_context?: Record<string, WorkflowContextEntry>;
     context_wrapper?: ContextWrapperFormat;
+    open_runs?: 'stay' | 'follow';
     origin?: 'human' | 'agent';
     model?: string;
     agent?: string;

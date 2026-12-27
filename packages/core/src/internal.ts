@@ -1107,6 +1107,7 @@ export {
   workflowVersionHash,
   workflowVersionOf,
   createdFrom,
+  heldVersionHash,
   holdWorkflowVersion,
   runDefinitionOf,
 } from './workflow/workflow-version.js';
@@ -1123,6 +1124,7 @@ export type {
 export type {
   // #616 PR-2c c5b: the capped read's answer, and the registrar type Realm's homes carry.
   CappedRead,
+  WorkflowVersionPlace,
   RealmWorkflowRegistrar,
   RegistryListing,
   UnreadableRegistryEntry,

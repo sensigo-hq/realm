@@ -256,7 +256,7 @@ Registered: refund v1 (2 steps)
 3 open runs stay on an earlier version, the latest changed today. See what moving them would change: realm run move --workflow refund
 ```
 
-It is not printed when the text is the one registered before. Failed runs are not counted: each is moved by its ID. See [`realm run move`](realm-run-acting.md#move). Added after version 0.51.0.
+It is not printed when the text is the one registered before. Failed runs are not counted: each is moved by its ID. Runs that take the newest version by themselves ([`open_runs: follow`](../workflow/top-level-fields.md#open_runs)) are not counted either. See [`realm run move`](realm-run-acting.md#move). Added after version 0.51.0.
 
 A version is a text and the folder it was registered from. The same file registered from another folder is a new version, so open runs stay on the earlier one.
 

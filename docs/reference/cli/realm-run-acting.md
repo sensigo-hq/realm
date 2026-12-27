@@ -339,6 +339,8 @@ Moved.
 A question is open — realm run respond ed60b977-444e-4456-8d45-7b9d566480f1 --gate 069d338c-e619-4df3-adc1-57e02ea3146c --choice <one of: approve, refuse>
 ```
 
+A run of a workflow with [`open_runs: follow`](../workflow/top-level-fields.md#open_runs) has nothing to move, and the command says so: `Run <id> follows the newest version by itself (open_runs: follow).`
+
 What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. Under `Will run now`, a step whose `when` cannot be decided yet says so: `pay_refund (only if its condition holds)`. When a step is skipped, one that comes after it can be skipped too. When the newest version has nothing left for the run to do, the run ends in the same write, and the preview says so. When a program had recorded that it could not run a step because it lacked the step's handler or adapter, and the newest version names another one, that record is removed. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
 
 When the text of the version the run is on cannot be read any more, the run can still be moved. The preview says `The version it is held to can't be read, so the steps it had are not compared.`, and a finished step that the newest version does not have is then refused as below whenever that version has a step this run never ran.
