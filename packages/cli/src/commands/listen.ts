@@ -1000,6 +1000,7 @@ export function makeListenHandler(
         ({ record: run, created } = await deps.runStore.create({
           workflowId: entry.definition.id,
           workflowVersion: entry.definition.version,
+          definition: entry.definition,
           params,
           ...(dedupId !== undefined ? { idempotencyKey: dedupId } : {}),
           // #729 PR-3 correction 5 (J-5): the route's start entry, written with the record.

@@ -8,7 +8,8 @@
 //   - each distinct definition text is stored once, under the lowercase hex sha256 of its UTF-8
 //     bytes. The text is `JSON.stringify(definition)`, keys in their own order: key order is meaning
 //     in Realm (finalizers run in declaration order; an output schema's property order steers the
-//     model), so the same keys in another order are another text;
+//     model), so the same keys in another order are another text. A run keeps the text it was created
+//     from here too (`keepVersion`), registered or not;
 //   - one pointer per workflow names its current text, and every move of the pointer is recorded,
 //     in order, as a registration row (the history #493 reads; nothing here reads it);
 //   - an identical re-register writes nothing.
@@ -16,7 +17,6 @@
 // time it stores is the reading the primitive hands the write's body. No error is caught and dropped
 // in a write. The package's entry does not export the class: a host reaches it as `workflowStore` on
 // the home (`openRealmHome`).
-import { createHash } from 'node:crypto';
 import {
   brandClass,
   classifyRegisteredCopy,
@@ -26,12 +26,14 @@ import {
   unreadableById,
   workflowNotFoundError,
   WorkflowError,
+  workflowVersionHash,
   type CappedRead,
   type RealmWorkflowRegistrar,
   type RecordedWorkflowCheck,
   type WorkflowCheck,
   type UnreadableIdEntry,
   type WorkflowDefinition,
+  type WorkflowVersion,
 } from '@sensigo/realm';
 import { REALM_STORE_SQLITE_BRAND } from './brand.js';
 import type { RealmDb } from './connection.js';
@@ -160,11 +162,21 @@ function judge(
 }
 
 /**
- * A stored workflow version's hash: the lowercase hex sha256 of its text's UTF-8 bytes. The register's
- * own rule; `realm db check` recomputes it (#616 PR-2c c8b2).
+ * Keeps `version` as a text of workflow `id`, in the caller's write: true when it was added, false when
+ * it was there. A version stored under this hash whose text differs is refused (only a writer that
+ * removed the file's guards can leave one). It registers nothing: a run started from a file never
+ * registered keeps its text this way, and the workflow is in no list.
  */
-export function workflowVersionHash(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+export function keepVersion(
+  db: DatabaseLike,
+  id: string,
+  { hash, text }: WorkflowVersion,
+  at: string,
+): boolean {
+  const stored = db.prepare(VERSION_TEXT).get(hash) as { definition: unknown } | undefined;
+  if (stored !== undefined && stored.definition !== text) throw damagedPointerError(id);
+  if (stored === undefined) db.prepare(INSERT_VERSION).run(hash, id, text, at);
+  return stored === undefined;
 }
 
 /** The stored text of the workflow's current copy, or `undefined` when nothing is registered. */
@@ -200,12 +212,9 @@ export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
         const text = textToStore(definition, currentText(db, id));
         const hash = workflowVersionHash(text);
         const pointer = db.prepare(POINTER).get(id) as { current_hash: unknown } | undefined;
-        const stored = db.prepare(VERSION_TEXT).get(hash) as { definition: unknown } | undefined;
-        if (stored !== undefined && stored.definition !== text) throw damagedPointerError(id);
-        if (stored !== undefined && pointer?.current_hash === hash) return { wrote: false };
         const at = reading.toISOString();
-        const versionAdded = stored === undefined;
-        if (versionAdded) db.prepare(INSERT_VERSION).run(hash, id, text, at);
+        const versionAdded = keepVersion(db, id, { hash, text }, at);
+        if (!versionAdded && pointer?.current_hash === hash) return { wrote: false };
         const newest = db.prepare(NEWEST_REGISTRATION).get(id) as Registration | undefined;
         let appended: { seq: number; at: string } | undefined;
         if (newest?.hash !== hash) {
@@ -235,6 +244,15 @@ export class SqliteWorkflowStore implements RealmWorkflowRegistrar {
           { definition: unknown } | undefined,
     );
     if (row === undefined) throw workflowNotFoundError(workflowId);
+    return judge(workflowId, row.definition, 'throw') as WorkflowDefinition;
+  }
+
+  /** The text of `workflowId` stored under `hash`, judged as `get` judges the current copy. */
+  async getVersion(workflowId: string, hash: string): Promise<WorkflowDefinition | undefined> {
+    const row = await this.#db.snapshot(
+      (db) => db.prepare(VERSION_OF).get(hash, workflowId) as { definition: unknown } | undefined,
+    );
+    if (row === undefined) return undefined;
     return judge(workflowId, row.definition, 'throw') as WorkflowDefinition;
   }
 

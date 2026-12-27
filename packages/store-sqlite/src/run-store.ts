@@ -42,6 +42,7 @@ import {
   canonicalJson,
   checkCallbackRequest,
   claimDeadlineOf,
+  createdFrom,
   decideIdempotencyPolicy,
   deriveRunPhase,
   driveFailureTextLoss,
@@ -54,6 +55,7 @@ import {
   isStoredInstant,
   leaseFactsOf,
   NO_LEASE_FACTS,
+  runDefinitionOf,
   runNotFoundError,
   takeRawReading,
   TERMINAL_PHASES,
@@ -85,6 +87,7 @@ import {
   type StampSealResult,
   type StoreSettlement,
   type WorkflowDefinition,
+  type WorkflowVersion,
 } from '@sensigo/realm';
 import {
   deleteFailure,
@@ -116,6 +119,7 @@ import {
   type CoreDocument,
 } from './run-rows.js';
 import { assertScanArguments, readHorizon, readKeyAnswer, readScanPage } from './run-scan.js';
+import { keepVersion } from './workflow-store.js';
 
 /** A run id's length (a version 4 uuid): the provisional record's id takes as many bytes. */
 const PROVISIONAL_ID = '00000000-0000-0000-0000-000000000000';
@@ -155,11 +159,13 @@ const PROVISIONAL_STAMP = '0000-00-00T00:00:00.000Z';
 /**
  * A new run's record, in the shape and key order of the JSON store's (`json-file-store.ts`,
  * `writeFreshRun`): `parent_run_id` only when given, then `idempotency_key` when the create has one
- * and `rerun_of` when it supersedes a run, `extension_identity` only when given and not empty;
- * `params` by reference. Pure: the id, the stamp and the run superseded are the caller's.
+ * and `rerun_of` when it supersedes a run, `definition` when created from one (`from`),
+ * `extension_identity` only when given and not empty; `params` by reference. Pure: the id, the stamp
+ * and the run superseded are the caller's.
  */
 function freshRecord(
   options: CreateRunOptions,
+  from: WorkflowVersion | undefined,
   id: string,
   now: string,
   rerunOf?: string,
@@ -171,6 +177,7 @@ function freshRecord(
     ...(options.parentRunId !== undefined ? { parent_run_id: options.parentRunId } : {}),
     ...(options.idempotencyKey !== undefined ? { idempotency_key: options.idempotencyKey } : {}),
     ...(rerunOf !== undefined ? { rerun_of: rerunOf } : {}),
+    ...runDefinitionOf(from),
     ...(options.extensionIdentity !== undefined && options.extensionIdentity.length > 0
       ? { extension_identity: options.extensionIdentity }
       : {}),
@@ -210,16 +217,18 @@ function verifyCreated(db: DatabaseLike, record: RunRecord, row?: CallbackRow): 
 
 /**
  * Callback B1b: a create's writes, in its transaction: the run, and its callback row when it is
- * registered with one (checked before either is written), stamped `at`, the run's own `created_at`.
- * Returns the row written, for the COMMIT-outcome check.
+ * registered with one (checked before either is written), stamped `at`, the run's own `created_at`;
+ * and the workflow text it is created from (`from`), when it is not stored yet. Returns the row written, for the COMMIT-outcome check.
  */
 function insertCreated(
   db: DatabaseLike,
   record: RunRecord,
+  from: WorkflowVersion | undefined,
   callback: CallbackRegistration | undefined,
   at: Date,
 ): CallbackRow | undefined {
   const row = callbackRowFor(db, record, callback, at);
+  if (from !== undefined) keepVersion(db, record.workflow_id, from, at.toISOString());
   insertRunRecord(db, record);
   if (row !== undefined) storeCallbackRow(db, row);
   return row;
@@ -547,7 +556,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
   /** This store deletes runs (`deleteAllForRun`), and each deletion leaves a tombstone (#616 PR-2c c4-i). */
   readonly purgesRuns = true;
 
-  /** The fields this store round-trips: all nine, as the JSON store declares them. */
+  /** The fields this store round-trips: all of them. */
   readonly persistedRunRecordFields: ReadonlySet<LoadBearingRunRecordField> = new Set([
     'capability_blocks',
     'workflow_context_snapshots',
@@ -559,6 +568,8 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
     'sealed_by',
     // Gap 2, unit (iv-a2-ii): the record is one JSON document, so the stored gate keeps every key.
     'pending_gate',
+    // The run's, and each history entry's `definition_hash`: the same document.
+    'definition',
   ]);
 
   /** The home's clock: every reading the store takes is the primitive's, of this clock. */
@@ -658,14 +669,16 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
     // Callback B1b: a malformed callback throws before any reading.
     if (options.callback !== undefined)
       checkCallbackRequest({ kind: 'register', callback: options.callback });
+    // So does a definition of another workflow.
+    const from = createdFrom(options);
     if (options.idempotencyKey !== undefined)
-      return this.#withFacts(await this.#createKeyed(options, options.idempotencyKey));
-    assertRunRecordWithinLimits(freshRecord(options, PROVISIONAL_ID, PROVISIONAL_STAMP));
+      return this.#withFacts(await this.#createKeyed(options, from, options.idempotencyKey));
+    assertRunRecordWithinLimits(freshRecord(options, from, PROVISIONAL_ID, PROVISIONAL_STAMP));
     let row: CallbackRow | undefined;
     const written = await this.#db.immediate(
       (db, reading) => {
-        const record = freshRecord(options, randomUUID(), reading.toISOString());
-        row = insertCreated(db, record, options.callback, reading);
+        const record = freshRecord(options, from, randomUUID(), reading.toISOString());
+        row = insertCreated(db, record, from, options.callback, reading);
         return writtenSnapshot(record, reading);
       },
       (db, snapshot) => verifyCreated(db, snapshot.record, row),
@@ -1117,9 +1130,13 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
    * After an error at COMMIT, a new run is looked for by its content; a reuse wrote nothing, so it
    * is there.
    */
-  async #createKeyed(options: CreateRunOptions, key: string): Promise<CreateResult> {
+  async #createKeyed(
+    options: CreateRunOptions,
+    from: WorkflowVersion | undefined,
+    key: string,
+  ): Promise<CreateResult> {
     assertRunRecordWithinLimits(
-      freshRecord(options, PROVISIONAL_ID, PROVISIONAL_STAMP, PROVISIONAL_ID),
+      freshRecord(options, from, PROVISIONAL_ID, PROVISIONAL_STAMP, PROVISIONAL_ID),
     );
     let row: CallbackRow | undefined;
     return this.#db.immediate(
@@ -1127,8 +1144,8 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         row = undefined;
         const holder = findKeyHolder(db, options.workflowId, key);
         if (holder === undefined) {
-          const record = freshRecord(options, randomUUID(), reading.toISOString());
-          row = insertCreated(db, record, options.callback, reading);
+          const record = freshRecord(options, from, randomUUID(), reading.toISOString());
+          row = insertCreated(db, record, from, options.callback, reading);
           return { ...writtenSnapshot(record, reading), created: true };
         }
         const held = readRunInTransaction(db, holder.id);
@@ -1140,9 +1157,9 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
           return { ...writtenSnapshot(held, floorAtRecord(reading, held)), created: false };
         }
         const at = floorAtHolder(reading, held.created_at);
-        const record = freshRecord(options, randomUUID(), at.toISOString(), held.id);
+        const record = freshRecord(options, from, randomUUID(), at.toISOString(), held.id);
         // The row is stamped with the run's own floored `created_at`, never the raw reading.
-        row = insertCreated(db, record, options.callback, at);
+        row = insertCreated(db, record, from, options.callback, at);
         return { ...writtenSnapshot(record, at), created: true };
       },
       (db, result) => (result.created ? verifyCreated(db, result.record, row) : true),

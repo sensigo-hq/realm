@@ -10,7 +10,7 @@ import { declareReleaseLine } from '../release-line.js';
 import { describe, it, expect } from 'vitest';
 import { InMemoryStore } from '@sensigo/realm-testing';
 import { executeStep, submitHumanResponse, advanceRun } from './execution-loop.js';
-import { captureEvidence } from '../evidence/snapshot.js';
+import { captureEvidence } from '../evidence/capture-evidence.js';
 import { ExtensionRegistry } from '../extensions/registry.js';
 import type { RunRecord } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';

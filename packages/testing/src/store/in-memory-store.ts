@@ -78,7 +78,9 @@ import {
   checkCallbackRequest,
   claimCallback,
   countWaitingCallbacks,
+  createdFrom,
   dueCallbacks,
+  runDefinitionOf,
   expireOverdueCallbacks,
   freezeCallbackBody,
   markCallback,
@@ -632,6 +634,7 @@ export class InMemoryStore implements RunStore {
     'settled',
     'finalizer_ledger',
     'sealed_by', // issue #367 — declaration-coherence with settleStep
+    'definition', // the record is stored as given, each entry's `definition_hash` too
     'pending_gate', // gap 2, unit (iv-a2-ii): the gate is stored as given, every key kept
   ]);
 
@@ -772,6 +775,8 @@ export class InMemoryStore implements RunStore {
         });
       }
     }
+    // A definition of another workflow throws here too. This store keeps no workflow texts.
+    const from = createdFrom(options);
     // Idempotency: a key match applies the re-encounter policy, like JsonFileStore.
     // issue #558 PR-C: the id of the run this create SUPERSEDES, when it supersedes one — the
     // in-memory twin of JsonFileStore's `supersede()` parameter. Stays undefined when the mapped
@@ -831,6 +836,7 @@ export class InMemoryStore implements RunStore {
       ...(options.parentRunId !== undefined ? { parent_run_id: options.parentRunId } : {}),
       ...(options.idempotencyKey !== undefined ? { idempotency_key: options.idempotencyKey } : {}),
       ...(supersededId !== undefined ? { rerun_of: supersededId } : {}),
+      ...runDefinitionOf(from),
       // #729 PR-3 correction 5 (J-5): the creator's start entry, written with the record.
       ...(options.extensionIdentity !== undefined && options.extensionIdentity.length > 0
         ? { extension_identity: options.extensionIdentity }

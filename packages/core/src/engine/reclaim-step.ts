@@ -203,12 +203,14 @@ export interface ReclaimStepOptions {
 function manualReclaimEntry(
   snap: Snapshot,
   stepName: string,
+  definition: WorkflowDefinition | undefined,
   // #922: a judged call's discharged conditions; absent, the audit entry is as before #922.
   discharged?: readonly Cond[],
 ): EvidenceSnapshot {
   const { record: run, at: now } = snap;
   const priorClaim = run.claims?.[stepName];
   return captureEvidence({
+    definition,
     stepId: stepName,
     startedAt: now,
     completedAt: now,
@@ -565,7 +567,7 @@ export async function reclaimStep(
       warnFencedClearOutcome(runId, stepName, clearResult);
     }
     const written = await store.update(
-      applyReclaim(run, stepName, manualReclaimEntry(read, stepName)),
+      applyReclaim(run, stepName, manualReclaimEntry(read, stepName, options?.definition)),
     );
     if (!fenced) {
       await clearStaleWal(traceBufferStore, runId, stepName);
@@ -643,7 +645,7 @@ export async function reclaimStep(
       warnFencedClearOutcome(runId, stepName, clearResult);
     }
     const written = await store.update(
-      applyReclaim(reloaded, stepName, manualReclaimEntry(reread, stepName)),
+      applyReclaim(reloaded, stepName, manualReclaimEntry(reread, stepName, options?.definition)),
     );
     if (!fenced) {
       await clearStaleWal(traceBufferStore, runId, stepName);
@@ -707,7 +709,7 @@ async function reclaimJudged(
         read,
         stepName,
         options.traceBufferStore,
-        manualReclaimEntry(read, stepName, first.way.conditions),
+        manualReclaimEntry(read, stepName, options.definition, first.way.conditions),
       ),
       stepName,
       first.way.conditions,
@@ -739,7 +741,7 @@ async function reclaimJudged(
         reread,
         stepName,
         options.traceBufferStore,
-        manualReclaimEntry(reread, stepName, again.way.conditions),
+        manualReclaimEntry(reread, stepName, options.definition, again.way.conditions),
       ),
       stepName,
       again.way.conditions,
@@ -922,6 +924,8 @@ export interface TakeBackStepOptions {
   expectToken: string;
   /** The program taking the step back: the audit entry's `driven_by`. */
   drivenBy: Attributed;
+  /** The definition the caller holds: the audit entry names its text (`definition_hash`). */
+  definition?: WorkflowDefinition;
   /** The trace buffer store whose leftover trace for the step is sealed or cleared, as a reclaim's is. */
   traceBufferStore?: TraceBufferStore;
 }
@@ -987,11 +991,17 @@ function takeBackBlock(
  * it was, without its token (`prior_claim`). Nothing is discharged, so it has no
  * `conditions_discharged`.
  */
-function takeBackEntry(snap: Snapshot, stepName: string, drivenBy: Attributed): EvidenceSnapshot {
+function takeBackEntry(
+  snap: Snapshot,
+  stepName: string,
+  drivenBy: Attributed,
+  definition: WorkflowDefinition | undefined,
+): EvidenceSnapshot {
   const { record: run, at: now } = snap;
   const priorClaim = run.claims?.[stepName];
   const { token: _token, ...claimWithoutToken } = priorClaim ?? {};
   return captureEvidence({
+    definition,
     stepId: stepName,
     startedAt: now,
     completedAt: now,
@@ -1037,7 +1047,7 @@ export async function takeBackStep(
         snap,
         stepName,
         options.traceBufferStore,
-        takeBackEntry(snap, stepName, options.drivenBy),
+        takeBackEntry(snap, stepName, options.drivenBy, options.definition),
       ),
     };
   const read = await store.get(runId);

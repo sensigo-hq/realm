@@ -258,6 +258,7 @@ export async function handleStartRunBatch(
       made = await runStore.create({
         workflowId: definition.id,
         workflowVersion: definition.version,
+        definition,
         params: item.params,
         ...(item.idempotency_key !== undefined ? { idempotencyKey: item.idempotency_key } : {}),
         ...(args.parent_run_id !== undefined ? { parentRunId: args.parent_run_id } : {}),

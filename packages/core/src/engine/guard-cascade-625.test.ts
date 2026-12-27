@@ -33,7 +33,7 @@ import {
   submitHumanResponse,
 } from './execution-loop.js';
 import { applySettlement } from './settlement.js';
-import { captureEvidence } from '../evidence/snapshot.js';
+import { captureEvidence } from '../evidence/capture-evidence.js';
 import { ExtensionRegistry } from '../extensions/registry.js';
 import type { StepHandler } from '../extensions/step-handler.js';
 import type { RunStore } from '../store/store-interface.js';

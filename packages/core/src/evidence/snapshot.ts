@@ -8,6 +8,8 @@ import type {
   ModelText,
 } from '../types/run-record.js';
 import type { StepCodeSource } from '../types/code-source.js';
+import type { WorkflowDefinition } from '../types/workflow-definition.js';
+import { workflowVersionOf } from '../workflow/workflow-version.js';
 import { closeModelAttempts } from '../engine/model-failure.js';
 import type { ToolCallRecord } from '../types/mcp-types.js';
 import type { Attributed } from '../engine/holder.js';
@@ -81,12 +83,21 @@ export interface CaptureEvidenceParams {
   modelAttempts?: unknown;
 }
 
+/** What the engine's own entries are built from: the parameters, and which definition made the entry. */
+export interface EngineEvidenceParams extends CaptureEvidenceParams {
+  /**
+   * The whole definition the call was given, never a changed copy of it and never the run's own: its
+   * hash is written as `definition_hash`. Always said: `undefined` is for a call that has none.
+   */
+  definition: WorkflowDefinition | undefined;
+}
+
 /** Builds an EvidenceSnapshot from step execution parameters, including a SHA-256 content hash.
  *
  * evidence_hash is computed from output_summary only and is unaffected by trace.
  * trace_digest (when present) covers the canonical trace array separately.
  */
-export function captureEvidence(params: CaptureEvidenceParams): EvidenceSnapshot {
+export function captureEvidence(params: EngineEvidenceParams): EvidenceSnapshot {
   // evidence_hash: hash of output only — behavior unchanged.
   const evidenceHash = createHash('sha256').update(JSON.stringify(params.output)).digest('hex');
   const modelAttempts =
@@ -139,6 +150,9 @@ export function captureEvidence(params: CaptureEvidenceParams): EvidenceSnapshot
     ...(params.drivenBy !== undefined ? { driven_by: params.drivenBy } : {}),
     ...(params.outputSource !== undefined ? { output_source: params.outputSource } : {}),
     ...(params.codeSource !== undefined ? { code_source: params.codeSource } : {}),
+    ...(params.definition !== undefined
+      ? { definition_hash: workflowVersionOf(params.definition).hash }
+      : {}),
     ...traceEntry,
   };
 }

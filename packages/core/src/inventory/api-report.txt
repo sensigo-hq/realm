@@ -966,6 +966,7 @@ CreateRunOptions · type · public (beta: callback)
       onTerminalMatch?: 'reuse' | 'reject' | 'rerun_if_failed' | 'rerun';
       onLiveMatch?: 'use_existing' | 'fail';
       extensionIdentity?: ExtensionIdentityEntry[];
+      definition?: WorkflowDefinition;
       callback?: CallbackRegistration;
   }
 
@@ -1254,6 +1255,7 @@ EnactorBasis · type · public
       error_code: LoadErrorCode;
   };
 
+EngineEvidenceParams · type · internal
 EngineReply · type · public (beta: own_act, replaced_built_ins)
   interface EngineReply {
       command: string;
@@ -1420,6 +1422,7 @@ EvidenceSnapshot · type · public (beta: code_source)
       agent_action?: AgentAction;
       stop_reason?: 'no_retry_policy' | 'total_timeout' | 'non_retryable' | 'attempts';
       remembered?: RememberedStamp;
+      definition_hash?: string;
   }
 
 ExecuteChainOptions · type · public (beta: heldClaim)
@@ -2313,7 +2316,7 @@ LiteralNode · type · public
   };
 
 LoadBearingRunRecordField · type · public
-  type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate';
+  type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition';
 
 LoadErrorCode · type · public
   type LoadErrorCode = ErrorCode | 'uncoded';
@@ -3179,7 +3182,7 @@ RealmBrand · type · public
 
 RealmClass · type · internal
 RealmWorkflowRegistrar · type · public
-  type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'recordCheck' | 'listChecks'>>;
+  type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'getVersion' | 'recordCheck' | 'listChecks'>>;
 
 RecallConfig · type · public
   interface RecallConfig {
@@ -3425,6 +3428,10 @@ RunRecord · type · public
       parent_run_id?: string;
       idempotency_key?: string;
       rerun_of?: string;
+      definition?: {
+          hash: string;
+          origin: 'start' | (string & {});
+      };
       completed_steps: string[];
       in_progress_steps: string[];
       failed_steps: string[];
@@ -4856,11 +4863,13 @@ WorkflowRegistrar · type · public
       list(): Promise<WorkflowDefinition[]>;
       listWithDiagnostics?(): Promise<RegistryListing>;
       getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
+      getVersion?(workflowId: string, hash: string): Promise<WorkflowDefinition | undefined>;
       recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
       listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
       checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
   }
 
+WorkflowVersion · type · internal
 WriteOnceRunField · type · internal
 abandonRun · value · public
   function abandonRun(store: RunStore, runId: string, reason?: string, actor?: {
@@ -4957,6 +4966,7 @@ canonicalJson · value · internal
 capText · value · internal
 capabilityRefusalWords · value · internal
 capabilityWarning · value · internal
+captureEngineEvidence · value · internal
 captureEvidence · value · internal
 carriesFailureWords · value · internal
 checkBufferBudget · value · internal
@@ -5061,6 +5071,7 @@ createSystemClock · value · public
       onWaiterError: (err: unknown) => void;
   }): Clock;
 
+createdFrom · value · internal
 damagedFileConcerns · value · public
   function damagedFileConcerns(reading: {
       facts: UnreadableFileFacts;
@@ -5498,6 +5509,7 @@ resolveRootClock · value · internal
 resolveSeverity · value · internal
 respondWayOfGate · value · internal
 resumeWay · value · internal
+runDefinitionOf · value · internal
 runEndingOf · value · internal
 runNotFoundError · value · internal
 runPhaseDerivationFingerprint · value · internal
@@ -5611,6 +5623,8 @@ workflowCheckEntry · value · internal
 workflowNotFoundError · value · internal
 workflowSchemaFile · value · internal
 workflowSchemaText · value · internal
+workflowVersionHash · value · internal
+workflowVersionOf · value · internal
 worstCaseScheduleSeconds · value · internal
 writeTestClockFile · value · internal
 writtenSnapshot · value · public

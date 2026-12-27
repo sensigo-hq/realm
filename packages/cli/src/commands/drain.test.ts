@@ -15,7 +15,7 @@
 // tests still "passed" while polluting real user data. `runDrainAction` (drain.ts) now takes
 // `runStore`/`workflowStore`/its three `@sensigo/realm` runtime values as EXPLICIT parameters —
 // tests below open their stores through `makeTempHome()` (an EXPLICIT temp folder, #616 PR-2b) and inject
-// `drainFinalizers`/`captureEvidence`/`DRAIN_LEASE_MAX` directly, never relying on `$HOME` or any
+// `drainFinalizers`/`captureEngineEvidence`/`DRAIN_LEASE_MAX` directly, never relying on `$HOME` or any
 // default at all. A static top-level import of `@sensigo/realm` is therefore safe here (no
 // `$HOME`-timing dependency exists to defeat).
 // issue #285 (2026-08-13): the capture itself is now fixed at the root — `DEFAULT_RUNS_DIR` no
@@ -26,7 +26,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   type RealmWorkflowRegistrar,
   drainFinalizers,
-  captureEvidence,
+  captureEngineEvidence,
   DRAIN_LEASE_MAX,
   ExtensionRegistry,
   CURRENT_WORKFLOW_SCHEMA_VERSION,
@@ -50,7 +50,11 @@ const future = new Date(NOW.getTime() + 60_000).toISOString();
 // clock (`new Date()`), not the fixed NOW above — its fixtures must be relative to Date.now().
 const realFuture = new Date(Date.now() + 60_000).toISOString();
 
-const DEPS: DrainRuntimeDeps = { drainFinalizers, captureEvidence, drainLeaseMax: DRAIN_LEASE_MAX };
+const DEPS: DrainRuntimeDeps = {
+  drainFinalizers,
+  captureEvidence: captureEngineEvidence,
+  drainLeaseMax: DRAIN_LEASE_MAX,
+};
 
 function makeRun(over: Partial<RunRecord>): RunRecord {
   return {
@@ -277,6 +281,8 @@ describe('runDrainAction (issue #279, increment 1, PR-B) — explicit store inje
     const voidEvidence = reloaded.evidence.find((e) => e.step_id === 'fin');
     expect(voidEvidence).toBeDefined();
     expect(voidEvidence?.output_summary?.['provenance']).toBe('operator');
+    // (1) red when the void's entry names a workflow text: no definition made it; (2) prints it.
+    expect(voidEvidence?.definition_hash).toBeUndefined();
   });
 
   it('--void refuses on an unexpired lease — not force-bypassable', async () => {

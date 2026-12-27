@@ -32,6 +32,7 @@ import {
   deriveRunPhase,
   REALM_STORE_SCHEMA_VERSION,
   systemClock,
+  workflowVersionHash,
   type RunRecord,
   type WorkflowDefinition,
 } from '@sensigo/realm';
@@ -54,7 +55,6 @@ import { filterColumns } from './store-check-records.js';
 import { openForeignConnection } from './test-support/foreign-connection.js';
 import { openHome } from './open-realm-home.js';
 import { ladder } from './test-support/schema-versions.js';
-import { workflowVersionHash } from './workflow-store.js';
 
 const dirs: string[] = [];
 const homes: RealmHome[] = [];

@@ -546,6 +546,7 @@ const ABANDON_ACTOR_MEMBERS = ['by', 'door'] as const satisfies readonly (keyof 
 const TAKE_BACK_STEP_MEMBERS = [
   'expectToken',
   'drivenBy',
+  'definition',
   'traceBufferStore',
 ] as const satisfies readonly (keyof TakeBackStepOptions)[];
 

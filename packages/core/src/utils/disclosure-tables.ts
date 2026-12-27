@@ -461,6 +461,8 @@ export const EVIDENCE_TABLE = {
   principal: 'fact',
   // Gap 3, unit 1a: what the step remembered for later runs, or why it remembered nothing.
   remembered: { nested: REMEMBERED_TABLE },
+  // The hash of the workflow text the entry was made with.
+  definition_hash: 'fact',
 } as const satisfies Row<EvidenceSnapshot>;
 
 /** Correction 4 (I-9b, R43'): the output's digest derives from the output, the trace's from the
@@ -673,6 +675,12 @@ export const TERMINAL_REASON_ROW: ChosenClass = {
     typeof value === 'string' && FIXED_TERMINAL_REASONS.includes(value) ? 'fact' : 'bounded',
 };
 
+/** The workflow text a run was created from: a hash and where the pair came from. */
+const RUN_DEFINITION_TABLE = {
+  hash: 'fact',
+  origin: 'fact',
+} as const satisfies Row<NonNullable<RunRecord['definition']>>;
+
 /** A stored run: params and every step's data are values; ids, step sets, times and ledgers are
  *  facts; the terminal reason is a diagnostic copy. */
 export const RUN_RECORD_TABLE = {
@@ -682,6 +690,7 @@ export const RUN_RECORD_TABLE = {
   parent_run_id: 'fact',
   idempotency_key: 'value',
   rerun_of: 'fact',
+  definition: { nested: RUN_DEFINITION_TABLE },
   completed_steps: 'fact',
   in_progress_steps: 'fact',
   failed_steps: 'fact',
@@ -840,6 +849,7 @@ export const EVIDENCE_FACTS = {
   stop_reason: 'enum',
   answer: 'id',
   principal: 'id',
+  definition_hash: 'hash',
 } as const satisfies FactProducers<typeof EVIDENCE_TABLE, EvidenceSnapshot>;
 
 /** Gap 3, unit 1a: per arm, as `CACHE_DIAGNOSTICS_FACTS`: over the union nothing would be forced. */
@@ -1027,6 +1037,14 @@ export const EXTENSION_IDENTITY_FACTS = {
   // #828 PR B: the lockfile's paths and their hash, as `manifest`'s.
   lockfile: 'path_fact',
 } as const satisfies FactProducers<typeof EXTENSION_IDENTITY_TABLE, ExtensionIdentityEntry>;
+
+export const RUN_DEFINITION_FACTS = {
+  hash: 'hash',
+  origin: 'enum',
+} as const satisfies FactProducers<
+  typeof RUN_DEFINITION_TABLE,
+  NonNullable<RunRecord['definition']>
+>;
 
 export const RUN_RECORD_FACTS = {
   id: 'id',

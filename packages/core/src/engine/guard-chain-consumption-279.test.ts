@@ -47,7 +47,7 @@ import { declareReleaseLine } from '../release-line.js';
 import { describe, it, expect } from 'vitest';
 import { InMemoryStore } from '@sensigo/realm-testing';
 import { advanceRun, executeChain, submitHumanResponse } from './execution-loop.js';
-import { captureEvidence } from '../evidence/snapshot.js';
+import { captureEvidence } from '../evidence/capture-evidence.js';
 import { ExtensionRegistry } from '../extensions/registry.js';
 import type { RunStore, CreateRunOptions, KeyAnswer } from '../store/store-interface.js';
 import type { RunRecord } from '../types/run-record.js';

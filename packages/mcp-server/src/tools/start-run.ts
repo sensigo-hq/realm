@@ -321,6 +321,7 @@ export async function handleStartRun(
   const made = await runStore.create({
     workflowId: definition.id,
     workflowVersion: definition.version,
+    definition,
     params,
     ...(args.idempotency_key !== undefined ? { idempotencyKey: args.idempotency_key } : {}),
     ...(args.on_terminal_match !== undefined ? { onTerminalMatch: args.on_terminal_match } : {}),

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { captureEvidence } from './snapshot.js';
+import { captureEvidence } from './capture-evidence.js';
 import type { StepDiagnostics } from '../types/run-record.js';
 
 describe('captureEvidence', () => {

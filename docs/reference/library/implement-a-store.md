@@ -912,7 +912,9 @@ interface Clock {
 interface · public (beta: callback): those members may change in a minor release until they settle
 
 What a run store is given to create a run: the workflow and its version, the params, and an
-idempotency key with the rule for a key already used (`RunStore.create`).
+idempotency key with the rule for a key already used (`RunStore.create`). `definition`, the
+definition the run is created from, is for the run to say which text that was; a store refuses one
+of another workflow before it reads or writes anything. Added after version 0.51.0.
 
 ```ts
 interface CreateRunOptions {
@@ -924,6 +926,7 @@ interface CreateRunOptions {
     onTerminalMatch?: 'reuse' | 'reject' | 'rerun_if_failed' | 'rerun';
     onLiveMatch?: 'use_existing' | 'fail';
     extensionIdentity?: ExtensionIdentityEntry[];
+    definition?: WorkflowDefinition;
     callback?: CallbackRegistration;
 }
 ```
@@ -2013,6 +2016,7 @@ interface WorkflowRegistrar {
     list(): Promise<WorkflowDefinition[]>;
     listWithDiagnostics?(): Promise<RegistryListing>;
     getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
+    getVersion?(workflowId: string, hash: string): Promise<WorkflowDefinition | undefined>;
     recordCheck?(workflowId: string, check: WorkflowCheck): Promise<RecordedWorkflowCheck>;
     listChecks?(): Promise<ReadonlyMap<string, readonly RecordedWorkflowCheck[]>>;
     checkHolder?(definition: Pick<WorkflowDefinition, 'id' | 'source_dir'>): Promise<void>;
@@ -2584,9 +2588,13 @@ RunRecord might ever carry":
  - `'pending_gate'`: the stored gate, every key kept. A store that does not declare it makes
    `--failure-text hidden` show a gate's whole question as its length on a run with a failure
    message, unless the gate's `resolved_message_shaped` survived. Added after version 0.50.0.
+ - `definition`: the workflow text the run was created from (`RunRecord.definition`). A store that
+   drops it leaves a run that cannot say which text it began with. Declaring it also says that the
+   store keeps each history entry's `definition_hash` (the store kit's law
+   `RECORD_KEEPS_WORKFLOW_VERSION`). Added after version 0.51.0.
 
 ```ts
-type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate';
+type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition';
 ```
 
 ### MarkFinalizerResult
@@ -2707,7 +2715,7 @@ Realm's
 homes carry this type, so a command that needs a member never meets a registrar without it.
 
 ```ts
-type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'recordCheck' | 'listChecks'>>;
+type RealmWorkflowRegistrar = WorkflowRegistrar & Required<Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'getVersion' | 'recordCheck' | 'listChecks'>>;
 ```
 
 ### RunScopedFencePredicate

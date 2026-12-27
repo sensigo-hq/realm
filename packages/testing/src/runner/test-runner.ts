@@ -219,6 +219,7 @@ async function runSingleFixture(
     const made = await store.create({
       workflowId: definition.id,
       workflowVersion: definition.version,
+      definition,
       params: fixture.params,
       // #729 PR-3 correction 5 (J-5): a run of a project the CLI loader loaded is born with that
       // project's identity; a registry with none writes none.
@@ -235,6 +236,7 @@ async function runSingleFixture(
       const other = await store.create({
         workflowId: definition.id,
         workflowVersion: definition.version,
+        definition,
         params: {},
       });
       await store.memory!.reserve!(asks(other.record, made.at));

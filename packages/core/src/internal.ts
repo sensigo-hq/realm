@@ -1010,8 +1010,10 @@ export {
 } from './types/extension-identity.js';
 
 // Evidence
-export { captureEvidence } from './evidence/snapshot.js';
-export type { CaptureEvidenceParams } from './evidence/snapshot.js';
+export { captureEvidence } from './evidence/capture-evidence.js';
+// The engine's own, for `realm run drain --void`: it says that no definition made its entry.
+export { captureEvidence as captureEngineEvidence } from './evidence/snapshot.js';
+export type { CaptureEvidenceParams, EngineEvidenceParams } from './evidence/snapshot.js';
 
 // Adapters
 export { GenericHttpAdapter } from './adapters/http-adapter.js';
@@ -1096,6 +1098,14 @@ export { getWorkflowForRun, definitionAbsenceOf } from './workflow/registrar.js'
 // #616 PR-2c c5a: the registry's diagnostic listing — its entry arms, the one function the hosts list
 // a registrar through, and the id arm's entry builder (the SQLite registry's).
 export { listWorkflowsDiagnosed, unreadableById } from './workflow/registrar.js';
+// The one name of a workflow text, for the stores: a version's hash, and the text a run is created from.
+export {
+  workflowVersionHash,
+  workflowVersionOf,
+  createdFrom,
+  runDefinitionOf,
+} from './workflow/workflow-version.js';
+export type { WorkflowVersion } from './workflow/workflow-version.js';
 // CP-3b: a verdict beside a registered copy, and the copy's standing under the installed version.
 export { workflowCheckEntry } from './workflow/workflow-check.js';
 export type {

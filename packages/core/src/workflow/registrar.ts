@@ -605,6 +605,13 @@ export interface WorkflowRegistrar {
    */
   getCapped?(workflowId: string, capBytes: number): Promise<CappedRead>;
   /**
+   * The text of `workflowId` stored under `hash` (a run's `definition.hash`, an entry's
+   * `definition_hash`), registered now, registered before, or kept by a run that was started from a
+   * file. It is judged as `get` judges the current copy, refusals included; `undefined` when the
+   * registry has no such text. A registrar without it keeps no earlier texts.
+   */
+  getVersion?(workflowId: string, hash: string): Promise<WorkflowDefinition | undefined>;
+  /**
    * CP-3b: records a verdict beside the workflow's current copy, unless that copy's newest record
    * already says the same (version, verdict, findings and checks not run). Resolves to the record
    * that stands; rejects for an id that is not registered. A registrar without it keeps no record.
@@ -636,7 +643,10 @@ export type CappedRead = { definition: WorkflowDefinition } | { over: { bytes: n
  */
 export type RealmWorkflowRegistrar = WorkflowRegistrar &
   Required<
-    Pick<WorkflowRegistrar, 'listWithDiagnostics' | 'getCapped' | 'recordCheck' | 'listChecks'>
+    Pick<
+      WorkflowRegistrar,
+      'listWithDiagnostics' | 'getCapped' | 'getVersion' | 'recordCheck' | 'listChecks'
+    >
   >;
 
 /**
