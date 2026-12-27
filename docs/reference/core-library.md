@@ -268,13 +268,14 @@ The file store's two errors, as a caller sees them:
 | `onTerminalMatch` | No       | What to do when the key matches an ended run: `reuse` (the default), `reject`, `rerun_if_failed` or `rerun`. See [Idempotency and batches](../guides/idempotency-and-batches.md).                                                                                                                                                                                                                                 |
 | `parentRunId`     | No       | The run that started this one.                                                                                                                                                                                                                                                                                                                                                                                    |
 | `definition`      | No       | The definition the run is created from, or none. A store that lists `definition` writes its hash on the new run; Realm's own store also keeps the text, registered or not. Refuse one whose `id` is not `workflowId` with `VALIDATION_OPTION_INVALID`, before you read or write anything. A run started from a file whose `id` is not text gets none. An idempotent match ignores it. Added after version 0.51.0. |
+| `projectCode`     | No       | The project code the run is started with, which Realm works out just before. A store that lists `project_code` writes it on the new run. An idempotent match ignores it. Added after version 0.51.0.                                                                                                                                                                                                              |
 | `callback`        | No       | Where to tell the caller the run finished: `{ url, host, webhook_id }`. A store with a callback store writes its row with the run; `InMemoryStore` built without one refuses it, and a store that keeps none ignores it. An idempotent match ignores it. Added after version 0.50.0.                                                                                                                              |
 
 A new run has `version` 0 and the phase `running`.
 
 ### `persistedRunRecordFields`
 
-A store that keeps the whole record, as a Realm home's does, lists all 10 fields; `JsonFileStore` lists all but `definition`. A store that maps a record onto columns lists only the fields it has columns for. For a field that is not listed, Realm does not trust an empty value, and says so.
+A store that keeps the whole record, as a Realm home's does, lists all 11 fields; `JsonFileStore` lists all but `definition` and `project_code`. A store that maps a record onto columns lists only the fields it has columns for. For a field that is not listed, Realm does not trust an empty value, and says so.
 
 | Field                        | If the store loses it                                                                                                                                                       |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -288,6 +289,7 @@ A store that keeps the whole record, as a Realm home's does, lists all 10 fields
 | `sealed_by`                  | Readers get the wrong answer to how the run ended. A store with `settleStep` must list it.                                                                                  |
 | `pending_gate`               | Under `--failure-text hidden`, a gate's whole question reaches an assistant as its length on a run with a failure message.                                                  |
 | `definition`                 | The run is not held to one version of its workflow, and no longer says which one it was made from. A store that lists it must hold the run in `claimStep` and `settleStep`. |
+| `project_code`               | The run does not say which project code it was started with, and Realm keeps no copy of that code.                                                                          |
 
 With a store that lists no fields, `get_run_state` warned:
 
@@ -408,9 +410,9 @@ The 3 fenced functions of a trace buffer take a condition on the run, and must c
 
 | Store                                                            | Cases | Failed |
 | ---------------------------------------------------------------- | ----- | ------ |
-| `InMemoryStore`                                                  | 92    | 0      |
-| A copy that lists `capability_blocks` and drops it on `update`   | 92    | 1      |
-| A copy that lists no fields and does not keep the identity entry | 79    | 0      |
+| `InMemoryStore`                                                  | 94    | 0      |
+| A copy that lists `capability_blocks` and drops it on `update`   | 94    | 1      |
+| A copy that lists no fields and does not keep the identity entry | 80    | 0      |
 
 The failure:
 

@@ -126,6 +126,9 @@ import {
  * the version its first claim brings; and only a `move_run` settle changes the version a run is held
  * to, adding its entry to `moves`, and one judged at another version of the record writes nothing.
  * Skipped for a store that does not declare `definition`.
+ * `RECORD_KEEPS_PROJECT_CODE`: a run created with `projectCode` (the code it was started with, or why
+ * Realm kept no copy, also one this version does not know) names it as `project_code`, unchanged, after
+ * the create, a claim, a settle and an update. Skipped for a store that does not declare `project_code`.
  * Gap 3, unit 2c, adds three laws for a store that keeps memory (`RunStore.memory`):
  * `MEMORY_ROW_PER_STAMP`, `MEMORY_OUTLIVES_PURGE` and `MEMORY_IMPORT_SKIPS_EXPIRED`. Their cases are
  * skipped for a store with no `memory`.
@@ -169,6 +172,7 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'EVIDENCE_KEEPS_REMEMBERED',
   'EVIDENCE_KEEPS_CODE_SOURCE',
   'RECORD_KEEPS_WORKFLOW_VERSION',
+  'RECORD_KEEPS_PROJECT_CODE',
   'MEMORY_ROW_PER_STAMP',
   'MEMORY_OUTLIVES_PURGE',
   'MEMORY_IMPORT_SKIPS_EXPIRED',
@@ -1611,6 +1615,7 @@ const SAMPLE_VALUES: {
   // deliberately skips this field — see SEALED_BY_ROUNDTRIP for why writing it the generic way
   // would violate the boundary it shares a package with.
   sealed_by: { arm: 'complete' },
+  project_code: { hash: 'c0de'.repeat(16), kept: true },
   capability_blocks: {
     'tck-step': {
       requirement: { kind: 'handler', name: 'tck-handler' },
@@ -3476,6 +3481,67 @@ export function runStoreFidelityContract(
       : {
           law: 'RECORD_KEEPS_WORKFLOW_VERSION',
           name: `SKIPPED — store does not declare 'definition' in persistedRunRecordFields: ${versionCase}`,
+          skipped: true,
+          run: async () => {
+            // Intentional no-op — see the case name for why.
+          },
+        },
+  );
+
+  // RECORD_KEEPS_PROJECT_CODE. Active only for a store that declares `project_code`.
+  const codeCase =
+    'a run created with the code it was started with names it, unchanged, after a claim, a settle and an update';
+  cases.push(
+    declaredFields.has('project_code')
+      ? {
+          law: 'RECORD_KEEPS_PROJECT_CODE',
+          name: codeCase,
+          run: async () => {
+            const { store, definition, stepName } = adapter;
+            for (const code of [
+              { hash: 'c0de'.repeat(16), kept: true },
+              { kept: false, why: 'tck-a-later-reason' },
+            ] as const) {
+              const { record: run } = await store.create({
+                workflowId: definition.id,
+                workflowVersion: definition.version,
+                params: {},
+                definition,
+                projectCode: code,
+              });
+              const check = async (after: string): Promise<RunRecord> => {
+                const { record } = await store.get(run.id);
+                if (!isDeepStrictEqual(record.project_code, code)) {
+                  throw new Error(
+                    `RECORD_KEEPS_PROJECT_CODE: after ${after}, project_code must be ` +
+                      `${JSON.stringify(code)}; read back ${JSON.stringify(record.project_code)}`,
+                  );
+                }
+                return record;
+              };
+              await check('the create');
+              const { record: claimed } = await store.claimStep(run.id, stepName, definition);
+              await check('a claim');
+              const token = claimed.claims?.[stepName]?.token;
+              await store.settleStep(
+                run.id,
+                {
+                  kind: 'settle_step',
+                  step: stepName,
+                  outcome: 'complete',
+                  ...(token !== undefined ? { claimToken: token } : {}),
+                  evidence: [],
+                },
+                definition,
+              );
+              await store.update({ ...(await check('a settle')) });
+              await check('an update');
+            }
+          },
+        }
+      : {
+          law: 'RECORD_KEEPS_PROJECT_CODE',
+          name: `SKIPPED — store does not declare 'project_code' in persistedRunRecordFields: ${codeCase}`,
           skipped: true,
           run: async () => {
             // Intentional no-op — see the case name for why.

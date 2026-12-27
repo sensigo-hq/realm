@@ -251,6 +251,18 @@ WHERE ${CAN_GO_ON} AND json_type(record, '$.definition') IS NULL
 /** The step back lets them go: a Realm that writes version 3 follows the newest registered version. */
 const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND json_type(record, '$.definition') IS NOT NULL`;
 
+/** The step back also forgets which project code such a run was started with: a Realm that writes
+ *  version 3 goes on with today's. A run that follows its workflow (`definition.follows`) keeps its
+ *  `definition`. One write for each run that loses either. */
+const HELD_TO_ONE = `json_type(record, '$.definition') IS NOT NULL
+  AND json_extract(record, '$.definition.follows') IS NOT 1`;
+const LET_OPEN_RUNS_GO = `UPDATE runs SET record = json_set(
+  CASE WHEN ${HELD_TO_ONE}
+    THEN json_remove(record, '$.definition', '$.project_code')
+    ELSE json_remove(record, '$.project_code') END,
+  '$.version', json_extract(record, '$.version') + 1)
+WHERE ${CAN_GO_ON} AND ((${HELD_TO_ONE}) OR json_type(record, '$.project_code') IS NOT NULL)`;
+
 /** Version 4's statements on top of version 3's: the table, its index and its guards. */
 const V4_STATEMENTS: readonly string[] = [
   WORKFLOW_CHECKS_TABLE,
@@ -355,12 +367,7 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
     {
       schema: [...REALM_STORE_SCHEMA_V3, ...V4_STATEMENTS],
       upgrade: [...V4_STATEMENTS, HOLD_OPEN_RUNS],
-      downgrade: [
-        'DROP TABLE workflow_checks',
-        `UPDATE runs SET record = json_set(json_remove(record, '$.definition'),
-  '$.version', json_extract(record, '$.version') + 1)
-WHERE ${HELD_AND_CAN_GO_ON}`,
-      ],
+      downgrade: ['DROP TABLE workflow_checks', LET_OPEN_RUNS_GO],
       loses: [
         {
           words:

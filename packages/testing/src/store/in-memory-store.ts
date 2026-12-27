@@ -636,6 +636,7 @@ export class InMemoryStore implements RunStore {
     'finalizer_ledger',
     'sealed_by', // issue #367 — declaration-coherence with settleStep
     'definition', // the record is stored as given, each entry's `definition_hash` too
+    'project_code',
     'pending_gate', // gap 2, unit (iv-a2-ii): the gate is stored as given, every key kept
   ]);
 
@@ -838,6 +839,7 @@ export class InMemoryStore implements RunStore {
       ...(options.idempotencyKey !== undefined ? { idempotency_key: options.idempotencyKey } : {}),
       ...(supersededId !== undefined ? { rerun_of: supersededId } : {}),
       ...runDefinitionOf(from),
+      ...(options.projectCode !== undefined ? { project_code: options.projectCode } : {}),
       // #729 PR-3 correction 5 (J-5): the creator's start entry, written with the record.
       ...(options.extensionIdentity !== undefined && options.extensionIdentity.length > 0
         ? { extension_identity: options.extensionIdentity }

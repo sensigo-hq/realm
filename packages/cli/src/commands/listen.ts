@@ -73,6 +73,7 @@ import {
   renderLoaderWarning,
   describePending,
   writtenSnapshot,
+  type ExtensionRegistry,
   owedNames,
   composeWaysAt,
   deriveRunPhase,
@@ -80,6 +81,7 @@ import {
   isPastDeadline,
   parseStamp,
   persistsField,
+  projectCodeToStart,
   startIdentityEntry,
   realmHomePath,
   getWorkflowForRun,
@@ -257,6 +259,8 @@ export interface WorkflowEntry {
    *  identity, `origin: 'start'`), written into every run this route creates; undefined when the
    *  load carried no identity. */
   startIdentity?: ExtensionIdentityEntry;
+  /** The project's registry, as loaded at startup: asked which code each new run is started with. */
+  registry?: ExtensionRegistry;
   /** R1.1: for a workflow with `trigger.result_map`, the key its read codes are made with, derived
    *  from `secret` by `prepareListenWorkflows`; never stored. Absent, every read is refused. */
   readKey?: Buffer;
@@ -1005,6 +1009,8 @@ export function makeListenHandler(
           definition: entry.definition,
           params,
           ...(dedupId !== undefined ? { idempotencyKey: dedupId } : {}),
+          // The code the project has now, not the one it had when this program started.
+          ...(await projectCodeToStart(entry.registry, deps.runStore, entry.definition)),
           // #729 PR-3 correction 5 (J-5): the route's start entry, written with the record.
           ...(entry.startIdentity !== undefined &&
           persistsField(deps.runStore, 'extension_identity')
@@ -1401,6 +1407,7 @@ export async function prepareListenWorkflows(
     });
     // #597 D3b: kept, so `--send-reminders` posts with the settings the workflow's agent would use.
     if (notifiers?.slack_gate !== undefined) entry.slackGate = notifiers.slack_gate;
+    entry.registry = registry;
     // #729 PR-3 correction 5 (J-5): kept, so each run this route creates is born naming its manifest.
     const startIdentity = startIdentityEntry(registry);
     if (startIdentity !== undefined) entry.startIdentity = startIdentity;

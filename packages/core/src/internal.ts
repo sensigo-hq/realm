@@ -29,6 +29,7 @@ export { workflowSchemaFile, workflowSchemaText } from './workflow/workflow-sche
 export { leaseFactsOf, leaseFactOf, NO_LEASE_FACTS, LeaseFactsClass } from './store/lease-facts.js';
 export type { LeaseFacts, Unleased } from './store/lease-facts.js';
 export { persistsField } from './store/store-fidelity.js';
+export { projectCodeToStart, setProjectCodeKeeper } from './extensions/project-code.js';
 export { JsonFileStore } from './store/json-file-store.js';
 export type {
   ReconcileSummary,

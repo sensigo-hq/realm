@@ -1,5 +1,5 @@
 // Interface for run record persistence — implemented by JsonFileStore (local) and future Postgres store.
-import type { RunPhase, RunRecord, SealedBy } from '../types/run-record.js';
+import type { RunPhase, RunProjectCode, RunRecord, SealedBy } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import type { SealRunDelta, SettlementDelta, SettlementResult } from '../types/settlement.js';
 import type { Attributed } from '../engine/holder.js';
@@ -63,6 +63,9 @@ import type { MemoryStore } from './memory-store.js';
  *    to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`), which
  *    only `settleStep`'s `move_run` changes, and that it keeps the run's `moves`. Added after version
  *    0.51.0.
+ *  - `project_code`: the project code the run was started with (`RunRecord.project_code`). For a store
+ *    that does not declare it, Realm keeps no copy of the code and the run names none. Added after
+ *    version 0.51.0.
  * @public
  */
 export type LoadBearingRunRecordField =
@@ -83,13 +86,16 @@ export type LoadBearingRunRecordField =
   // 0.50.0.
   | 'pending_gate'
   // The workflow text the run is held to. Added after version 0.51.0.
-  | 'definition';
+  | 'definition'
+  // The project code the run was started with. Added after version 0.51.0.
+  | 'project_code';
 
 /**
  * What a run store is given to create a run: the workflow and its version, the params, and an
  * idempotency key with the rule for a key already used (`RunStore.create`). `definition`, the
  * definition the run is created from, is for the run to say which text that was; a store refuses one
- * of another workflow before it reads or writes anything. Added after version 0.51.0.
+ * of another workflow before it reads or writes anything. `projectCode` names the project code the run
+ * is started with, for a store that keeps it on the run. Both added after version 0.51.0.
  * @public
  */
 export interface CreateRunOptions {
@@ -131,6 +137,12 @@ export interface CreateRunOptions {
    * is not text. Added after version 0.51.0.
    */
   definition?: WorkflowDefinition;
+  /**
+   * The project code the run is started with, written on the new run (`RunRecord.project_code`) by a
+   * store that keeps the field. A run the call does not create (an idempotent match) is not changed.
+   * Added after version 0.51.0.
+   */
+  projectCode?: RunProjectCode;
   /**
    * Where to tell the caller this run finished (R1.3, callback A1a). A store with a callback store writes its
    * row in the same step as the run; `InMemoryStore` built without one refuses it,

@@ -950,7 +950,8 @@ interface · public (beta: callback): those members may change in a minor releas
 What a run store is given to create a run: the workflow and its version, the params, and an
 idempotency key with the rule for a key already used (`RunStore.create`). `definition`, the
 definition the run is created from, is for the run to say which text that was; a store refuses one
-of another workflow before it reads or writes anything. Added after version 0.51.0.
+of another workflow before it reads or writes anything. `projectCode` names the project code the run
+is started with, for a store that keeps it on the run. Both added after version 0.51.0.
 
 ```ts
 interface CreateRunOptions {
@@ -963,6 +964,7 @@ interface CreateRunOptions {
     onLiveMatch?: 'use_existing' | 'fail';
     extensionIdentity?: ExtensionIdentityEntry[];
     definition?: WorkflowDefinition;
+    projectCode?: RunProjectCode;
     callback?: CallbackRegistration;
 }
 ```
@@ -2652,9 +2654,12 @@ RunRecord might ever carry":
    to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`), which
    only `settleStep`'s `move_run` changes, and that it keeps the run's `moves`. Added after version
    0.51.0.
+ - `project_code`: the project code the run was started with (`RunRecord.project_code`). For a store
+   that does not declare it, Realm keeps no copy of the code and the run names none. Added after
+   version 0.51.0.
 
 ```ts
-type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition';
+type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition' | 'project_code';
 ```
 
 ### MarkFinalizerResult
@@ -3320,6 +3325,7 @@ Names this job reaches whose entry is on another page.
 - [`RetryConfig`](define-and-load-a-workflow.md#retryconfig): How a step is tried again after a failure: the most attempts, the backoff and its delays (`StepDefinition.retry`).
 - [`RunMove`](read-a-runs-record.md#runmove): One move of a run to another version of its workflow, as `RunRecord.moves` keeps it.
 - [`RunPhase`](read-a-runs-record.md#runphase): Derived phase of a workflow run.
+- [`RunProjectCode`](read-a-runs-record.md#runprojectcode): The project code a run was started with, as `RunRecord.project_code` keeps it.
 - [`RunRecord`](read-a-runs-record.md#runrecord): A run as its store keeps it: its workflow and version, its phase, its params, its evidence entries, the question it waits on and how it ended; a store's `get` returns it inside a `Snapshot`.
 - [`RunRecordFieldProblem`](write-a-handler.md#runrecordfieldproblem): One field a value lacks, or holds with the wrong type.
 - [`RunStepWay`](run-and-drive-a-run.md#runstepway): Run one step: an agent step's answer, or an engine step's input given by the operator.

@@ -2236,6 +2236,16 @@ export interface DriveFailuresField {
 }
 
 /**
+ * The project code a run was started with, as `RunRecord.project_code` keeps it. `kept: true`: Realm
+ * has a copy, named by `hash`, under `code` in its home. `kept: false`: it has none, and `why` says
+ * why: `too_big` (over 50,000 files or 500 MB) or `could_not_copy`. A later version may write other
+ * reasons, so accept a word you don't know. Added after version 0.51.0.
+ * @public
+ */
+export type RunProjectCode =
+  { hash: string; kept: true } | { kept: false; why: 'too_big' | 'could_not_copy' | (string & {}) };
+
+/**
  * A run as its store keeps it: its workflow and version, its phase, its params, its evidence
  * entries, the question it waits on and how it ended; a store's `get` returns it inside a
  * `Snapshot`.
@@ -2284,6 +2294,12 @@ export interface RunRecord {
    * never was. Added after version 0.51.0.
    */
   moves?: RunMove[];
+  /**
+   * The project code the run was started with. Absent when the workflow's project has no code of its
+   * own, on a run started with `--extensions-module` or by a program with its own registry, and on
+   * runs created before the field. Added after version 0.51.0.
+   */
+  project_code?: RunProjectCode;
 
   // DAG execution state — replaces the single `state: string` field.
   completed_steps: string[];

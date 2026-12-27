@@ -161,7 +161,7 @@ const PROVISIONAL_STAMP = '0000-00-00T00:00:00.000Z';
  * A new run's record, in the shape and key order of the JSON store's (`json-file-store.ts`,
  * `writeFreshRun`): `parent_run_id` only when given, then `idempotency_key` when the create has one
  * and `rerun_of` when it supersedes a run, `definition` when created from one (`from`),
- * `extension_identity` only when given and not empty; `params` by reference. Pure: the id, the stamp
+ * `project_code` and `extension_identity` only when given and not empty; `params` by reference. Pure: the id, the stamp
  * and the run superseded are the caller's.
  */
 function freshRecord(
@@ -179,6 +179,7 @@ function freshRecord(
     ...(options.idempotencyKey !== undefined ? { idempotency_key: options.idempotencyKey } : {}),
     ...(rerunOf !== undefined ? { rerun_of: rerunOf } : {}),
     ...runDefinitionOf(from),
+    ...(options.projectCode !== undefined ? { project_code: options.projectCode } : {}),
     ...(options.extensionIdentity !== undefined && options.extensionIdentity.length > 0
       ? { extension_identity: options.extensionIdentity }
       : {}),
@@ -595,6 +596,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
     'pending_gate',
     // The run's, and each history entry's `definition_hash`: the same document.
     'definition',
+    'project_code',
   ]);
 
   /** The home's clock: every reading the store takes is the primitive's, of this clock. */
