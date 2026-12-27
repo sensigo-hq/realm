@@ -22,6 +22,7 @@ import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import type {
   RunStore,
+  RunRecord,
   WorkflowDefinition,
   ExtensionRegistry,
   Attributed,
@@ -34,7 +35,8 @@ import {
   resolveProvider,
 } from '../agent/providers/llm-provider.js';
 import type { AutoStepRule, ProviderName } from '../agent/providers/llm-provider.js';
-import { runAgent } from '../agent/run-agent.js';
+import type { ReadRunVersion } from '../agent/gate/run-version.js';
+import { runAgent, type AgentDeps } from '../agent/run-agent.js';
 import { recordStartupFailure } from '../agent/startup-failure.js';
 import { chooseStepCaches, type StepCacheChoices } from '../agent/step-cache-choices.js';
 import { readEarlierRuns, type EarlierRuns } from '../agent/earlier-runs.js';
@@ -83,6 +85,8 @@ export function buildManifestGateHandler(
     definition: WorkflowDefinition;
     provider: LlmProvider;
     registry?: ExtensionRegistry;
+    /** Reads the run's version again when the run was moved — forwarded to the Slack attendant. */
+    reread?: ReadRunVersion;
     /** Issue #625: the program this command runs in — forwarded to the Slack attendant. */
     driver?: Attributed;
     /** #729 PR-6b (B): the home this command opened its store in — the Slack question post's file
@@ -97,6 +101,7 @@ export function buildManifestGateHandler(
     definition: deps.definition,
     provider: deps.provider,
     ...(deps.registry !== undefined ? { registry: deps.registry } : {}),
+    ...(deps.reread !== undefined ? { reread: deps.reread } : {}),
     ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
     home: deps.home,
     ...(slack.webhook_url !== undefined && { webhookUrl: slack.webhook_url }),
@@ -645,6 +650,70 @@ export const agentCommand = new Command('agent')
             ? { onReleaseLineWarning: collectReleaseLineWarnings }
             : {}),
         };
+        // What a drive needs, with what is made from its version of the workflow.
+        const driveDeps = async (
+          definition: WorkflowDefinition,
+          loaded: LoadedProjectExtensions,
+          ownRunId: string | undefined,
+        ): Promise<AgentDeps> => {
+          const earlierRuns = await earlierRunsFor(definition, ownRunId);
+          const { stepCacheChoices } = await chooseFromPriceFile(
+            definition,
+            earlierRuns,
+            loaded.cacheEconomicsPath,
+          );
+          const gateHandler = buildManifestGateHandler(loaded.notifiers, {
+            store,
+            definition,
+            provider,
+            registry: loaded.registry,
+            reread,
+            ...(driver !== undefined ? { driver } : {}),
+            home: home.path,
+          });
+          return {
+            store,
+            workflowStore,
+            provider,
+            ...(moduleProviderId !== undefined ? { providerId: moduleProviderId } : {}),
+            registry: loaded.registry,
+            reread,
+            traceBufferStore,
+            // #729 CW-5a: named when a lease cannot be taken there.
+            leaseFolder: claimLeasesFolder(home.path),
+            ...(driver !== undefined ? { driver } : {}),
+            // issue #197 PR-2: default OFF; the strict-flip (REALM_REQUIRE_WRITER_NONCE) force-
+            // enables minting even without the flag — resolved once in run-agent.ts's loop.
+            mintWriterNonce: opts.mintWriterNonce === true,
+            // issue #217: default 2, threaded exactly like mintWriterNonce above. Commander
+            // always supplies a value (the option's own default), so this is never undefined.
+            schemaRetries: opts.schemaRetries,
+            llmTimeoutSeconds: opts.llmTimeout,
+            reattachFlags,
+            // Gap 1, unit A1: `--no-record-model-text` keeps no model text.
+            recordModelText: opts.recordModelText !== false,
+            ...promptCacheFor(),
+            ...earlierRuns,
+            ...(stepCacheChoices !== undefined ? { stepCacheChoices } : {}),
+            ...(gateHandler ? { gateHandler } : {}),
+            ...(loaded.secretValues !== undefined ? { redactionValues: loaded.secretValues } : {}),
+          };
+        };
+        // The run was moved to another version while the drive goes: that version, read as `--run-id`
+        // reads it. Kept, so the Slack listener, the timer and the drive read one move once.
+        let last:
+          { hash: string; made: AgentDeps & { definition: WorkflowDefinition } } | undefined;
+        const reread = async (
+          run: RunRecord,
+        ): Promise<AgentDeps & { definition: WorkflowDefinition }> => {
+          const hash = run.definition?.hash ?? '';
+          if (last?.hash === hash) return last.made;
+          const attached = await resolveRunAttach(run.id, { store, workflowStore }, extensionOpts);
+          const { definition, ...loaded } = attached;
+          const made = { ...(await driveDeps(definition, loaded, run.id)), definition };
+          last = { hash, made };
+          return made;
+        };
 
         let result: import('../agent/run-agent.js').AgentRunResult;
 
@@ -705,57 +774,11 @@ export const agentCommand = new Command('agent')
             { store, workflowStore, ctx: writerCtx() },
             extensionOpts,
           );
-          const earlierRuns = await earlierRunsFor(definition, opts.runId);
-          const { stepCacheChoices } = await chooseFromPriceFile(
+          result = await runAgent(await driveDeps(definition, loaded, opts.runId), {
+            existingRunId: opts.runId,
             definition,
-            earlierRuns,
-            loaded.cacheEconomicsPath,
-          );
-
-          const gateHandler = buildManifestGateHandler(loaded.notifiers, {
-            store,
-            definition,
-            provider,
-            registry: loaded.registry,
-            ...(driver !== undefined ? { driver } : {}),
-            home: home.path,
+            params: {},
           });
-
-          result = await runAgent(
-            {
-              store,
-              workflowStore,
-              provider,
-              ...(moduleProviderId !== undefined ? { providerId: moduleProviderId } : {}),
-              registry: loaded.registry,
-              traceBufferStore,
-              // #729 CW-5a: named when a lease cannot be taken there.
-              leaseFolder: claimLeasesFolder(home.path),
-              ...(driver !== undefined ? { driver } : {}),
-              // issue #197 PR-2: default OFF; the strict-flip (REALM_REQUIRE_WRITER_NONCE) force-
-              // enables minting even without the flag — resolved once in run-agent.ts's loop.
-              mintWriterNonce: opts.mintWriterNonce === true,
-              // issue #217: default 2, threaded exactly like mintWriterNonce above. Commander
-              // always supplies a value (the option's own default), so this is never undefined.
-              schemaRetries: opts.schemaRetries,
-              llmTimeoutSeconds: opts.llmTimeout,
-              reattachFlags,
-              // Gap 1, unit A1: `--no-record-model-text` keeps no model text.
-              recordModelText: opts.recordModelText !== false,
-              ...promptCacheFor(),
-              ...earlierRuns,
-              ...(stepCacheChoices !== undefined ? { stepCacheChoices } : {}),
-              ...(gateHandler ? { gateHandler } : {}),
-              ...(loaded.secretValues !== undefined
-                ? { redactionValues: loaded.secretValues }
-                : {}),
-            },
-            {
-              existingRunId: opts.runId,
-              definition,
-              params: {},
-            },
-          );
         } else {
           const params = JSON.parse(opts.params) as Record<string, unknown>;
 
@@ -796,58 +819,12 @@ export const agentCommand = new Command('agent')
             printDriveReceipt();
             exitProcess(1);
           }
-          const earlierRuns = await earlierRunsFor(definition, undefined);
-          const { stepCacheChoices } = await chooseFromPriceFile(
+          result = await runAgent(await driveDeps(definition, loaded, undefined), {
             definition,
-            earlierRuns,
-            loaded.cacheEconomicsPath,
-          );
-
-          const gateHandler = buildManifestGateHandler(loaded.notifiers, {
-            store,
-            definition,
-            provider,
-            registry: loaded.registry,
-            ...(driver !== undefined ? { driver } : {}),
-            home: home.path,
+            params,
+            register: opts.register === true,
+            sourcePath: inputPath,
           });
-
-          result = await runAgent(
-            {
-              store,
-              workflowStore,
-              provider,
-              ...(moduleProviderId !== undefined ? { providerId: moduleProviderId } : {}),
-              registry: loaded.registry,
-              traceBufferStore,
-              // #729 CW-5a: named when a lease cannot be taken there.
-              leaseFolder: claimLeasesFolder(home.path),
-              ...(driver !== undefined ? { driver } : {}),
-              // issue #197 PR-2: default OFF; the strict-flip (REALM_REQUIRE_WRITER_NONCE) force-
-              // enables minting even without the flag — resolved once in run-agent.ts's loop.
-              mintWriterNonce: opts.mintWriterNonce === true,
-              // issue #217: default 2, threaded exactly like mintWriterNonce above. Commander
-              // always supplies a value (the option's own default), so this is never undefined.
-              schemaRetries: opts.schemaRetries,
-              llmTimeoutSeconds: opts.llmTimeout,
-              reattachFlags,
-              // Gap 1, unit A1: `--no-record-model-text` keeps no model text.
-              recordModelText: opts.recordModelText !== false,
-              ...promptCacheFor(),
-              ...earlierRuns,
-              ...(stepCacheChoices !== undefined ? { stepCacheChoices } : {}),
-              ...(gateHandler ? { gateHandler } : {}),
-              ...(loaded.secretValues !== undefined
-                ? { redactionValues: loaded.secretValues }
-                : {}),
-            },
-            {
-              definition,
-              params,
-              register: opts.register === true,
-              sourcePath: inputPath,
-            },
-          );
         }
 
         exitCode = result === 'completed' ? 0 : 1;

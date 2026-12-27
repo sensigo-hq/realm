@@ -24,6 +24,7 @@ import type {
   ExtensionRegistry,
   Attributed,
 } from '@sensigo/realm';
+import { settledStepOf, type ReadRunVersion } from './run-version.js';
 
 /** The `enacted_via` word of this timer's line — a member of core's vocabulary (decision C124). */
 const TIMER_VIA: EnactedVia = 'timer';
@@ -32,6 +33,8 @@ export interface GateExpiryTimerDeps {
   store: RunStore;
   definition: WorkflowDefinition;
   registry?: ExtensionRegistry;
+  /** Reads the run's version again, once, when the run was moved to another one since. */
+  reread?: ReadRunVersion;
   /**
    * Issue #625 (holder slice): the program whose timer enacts the expiry — named on the cleanup
    * steps its drain runs (`driven_by`).
@@ -82,10 +85,21 @@ export function scheduleGateExpiryTimer(
 
   const fire = async (): Promise<void> => {
     if (cancelled) return;
+    let { definition, registry } = deps;
     try {
       const delta = { kind: 'expire_gate' as const, gateId: gate.gate_id };
       // #715 (b): the store's clock decides the gate is due, and the settle returns its reading.
-      const outcome = await deps.store.settleStep(runId, delta, deps.definition);
+      const expire = () => deps.store.settleStep(runId, delta, definition);
+      const outcome = await expire().catch(async (err: unknown) => {
+        if (
+          deps.reread === undefined ||
+          !(err instanceof WorkflowError) ||
+          err.code !== 'STATE_WORKFLOW_VERSION_MISMATCH'
+        )
+          throw err;
+        ({ definition, registry } = await deps.reread((await deps.store.get(runId)).record));
+        return expire();
+      });
       if (outcome.applied) {
         // issue #625: the expiry's write also settled the guards its default made eligible. This
         // timer logs ONE line, so what they did is appended to it: the ending sentence and its
@@ -93,7 +107,7 @@ export function scheduleGateExpiryTimer(
         const guardLines = describeGuardLines(outcome);
         // #729 PR-0 (T-2, G7-18): the timer's line is the expiry receipt's — core's ONE line
         // composer, the same words every enactor's line carries (no second composer here).
-        const settledEntry = outcome.run.settled?.[gate.step_name];
+        const settledEntry = outcome.run.settled?.[settledStepOf(outcome.run, gate)];
         const carried =
           settledEntry?.resolved_by === 'timeout'
             ? {
@@ -115,8 +129,8 @@ export function scheduleGateExpiryTimer(
         if (outcome.transitioned) {
           const drainOutcome = await drainFinalizers(
             deps.store,
-            deps.definition,
-            deps.registry,
+            definition,
+            registry,
             runId,
             deps.driver,
           );

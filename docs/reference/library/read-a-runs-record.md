@@ -33,6 +33,7 @@ Where the docs teach it: [Run record and export bundle format](../run-record-and
 | [`PendingGate`](#pendinggate) | interface | The question a run waits on (`RunRecord.pending_gate`): its gate id, its step, the preview and choices shown to the person, when it opened, and its owner and time limit when set. |
 | [`PrefixParts`](#prefixparts) | interface | A SHA-256 (64 lowercase hex) of each part a request sent: `system`, and `tools`, `prompt` and `format` where it had them (`UsageRecord.prefix_parts`). |
 | [`RememberedItem`](#remembereditem) | interface | What a step remembered for later runs (`EvidenceSnapshot.remembered`). |
+| [`RunMove`](#runmove) | interface | One move of a run to another version of its workflow, as `RunRecord.moves` keeps it. |
 | [`RunRecord`](#runrecord) | interface | A run as its store keeps it: its workflow and version, its phase, its params, its evidence entries, the question it waits on and how it ended; a store's `get` returns it inside a `Snapshot`. |
 | [`SealedBy`](#sealedby) | interface | Who sealed a run: the recorded fact `deriveRunPhase` reads before every marker and the terminal reason's text (`RunRecord.sealed_by`). |
 | [`StepCacheDetail`](#stepcachedetail) | interface | A step's cache facts: its state, how they are known, and each request's detail (`EvidenceSnapshot.cache`). |
@@ -618,6 +619,26 @@ interface RememberedItem {
 }
 ```
 
+### RunMove
+
+interface · public
+
+One move of a run to another version of its workflow, as `RunRecord.moves` keeps it. `from` and `to`
+are the hashes of the text it was held to and of the one it is held to since; `by` is the program
+that moved it, absent when it had no name, and `door` the command. `dropped` names the finished steps
+the person said the new version leaves out on purpose. Added after version 0.51.0.
+
+```ts
+interface RunMove {
+    from: string;
+    to: string;
+    at: string;
+    by?: Attributed;
+    door: 'realm_run_move' | (string & {});
+    dropped?: string[];
+}
+```
+
 ### RunRecord
 
 interface · public
@@ -636,9 +657,10 @@ interface RunRecord {
     rerun_of?: string;
     definition?: {
         hash: string;
-        origin: 'start' | 'upgrade' | 'first_use' | (string & {});
+        origin: 'start' | 'upgrade' | 'first_use' | 'move' | (string & {});
         at?: string;
     };
+    moves?: RunMove[];
     completed_steps: string[];
     in_progress_steps: string[];
     failed_steps: string[];

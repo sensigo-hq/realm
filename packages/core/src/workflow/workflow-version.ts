@@ -2,6 +2,7 @@
 // a run names the text it is held to by, and a history entry the text it was made with.
 import { createHash } from 'node:crypto';
 import type { RunRecord } from '../types/run-record.js';
+import type { SettlementDelta } from '../types/settlement.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import { WorkflowError } from '../types/workflow-error.js';
 
@@ -66,6 +67,9 @@ export function createdFrom(options: {
  * it keeps texts. A definition of another workflow than the run's, or one whose `id` is not text,
  * holds nothing.
  *
+ * `change` is the kind of the settlement (a claim has none). `move_run` is the one that may bring
+ * another version than the run is held to: the run is held to that one from this write on.
+ *
  * `hasText` says whether the store has the text a run names. A store that keeps no texts leaves it out,
  * and every run with a `definition` is held. Added after version 0.51.0.
  * @public
@@ -73,7 +77,11 @@ export function createdFrom(options: {
 export function holdWorkflowVersion(
   run: Pick<RunRecord, 'id' | 'workflow_id' | 'definition'>,
   definition: WorkflowDefinition | undefined,
-  options: { readonly at: Date; readonly hasText?: (hash: string) => boolean },
+  options: {
+    readonly at: Date;
+    readonly hasText?: (hash: string) => boolean;
+    readonly change?: SettlementDelta['kind'];
+  },
 ):
   | {
       readonly hash: string;
@@ -86,17 +94,18 @@ export function holdWorkflowVersion(
   const held = run.definition;
   if (held !== undefined && (options.hasText?.(held.hash) ?? true)) {
     if (held.hash === version.hash) return undefined;
-    throw new WorkflowError(
-      `Run ${run.id} is held to one version of workflow '${run.workflow_id}', and this call brought ` +
-        "another one. Nothing was written. A program reads the run's own version with getWorkflowForRun.",
-      {
-        code: 'STATE_WORKFLOW_VERSION_MISMATCH',
-        category: 'STATE',
-        agentAction: 'report_to_user',
-        retryable: false,
-        details: { runId: run.id, held: held.hash, brought: version.hash },
-      },
-    );
+    if (options.change !== 'move_run')
+      throw new WorkflowError(
+        `Run ${run.id} is held to one version of workflow '${run.workflow_id}', and this call brought ` +
+          "another one. Nothing was written. A program reads the run's own version with getWorkflowForRun.",
+        {
+          code: 'STATE_WORKFLOW_VERSION_MISMATCH',
+          category: 'STATE',
+          agentAction: 'report_to_user',
+          retryable: false,
+          details: { runId: run.id, held: held.hash, brought: version.hash },
+        },
+      );
   }
   // The registry keeps a text under its own `id`, so one of another workflow could not be read back.
   if (typeof definition.id !== 'string' || definition.id !== run.workflow_id) return undefined;
@@ -106,7 +115,11 @@ export function holdWorkflowVersion(
     definition:
       held?.hash === version.hash
         ? held
-        : { hash: version.hash, origin: 'first_use', at: options.at.toISOString() },
+        : {
+            hash: version.hash,
+            origin: options.change === 'move_run' ? 'move' : 'first_use',
+            at: options.at.toISOString(),
+          },
   };
 }
 

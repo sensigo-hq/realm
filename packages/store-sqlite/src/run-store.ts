@@ -237,7 +237,7 @@ function insertCreated(
 
 /**
  * Core's {@link holdWorkflowVersion} for a claim or a settle, in its transaction: another version than
- * the run's is refused, and the text a run is held to from this write on is kept. Returns the
+ * the run's is refused (a move aside), and the text a run is held to from this write on is kept. Returns the
  * `definition` the write adds to the run, or nothing.
  */
 function holdRun(
@@ -245,9 +245,11 @@ function holdRun(
   run: RunRecord,
   definition: WorkflowDefinition | undefined,
   at: Date,
+  change?: SettlementDelta['kind'],
 ): () => Pick<RunRecord, 'definition'> {
   const held = holdWorkflowVersion(run, definition, {
     at,
+    ...(change !== undefined ? { change } : {}),
     hasText: (hash) => hasVersion(db, run.workflow_id, hash),
   });
   return () => {
@@ -928,7 +930,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
   }
 
   /**
-   * Settles one change of run `runId` (core's {@link SettlementDelta}, all nine kinds), as the JSON
+   * Settles one change of run `runId` (core's {@link SettlementDelta}, all ten kinds), as the JSON
    * store does, in ONE write transaction: the step's settlement, every guard it makes eligible
    * (`cascadeGuards: true`, #616 comment 5954803518), its evidence and its phase. `seal_run` takes no
    * definition; every other kind takes one.
@@ -939,7 +941,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
    * the call's ONE reading, floored by the run's `updated_at` with the delta's event instants folded in
    * (core's `foldReading`); then the run's version ({@link holdRun}: another one is refused with
    * `STATE_WORKFLOW_VERSION_MISMATCH`, and a run not held is held by the write); then core's
-   * `applySettlement`, which mints every instant of its output from it. Not applied: `moved` (a stale `seal_run`) is thrown as core's version conflict; every other
+   * `applySettlement`, which mints every instant of its output from it. Not applied: `moved` (a stale `seal_run` or `move_run`) is thrown as core's version conflict; every other
    * refusal or noop is returned with the run as read and the reading, and nothing is written. Applied:
    * the seal boundary (`assertSealIntegrity`), then the transform's record with its phase derived and
    * the version moved by one is written ({@link prepareSettlementWrite}, {@link writeRunUpdate}) and
@@ -962,7 +964,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         const fresh = readRunInTransaction(db, runId);
         if (fresh === null) throw runNotFoundError(runId);
         const at = foldReading(takeRawReading(this.clock), fresh, delta);
-        const holding = holdRun(db, fresh, definition, at);
+        const holding = holdRun(db, fresh, definition, at, delta.kind);
         const outcome = applySettlement(fresh, delta, definition, {
           at,
           cascadeGuards: true,

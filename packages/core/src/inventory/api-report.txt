@@ -2560,6 +2560,12 @@ ModelTextView · type · internal
 Money · type · internal
 MoneySource · type · internal
 MoneySourceTotal · type · internal
+MoveRunDelta · type · public
+  interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped'> {
+      kind: 'move_run';
+      expected_version: number;
+  }
+
 NAMES_SHOWN · value · internal
 NAME_CAP_MARKER · value · internal
 NAME_MAX_LENGTH · value · internal
@@ -3418,6 +3424,16 @@ RunListing · type · public
       copies: UnreadableRunFileEntry[];
   }
 
+RunMove · type · public
+  interface RunMove {
+      from: string;
+      to: string;
+      at: string;
+      by?: Attributed;
+      door: 'realm_run_move' | (string & {});
+      dropped?: string[];
+  }
+
 RunPhase · type · public
   type RunPhase = 'running' | 'gate_waiting' | 'completed' | 'failed' | 'abandoned' | 'aborted';
 
@@ -3431,9 +3447,10 @@ RunRecord · type · public
       rerun_of?: string;
       definition?: {
           hash: string;
-          origin: 'start' | 'upgrade' | 'first_use' | (string & {});
+          origin: 'start' | 'upgrade' | 'first_use' | 'move' | (string & {});
           at?: string;
       };
+      moves?: RunMove[];
       completed_steps: string[];
       in_progress_steps: string[];
       failed_steps: string[];
@@ -3816,7 +3833,7 @@ SettleStepOutcome · type · public
   type SettleStepOutcome = 'complete' | 'fail' | 'abort';
 
 SettlementDelta · type · public
-  type SettlementDelta = SettleStepDelta | LeaseFinalizerDelta | MarkFinalizerDelta | OpenGateDelta | SettleGateDelta | SettleGuardDelta | ReleaseStepDelta | ExpireGateDelta | SealRunDelta;
+  type SettlementDelta = SettleStepDelta | LeaseFinalizerDelta | MarkFinalizerDelta | OpenGateDelta | SettleGateDelta | SettleGuardDelta | ReleaseStepDelta | ExpireGateDelta | SealRunDelta | MoveRunDelta;
 
 SettlementNoopReason · type · internal
 SettlementRefusalReason · type · public
@@ -5248,6 +5265,7 @@ holdWorkflowVersion · value · public
   function holdWorkflowVersion(run: Pick<RunRecord, 'id' | 'workflow_id' | 'definition'>, definition: WorkflowDefinition | undefined, options: {
       readonly at: Date;
       readonly hasText?: (hash: string) => boolean;
+      readonly change?: SettlementDelta['kind'];
   }): {
       readonly hash: string;
       readonly text: string;

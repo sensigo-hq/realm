@@ -1,6 +1,7 @@
 // workflow-version-law.test.ts — the store kit's RECORD_KEEPS_WORKFLOW_VERSION law: a store that lists
 // `definition` keeps the text a run was created from, and each entry's own, through a create, a claim, a
-// settle and an update, refuses another version, and holds a run at its first claim. Green against InMemoryStore (the SQLite store runs the law in store-sqlite's
+// settle and an update, refuses another version, moves a run only by `move_run`, and holds a run at its
+// first claim. Green against InMemoryStore (the SQLite store runs the law in store-sqlite's
 // contract-fidelity-616.test.ts); red against a store that drops a field or accepts any version.
 //
 // Every assertion carries (a) the change that turns it red and (b) what it prints on failure.
@@ -23,8 +24,8 @@ async function lawOn(store: InMemoryStore): Promise<string[]> {
   );
   expect(
     cases.map((c) => c.skipped),
-    'fixture: three cases, none skipped',
-  ).toEqual([undefined, undefined, undefined]);
+    'fixture: four cases, none skipped',
+  ).toEqual([undefined, undefined, undefined, undefined]);
   const said: string[] = [];
   for (const c of cases)
     said.push(
@@ -102,12 +103,36 @@ describe('RECORD_KEEPS_WORKFLOW_VERSION', () => {
       (await lawOn(new InMemoryStore())).slice(1),
       (await lawOn(new AcceptsAny(false)))[1],
       (await lawOn(new AcceptsAny(true)))[1],
-      (await lawOn(holdsNone))[2]!.replace(/hash: '[0-9a-f]{64}'/, "hash: '…'"),
+      (await lawOn(holdsNone))[3]!.replace(/hash: '[0-9a-f]{64}'/, "hash: '…'"),
     ]).toEqual([
-      ['kept', 'kept'],
+      ['kept', 'kept', 'kept'],
       refusal('a claim'),
       refusal('a settle'),
       "RECORD_KEEPS_WORKFLOW_VERSION: the first claim must hold the run to the version it brings, { hash: '…', origin: 'first_use', at }; read back undefined",
+    ]);
+  });
+
+  it('rejects a store that writes a move judged at another version of the record, and one that does not keep `moves`', async () => {
+    /** Moves a run at whichever version it is now. */
+    class MovesLate extends InMemoryStore {
+      override async settleStep(
+        ...[runId, delta, definition]: Parameters<InMemoryStore['settleStep']>
+      ): ReturnType<InMemoryStore['settleStep']> {
+        const { record } = await this.get(runId);
+        const now =
+          delta.kind === 'move_run' ? { ...delta, expected_version: record.version } : delta;
+        return super.settleStep(runId, now, definition);
+      }
+    }
+    const noMoves = new Maps(({ moves: _gone, ...record }) => record);
+    const said = [];
+    for (const store of [new MovesLate(), noMoves])
+      said.push((await lawOn(store))[2]!.replace(/; read back .*"origin":"move".*/, '; no moves'));
+    // (a) red when the law makes no late move, or does not read `moves` back; (b) prints what it said
+    //     of each store.
+    expect(said).toEqual([
+      'RECORD_KEEPS_WORKFLOW_VERSION: a move judged at another version of the record must be refused with STATE_SNAPSHOT_MISMATCH and write nothing: accepted, and the record changed',
+      "RECORD_KEEPS_WORKFLOW_VERSION: a move must hold the run to the version it brings, origin 'move', and add its entry to moves; no moves",
     ]);
   });
 });

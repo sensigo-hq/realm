@@ -1075,7 +1075,7 @@ export class InMemoryStore implements RunStore {
     // makes eligible (the published law GUARD_CASCADE_ONE_WRITE).
     const at = takeReading(this.clock, fresh, delta);
     // As in `claimStep`: the run's version, before anything is judged by the definition.
-    const held = holdWorkflowVersion(fresh, definition, { at });
+    const held = holdWorkflowVersion(fresh, definition, { at, change: delta.kind });
     const outcome = applySettlement(fresh, delta, definition, {
       at,
       cascadeGuards: true,

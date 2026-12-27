@@ -58,6 +58,7 @@ import {
 import { connectSocketMode } from './slack-socket-client.js';
 import { deadlineSignal, readWithin, SLACK_CALL_DEADLINE_MS } from './slack-call.js';
 import { scheduleGateExpiryTimer } from './gate-expiry-timer.js';
+import { settledStepOf, type ReadRunVersion } from './run-version.js';
 import { OUTBOUND_LEASE_SECONDS, sendOnce } from './outbound-send.js';
 import {
   createSlackPostFile,
@@ -1073,6 +1074,8 @@ export interface BidirectionalGateParams {
    * falls back to the engine's default (filesystem-only) registry.
    */
   registry?: ExtensionRegistry;
+  /** Reads the run's version again, once per answer and for the timer, when the run was moved. */
+  reread?: ReadRunVersion;
   /**
    * Issue #625 (holder slice): the program this attendant runs in — named on the cleanup steps an
    * answer drains (`driven_by`). The answerer is named by nothing here: a Slack reply carries no
@@ -1148,7 +1151,6 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
   const {
     gate,
     runId,
-    definition,
     store,
     provider: _provider,
     slackBotToken,
@@ -1160,12 +1162,13 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
     gateReminderIntervalMs,
     gateEscalationThresholdMs,
     pollIntervalMs,
-    registry,
+    reread,
     driver,
     postFile,
     postTakenOver,
     projectAnswerers,
   } = params;
+  let { definition, registry } = params;
 
   let clarificationCount = 0;
   // Posted at most once per gate — a repeatedly-failing submit must not hammer Slack.
@@ -1284,7 +1287,7 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
         // cleanup step's line (the answer's own call then reads it, or refuses).
         const before = await store.get(runId).catch(() => undefined);
         const engineCall = params.engineCall ?? (<T>(call: () => Promise<T>) => call());
-        const result = await engineCall(() =>
+        const submit = () =>
           submitHumanResponse(store, definition, {
             runId,
             gateId: gate.gate_id,
@@ -1304,8 +1307,12 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
             ...(projectAnswerers !== undefined ? { projectAnswerers } : {}),
             ...(registry !== undefined ? { registry } : {}),
             ...(driver !== undefined ? { driver } : {}),
-          }),
-        );
+          });
+        let result = await engineCall(submit);
+        if (result.error_code === 'STATE_WORKFLOW_VERSION_MISMATCH' && reread !== undefined) {
+          ({ definition, registry } = await reread((await store.get(runId)).record));
+          result = await engineCall(submit);
+        }
         if (result.answer_recorded === false) {
           // decision C146: an answer that came after the question's time was up was not recorded —
           // the expiry settled the gate (or ended the run), so there is nothing to try again. The
@@ -1335,7 +1342,7 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
           const outcome =
             result.outcome ??
             (after !== undefined
-              ? outcomeOf(after, gate.step_name, gate.expires_at, true)
+              ? outcomeOf(after, settledStepOf(after, gate), gate.expires_at, true)
               : undefined);
           // Set before the post: a reply still in flight when the poll ends must not be joined by
           // a closed line (the drain is bounded; a hung Slack would otherwise post both).
@@ -1420,7 +1427,7 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
           const judged = judgedSnapshotOf(result);
           const recorded =
             judged !== undefined
-              ? outcomeOf(judged.record, gate.step_name, gate.expires_at, false)
+              ? outcomeOf(judged.record, settledStepOf(judged.record, gate), gate.expires_at, false)
               : undefined;
           if (result.ended_by !== undefined) {
             // With no judged snapshot, the ending and its reason, which are on the reply.
@@ -1582,6 +1589,7 @@ export async function handleBidirectionalGate(params: BidirectionalGateParams): 
     store,
     definition,
     ...(registry !== undefined ? { registry } : {}),
+    ...(reread !== undefined ? { reread } : {}),
     ...(driver !== undefined ? { driver } : {}),
     // #625 A1b-2: its ⏰ line said how the run ended when its write ended it.
     onEndingSaid: () => {
@@ -1731,7 +1739,7 @@ async function readClosed(
         kind: 'question_closed',
         run_id: runId,
         gate,
-        outcome: outcomeOf(run, gate.step_name, gate.expires_at, false),
+        outcome: outcomeOf(run, settledStepOf(run, gate), gate.expires_at, false),
       }),
     };
   } catch (error) {
@@ -1797,6 +1805,8 @@ export interface SlackGateHandlerConfig {
   pollIntervalMs?: number;
   /** Resolved project registry for the run — forwarded so gate-completed runs fire finalizers. */
   registry?: ExtensionRegistry;
+  /** Reads the run's version again when the run was moved — forwarded to the attendant. */
+  reread?: ReadRunVersion;
   /** Issue #625: the program this handler runs in — forwarded to the attendant. */
   driver?: Attributed;
   /** #603 A3a: the project's answerers (`notifiers.slack_gate.config.answerers`). */
@@ -1894,6 +1904,7 @@ export function createSlackGateHandler(
         gateEscalationThresholdMs: config.escalationThresholdMs ?? DEFAULT_ESCALATION_THRESHOLD_MS,
         pollIntervalMs: config.pollIntervalMs ?? 3000,
         ...(config.registry !== undefined ? { registry: config.registry } : {}),
+        ...(config.reread !== undefined ? { reread: config.reread } : {}),
         ...(config.driver !== undefined ? { driver: config.driver } : {}),
         ...(post.file !== undefined ? { postFile: post.file } : {}),
         ...(post.takenOver === true ? { postTakenOver: true } : {}),

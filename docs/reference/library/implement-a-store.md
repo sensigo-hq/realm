@@ -68,6 +68,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`MemoryReserveRequest`](#memoryreserverequest) | interface | What `MemoryStore.reserve` is asked for: the right of one run to save in one memory under one key. |
 | [`MemoryRow`](#memoryrow) | interface | One memory row: what one evidence entry remembered for later runs, as a store keeps it. |
 | [`MemoryStore`](#memorystore) | interface | A store's memory: the rows it derived from its runs' `remembered` stamps. |
+| [`MoveRunDelta`](#moverundelta) | interface | Moves a run to another version of its workflow: the definition given with it. |
 | [`OpenGateDelta`](#opengatedelta) | interface | Opens a human gate on a claimed step. |
 | [`OrphanArtifact`](#orphanartifact) | interface | One candidate orphan artifact — an absolute path this store owns, plus enough metadata for the caller to apply its own age floor. |
 | [`OrphanSweepableStore`](#orphansweepablestore) | interface | A store whose files for a run can outlive the run's own file, and that lists those left behind; it deletes nothing (`listOrphans`). |
@@ -376,6 +377,9 @@ write on: the store writes the returned `definition` with the change, and keeps 
 it keeps texts. A definition of another workflow than the run's, or one whose `id` is not text,
 holds nothing.
 
+`change` is the kind of the settlement (a claim has none). `move_run` is the one that may bring
+another version than the run is held to: the run is held to that one from this write on.
+
 `hasText` says whether the store has the text a run names. A store that keeps no texts leaves it out,
 and every run with a `definition` is held. Added after version 0.51.0.
 
@@ -383,6 +387,7 @@ and every run with a `definition` is held. Added after version 0.51.0.
 function holdWorkflowVersion(run: Pick<RunRecord, 'id' | 'workflow_id' | 'definition'>, definition: WorkflowDefinition | undefined, options: {
     readonly at: Date;
     readonly hasText?: (hash: string) => boolean;
+    readonly change?: SettlementDelta['kind'];
 }): {
     readonly hash: string;
     readonly text: string;
@@ -1288,6 +1293,28 @@ interface MemoryStore {
     rowsOfRun(runId: string): Promise<MemoryRow[]>;
     rowsForKey(request: MemoryKeyRequest): Promise<MemoryRow[]>;
     reserve?(request: MemoryReserveRequest): Promise<MemoryReserveAnswer>;
+}
+```
+
+### MoveRunDelta
+
+interface · public
+
+Moves a run to another version of its workflow: the definition given with it. The one change
+`holdWorkflowVersion` lets through with another version than the run is held to.
+
+- A run at another version than `expected_version`, the one the move was judged at, is refused
+  `moved`, as `SealRunDelta`'s is. A completed or aborted run is `already_terminal`.
+- A failed or abandoned run only changes its version. On a live one the skips are worked out again
+  for the steps that have none yet, and a run with nothing left to do ends.
+- Whether the run FITS the new version is for the caller to judge first, at `expected_version`.
+
+Added after version 0.51.0.
+
+```ts
+interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped'> {
+    kind: 'move_run';
+    expected_version: number;
 }
 ```
 
@@ -2622,8 +2649,9 @@ RunRecord might ever carry":
  - `definition`: the workflow text the run is held to (`RunRecord.definition`). A store that drops it
    leaves a run that follows whichever version a program brings. Declaring it also says that the store
    keeps each history entry's `definition_hash`, and that its `claimStep` and `settleStep` hold a run
-   to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`). Added
-   after version 0.51.0.
+   to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`), which
+   only `settleStep`'s `move_run` changes, and that it keeps the run's `moves`. Added after version
+   0.51.0.
 
 ```ts
 type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition';
@@ -2808,7 +2836,7 @@ has no `step` field at all, so a default-arm implementation reading `delta.step`
 mis-write (write `undefined` as a step name) rather than crash where the bug is introduced.
 
 ```ts
-type SettlementDelta = SettleStepDelta | LeaseFinalizerDelta | MarkFinalizerDelta | OpenGateDelta | SettleGateDelta | SettleGuardDelta | ReleaseStepDelta | ExpireGateDelta | SealRunDelta;
+type SettlementDelta = SettleStepDelta | LeaseFinalizerDelta | MarkFinalizerDelta | OpenGateDelta | SettleGateDelta | SettleGuardDelta | ReleaseStepDelta | ExpireGateDelta | SealRunDelta | MoveRunDelta;
 ```
 
 ### SettlementRefusalReason
@@ -3290,6 +3318,7 @@ Names this job reaches whose entry is on another page.
 - [`RequestEndpoint`](read-a-runs-record.md#requestendpoint): One of the words in `REQUEST_ENDPOINTS`: whether a request went to the provider's own default address or a custom one (`UsageRecord.endpoint`).
 - [`RespondWay`](run-and-drive-a-run.md#respondway): Answer the run's open question.
 - [`RetryConfig`](define-and-load-a-workflow.md#retryconfig): How a step is tried again after a failure: the most attempts, the backoff and its delays (`StepDefinition.retry`).
+- [`RunMove`](read-a-runs-record.md#runmove): One move of a run to another version of its workflow, as `RunRecord.moves` keeps it.
 - [`RunPhase`](read-a-runs-record.md#runphase): Derived phase of a workflow run.
 - [`RunRecord`](read-a-runs-record.md#runrecord): A run as its store keeps it: its workflow and version, its phase, its params, its evidence entries, the question it waits on and how it ended; a store's `get` returns it inside a `Snapshot`.
 - [`RunRecordFieldProblem`](write-a-handler.md#runrecordfieldproblem): One field a value lacks, or holds with the wrong type.

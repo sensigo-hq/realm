@@ -122,8 +122,10 @@ import {
  * `RECORD_KEEPS_WORKFLOW_VERSION`: a run created with its definition names that text (`definition`)
  * after the create, a claim, a settle and an update, and the entry the settle wrote keeps its
  * `definition_hash`; a claim and a settle that bring another version are refused with
- * `STATE_WORKFLOW_VERSION_MISMATCH` and write nothing; and a run created without a definition is held
- * to the version its first claim brings. Skipped for a store that does not declare `definition`.
+ * `STATE_WORKFLOW_VERSION_MISMATCH` and write nothing; a run created without a definition is held to
+ * the version its first claim brings; and only a `move_run` settle changes the version a run is held
+ * to, adding its entry to `moves`, and one judged at another version of the record writes nothing.
+ * Skipped for a store that does not declare `definition`.
  * Gap 3, unit 2c, adds three laws for a store that keeps memory (`RunStore.memory`):
  * `MEMORY_ROW_PER_STAMP`, `MEMORY_OUTLIVES_PURGE` and `MEMORY_IMPORT_SKIPS_EXPIRED`. Their cases are
  * skipped for a store with no `memory`.
@@ -3529,6 +3531,48 @@ export function runStoreFidelityContract(
               newer,
             ),
           );
+        },
+      },
+      {
+        law: 'RECORD_KEEPS_WORKFLOW_VERSION',
+        name: 'a move brings the run to another version and is kept in `moves`; one judged at another version of the record writes nothing',
+        run: async () => {
+          const { record: judged } = await create(definition);
+          const { record: run } = await store.update({ ...judged });
+          const move = (expected_version: number) =>
+            store.settleStep(
+              run.id,
+              { kind: 'move_run', expected_version, door: 'realm_run_move' },
+              newer,
+            );
+          const late = await move(judged.version).then(
+            () => 'accepted',
+            (err: unknown) => (err instanceof WorkflowError ? err.code : String(err)),
+          );
+          const { record: after } = await store.get(run.id);
+          if (late !== 'STATE_SNAPSHOT_MISMATCH' || !isDeepStrictEqual(after, run)) {
+            throw new Error(
+              `RECORD_KEEPS_WORKFLOW_VERSION: a move judged at another version of the record must be ` +
+                `refused with STATE_SNAPSHOT_MISMATCH and write nothing: ${late}, ` +
+                `${isDeepStrictEqual(after, run) ? 'nothing written' : 'and the record changed'}`,
+            );
+          }
+          await move(run.version);
+          const { definition: held, moves } = (await store.get(run.id)).record;
+          const at = held?.at;
+          const to = workflowVersionOf(newer).hash;
+          const from = workflowVersionOf(definition).hash;
+          const want = [{ from, to, at, door: 'realm_run_move' }];
+          if (
+            typeof at !== 'string' ||
+            !isDeepStrictEqual(held, { hash: to, origin: 'move', at }) ||
+            !isDeepStrictEqual(moves, want)
+          ) {
+            throw new Error(
+              `RECORD_KEEPS_WORKFLOW_VERSION: a move must hold the run to the version it brings, origin ` +
+                `'move', and add its entry to moves; read back ${JSON.stringify({ definition: held, moves })}`,
+            );
+          }
         },
       },
       {

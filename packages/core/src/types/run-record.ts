@@ -1878,6 +1878,22 @@ export const SEAL_DOORS = ['realm_run_abandon', 'abandon_run', 'realm_run_cleanu
 export type SealDoor = (typeof SEAL_DOORS)[number];
 
 /**
+ * One move of a run to another version of its workflow, as `RunRecord.moves` keeps it. `from` and `to`
+ * are the hashes of the text it was held to and of the one it is held to since; `by` is the program
+ * that moved it, absent when it had no name, and `door` the command. `dropped` names the finished steps
+ * the person said the new version leaves out on purpose. Added after version 0.51.0.
+ * @public
+ */
+export interface RunMove {
+  from: string;
+  to: string;
+  at: string;
+  by?: Attributed;
+  door: 'realm_run_move' | (string & {});
+  dropped?: string[];
+}
+
+/**
  * Who sealed a run: the recorded fact `deriveRunPhase` reads before every marker and the terminal
  * reason's text (`RunRecord.sealed_by`).
  * @public
@@ -2251,17 +2267,23 @@ export interface RunRecord {
   /**
    * The workflow text the run is held to: `hash`, the sha256 of the definition as Realm stores it, the
    * name the registry keeps that text under; `origin`: `start` (the text it was created from),
-   * `upgrade` (the version that was current when its store moved to format 4) or `first_use` (the first
-   * version a program worked on it with); and `at`, the time, for the last two. A later version may
-   * write other origins, so accept a word you don't know. Absent on a run that is not held: one started
-   * from a file whose `id` is not text, one created without a definition that nothing has worked on
-   * since, and one that ended before its store moved.
+   * `upgrade` (the version that was current when its store moved to format 4), `first_use` (the first
+   * version a program worked on it with) or `move` (moved here on purpose, see `moves`); and `at`, the
+   * time, for all but `start`. A later version may write other origins, so accept a word you don't
+   * know. Absent on a run that is not held: one started from a file whose `id` is not text, one
+   * created without a definition that nothing has worked on since, and one that ended before its store
+   * moved.
    */
   definition?: {
     hash: string;
-    origin: 'start' | 'upgrade' | 'first_use' | (string & {});
+    origin: 'start' | 'upgrade' | 'first_use' | 'move' | (string & {});
     at?: string;
   };
+  /**
+   * Each time the run was moved to another version of its workflow, in order. Absent on a run that
+   * never was. Added after version 0.51.0.
+   */
+  moves?: RunMove[];
 
   // DAG execution state — replaces the single `state: string` field.
   completed_steps: string[];

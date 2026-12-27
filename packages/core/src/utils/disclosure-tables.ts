@@ -18,6 +18,7 @@ import type {
   PendingGate,
   RememberedItem,
   RememberedStamp,
+  RunMove,
   RunRecord,
   SealedBy,
   SkipDetail,
@@ -682,6 +683,16 @@ const RUN_DEFINITION_TABLE = {
   at: 'fact',
 } as const satisfies Row<NonNullable<RunRecord['definition']>>;
 
+/** One move to another version: two hashes, when, the program, the command, and step names. */
+const RUN_MOVE_TABLE = {
+  from: 'fact',
+  to: 'fact',
+  at: 'fact',
+  by: { nested: ATTRIBUTED_TABLE },
+  door: 'fact',
+  dropped: 'fact',
+} as const satisfies Row<RunMove>;
+
 /** A stored run: params and every step's data are values; ids, step sets, times and ledgers are
  *  facts; the terminal reason is a diagnostic copy. */
 export const RUN_RECORD_TABLE = {
@@ -692,6 +703,7 @@ export const RUN_RECORD_TABLE = {
   idempotency_key: 'value',
   rerun_of: 'fact',
   definition: { nested: RUN_DEFINITION_TABLE },
+  moves: { nested: RUN_MOVE_TABLE },
   completed_steps: 'fact',
   in_progress_steps: 'fact',
   failed_steps: 'fact',
@@ -1047,6 +1059,14 @@ export const RUN_DEFINITION_FACTS = {
   typeof RUN_DEFINITION_TABLE,
   NonNullable<RunRecord['definition']>
 >;
+
+export const RUN_MOVE_FACTS = {
+  from: 'hash',
+  to: 'hash',
+  at: 'time',
+  door: 'enum',
+  dropped: 'author_literal',
+} as const satisfies FactProducers<typeof RUN_MOVE_TABLE, RunMove>;
 
 export const RUN_RECORD_FACTS = {
   id: 'id',

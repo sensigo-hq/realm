@@ -40,6 +40,7 @@ function evidenceOf(delta: SettlementDelta): readonly EvidenceSnapshot[] {
     case 'lease_finalizer':
     case 'expire_gate':
     case 'seal_run':
+    case 'move_run':
       return [];
   }
 }

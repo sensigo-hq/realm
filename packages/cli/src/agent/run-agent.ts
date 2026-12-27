@@ -54,6 +54,7 @@ import {
   validationListOf,
   persistsField,
   startIdentityEntry,
+  workflowVersionOf,
   takeBackStep,
   automaticTakebacksOf,
   AUTOMATIC_TAKEBACKS_PER_STEP,
@@ -111,6 +112,7 @@ import { isToolCapable } from './providers/llm-provider.js';
 import type { McpClient, ToolDefinition, ToolExecutor } from './mcp/mcp-extensions.js';
 import { McpClient as McpClientImpl } from './mcp/mcp-client.js';
 import { scheduleGateExpiryTimer } from './gate/gate-expiry-timer.js';
+import type { ReadRunVersion } from './gate/run-version.js';
 import { cutLines, registerFirstLine } from '../lib/stop-lines.js';
 import { anotherListens } from '../lib/stop-fallback.js';
 import {
@@ -327,6 +329,12 @@ export interface AgentDeps {
    */
   providerId?: `module:${string}`;
   registry: ExtensionRegistry;
+  /**
+   * Reads the version of the workflow `run` is held to, and what this drive needs that is made from it
+   * (its handlers, its gate handler). Called when the run was moved to another version while the drive
+   * was going: the drive goes on with that one. Without it, the drive stops at the engine's refusal.
+   */
+  reread?: (run: RunRecord) => Promise<Awaited<ReturnType<ReadRunVersion>> & Partial<AgentDeps>>;
   /**
    * When set, called for every pending gate. The handler is responsible for notifying
    * the relevant channel and blocking until the gate resolves.
@@ -676,12 +684,37 @@ function notRecordedKindOf(record: RunRecord, step: string): NotRecordedKind {
   return ended ? 'run_ended' : 'claim_removed';
 }
 
+/** What a drive knows of its run, handed on when the run was moved to another version. */
+interface DriveSoFar {
+  readonly snap: Snapshot;
+  readonly answeredHere: Set<string>;
+  readonly failedHere: string[];
+}
+
+/** How a drive goes on after a move: with that version, and what was made from it. */
+interface NextDrive {
+  readonly deps: AgentDeps;
+  readonly options: AgentRunOptions;
+  readonly soFar: DriveSoFar;
+}
+
 /**
  * Runs a workflow to completion using the provided dependencies.
  * Returns 'completed' when the run finishes normally; 'failed' otherwise.
  * Throws on setup failures (e.g. workflow file not found, provider error).
  */
 export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promise<AgentRunResult> {
+  let end = await driveRun(deps, options);
+  while (typeof end !== 'string') end = await driveRun(end.deps, end.options, end.soFar);
+  return end;
+}
+
+/** {@link runAgent} on one version of the workflow: its result, or how to go on with another one. */
+async function driveRun(
+  deps: AgentDeps,
+  options: AgentRunOptions,
+  soFar?: DriveSoFar,
+): Promise<AgentRunResult | NextDrive> {
   if (options.existingRunId !== undefined && options.workflowPath !== undefined) {
     throw new Error('existingRunId and workflowPath are mutually exclusive');
   }
@@ -800,18 +833,18 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
   };
   // decision C179: the agent steps this drive answered — the `Result` line names the program that
   // gave any other answer. Decision C189: filled from each engine call's reply (`answerRecordedByCall`).
-  const answeredHere = new Set<string>();
+  const answeredHere = soFar?.answeredHere ?? new Set<string>();
   // Gap 2, unit (ii-b3): the steps this drive's own calls failed, in order, on a run the failure left
   // open — the drive went on after each. Never read from the record: an earlier drive's failure is
   // not this drive's. Any one makes the exit 1, and the completed run's last line names them.
-  const failedHere: string[] = [];
+  const failedHere = soFar?.failedHere ?? [];
   // decision C179: the drive stopped on a step another process holds (the 60s watch ended unchanged,
   // or, #729 CW-5b, every step it watched is one only a person can free, at the take-back cap).
   let stoppedOnInFlight = false;
 
   if (options.existingRunId !== undefined) {
     // --run-id path: attach to existing run
-    hold(await deps.store.get(options.existingRunId));
+    hold(soFar?.snap ?? (await deps.store.get(options.existingRunId)));
     if (currentRun.terminal_state) {
       // issue #279 (increment 1, PR-B), design record §6: point at the recovery verb when the
       // terminal run this attach targeted still carries an undelivered finalizer — the one mint
@@ -1251,18 +1284,20 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
       }
     }
 
-    console.log(`\nRealm Agent — ${definition.name} v${definition.version}`);
-    console.log(`Run ID: ${runId}`);
-    // issue #600 PR 2 (D1): what this drive asks the provider to cache, and why.
-    console.log(
-      promptCacheStartLine({
-        caps,
-        promptCache: deps.promptCache,
-        moduleProviderId: deps.providerId,
-        definition,
-      }),
-    );
-    console.log('');
+    if (soFar === undefined) {
+      console.log(`\nRealm Agent — ${definition.name} v${definition.version}`);
+      console.log(`Run ID: ${runId}`);
+      // issue #600 PR 2 (D1): what this drive asks the provider to cache, and why.
+      console.log(
+        promptCacheStartLine({
+          caps,
+          promptCache: deps.promptCache,
+          moduleProviderId: deps.providerId,
+          definition,
+        }),
+      );
+      console.log('');
+    }
 
     // Initialise MCP client if any steps declare tools.
     let mcpClient: McpClient | undefined;
@@ -1406,7 +1441,32 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
       // decision C159: the questions whose due expiry this drive has handed to `advanceRun` — each
       // once, so a question the call could not carry out is announced (and timed) as before.
       const expiryAttempted = new Set<string>();
+      // The version this drive goes by, and one whose text is gone (the run then takes this drive's at
+      // its next step).
+      const own = workflowVersionOf(definition).hash;
+      let unread: string | undefined;
+      const moved = (): boolean => {
+        const hash = currentRun.definition?.hash;
+        return deps.reread !== undefined && hash !== undefined && hash !== own && hash !== unread;
+      };
       while (!currentRun.terminal_state) {
+        // The run was moved to another version since this drive read it: go on with that one.
+        if (moved()) {
+          const { hash } = currentRun.definition!;
+          if ((await deps.workflowStore.getVersion?.(definition.id, hash)) !== undefined) {
+            console.log(
+              `This run was moved to another version of '${definition.id}'. Going on with that one.`,
+            );
+            const next = await deps.reread!(currentRun);
+            const { workflowPath: _path, register: _register, ...rest } = options;
+            return {
+              deps: { ...deps, ...next },
+              options: { ...rest, existingRunId: runId, definition: next.definition },
+              soFar: { snap: currentSnap, answeredHere, failedHere },
+            };
+          }
+          unread = hash;
+        }
         // --- Gate handling ---
         // decision C159: a question whose time is up and whose `on_expiry` the engine carries out is
         // never announced as live (no `Waiting for approval…`, no `--choice` commands an answer could
@@ -1460,6 +1520,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
               store: deps.store,
               definition,
               registry: deps.registry,
+              ...(deps.reread !== undefined ? { reread: deps.reread } : {}),
               ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
               onEndingSaid: () => {
                 endingSaid = true;
@@ -1570,6 +1631,10 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
         // the step name and the reply are set as the agent path sets them, and nothing is moved.
         let engineReply: typeof advanced | undefined;
         if (advanced.status !== 'ok') {
+          if (advanced.error_code === 'STATE_WORKFLOW_VERSION_MISMATCH') {
+            hold(await deps.store.get(runId));
+            if (moved()) continue;
+          }
           if (engineStep === undefined) {
             // A refusal before any step ran (a guard refusal, a store failure): today's failed exit.
             console.error(`\n✗ ${advanced.errors.join(', ') || advanced.context_hint}`);
@@ -1602,7 +1667,7 @@ export async function runAgent(deps: AgentDeps, options: AgentRunOptions): Promi
             console.log(`  ✓ → ${writerCtx().word(currentRun.run_phase, RUN_PHASE_WORDS)}`);
           }
           if (currentRun.terminal_state) break;
-          if (currentRun.pending_gate !== undefined) continue;
+          if (currentRun.pending_gate !== undefined || moved()) continue;
           // decisions C17, C23, C82: a step that cannot run — an engine step refused before its claim
           // or capability-blocked, or an agent step refused before its claim — is named once per
           // drive, and the loop goes on with the ready agent steps. The words are core's

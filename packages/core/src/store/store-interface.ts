@@ -60,8 +60,9 @@ import type { MemoryStore } from './memory-store.js';
  *  - `definition`: the workflow text the run is held to (`RunRecord.definition`). A store that drops it
  *    leaves a run that follows whichever version a program brings. Declaring it also says that the store
  *    keeps each history entry's `definition_hash`, and that its `claimStep` and `settleStep` hold a run
- *    to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`). Added
- *    after version 0.51.0.
+ *    to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`), which
+ *    only `settleStep`'s `move_run` changes, and that it keeps the run's `moves`. Added after version
+ *    0.51.0.
  * @public
  */
 export type LoadBearingRunRecordField =
@@ -437,7 +438,7 @@ export interface RunStore {
    * The caller never passes the option. The contract's laws `GUARD_CASCADE_ONE_WRITE` and
    * `GUARD_CASCADE_TOTAL` check this.
    *
-   * **`seal_run` moves THROW (#715 (b), D6-65).** The transform returns a `seal_run` whose
+   * **`seal_run` moves THROW (#715 (b), D6-65), and `move_run`'s do.** The transform returns one whose
    * `expected_version` no longer matches as the refusal `moved`; the store THROWS it as
    * `STATE_SNAPSHOT_MISMATCH`, exactly as `update()` throws a version conflict. Every other refusal
    * returns.

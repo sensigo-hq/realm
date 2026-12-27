@@ -1110,6 +1110,7 @@ Names this job reaches whose entry is on another page.
 - [`ModelAttempt`](read-a-runs-record.md#modelattempt): One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry and on a drive-failure entry.
 - [`ModelFailureKind`](read-a-runs-record.md#modelfailurekind): What a failed model request needs before it can succeed: one of `MODEL_FAILURE_KINDS`.
 - [`ModelText`](read-a-runs-record.md#modeltext): The text of each model call made for a step, on its evidence entry (`EvidenceSnapshot.model_text`).
+- [`MoveRunDelta`](implement-a-store.md#moverundelta): Moves a run to another version of its workflow: the definition given with it.
 - [`NOT_REMEMBERED_REASONS`](read-a-runs-record.md#not_remembered_reasons): Why a step with `remember:` remembered nothing on its entry (`NotRemembered.not_remembered`).
 - [`NotRemembered`](read-a-runs-record.md#notremembered): A step with `remember:` that remembered nothing, and why (`EvidenceSnapshot.remembered`).
 - [`NotRememberedReason`](read-a-runs-record.md#notrememberedreason): One of the words in `NOT_REMEMBERED_REASONS`: why a step remembered nothing (`NotRemembered.not_remembered`).
@@ -1155,6 +1156,7 @@ Names this job reaches whose entry is on another page.
 - [`RequestEndpoint`](read-a-runs-record.md#requestendpoint): One of the words in `REQUEST_ENDPOINTS`: whether a request went to the provider's own default address or a custom one (`UsageRecord.endpoint`).
 - [`RespondWay`](run-and-drive-a-run.md#respondway): Answer the run's open question.
 - [`RetryConfig`](define-and-load-a-workflow.md#retryconfig): How a step is tried again after a failure: the most attempts, the backoff and its delays (`StepDefinition.retry`).
+- [`RunMove`](read-a-runs-record.md#runmove): One move of a run to another version of its workflow, as `RunRecord.moves` keeps it.
 - [`RunPhase`](read-a-runs-record.md#runphase): Derived phase of a workflow run.
 - [`RunRecord`](read-a-runs-record.md#runrecord): A run as its store keeps it: its workflow and version, its phase, its params, its evidence entries, the question it waits on and how it ended; a store's `get` returns it inside a `Snapshot`.
 - [`RunRow`](implement-a-store.md#runrow): One run as a scan's `'row'` projection gives it: the record's own fields, with four derived or renamed.

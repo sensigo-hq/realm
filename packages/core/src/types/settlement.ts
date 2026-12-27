@@ -12,7 +12,7 @@
 // MORE delta kinds — `open_gate`, `settle_gate`, `settle_guard`, `release_step` — but stays
 // engine-inert for them: no engine or MCP call site constructs one yet (enforced by a source-text
 // guard, deleted when PR-D migrates the five remaining legacy write sites).
-import type { EvidenceSnapshot, PendingGate, SealArm, SealDoor } from './run-record.js';
+import type { EvidenceSnapshot, PendingGate, RunMove, SealArm, SealDoor } from './run-record.js';
 import type { ExtensionIdentityEntry } from './extension-identity.js';
 import type { Attributed, GateClaimVerdict } from '../engine/holder.js';
 
@@ -270,6 +270,24 @@ export interface SealRunDelta {
 }
 
 /**
+ * Moves a run to another version of its workflow: the definition given with it. The one change
+ * `holdWorkflowVersion` lets through with another version than the run is held to.
+ *
+ * - A run at another version than `expected_version`, the one the move was judged at, is refused
+ *   `moved`, as {@link SealRunDelta}'s is. A completed or aborted run is `already_terminal`.
+ * - A failed or abandoned run only changes its version. On a live one the skips are worked out again
+ *   for the steps that have none yet, and a run with nothing left to do ends.
+ * - Whether the run FITS the new version is for the caller to judge first, at `expected_version`.
+ *
+ * Added after version 0.51.0.
+ * @public
+ */
+export interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped'> {
+  kind: 'move_run';
+  expected_version: number;
+}
+
+/**
  * The delta kinds `RunStore.settleStep` accepts.
  * A concrete discriminated
  * union — no structural intersections, no duck-typing.
@@ -293,7 +311,8 @@ export type SettlementDelta =
   | SettleGuardDelta
   | ReleaseStepDelta
   | ExpireGateDelta
-  | SealRunDelta;
+  | SealRunDelta
+  | MoveRunDelta;
 
 /**
  * Every refusal or no-op reason `settleStep` can return as `SettlementResult.reason`.
@@ -341,11 +360,11 @@ export type SettlementRefusalReason =
    *  never enacted, only ever disclosed. */
   | 'no_disposition'
   // #715 (b) (D-21): seal_run refusals.
-  /** seal_run only: the stored version differs from the delta's `expected_version` — the run moved
-   *  between the writer's read and its seal. The transform RETURNS it; the store THROWS it as
+  /** seal_run and move_run: the stored version differs from the delta's `expected_version` — the run
+   *  moved between the writer's read and its write. The transform RETURNS it; the store THROWS it as
    *  `STATE_SNAPSHOT_MISMATCH` (D6-65), as `update()` does. */
   | 'moved'
-  /** seal_run only: the run is already terminal; nothing is written. */
+  /** seal_run: the run is already terminal; move_run: it completed or aborted. Nothing is written. */
   | 'already_terminal';
 
 /**

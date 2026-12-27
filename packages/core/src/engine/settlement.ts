@@ -44,6 +44,7 @@ import type {
   ReleaseStepDelta,
   ExpireGateDelta,
   SealRunDelta,
+  MoveRunDelta,
 } from '../types/settlement.js';
 import {
   assertSealMarkersAgree,
@@ -62,10 +63,11 @@ import { captureEvidence } from '../evidence/snapshot.js';
 import { omitClaim } from './claim-liveness.js';
 import { judgeGateProof, type GateClaimVerdict } from './holder.js';
 import { judgeAnswerer } from './answerer.js';
-import { DRAIN_LEASE_MAX } from './lifecycle.js';
+import { DRAIN_LEASE_MAX, RESUMABLE_PHASES } from './lifecycle.js';
 import { parseStamp, isPastDeadline } from './instants.js';
 import { evaluateGuardConditions, type GuardConditionResult } from './precondition.js';
 import { boundWhole } from '../utils/redaction.js';
+import { workflowVersionOf } from '../workflow/workflow-version.js';
 
 /** Projects the per-step settled-map entry shape directly off `RunRecord` — avoids a second,
  *  independently-maintained type that could drift from the field it describes. */
@@ -645,18 +647,16 @@ export function failureMessagesWithOverlay(
   return messages;
 }
 
-/** complete / fail: the TWO-DISJUNCT `isComplete` predicate (execution-loop.ts :2579-2583 /
- *  :2237-2241 — named, not implied). */
-function applyCompleteOrFailEdge(
-  withMembership: RunRecord,
-  step: string,
-  outcome: 'complete' | 'fail',
-  failureMessage: string | undefined,
+/** The run with the skips `definition` decides now, and whether nothing is left to do — complete /
+ *  fail: the TWO-DISJUNCT `isComplete` predicate (execution-loop.ts :2579-2583 / :2237-2241 — named,
+ *  not implied). */
+function skipsAndCompletion(
+  run: RunRecord,
   definition: WorkflowDefinition,
-): SettlementResult {
-  const propagated = propagateSkips(withMembership, definition);
+): { withSkipped: RunRecord; isComplete: boolean } {
+  const propagated = propagateSkips(run, definition);
   const withSkipped: RunRecord = {
-    ...withMembership,
+    ...run,
     skipped_steps: propagated.skipped,
     skip_details: propagated.details,
   };
@@ -665,6 +665,17 @@ function applyCompleteOrFailEdge(
     (withSkipped.in_progress_steps.length === 0 &&
       findEligibleSteps(definition, withSkipped).length === 0 &&
       findEligibleGuardSteps(definition, withSkipped).length === 0);
+  return { withSkipped, isComplete };
+}
+
+function applyCompleteOrFailEdge(
+  withMembership: RunRecord,
+  step: string,
+  outcome: 'complete' | 'fail',
+  failureMessage: string | undefined,
+  definition: WorkflowDefinition,
+): SettlementResult {
+  const { withSkipped, isComplete } = skipsAndCompletion(withMembership, definition);
 
   // issue #373: with MORE THAN ONE distinct failure the run has no single culprit, and naming one
   // named whichever settled last. At exactly one failure the sentence is unchanged — including the
@@ -1729,6 +1740,76 @@ function applySealRun(fresh: RunRecord, delta: SealRunDelta, at: Date): Settleme
   };
 }
 
+/**
+ * The `move_run` arm ({@link MoveRunDelta}). `given` is the target. A run that is held to no version,
+ * or already to the target, and a definition of another workflow are the caller's errors.
+ */
+function applyMoveRun(
+  fresh: RunRecord,
+  delta: MoveRunDelta,
+  definition: WorkflowDefinition,
+  at: Date,
+  given: WorkflowDefinition,
+): SettlementResult {
+  const stored = fresh.version;
+  if (stored !== delta.expected_version) {
+    return {
+      applied: false,
+      reason: 'moved',
+      run: fresh,
+      expected: delta.expected_version,
+      stored,
+    };
+  }
+  if (fresh.terminal_state && !RESUMABLE_PHASES.has(deriveRunPhase(fresh))) {
+    return { applied: false, reason: 'already_terminal', run: fresh };
+  }
+  const from = fresh.definition?.hash;
+  const to = workflowVersionOf(given).hash;
+  if (from === undefined || from === to || given.id !== fresh.workflow_id) {
+    throw new Error(
+      `applySettlement contract violation: move_run needs a run held to another version of the workflow given`,
+    );
+  }
+  const moved: RunRecord = {
+    ...fresh,
+    definition: { hash: to, origin: 'move', at: at.toISOString() },
+    moves: [
+      ...(fresh.moves ?? []),
+      {
+        from,
+        to,
+        at: at.toISOString(),
+        ...(delta.by !== undefined ? { by: delta.by } : {}),
+        door: delta.door,
+        ...(delta.dropped !== undefined ? { dropped: delta.dropped } : {}),
+      },
+    ],
+  };
+  if (fresh.terminal_state) {
+    const pendingFinalizers = pendingFinalizerNames(fresh.finalizer_ledger);
+    return { applied: true, run: moved, transitioned: false, pendingFinalizers };
+  }
+  const { withSkipped, isComplete } = skipsAndCompletion(moved, definition);
+  const { run, transitioned } = applyTerminalPostconditions(
+    {
+      ...withSkipped,
+      terminal_state: isComplete,
+      ...(isComplete ? { terminal_reason: 'Workflow completed.' } : {}),
+    },
+    definition,
+    'complete',
+    isComplete,
+    { arm: 'complete' },
+  );
+  return {
+    applied: true,
+    run,
+    transitioned,
+    pendingFinalizers: pendingFinalizerNames(run.finalizer_ledger),
+  };
+}
+
 /** The delta kinds after which an applied write settles the guards it made eligible (issue #625).
  *  `open_gate` and `release_step` make no guard eligible (a gate is open, or a step returned to
  *  eligible); the two finalizer kinds need a terminal run, where no guard is eligible. */
@@ -1737,6 +1818,7 @@ const CASCADING_KINDS: ReadonlySet<SettlementDelta['kind']> = new Set<Settlement
   'settle_gate',
   'expire_gate',
   'settle_guard',
+  'move_run',
 ]);
 
 /** A guard step's input: it has none. Frozen (F30): every guard's evidence shares this object.
@@ -2077,6 +2159,8 @@ function applyDelta(
       return applyReleaseStep(fresh, delta, now);
     case 'expire_gate':
       return applyExpireGate(fresh, delta, definition, now, given);
+    case 'move_run':
+      return applyMoveRun(fresh, delta, definition, now, given);
   }
 }
 

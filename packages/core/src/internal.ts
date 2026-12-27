@@ -584,6 +584,7 @@ export type {
   // #715 (b) (D-20, D-21): the opening gate without its instants, and the run-level seal delta.
   OpeningGate,
   SealRunDelta,
+  MoveRunDelta,
 } from './types/settlement.js';
 export {
   TERMINAL_PHASES,
