@@ -71,6 +71,9 @@ const N_A: Record<string, string> = {
   'callback-store-contract.ts':
     'the R1.3 callback A1a callback-store TCK — creates runs in a store under test to hold it to its ' +
     'laws; not a production run-creating path',
+  'unsaved-tries-contract.ts':
+    'the unsaved-tries TCK — creates runs in a store under test to hold it to its laws; not a ' +
+    'production run-creating path',
 };
 
 describe('#134 pre-flight capability warning — create-site enumeration (Part B3)', () => {

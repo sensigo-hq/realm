@@ -3182,6 +3182,11 @@ Names this job reaches whose entry is on another page.
 - [`UnreadableRegistryEntry`](implement-a-store.md#unreadableregistryentry): A registered copy a listing could not read (`RegistryListing.unreadable`).
 - [`UnreadableRunFileEntry`](implement-a-store.md#unreadablerunfileentry): One run file the JSON store could not read as a run, as a listing reports it (`RunListing.unreadable`).
 - [`UnreadableRunFilesFacts`](write-a-handler.md#unreadablerunfilesfacts): What `unreadableRunFilesError` carries: the command that did not run, the runs folder, and every run file it could not read.
+- [`UnsavedToolCall`](implement-a-store.md#unsavedtoolcall): One tool call of a try.
+- [`UnsavedTry`](implement-a-store.md#unsavedtry): A saved try.
+- [`UnsavedTryRequest`](implement-a-store.md#unsavedtryrequest): One try of one agent step, as its driver saves it before the step's result is on the record.
+- [`UnsavedTryResult`](implement-a-store.md#unsavedtryresult): What a save answers: `run_not_found` when the store has no such run, and then nothing is written, so that no row outlives a purged run.
+- [`UnsavedTryStore`](implement-a-store.md#unsavedtrystore): A store's tries that are not on the record yet (`RunStore.unsavedTries`).
 - [`UsageRecord`](read-a-runs-record.md#usagerecord): One request a step sent to a model provider, as the record keeps it: its index and start, its token counts and its cache facts (`StepCacheDetail.requests`, `DriveFailureRecord.usage`).
 - [`ValidationErrorFacts`](write-a-handler.md#validationerrorfacts): The typed facts of a refused answer: the validator's rows, their total before the cap, and, for an agent step's counted rejection, the countdown.
 - [`WarningCode`](write-a-handler.md#warningcode): Every warning code the workflow loader can give (`LoaderWarning.code`).

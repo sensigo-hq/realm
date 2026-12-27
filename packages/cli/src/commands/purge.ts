@@ -882,6 +882,7 @@ export const purgeCommand = new Command('purge')
         failedAttemptStore, // SqliteFailedAttemptStore
         home.runStore.outbound, // SqliteOutboundLedger
         home.runStore.callbacks, // SqliteCallbackStore
+        home.runStore.unsavedTries, // SqliteUnsavedTryStore
       ];
 
       const dryRun = opts.force !== true;

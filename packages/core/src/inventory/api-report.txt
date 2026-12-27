@@ -2055,6 +2055,7 @@ KNOWN_GATE_KEYS · value · internal
 KNOWN_RETRY_KEYS · value · internal
 KNOWN_STEP_KEYS · value · internal
 KNOWN_WORKFLOW_KEYS · value · internal
+KeptTry · type · internal
 KeyAnswer · type · public
   type KeyAnswer = {
       state: 'held';
@@ -3553,13 +3554,14 @@ RunStepWay · type · public
       brief: StepBrief;
   };
 
-RunStore · type · public (beta: callbacks, claimStep.hold, leases, memory, outbound)
+RunStore · type · public (beta: callbacks, claimStep.hold, leases, memory, outbound, unsavedTries)
   interface RunStore {
       readonly clock: Clock;
       persistsClaims: boolean;
       readonly purgesRuns: boolean;
       readonly leases?: LeasePort | null;
       readonly outbound?: OutboundLedger | null;
+      readonly unsavedTries?: UnsavedTryStore | null;
       readonly callbacks?: CallbackStore | null;
       readonly memory?: MemoryStore | null;
       readonly persistedRunRecordFields?: ReadonlySet<LoadBearingRunRecordField>;
@@ -4596,6 +4598,8 @@ UNAVAILABLE_CODES · value · public
       };
   };
 
+UNSAVED_TRIES_KEPT · value · internal
+UNSAVED_TRY_TABLE · value · internal
 UNSHOWABLE_NAME · value · internal
 USAGE_RECORD_TABLE · value · internal
 Unavailable · type · public
@@ -4677,6 +4681,43 @@ UnreadableRunFilesFacts · type · public
   }
 
 Unrecognised · type · internal
+UnsavedToolCall · type · beta
+  interface UnsavedToolCall {
+      readonly name: string;
+      readonly answered: boolean;
+      readonly [field: string]: unknown;
+  }
+
+UnsavedTry · type · beta
+  interface UnsavedTry extends UnsavedTryRequest {
+      readonly started_at: string;
+      readonly saved_at: string;
+  }
+
+UnsavedTryRequest · type · beta
+  interface UnsavedTryRequest {
+      readonly run_id: string;
+      readonly step_id: string;
+      readonly try_id: string;
+      readonly tools: readonly UnsavedToolCall[];
+      readonly model_text?: DriveFailureModelText;
+  }
+
+UnsavedTryResult · type · beta
+  type UnsavedTryResult = {
+      readonly saved: true;
+  } | {
+      readonly saved: false;
+      readonly reason: 'run_not_found';
+  };
+
+UnsavedTryStore · type · beta
+  interface UnsavedTryStore extends PerRunArtifactStore {
+      save(request: UnsavedTryRequest): Promise<UnsavedTryResult>;
+      clear(runId: string, stepId: string, tryId: string): Promise<void>;
+      read(runId: string): Promise<UnsavedTry[]>;
+  }
+
 UsageRecord · type · public
   interface UsageRecord {
       request_index: number;
@@ -5642,6 +5683,7 @@ testClockFilePath · value · internal
 testClockNoticeLine · value · internal
 tierFor · value · internal
 toArtifactDeleteFailedError · value · internal
+triesToDrop · value · internal
 unbrandedClause · value · internal
 uncheckedLeaseOf · value · internal
 unmaskableWarning · value · internal

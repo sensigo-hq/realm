@@ -101,6 +101,8 @@ const WIRED_ORDER = [
   'SqliteOutboundLedger',
   // Callback B1b: the run store's callback store; its row goes with the run (B1a's deleter).
   'SqliteCallbackStore',
+  // The run store's unsaved tries of an agent step; its rows go with the run.
+  'SqliteUnsavedTryStore',
 ];
 const ANCHOR = 'JsonFileStore';
 const EXCLUDED: Record<string, string> = {
@@ -109,6 +111,8 @@ const EXCLUDED: Record<string, string> = {
   InMemoryOutboundLedger: 'test-only in-memory ledger — never purged (no on-disk artifacts)',
   // R1.3 callback A1a: the in-memory callback store, beside the in-memory runs.
   InMemoryCallbackStore: 'test-only in-memory callback store — never purged (no on-disk artifacts)',
+  // The in-memory unsaved tries, beside the in-memory runs.
+  InMemoryUnsavedTryStore: 'test-only in-memory store — never purged (no on-disk artifacts)',
   // #616 PR-2c c10a-3a: the door opens the SQLite home, so no command purges through these two; the
   // MCP program has no purge. PR-3 deletes them with the JSON store.
   JsonTraceBufferStore:
@@ -134,6 +138,7 @@ const WIRED_THROUGH_HOME_PURGE: Record<string, { file: string; deleter: string }
   SqliteOutboundLedger: { file: 'outbound-ledger.ts', deleter: 'deleteOutboundRowsOfRun' },
   // Callback B1b: the run store's callback store; B1a's deleter, called in the home's purge batch.
   SqliteCallbackStore: { file: 'callback-store.ts', deleter: 'deleteCallbackRowsOfRun' },
+  SqliteUnsavedTryStore: { file: 'unsaved-try-store.ts', deleter: 'deleteUnsavedTryRowsOfRun' },
 };
 
 describe('#107/#184 PerRunArtifactStore.deleteAllForRun — declarer enumeration (anti-recurrence)', () => {

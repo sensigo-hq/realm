@@ -258,6 +258,11 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         "started_step, starts, since, until) VALUES ('wf', 'customer', 'h2', ?, '[\"a\"]', 'a', 1, " +
         "'2030-01-01T00:00:00.000Z', '2030-01-08T00:00:00.000Z')",
     ).run(run.id);
+    // Schema version 4's try of an agent step: its own store's row, as above.
+    c.prepare(
+      "INSERT INTO unsaved_tries (run_id, step_id, try_id, started_at, saved_at, tools) VALUES (?, 'a', " +
+        "'t', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z', '[]')",
+    ).run(run.id);
     // From the file's own schema, not typed by hand: every table with a `run_id` column.
     const runIdTables = c
       .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
@@ -292,6 +297,8 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         'run_blobs',
         'trace_buffer',
         'trace_sealed',
+        // Schema version 4's tries of an agent step.
+        'unsaved_tries',
       ],
       before: {
         runs: 1,
@@ -301,6 +308,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         memory: 1,
         memory_reservations: 1,
         outbound: 1,
+        unsaved_tries: 1,
         callbacks: 0,
         trace_buffer: 1,
         trace_sealed: 1,
@@ -313,6 +321,7 @@ describe('#616 unit 14 — deleteAllForRun: what a deletion removes and how it i
         memory: 1,
         memory_reservations: 1,
         outbound: 1,
+        unsaved_tries: 1,
         callbacks: 0,
         trace_buffer: 1,
         trace_sealed: 1,

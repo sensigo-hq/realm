@@ -62,6 +62,11 @@ import {
   type OutboundLeaseRequest,
   type OutboundMarkRequest,
   type OutboundResult,
+  triesToDrop,
+  type UnsavedTry,
+  type UnsavedTryRequest,
+  type UnsavedTryResult,
+  type UnsavedTryStore,
   type PendingGate,
   type CallbackClaimRequest,
   type CallbackClaimResult,
@@ -249,6 +254,88 @@ export class InMemoryOutboundLedger implements OutboundLedger {
   /** Deletes the run's rows; an absent run is zero, never an error. */
   async deleteAllForRun(runId: string): Promise<ArtifactDeletionReport> {
     const bytes = this.rowsOf(runId).reduce((sum, row) => sum + bytesOf(row), 0);
+    this.rows.delete(runId);
+    return { bytes_deleted: bytes };
+  }
+}
+
+/** A try's bytes: the UTF-8 length of its ids, its times and its JSON texts, but the run's id. */
+function tryBytes(row: UnsavedTry): number {
+  const texts = [
+    row.step_id,
+    row.try_id,
+    row.started_at,
+    row.saved_at,
+    JSON.stringify(row.tools),
+    row.model_text === undefined ? '' : JSON.stringify(row.model_text),
+  ];
+  return texts.reduce((sum, text) => sum + Buffer.byteLength(text, 'utf8'), 0);
+}
+
+/**
+ * The in-memory unsaved tries (an `InMemoryStore`'s `unsavedTries` member): a run's rows in one list. A
+ * save looks for the run, takes its one raw reading and writes in one synchronous stretch. It keeps and
+ * gives back copies, as JSON keeps them.
+ */
+export class InMemoryUnsavedTryStore implements UnsavedTryStore {
+  private readonly rows = new Map<string, UnsavedTry[]>();
+
+  constructor(
+    private readonly clock: Clock,
+    private readonly hasRun: (runId: string) => boolean,
+  ) {}
+
+  private rowsOf(runId: string): UnsavedTry[] {
+    return this.rows.get(runId) ?? [];
+  }
+
+  async save(request: UnsavedTryRequest): Promise<UnsavedTryResult> {
+    const at = takeRawReading(this.clock).toISOString();
+    const { run_id, step_id, try_id, tools, model_text } = request;
+    if (!this.hasRun(run_id)) return { saved: false, reason: 'run_not_found' };
+    const isThis = (r: UnsavedTry): boolean => r.step_id === step_id && r.try_id === try_id;
+    const rows = this.rowsOf(run_id);
+    const started_at = rows.find(isThis)?.started_at ?? at;
+    const row = JSON.stringify({
+      ...{ run_id, step_id, try_id, started_at, saved_at: at, tools },
+      ...(model_text === undefined ? {} : { model_text }),
+    });
+    const now = [...rows.filter((r) => !isThis(r)), JSON.parse(row) as UnsavedTry];
+    const ofStep = now
+      .filter((r) => r.step_id === step_id)
+      .map((r) => ({ try_id: r.try_id, started_at: r.started_at, calls: r.tools.length }));
+    const dropped = triesToDrop(ofStep, try_id);
+    this.rows.set(
+      run_id,
+      now.filter((r) => r.step_id !== step_id || !dropped.includes(r.try_id)),
+    );
+    return { saved: true };
+  }
+
+  async clear(runId: string, stepId: string, tryId: string): Promise<void> {
+    this.rows.set(
+      runId,
+      this.rowsOf(runId).filter((r) => r.step_id !== stepId || r.try_id !== tryId),
+    );
+  }
+
+  async read(runId: string): Promise<UnsavedTry[]> {
+    const order = (r: UnsavedTry): string[] => [r.started_at, r.step_id, r.try_id];
+    const rows = JSON.parse(JSON.stringify(this.rowsOf(runId))) as UnsavedTry[];
+    return rows.sort((a, b) => {
+      const [left, right] = [order(a), order(b)];
+      const i = left.findIndex((value, at) => value !== right[at]);
+      return i < 0 ? 0 : left[i]! < right[i]! ? -1 : 1;
+    });
+  }
+
+  async statAllForRun(runId: string): Promise<{ bytes: number }> {
+    return { bytes: this.rowsOf(runId).reduce((sum, row) => sum + tryBytes(row), 0) };
+  }
+
+  /** Deletes the run's rows; an absent run is zero, never an error. */
+  async deleteAllForRun(runId: string): Promise<ArtifactDeletionReport> {
+    const { bytes } = await this.statAllForRun(runId);
     this.rows.delete(runId);
     return { bytes_deleted: bytes };
   }
@@ -665,6 +752,9 @@ export class InMemoryStore implements RunStore {
    */
   readonly outbound: OutboundLedger | null;
 
+  /** What the tries of an agent step had already done, or `null` when built with `unsavedTries: null`. */
+  readonly unsavedTries: UnsavedTryStore | null;
+
   /** R1.3 callback A1a: the callback store this store keeps, or `null` when built with `callbacks: null`. */
   readonly callbacks: InMemoryCallbackStore | null;
 
@@ -685,6 +775,7 @@ export class InMemoryStore implements RunStore {
    * @param options.callbacks R1.3 callback A1a: `null` builds the store without a callback store; unset, it
    *   keeps one.
    * @param options.memory Gap 3: `null` builds the store without memory; unset, it keeps one.
+   * @param options.unsavedTries `null` builds the store without unsaved tries; unset, it keeps them.
    */
   constructor(options?: {
     clock?: Clock;
@@ -692,6 +783,7 @@ export class InMemoryStore implements RunStore {
     outbound?: null;
     callbacks?: null;
     memory?: null;
+    unsavedTries?: null;
   }) {
     this.clock = options?.clock ?? systemClock;
     this.remembering =
@@ -708,6 +800,10 @@ export class InMemoryStore implements RunStore {
               ? run.pending_gate
               : undefined;
           });
+    this.unsavedTries =
+      options?.unsavedTries === null
+        ? null
+        : new InMemoryUnsavedTryStore(this.clock, (runId) => this.runs.has(runId));
     this.callbacks =
       options?.callbacks === null
         ? null

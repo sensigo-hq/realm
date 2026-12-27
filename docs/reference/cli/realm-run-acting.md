@@ -749,7 +749,7 @@ realm run purge <run-id> [--force]
 realm run purge --older-than <duration> [--workflow <id>] [--force]
 ```
 
-Deletes finished runs, with their refused answers and trace entries, and any `outbound` rows. A deleted run cannot be brought back. Runs that have not ended are never deleted. What a run saved for later runs with [`remember`](../workflow/step-fields.md#what-a-step-remembers-for-later-runs) stays: see [`realm memory`](realm-memory.md).
+Deletes finished runs, with their refused answers and trace entries, and any `outbound` and `unsaved_tries` rows. A deleted run cannot be brought back. Runs that have not ended are never deleted. What a run saved for later runs with [`remember`](../workflow/step-fields.md#what-a-step-remembers-for-later-runs) stays: see [`realm memory`](realm-memory.md).
 
 | Flag                      | What it does                                                   |
 | ------------------------- | -------------------------------------------------------------- |

@@ -11,6 +11,7 @@ import type { LeaseFacts } from './lease-facts.js';
 import type { OutboundLedger } from './outbound-ledger.js';
 import type { CallbackRegistration, CallbackStore } from './callback-store.js';
 import type { MemoryStore } from './memory-store.js';
+import type { UnsavedTryStore } from './unsaved-tries.js';
 
 /**
  * The `RunRecord` fields the engine relies on enough that a store must declare which of them it
@@ -263,6 +264,15 @@ export interface RunStore {
    * @beta
    */
   readonly outbound?: OutboundLedger | null;
+
+  /**
+   * What the tries of an agent step had already done before their result was saved. OPTIONAL: absent or
+   * `null`, the store keeps none; nothing in core treats that as an error. One row per try, beside the
+   * run record, never in it. The SQLite store keeps them, and so does `InMemoryStore` unless it is built
+   * with `unsavedTries: null`.
+   * @beta
+   */
+  readonly unsavedTries?: UnsavedTryStore | null;
 
   /**
    * The store's callback store (R1.3, callback A1a). OPTIONAL: absent or `null`, the store keeps none; nothing

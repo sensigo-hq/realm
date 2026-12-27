@@ -188,7 +188,7 @@ describe('callback B1a — store format 3: a fresh file, a migrated one and the 
       steps: [
         [2, 3, 10],
         // CP-3b: version 4's step — the table, its index and five triggers, then the hold of the open runs.
-        [3, 4, 8],
+        [3, 4, 11],
       ],
       same: true,
       opened: 'resolved',
@@ -322,7 +322,7 @@ describe('callback B1a — the step back from 3 to 2', () => {
       seen: [
         'rolling back 2 to 4',
         'backup at version 4',
-        'back 4 to 3: The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version.',
+        'back 4 to 3: The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. The unsaved_tries table was dropped; it held no cut try.',
         `back 3 to 2: ${LOST_NONE}`,
         'install >=0.50.0 <0.51.0 for 2',
       ],

@@ -13,6 +13,8 @@ export * from './store/store-interface.js';
 export * from './store/lease-port.js';
 // #597 D1a: the outbound ledger's port, its request check and its pure state machine.
 export * from './store/outbound-ledger.js';
+// The tries of an agent step that are not on the record yet: the port, and which ones a step keeps.
+export * from './store/unsaved-tries.js';
 // R1.3 callback A1a: the callback store's port (door side), its request check and its row.
 export * from './store/callback-store.js';
 // R1.3 callback A2: the callback store's signing keys, their request check, fingerprint and deciders.
@@ -1246,6 +1248,7 @@ export {
   STEP_DIAGNOSTICS_TABLE,
   USAGE_RECORD_TABLE,
   OUTBOUND_VIEW_TABLE,
+  UNSAVED_TRY_TABLE,
   CALLBACK_VIEW_TABLE,
   discloseGate,
   discloseRecord,
