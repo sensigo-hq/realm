@@ -407,7 +407,7 @@ steps:
       ],
     });
   });
-  it('correction 1 (a): a service with no value (YAML null) that a step uses — `validate` exits 0 with no stack, `--json` is one JSON object, `register` stores it', async () => {
+  it('correction 1 (a): a service with no value (YAML null) that a step uses — `validate` and `register` refuse it (#651) with no stack, and `--json` is one JSON object', async () => {
     const yaml = `id: nullsvc
 name: Null service
 version: 1
@@ -428,24 +428,24 @@ steps:
     const out = JSON.parse(lines(logSpy).join('\n')) as { valid: boolean };
     exitSpy.mockClear();
     const reg = await exitOf(() => registerCommand.parseAsync([dir], { from: 'user' }));
-    // (1) red when the service's value is read as a map: a TypeError and its stack, exit 1, a
-    // `--json` that is not JSON, and nothing stored; (2) prints what each gave.
+    // (1) red when the service's value is read as a map: a TypeError and its stack in
+    // place of the line, and a `--json` that is not JSON; (2) prints what each gave.
     expect({
       plain,
       stack: [...plainOut, ...lines(errSpy)].some((l) => l.includes('TypeError')),
-      valid: plainOut.includes('Valid: nullsvc v1 (1 step)'),
+      line: plainOut[0],
       json,
       jsonValid: out.valid,
       reg,
       stored: (await h.home.workflowStore.list()).map((d) => d.id),
     }).toEqual({
-      plain: 0,
+      plain: 1,
       stack: false,
-      valid: true,
-      json: 0,
-      jsonValid: true,
-      reg: 0,
-      stored: ['nullsvc'],
+      line: "⚠ 'services.mail' must be a map, not empty (line 5)",
+      json: 1,
+      jsonValid: false,
+      reg: 1,
+      stored: [],
     });
   });
 

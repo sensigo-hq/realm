@@ -211,6 +211,23 @@ describe('which workflow text a run was made from', { timeout: 120_000 }, () => 
     }
   });
 
+  it('a file whose `id` is not text starts its run as before the field: the run names no text, and none is stored', async () => {
+    const definition = loaded(fileOf(h, V1.replace('id: refund', 'id: 5')));
+    const { created, record } = await h.home.runStore.create({
+      workflowId: definition.id,
+      workflowVersion: definition.version,
+      params: {},
+      definition,
+    });
+    // (1) red when such a text is written with the run: the store's guard refuses it, and no run is
+    //     made; (2) prints the store's error, or what the run names and the counts.
+    expect([created, record.definition, await held(h)]).toEqual([
+      true,
+      undefined,
+      { texts: 0, runs: 1 },
+    ]);
+  });
+
   it('check 4: a second start with the same key after a new version was registered: the same run, still naming the first text, and nothing written', async () => {
     const v1 = loaded(fileOf(h, V1));
     await h.home.workflowStore.register(v1);

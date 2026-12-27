@@ -125,7 +125,8 @@ export interface CreateRunOptions {
    * run (`RunRecord.definition`); the SQLite store also keeps the text, in the same write, without
    * registering it. A definition whose `id` is not `workflowId` is refused, `VALIDATION_OPTION_INVALID`,
    * before anything is read or written. A run the call does not create (an idempotent match) is not
-   * changed. Without it the run carries no `definition`. Added after version 0.51.0.
+   * changed. Without it the run carries no `definition`; nor does a run started from a file whose `id`
+   * is not text. Added after version 0.51.0.
    */
   definition?: WorkflowDefinition;
   /**

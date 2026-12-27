@@ -106,8 +106,8 @@ export type WarningCode =
   // any surface. Never a refusal: an entry an older version saved may still have it.
   | 'MEMORY_FIELD_NOT_SAVED'
   // #651, unit 651-L: a value whose type is not the one its reference page gives it, or a tool
-  // server without `command` or with a `transport` other than `stdio` (`field-types.ts`). A warning
-  // in this release; refused by validate, register and watch from 0.52.0.
+  // server without `command` or with a `transport` other than `stdio` (`field-types.ts`). Refused
+  // by validate, register and watch; printed by run, test, agent and listen, which go on.
   | 'FIELD_TYPE_MISMATCH'
   // An `id` that contains `/`, the character Realm keeps for a project's name in front of a
   // workflow's (`workflow-id.ts`). A warning; a later release refuses it.
@@ -238,9 +238,8 @@ export const DEFAULT_POLICY: Record<WarningCode, 'warn' | 'error'> = {
   RECALL_PATH_UNCERTAIN: 'warn',
   MEMORY_KEY_FROM_AGENT: 'warn',
   MEMORY_FIELD_NOT_SAVED: 'warn',
-  // #651, unit 651-L — a warning in this release; `--strict` fails on it as on any warning. The
-  // 0.52.0 release makes it 'error'.
-  FIELD_TYPE_MISMATCH: 'warn',
+  // #651 — refused by validate, register and watch (0.51.0 warned first); printed elsewhere.
+  FIELD_TYPE_MISMATCH: 'error',
   // A warning until ids carry a project's name; `--strict` fails on it as on any warning.
   ID_RESERVED_CHARACTER: 'warn',
 };

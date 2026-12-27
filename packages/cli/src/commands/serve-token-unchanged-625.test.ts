@@ -154,6 +154,8 @@ const EXPECTED = {
   entry: {
     attempt: 1,
     completed_at: '<instant>',
+    // One field more than at fcbcad3f: the workflow text the entry was made with.
+    definition_hash: '<hash>',
     diagnostics: { input_token_estimate: 1, precondition_trace: [] },
     driven_by: { by: '<program>', by_source: 'derived', channel: 'mcp-http' },
     duration_ms: '<ms>',

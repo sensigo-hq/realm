@@ -1,11 +1,10 @@
 // field-types.ts — a value whose type is not the one its reference page gives it (#651, unit 651-L).
 //
-// The loader checked eighteen documented fields for presence only: `id: 5`, a step's
-// `idempotent: "yes"` or `config: x` loaded with no word. Each now gets ONE finding,
-// `FIELD_TYPE_MISMATCH`, a warning in this release, naming the field, the type its reference page
-// gives it, the kind the file has, the line, and the release that will refuse it. The same family
-// carries the tool-server table's two promises the loader did not keep: an `mcp_servers` entry has
-// a `command`, and its `transport` is `stdio`.
+// `id: 5`, a step's `idempotent: "yes"` or `config: x` gets ONE finding, `FIELD_TYPE_MISMATCH`, an
+// error: validate, register and watch refuse the file (0.51.0 warned first); run, test, agent and
+// listen print it and go on. It names the field, the type its reference page gives it, the kind the
+// file has and the line. The same family carries the tool-server table's two promises: an
+// `mcp_servers` entry has a `command`, and its `transport` is `stdio`.
 //
 // The kind words are template-check's (`typeWord`), so one value reads the same in every finding:
 // a YAML date is "a date", a null "empty", binary data "a map". A value is the documented type
@@ -25,9 +24,6 @@ type Documented = 'a string' | 'a map' | 'true or false';
 const has = (o: Obj, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 /** A map whose keys are walked: not binary data, which `typeWord` also calls "a map". */
 const isWalkable = (v: unknown): v is Obj => kindOf(v) === 'a map' && !ArrayBuffer.isView(v);
-
-/** The last clause of every line: the release that will refuse the value. */
-const REFUSED_FROM = '; from 0.52.0 Realm refuses this.';
 
 /** The kind of a value, in the message's words. */
 export function kindOf(value: unknown): string {
@@ -102,7 +98,7 @@ export function checkWorkflowFieldTypes(doc: Obj, sourceMap: SourcePositionMap):
     const shown = path.map(capText).join('.');
     findings.push(
       finding(
-        `'${shown}' must be ${expected}, not ${kind}${lineClause(at)}${REFUSED_FROM}`,
+        `'${shown}' must be ${expected}, not ${kind}${lineClause(at)}`,
         'workflow',
         shown,
         at,
@@ -138,13 +134,7 @@ export function checkWorkflowFieldTypes(doc: Obj, sourceMap: SourcePositionMap):
         named !== undefined ? `mcp_servers.${named}.${field}` : `mcp_servers[${n}].${field}`;
       const push = (message: string, field: string, at: SourcePosition | undefined): void => {
         findings.push(
-          finding(
-            `${who}: ${message}${lineClause(at)}${REFUSED_FROM}`,
-            'workflow',
-            keyOf(field),
-            at,
-            { id },
-          ),
+          finding(`${who}: ${message}${lineClause(at)}`, 'workflow', keyOf(field), at, { id }),
         );
       };
       if (has(server, 'transport')) {
@@ -169,18 +159,18 @@ export function checkWorkflowFieldTypes(doc: Obj, sourceMap: SourcePositionMap):
 }
 
 /**
- * One step's fields, cited at the step's line as `retry.on_timeout`'s refusal is. Three values get
- * no finding here because another check already gives them their one: a key the step's kind
- * prohibits (the registry's refusal names the real problem), an `instructions` that template-check
- * judges as text (`TEMPLATED_FIELD_NOT_TEXT`), and `gate.owner` on a gate block the loader refuses
- * (that block gets no warnings about its keys, fix 2 correction 1).
+ * One step's fields, cited at the step's line as `retry.on_timeout`'s refusal is. Two values get no
+ * finding here because another check already gives them their one: a key the step's kind prohibits
+ * (the registry's refusal names the real problem), and an `instructions` that template-check judges
+ * as text (`TEMPLATED_FIELD_NOT_TEXT`). `gate.owner` on a gate block the loader refuses does get
+ * its finding, beside the refusal: it is an error, and a refused block still gets its keys' errors
+ * (fix 2 correction 1).
  */
 export function checkStepFieldTypes(
   stepName: string,
   step: Obj,
   ctx: {
     kind: ExecutionMode | undefined;
-    gateBlockRefused: boolean;
     workflowId: string | undefined;
     sourceMap: SourcePositionMap;
   },
@@ -194,7 +184,7 @@ export function checkStepFieldTypes(
     if (kind === expected) return;
     findings.push(
       finding(
-        `Step '${capText(stepName)}': '${field}' must be ${expected}, not ${kind}${clause}${REFUSED_FROM}`,
+        `Step '${capText(stepName)}': '${field}' must be ${expected}, not ${kind}${clause}`,
         'step',
         field,
         at,
@@ -209,7 +199,7 @@ export function checkStepFieldTypes(
     mismatch(field, step[field], expected);
   }
   const gate = step['gate'];
-  if (!ctx.gateBlockRefused && isWalkable(gate) && has(gate, 'owner')) {
+  if (isWalkable(gate) && has(gate, 'owner')) {
     mismatch('gate.owner', gate['owner'], 'a string');
   }
   return findings;

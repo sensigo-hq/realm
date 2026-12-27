@@ -816,8 +816,8 @@ export function attachLoaderWarnings(err: WorkflowError, warnings: readonly Load
  * @throws WorkflowError (`VALIDATION_WORKFLOW_SCHEMA`) naming every missing profile.
  */
 export function resolveAgentProfiles(definition: WorkflowDefinition, workflowDir: string): void {
-  // #651 (651-L): a `profiles_dir` that is not text counts as not set, so the file loads with its
-  // FIELD_TYPE_MISMATCH warning instead of stopping on a Node error from `resolve`.
+  // #651 (651-L): a `profiles_dir` that is not text counts as not set, so the file gets its
+  // FIELD_TYPE_MISMATCH finding instead of stopping on a Node error from `resolve`.
   const profilesDir =
     typeof definition.profiles_dir === 'string'
       ? resolve(workflowDir, definition.profiles_dir)
@@ -2636,12 +2636,10 @@ function parseWorkflowString(
       const gateBlockRefused = gateWithoutTrust || gateOnNonGatingKind;
 
       // #651 (651-L): this step's values whose type is not the documented one, after template
-      // expansion; a key the kind prohibits and a refused gate block's `owner` are left to the
-      // refusals above and below.
+      // expansion; a key the kind prohibits is left to the refusal above.
       warnings.push(
         ...checkStepFieldTypes(stepName, step, {
           kind: stepKind,
-          gateBlockRefused,
           workflowId: typeof doc['id'] === 'string' ? doc['id'] : undefined,
           sourceMap,
         }),

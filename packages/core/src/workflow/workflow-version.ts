@@ -28,7 +28,9 @@ export function workflowVersionOf(definition: WorkflowDefinition): WorkflowVersi
 /**
  * The text a create was given (`CreateRunOptions.definition`), or `undefined` when it was given none.
  * A definition of another workflow than the run's is refused; a store calls this before it reads or
- * writes anything.
+ * writes anything. A definition whose `id` is not text (a file that says `id: 5`, which runs with a
+ * warning) counts as none given: the registry holds no text without an id that is text, so the run is
+ * created without a `definition`.
  */
 export function createdFrom(options: {
   readonly workflowId: string;
@@ -48,7 +50,7 @@ export function createdFrom(options: {
       },
     );
   }
-  return workflowVersionOf(definition);
+  return typeof definition.id === 'string' ? workflowVersionOf(definition) : undefined;
 }
 
 /** A new run's `definition`, for the text it was created from; nothing for a run created without one. */

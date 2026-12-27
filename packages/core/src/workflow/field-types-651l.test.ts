@@ -1,9 +1,10 @@
 // #651, unit 651-L: a value whose type is not the one its reference page gives it, and a tool
-// server that breaks its table's two promises, get ONE `FIELD_TYPE_MISMATCH` warning each, naming
-// the field, the expected type, the kind the file has, the line, and the release that will refuse
-// it; the file still loads.
+// server that breaks its table's two promises, get ONE `FIELD_TYPE_MISMATCH` error each, naming
+// the field, the expected type, the kind the file has and the line. This door returns the definition
+// with the finding, as run, test, agent and listen need; validate, register and watch refuse the
+// file on it (the CLI's field-types-651l.test.ts and watch.test.ts).
 //
-// BASE carries every checked field at its documented type and loads with no warning at all
+// BASE carries every checked field at its documented type and loads with no finding at all
 // (check 2). Each cell of check 1 changes one line of it, so every line number below is BASE's.
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..', '..');
 /** CP-3a's planted file: the one tracked-beside-the-corpus file that uses a template. */
 const PLANTED = join(HERE, 'fixtures/workflow-schema/template-reference.yaml');
-const TAIL = '; from 0.52.0 Realm refuses this.';
 
 const BASE = `id: field-types
 name: Field types
@@ -105,7 +105,7 @@ const at = (line: number, column: number, endLine: number, endColumn: number) =>
 const ID = { id: 'field-types' };
 const top = (key: string, message: string, pos: ReturnType<typeof at>, id = ID) => ({
   code: 'FIELD_TYPE_MISMATCH',
-  severity: 'warn',
+  severity: 'error',
   message,
   scope: 'workflow',
   key,
@@ -114,7 +114,7 @@ const top = (key: string, message: string, pos: ReturnType<typeof at>, id = ID) 
 });
 const step = (name: string, key: string, message: string, pos: ReturnType<typeof at>) => ({
   code: 'FIELD_TYPE_MISMATCH',
-  severity: 'warn',
+  severity: 'error',
   message,
   scope: 'step',
   key,
@@ -143,7 +143,7 @@ const SHAPES: ReadonlyArray<{
     change: [['id: field-types\n', 'id: 5\n']],
     finding: top(
       'id',
-      `'id' must be a string, not a number (line 1)${TAIL}`,
+      `'id' must be a string, not a number (line 1)`,
       at(1, 1, 1, 3),
       {} as typeof ID,
     ),
@@ -151,14 +151,14 @@ const SHAPES: ReadonlyArray<{
   {
     name: "top: 'name'",
     change: [['name: Field types', 'name: 5']],
-    finding: top('name', `'name' must be a string, not a number (line 2)${TAIL}`, at(2, 1, 2, 5)),
+    finding: top('name', `'name' must be a string, not a number (line 2)`, at(2, 1, 2, 5)),
   },
   {
     name: "top: 'description'",
     change: [['description: Every checked field at its documented type.', 'description: 5']],
     finding: top(
       'description',
-      `'description' must be a string, not a number (line 4)${TAIL}`,
+      `'description' must be a string, not a number (line 4)`,
       at(4, 1, 4, 12),
     ),
   },
@@ -167,52 +167,40 @@ const SHAPES: ReadonlyArray<{
     change: [['profiles_dir: profiles', 'profiles_dir: 5']],
     finding: top(
       'profiles_dir',
-      `'profiles_dir' must be a string, not a number (line 5)${TAIL}`,
+      `'profiles_dir' must be a string, not a number (line 5)`,
       at(5, 1, 5, 13),
     ),
   },
   {
     name: "top: 'protocol'",
     change: [['protocol:\n  quick_start: Run it.\n', 'protocol: x\n']],
-    finding: top(
-      'protocol',
-      `'protocol' must be a map, not a string (line 6)${TAIL}`,
-      at(6, 1, 6, 9),
-    ),
+    finding: top('protocol', `'protocol' must be a map, not a string (line 6)`, at(6, 1, 6, 9)),
   },
   {
     name: "top: 'protocol.quick_start'",
     change: [['quick_start: Run it.', 'quick_start: 5']],
     finding: top(
       'protocol.quick_start',
-      `'protocol.quick_start' must be a string, not a number (line 7)${TAIL}`,
+      `'protocol.quick_start' must be a string, not a number (line 7)`,
       at(7, 3, 7, 14),
     ),
   },
   {
     name: "top: 'templates'",
     change: [['templates: {}', 'templates: x']],
-    finding: top(
-      'templates',
-      `'templates' must be a map, not a string (line 8)${TAIL}`,
-      at(8, 1, 8, 10),
-    ),
+    finding: top('templates', `'templates' must be a map, not a string (line 8)`, at(8, 1, 8, 10)),
   },
   {
     name: "top: 'services'",
     change: [['services:\n  svc:\n    adapter: http\n', 'services: [svc]\n']],
-    finding: top(
-      'services',
-      `'services' must be a map, not a list (line 9)${TAIL}`,
-      at(9, 1, 9, 9),
-    ),
+    finding: top('services', `'services' must be a map, not a list (line 9)`, at(9, 1, 9, 9)),
   },
   {
     name: "top: 'services.<name>'",
     change: [['  svc:\n    adapter: http\n', '  svc: ~\n']],
     finding: top(
       'services.svc',
-      `'services.svc' must be a map, not empty (line 10)${TAIL}`,
+      `'services.svc' must be a map, not empty (line 10)`,
       at(10, 3, 10, 6),
     ),
   },
@@ -221,7 +209,7 @@ const SHAPES: ReadonlyArray<{
     change: [['transport: stdio', 'transport: 5']],
     finding: top(
       'mcp_servers.docs.transport',
-      `mcp_servers 'docs': 'transport' must be a string, not a number (line 14)${TAIL}`,
+      `mcp_servers 'docs': 'transport' must be a string, not a number (line 14)`,
       at(14, 5, 14, 14),
     ),
   },
@@ -230,7 +218,7 @@ const SHAPES: ReadonlyArray<{
     change: [['command: node', 'command: [node]']],
     finding: top(
       'mcp_servers.docs.command',
-      `mcp_servers 'docs': 'command' must be a string, not a list (line 15)${TAIL}`,
+      `mcp_servers 'docs': 'command' must be a string, not a list (line 15)`,
       at(15, 5, 15, 12),
     ),
   },
@@ -240,7 +228,7 @@ const SHAPES: ReadonlyArray<{
     change: [['    command: node\n', '']],
     finding: top(
       'mcp_servers.docs.command',
-      `mcp_servers 'docs': missing 'command' (line 13)${TAIL}`,
+      `mcp_servers 'docs': missing 'command' (line 13)`,
       at(13, 5, 14, 14),
     ),
   },
@@ -249,7 +237,7 @@ const SHAPES: ReadonlyArray<{
     change: [['transport: stdio', 'transport: http']],
     finding: top(
       'mcp_servers.docs.transport',
-      `mcp_servers 'docs': 'transport' must be stdio, not 'http' (line 14)${TAIL}`,
+      `mcp_servers 'docs': 'transport' must be stdio, not 'http' (line 14)`,
       at(14, 5, 14, 14),
     ),
   },
@@ -258,7 +246,7 @@ const SHAPES: ReadonlyArray<{
     change: [['    command: node\n', '    command: node\n  - command: 5\n']],
     finding: top(
       'mcp_servers[2].command',
-      `mcp_servers entry 2: 'command' must be a string, not a number (line 16)${TAIL}`,
+      `mcp_servers entry 2: 'command' must be a string, not a number (line 16)`,
       at(16, 5, 16, 12),
     ),
   },
@@ -268,7 +256,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'fetch',
       'description',
-      `Step 'fetch': 'description' must be a string, not a number (step at line 17)${TAIL}`,
+      `Step 'fetch': 'description' must be a string, not a number (step at line 17)`,
       FETCH,
     ),
   },
@@ -278,7 +266,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'check',
       'abort_message',
-      `Step 'check': 'abort_message' must be a string, not a number (step at line 24)${TAIL}`,
+      `Step 'check': 'abort_message' must be a string, not a number (step at line 24)`,
       CHECK,
     ),
   },
@@ -288,7 +276,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'ask',
       'instructions',
-      `Step 'ask': 'instructions' must be a string, not a list (step at line 30)${TAIL}`,
+      `Step 'ask': 'instructions' must be a string, not a list (step at line 30)`,
       ASK,
     ),
   },
@@ -298,7 +286,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'ask',
       'agent_profile',
-      `Step 'ask': 'agent_profile' must be a string, not a number (step at line 30)${TAIL}`,
+      `Step 'ask': 'agent_profile' must be a string, not a number (step at line 30)`,
       ASK,
     ),
   },
@@ -308,7 +296,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'fetch',
       'handler',
-      `Step 'fetch': 'handler' must be a string, not a number (step at line 17)${TAIL}`,
+      `Step 'fetch': 'handler' must be a string, not a number (step at line 17)`,
       FETCH,
     ),
   },
@@ -318,7 +306,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'fetch',
       'config',
-      `Step 'fetch': 'config' must be a map, not a string (step at line 17)${TAIL}`,
+      `Step 'fetch': 'config' must be a map, not a string (step at line 17)`,
       FETCH,
     ),
   },
@@ -328,7 +316,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'fetch',
       'idempotent',
-      `Step 'fetch': 'idempotent' must be true or false, not a string (step at line 17)${TAIL}`,
+      `Step 'fetch': 'idempotent' must be true or false, not a string (step at line 17)`,
       FETCH,
     ),
   },
@@ -338,7 +326,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'fetch',
       'input_map',
-      `Step 'fetch': 'input_map' must be a map, not a string (step at line 17)${TAIL}`,
+      `Step 'fetch': 'input_map' must be a map, not a string (step at line 17)`,
       FETCH,
     ),
   },
@@ -348,7 +336,7 @@ const SHAPES: ReadonlyArray<{
     finding: step(
       'review',
       'gate.owner',
-      `Step 'review': 'gate.owner' must be a string, not a number (step at line 36)${TAIL}`,
+      `Step 'review': 'gate.owner' must be a string, not a number (step at line 36)`,
       REVIEW,
     ),
   },
@@ -415,9 +403,7 @@ describe('651-L: FIELD_TYPE_MISMATCH', () => {
 
   it('item 3: a date is "a date"', () => {
     const found = mismatches(load(plant(['name: Field types', 'name: 2026-12-02'])).warnings);
-    expect(found.map((w) => w.message)).toEqual([
-      `'name' must be a string, not a date (line 2)${TAIL}`,
-    ]);
+    expect(found.map((w) => w.message)).toEqual([`'name' must be a string, not a date (line 2)`]);
   });
 
   it("item 3: a child of a mistyped parent is not checked — 'protocol: x' gives one finding", () => {
@@ -435,7 +421,7 @@ describe('651-L: FIELD_TYPE_MISMATCH', () => {
     );
     expect(refusal).toContain("Missing required field: 'version'");
     expect(mismatches(warnings).map((w) => w.message)).toEqual([
-      `'id' must be a string, not a number (line 1)${TAIL}`,
+      `'id' must be a string, not a number (line 1)`,
     ]);
   });
 
@@ -489,12 +475,36 @@ describe('651-L: FIELD_TYPE_MISMATCH', () => {
     expect(mismatches(warnings)).toEqual([]);
   });
 
-  it('Amendment 3: a refused gate block (no trust on an auto step) gets no gate.owner warning', () => {
+  // An error rides the block's refusal, as every error of a refused block does (its warnings do
+  // not). With the trust, this finding is the only one: SHAPES' 'gate.owner' cell.
+  it.each([
+    ['no trust on an auto step', '    trust: human_confirmed\n', "the 'gate:' block is refused"],
+    [
+      'a gate on a guard step',
+      '    execution: auto\n    description: Review it.\n    depends_on: [ask]\n    trust: human_confirmed\n',
+      "'gate' is not valid on execution: guard",
+    ],
+  ] as const)('a refused gate block (%s) gets its gate.owner error too', (kind, from, says) => {
     const { warnings, refusal } = load(
-      plant(['    trust: human_confirmed\n', ''], ['owner: ops', 'owner: 5']),
+      plant(
+        [
+          from,
+          kind.startsWith('no trust')
+            ? ''
+            : '    execution: guard\n    description: Review it.\n    depends_on: [ask]\n    abort_unless: "ask.ok == true"\n',
+        ],
+        ['owner: ops', 'owner: 5'],
+      ),
     );
-    expect(refusal).toBeDefined();
-    expect(mismatches(warnings)).toEqual([]);
+    // (1) red when the finding is left out on a refused block, or the refusal goes; (2) prints both.
+    expect(refusal).toContain(says);
+    expect(mismatches(warnings).map((w) => [w.key, w.severity, w.message])).toEqual([
+      [
+        'gate.owner',
+        'error',
+        "Step 'review': 'gate.owner' must be a string, not a number (step at line 36)",
+      ],
+    ]);
   });
 
   it("a gated step's non-text instructions keep their one TEMPLATED_FIELD_NOT_TEXT finding", () => {
@@ -516,8 +526,8 @@ describe('651-L: FIELD_TYPE_MISMATCH', () => {
     expect(found).toEqual([
       {
         code: 'FIELD_TYPE_MISMATCH',
-        severity: 'warn',
-        message: `Step 'tp_run': 'handler' must be a string, not a number${TAIL}`,
+        severity: 'error',
+        message: `Step 'tp_run': 'handler' must be a string, not a number`,
         scope: 'step',
         key: 'handler',
         ...ID,
@@ -589,21 +599,21 @@ describe('651-L: the file door', () => {
     const definition = loadWorkflowFromFile(fileOf(plant(['name: Field types', 'name: 5'])));
     expect(definition.id).toBe('field-types');
     expect(warn.mock.calls.map((c) => c[0])).toContain(
-      `⚠ 'name' must be a string, not a number (line 2)${TAIL}`,
+      `⚠ 'name' must be a string, not a number (line 2)`,
     );
   });
 
-  it("check 5: 'profiles_dir: 5' loads with its warning and reads profiles from the default folder", () => {
+  it("check 5: 'profiles_dir: 5' loads with its finding and reads profiles from the default folder", () => {
     const { definition, warnings } = loadWorkflowFromFileWithDiagnostics(
       fileOf(plant(['profiles_dir: profiles', 'profiles_dir: 5'])),
     );
     expect(mismatches(warnings).map((w) => w.message)).toEqual([
-      `'profiles_dir' must be a string, not a number (line 5)${TAIL}`,
+      `'profiles_dir' must be a string, not a number (line 5)`,
     ]);
     expect(Object.keys(definition.resolved_profiles ?? {})).toEqual(['writer']);
   });
 
-  it("item 3: 'agent_profile: 5' warns, then the profile lookup refuses as before, the warning beside it", () => {
+  it("item 3: 'agent_profile: 5' gives its finding, then the profile lookup refuses as before, the finding beside it", () => {
     let caught: unknown;
     try {
       loadWorkflowFromFileWithDiagnostics(
@@ -620,7 +630,7 @@ describe('651-L: the file door', () => {
   });
 });
 
-describe('651-L check 3: no tracked workflow file warns', () => {
+describe('651-L check 3: no tracked workflow file has a mistyped value', () => {
   let dir: string | undefined;
   afterEach(() => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
@@ -641,19 +651,20 @@ describe('651-L check 3: no tracked workflow file warns', () => {
     return [...files, PLANTED];
   }
 
-  /** Each file's findings: the load's warnings, or the refusal's attached ones, and which. */
+  const shown = (w: LoaderWarning): string => `${w.severity}: ${w.message}`;
+  /** Each file's findings: the load's own, or the refusal's attached ones, and which. */
   function sweep(files: readonly string[]): { file: string; how: string; found: string[] }[] {
     return files.map((path) => {
       const file = relative(ROOT, path);
       try {
         const { warnings } = loadWorkflowFromFileWithDiagnostics(path);
-        return { file, how: 'loads', found: mismatches(warnings).map((w) => w.message) };
+        return { file, how: 'loads', found: mismatches(warnings).map(shown) };
       } catch (err) {
         if (!(err instanceof WorkflowError)) throw err;
         return {
           file,
           how: `refused: ${err.message.slice(0, 80)}`,
-          found: mismatches(err.warnings ?? []).map((w) => w.message),
+          found: mismatches(err.warnings ?? []).map(shown),
         };
       }
     });
@@ -662,12 +673,12 @@ describe('651-L check 3: no tracked workflow file warns', () => {
   it('every tracked workflow file and the planted file: zero FIELD_TYPE_MISMATCH', () => {
     const files = corpus();
     const rows = sweep(files);
-    // The instrument accounts for its input: at least the 34 tracked files of 657fc02f (9 of them
+    // The instrument accounts for its input: at least the 43 tracked files of 8e98f076 (9 of them
     // the 0.49.0 corpus) and the planted file. All load but one, the upgrade story's old file, which
     // the loader refuses at the end of the parse (its collected errors), after every step was
     // walked, so its attached findings are complete.
     expect({
-      files: rows.length >= 35,
+      files: rows.length >= 44,
       corpus049: rows.filter((r) => r.file.includes('corpus/0.49.0/')).length >= 9,
       planted: rows.at(-1)?.file,
       refused: rows.filter((r) => r.how !== 'loads').map((r) => `${r.file}: ${r.how}`),
@@ -690,7 +701,7 @@ describe('651-L check 3: no tracked workflow file warns', () => {
     writeFileSync(copy, plant(['id: field-types\n', 'id: 5\n']));
     const rows = sweep([copy]);
     expect(rows.flatMap((r) => r.found)).toEqual([
-      `'id' must be a string, not a number (line 1)${TAIL}`,
+      `error: 'id' must be a string, not a number (line 1)`,
     ]);
   });
 });

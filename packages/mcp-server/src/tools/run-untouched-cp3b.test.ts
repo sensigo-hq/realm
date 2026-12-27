@@ -71,4 +71,28 @@ describe('CP-3b check 7 — a copy recorded as failing today’s rules runs as r
       completed: ['a', 'b'],
     });
   });
+
+  // GROUNDING for #651: 0.51.0 stored such a copy with a warning, and 0.52.0's refusal is at
+  // validate, register and watch only. Nothing in that change can turn this red: a start reads the
+  // store, never the loader. It goes red if a start ever judges the stored copy.
+  it('GROUNDING: a stored copy whose name is a number still starts', async () => {
+    const h = await makeTempHome();
+    homes.push(h);
+    await h.stores.workflowStore.register({
+      id: 'mistyped',
+      name: 5,
+      version: 1,
+      schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION,
+      steps: { a: { description: 'A.', execution: 'agent', depends_on: [] } },
+    } as never);
+    const start = (await handleStartRun(
+      { workflow_id: 'mistyped', params: {} },
+      h.stores,
+    )) as unknown as Record<string, unknown>;
+    // (2) prints the start's status and its error.
+    expect({ status: start['status'], error: start['error'] }).toEqual({
+      status: 'ok',
+      error: undefined,
+    });
+  });
 });

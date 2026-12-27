@@ -2252,8 +2252,8 @@ export interface RunRecord {
    * The workflow text the run was created from: `hash`, the sha256 of the definition as JSON, the name
    * the registry stores that text under; and `origin`, `start`. It says where the run began, not what
    * it is held to: an open run follows the newest registered version. A later version may write other
-   * origins, so accept a word you don't know. Absent on a run created without a definition and on runs
-   * created before the field.
+   * origins, so accept a word you don't know. Absent on a run created without a definition, on a run
+   * started from a file whose `id` is not text, and on runs created before the field.
    */
   definition?: { hash: string; origin: 'start' | (string & {}) };
 
