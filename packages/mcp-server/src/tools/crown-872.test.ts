@@ -118,9 +118,11 @@ describe('#872 (b1) correction 1 AC5 (C5) — (a)’s pointer, true under the cu
     const state = await call('get_run_state', { run_id: started['run_id'] });
     const shown = (state.json['engine_runnable'] as unknown[]).length;
     // (a) red when the pointer claims every entry ("lists each one" — false for the cut entries) or
-    //     the cut drops its count; (b) prints the hint's end and the counts.
+    //     the cut drops its count; (b) prints whether the hint has it and the counts.
     expect({
-      hint: String(started['context_hint']).endsWith(' See engine_runnable in get_run_state.'),
+      hint: String(started['context_hint']).includes(
+        ' See engine_runnable in get_run_state. If the workflow names the wrong handler: ',
+      ),
       fits: state.size <= REPLY_CEILING_CHARS,
       shown,
       more: state.json['engine_runnable_more'],

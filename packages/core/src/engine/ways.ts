@@ -644,7 +644,8 @@ export function renderDefinitionAbsent(facts: FactsOf<'definition_absent'>): str
  * schedule; Amendment 15: the law is answered per code). `operator_command_untyped`: the way on is
  * an operator's command no typed way exists for yet (an ended run's resume, drain or purge — T-5; a
  * new run — T-12); the CLI has the command. `requires_other_program`: the step needs a handler or
- * adapter this program does not have. `another_program_holds_it`: another call holds the step (T-11's
+ * adapter this program does not have (beside the remedies for a name the workflow has wrong).
+ * `another_program_holds_it`: another call holds the step (T-11's
  * facts carry its deadline or `unknown_age`; the wait is the act — `agent_action` `await`).
  * `already_settled`: nothing is left to do about this step or question. `engine_runs_it_when_owed`:
  * a guard or cleanup step, and the engine owes nothing now.
