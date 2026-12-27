@@ -360,8 +360,8 @@ describe(`${RECORD_PAGE} — the export file and the guard's conditions`, () => 
     return bundle;
   }
 
-  it('10 fields; masked as an export is shown; home folder and user name shown; the receipt counts', async () => {
-    claim(RECORD_PAGE, '`realm run export` writes a file with 10 fields:');
+  it('11 fields; masked as an export is shown; home folder and user name shown; the receipt counts', async () => {
+    claim(RECORD_PAGE, '`realm run export` writes a file with 11 fields:');
     claim(
       RECORD_PAGE,
       'the values of the environment `realm run export` runs in (8 or more characters; your home folder and user name are shown)',
@@ -435,7 +435,7 @@ describe(`${RECORD_PAGE} — the export file and the guard's conditions`, () => 
       shaped: [bundle.disclosure.shaped, deepBundle.disclosure.shaped],
       anchors: [deepBundle.run.params['prose'], deepBundle.run.params['auth']],
     }).toEqual({
-      fields: 10,
+      fields: 11,
       params: {
         env: '[REDACTED]',
         declared: '[REDACTED]',

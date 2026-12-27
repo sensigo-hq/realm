@@ -6,9 +6,9 @@
 // a command: `realm run import` (c11b) prints the lines, walks folders and sets the exit code.
 //
 // The two documents it reads are Realm's own: a bare run record, and an export bundle
-// (`realm run export`), an object whose `realm_export_version` is a number. Only the integers 4 and 5
-// are read (4 lacks only `disclosure`; the `run` is the same); an older integer is `legacy`, a newer
-// one `not_a_run`, and so is a number that is not an integer. Everything else that is not a run is `not_a_run`, with what it is. `save()` decides the
+// (`realm run export`), an object whose `realm_export_version` is a number. Only the integers 4 to 6
+// are read (4 lacks `disclosure`, 4 and 5 lack `unsaved_tries`; the `run` is the same); an older
+// integer is `legacy`, a newer one `not_a_run`, and so is a number that is not an integer. Everything else that is not a run is `not_a_run`, with what it is. `save()` decides the
 // rest; its refusals that are the RECORD's own map to a word, by their code and details. Its refusals
 // that are the STORE's own (busy, fenced, full, read-only, a newer file) are a STOP of kind `store`:
 // they are not a file's outcome, and re-running the import is safe. Any other error is a STOP of
@@ -17,8 +17,9 @@
 // Notes say what a line does not: a run phase the record carried that its derivation does not give
 // (the store keeps the derived one), values the export hid (a file's values are imported as they
 // are), and what a bundle carries that this import does not take (its write-ahead log, its failed
-// attempts, its sealed artifacts). Every string from a file's content or name goes through core's
-// `escapedBoundedValue`, its quotes taken off, so no file can make a second line or drive a terminal.
+// attempts, its sealed artifacts, its unsaved tries). Every string from a file's content or name goes
+// through core's `escapedBoundedValue`, its quotes taken off, so no file can make a second line or drive
+// a terminal.
 // It reads the store's clock once per file, so an entry already past its keep time is not imported as
 // memory; it caches nothing between files and prints nothing.
 import { readFile } from 'node:fs/promises';
@@ -62,7 +63,7 @@ export interface ImportHome {
 
 /** The oldest and newest export bundle versions this Realm reads. */
 const OLDEST_BUNDLE = 4;
-const NEWEST_BUNDLE = 5;
+const NEWEST_BUNDLE = 6;
 
 /** `save()`'s refusals that are the store's own: not a file's outcome. */
 const STORE_STOPS: ReadonlySet<string> = new Set([
@@ -163,6 +164,11 @@ function notesFor(
       const sealed = bundle['sealed'];
       if (isPlainObject(sealed) && Object.keys(sealed).length > 0)
         notes.push('sealed_not_imported');
+      const tries = bundle['unsaved_tries'];
+      if (Array.isArray(tries) && tries.length > 0)
+        notes.push(
+          `unsaved_tries_not_imported: ${tries.length} ${tries.length === 1 ? 'try' : 'tries'}`,
+        );
     }
   }
   return notes;
@@ -202,20 +208,20 @@ export async function importFile(path: string, home: ImportHome): Promise<Import
   const version = value['realm_export_version'];
   if (typeof version === 'number') {
     bundle = value;
-    // The version comes first, and only the integers 4 and 5 are read: a number that is not an
+    // The version comes first, and only the integers 4 to 6 are read: a number that is not an
     // integer is none of Realm's versions; an old bundle is `legacy` whatever it holds.
     if (!Number.isInteger(version)) {
       return outcome(
         path,
         'not_a_run',
-        `an export of version ${version}, which this Realm does not read (it reads 4 and 5)`,
+        `an export of version ${version}, which this Realm does not read (it reads 4 to 6)`,
       );
     }
     if (version < OLDEST_BUNDLE) {
       return outcome(
         path,
         'legacy',
-        `an export of version ${version}, older than the versions this Realm reads (4 and 5)`,
+        `an export of version ${version}, older than the versions this Realm reads (4 to 6)`,
         notesFor('legacy', undefined, bundle, false),
       );
     }
@@ -223,7 +229,7 @@ export async function importFile(path: string, home: ImportHome): Promise<Import
       return outcome(
         path,
         'not_a_run',
-        `an export of version ${version}, written by a later Realm (this one reads 4 and 5)`,
+        `an export of version ${version}, written by a later Realm (this one reads 4 to 6)`,
       );
     }
     const run = value['run'];

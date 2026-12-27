@@ -129,6 +129,7 @@ import {
 } from '../extensions/extension-identity.js';
 import { runVersionWords } from '../lib/run-version.js';
 import { modelTextLines } from './model-text-lines.js';
+import { unsavedTriesLines } from './unsaved-tries-lines.js';
 import { autoEvidence, autoPricesText, lifetimeText } from '../agent/prompt-cache.js';
 import {
   ABSENCE_WORDS,
@@ -1897,6 +1898,12 @@ export async function inspectRun(
       lines.push(`  ${String(driveFailures.total)} total since ${driveFailures.first_failed_at}`);
     }
     lines.push('');
+  }
+  // What the tries of an agent step had done that are not on the record.
+  const unsavedTries = await unsavedTriesLines(store, read, options?.verbose === true);
+  if (unsavedTries.length > 0) {
+    if (lines.at(-1) !== '') lines.push('');
+    lines.push(...unsavedTries, '');
   }
   lines.push(`Completed: ${run.completed_steps.join(', ') || '(none)'}`);
   lines.push(`In Progress: ${run.in_progress_steps.join(', ') || '(none)'}`);

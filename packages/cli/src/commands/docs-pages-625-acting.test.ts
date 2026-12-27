@@ -2771,7 +2771,7 @@ describe(
       // run-import-core-616.test.ts (c11a), check 4: the notes; the crown: `wal_not_imported`.
       claim(
         PAGE,
-        "A line ends with notes in square brackets when there is more to say: `run_phase re-derived` when the phase a record carried is not the one its record gives (the store keeps the one it works out), `exported with <n> values hidden` for an export that hid values, and, in this version, `wal_not_imported`, `attempts_not_imported` and `sealed_not_imported` for an export's write-ahead log, failed attempts and sealed artifacts, which are not imported.",
+        "A line ends with notes in square brackets when there is more to say: `run_phase re-derived` when the phase a record carried is not the one its record gives (the store keeps the one it works out), `exported with <n> values hidden` for an export that hid values, and, in this version, `wal_not_imported`, `attempts_not_imported`, `sealed_not_imported` and `unsaved_tries_not_imported` (added after version 0.51.0) for an export's write-ahead log, failed attempts, sealed artifacts and unsaved tries, which are not imported.",
       );
       // run-import-core-616.test.ts (c11a), check 4: a masked bundle over its unmasked run is diverged.
       claim(

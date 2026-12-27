@@ -2,11 +2,11 @@
 
 <!-- description: Every field of a run record and of an evidence entry, the objects inside them, and the fields of the file that realm run export writes. -->
 
-A run's record is one JSON object that holds everything Realm knows about the run. This page lists the record's 37 fields, the 44 fields of an evidence entry (42 rows below: two rows hold two fields each), the smaller objects inside them, and the 10 fields of the file that `realm run export` writes. The field lists come from Realm's types. All 34 record fields that 0.51.0 has, and the fields of 26 of the 27 evidence rows that 0.46.0 has, were seen in the 312 run records and 519 evidence entries written while these docs were made. The example at the end is one real run.
+A run's record is one JSON object that holds everything Realm knows about the run. This page lists the record's 37 fields, the 44 fields of an evidence entry (42 rows below: two rows hold two fields each), the smaller objects inside them, and the 11 fields of the file that `realm run export` writes. The field lists come from Realm's types. All 34 record fields that 0.51.0 has, and the fields of 26 of the 27 evidence rows that 0.46.0 has, were seen in the 312 run records and 519 evidence entries written while these docs were made. The example at the end is one real run.
 
 ## Where the record is
 
-In the `realm` command's store, the record is one row of `~/.realm/realm.db`. `realm run inspect` prints a view of it. `get_run_state` returns part of it. `realm run export` writes all of it, with the run's refused answers, trace lines and sealed lines, into one bundle.
+In the `realm` command's store, the record is one row of `~/.realm/realm.db`. `realm run inspect` prints a view of it. `get_run_state` returns part of it. `realm run export` writes all of it, with the run's refused answers, trace lines, sealed lines and unsaved tries, into one bundle.
 
 Realm rewrites the record each time the run changes, and adds 1 to `version` each time.
 
@@ -301,20 +301,21 @@ A record written before version 0.39.0 has no `sealed_by`.
 
 ## The export bundle
 
-`realm run export` writes a file with 10 fields:
+`realm run export` writes a file with 11 fields:
 
-| Field                  | Type             | Holds                                                                                                               |
-| ---------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `realm_export_version` | number           | `5`.                                                                                                                |
-| `exported_at`          | text             | When the file was made.                                                                                             |
-| `run`                  | object           | The whole run record.                                                                                               |
-| `attempts`             | list             | The answers that were refused, oldest first.                                                                        |
-| `attempts_capped`      | boolean          | `true` if the run had more refused answers than Realm keeps. The list then lacks the later ones.                    |
-| `wal`                  | object           | By step, the trace entries kept in the trace buffer: batches of `{ ts, entries }`.                                  |
-| `sealed`               | object or `null` | By step, the sets of trace entries set aside when a step was taken over. `null` if the store cannot keep such sets. |
-| `complete`             | boolean          | `false` if any of `attempts`, `wal` and `sealed` could not be read.                                                 |
-| `artifact_errors`      | list             | For each part that could not be read: `artifact`, `code`, `message`. `[]` when `complete` is `true`.                |
-| `disclosure`           | object           | What the masking knew and hid: see below.                                                                           |
+| Field                  | Type             | Holds                                                                                                                                                     |
+| ---------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `realm_export_version` | number           | `6`.                                                                                                                                                      |
+| `exported_at`          | text             | When the file was made.                                                                                                                                   |
+| `run`                  | object           | The whole run record.                                                                                                                                     |
+| `attempts`             | list             | The answers that were refused, oldest first.                                                                                                              |
+| `attempts_capped`      | boolean          | `true` if the run had more refused answers than Realm keeps. The list then lacks the later ones.                                                          |
+| `wal`                  | object           | By step, the trace entries kept in the trace buffer: batches of `{ ts, entries }`.                                                                        |
+| `sealed`               | object or `null` | By step, the sets of trace entries set aside when a step was taken over. `null` if the store cannot keep such sets.                                       |
+| `unsaved_tries`        | list or `null`   | What the tries of an agent step had done that are not on the record, oldest first: see below. `null` if the store keeps none. Added after version 0.51.0. |
+| `complete`             | boolean          | `false` if any of `attempts`, `wal`, `sealed` and `unsaved_tries` could not be read.                                                                      |
+| `artifact_errors`      | list             | For each part that could not be read: `artifact`, `code`, `message`. `[]` when `complete` is `true`.                                                      |
+| `disclosure`           | object           | What the masking knew and hid: see below.                                                                                                                 |
 
 The file is masked: every value in it is written as an export is shown it, with the secrets the run's deployment manifest declares, the values of the environment `realm run export` runs in (8 or more characters; your home folder and user name are shown), the value after a credential's name, a token after `Bearer ` or `Basic `, and the text after `token=` replaced with `[REDACTED]`. Ids, step names, times, counts and codes are written as stored. The run's own file is not changed. `disclosure` says what was known: `declared` is `resolved`, `partial` (with `declared_cause: manifest_changed`: a secret the run referred to is no longer referenced, the manifest's `secrets` block changed, or the file is gone; see [Deployment manifest](deployment-manifest.md#what-a-run-records)) or `unknown` (with `declared_cause: load_failed`, or `no_manifest` for a run with no project), `environment` is `swept`, `hidden` counts what was replaced, by kind, `unmaskable` counts the declared secrets too short to hide (under 4 characters), `too_deep` counts the values written as their type and size because they lie more than 64 levels deep, `question: declared_only` is there when the file holds a gate's question (it hides only the declared secrets, except a failure's message the question reads through `$settlement.<step>.message`, in which every secret Realm knows of was hidden when the question opened; when a `realm` command other than `realm mcp` and `realm serve` opened the question, your home folder and user name were not among them; added after version 0.50.0), `unchecked` is always `0` in this version, and `shaped`, when the file shows a value as its type and size, lists where each one is. When `declared` is not `resolved`, `realm run export` refuses, saying why, unless it is given `--accept-partial-disclosure`; it then writes the file masked with what is known, and its last line names the state. When the run's workflow copy cannot be read, Realm reads the deployment manifest the run's record names, so a damaged copy alone does not make the declared secrets unknown; while they are not known, `realm run inspect` and `realm run attempts` print the run's values as their type and size unless given the same flag (added after version 0.47.1). A hash of a value the masking hid, or shaped, is shown as its type and size with it (a short value's digest would confirm a guess); where values print whole, so do their hashes (added after version 0.47.1):
 
@@ -326,11 +327,13 @@ Exported run 'b9836b8a-17c8-445d-aca1-09c567d570cf' to '/srv/shop/b9836b8a.realm
 
 Each of `attempts` has `run_id`, `workflow_id`, `step_id`, `ts`, `error_code`, `validation_error_summary`, `submitted_key_count`, `submitted_keys`, `submitted_bytes` and `trace_entry_count`. It holds the names of the keys that were sent, not their values.
 
+Each of `unsaved_tries` has `run_id`, `step_id`, `try_id`, `started_at`, `saved_at` (when the step last saved what it had done) and `tools`: each tool it called, in order, as `{ name, answered }`. `model_text`, when it is there, holds the text of its model requests, in the shape of a drive failure's. [`realm run inspect`](cli/realm-run-reading.md#a-try-that-is-not-on-the-record) prints the same tries and says what became of each.
+
 ### An export that is not complete
 
-When the store cannot read one of a run's artifacts — its refused answers (`failed-attempt sidecar`), its trace buffer (`trace-buffer WAL`) or its sealed traces (`sealed trace artifacts`) — the bundle is still written: `complete` is `false` and `artifact_errors` lists each artifact with the failure's `code` and `message`. The command prints `⚠ INCOMPLETE export: <n> artifact(s) could not be read`, one `  ✗ <artifact> (<code>): <message>` line each (indented two spaces), and `The bundle was still written to '<path>' — inspect it for what could be recovered.`, all on standard error.
+When the store cannot read one of a run's artifacts — its refused answers (`failed-attempt sidecar`), its trace buffer (`trace-buffer WAL`), its sealed traces (`sealed trace artifacts`) or its unsaved tries (`unsaved tries`) — the bundle is still written: `complete` is `false` and `artifact_errors` lists each artifact with the failure's `code` and `message`. The command prints `⚠ INCOMPLETE export: <n> artifact(s) could not be read`, one `  ✗ <artifact> (<code>): <message>` line each (indented two spaces), and `The bundle was still written to '<path>' — inspect it for what could be recovered.`, all on standard error.
 
-An empty `attempts` or `wal` means "none" only when `complete` is `true`.
+An empty `attempts`, `wal` or `unsaved_tries` means "none" only when `complete` is `true`.
 
 ### An export of an open run
 
@@ -345,6 +348,7 @@ The bundle of a run that has not ended is a snapshot: its parts are read one aft
 | 3                      | `sealed`.                                    |
 | 4                      | `sealed_by` inside `run`.                    |
 | 5                      | `disclosure`; the file is masked.            |
+| 6                      | `unsaved_tries`.                             |
 
 ## An example
 
@@ -352,7 +356,7 @@ This run read a file, had one answer refused, completed its agent step with two 
 
 ```json
 {
-  "realm_export_version": 5,
+  "realm_export_version": 6,
   "exported_at": "2026-10-02T00:45:56.088Z",
   "run": {
     "id": "b9836b8a-17c8-445d-aca1-09c567d570cf",
@@ -481,6 +485,7 @@ This run read a file, had one answer refused, completed its agent step with two 
     ]
   },
   "sealed": {},
+  "unsaved_tries": [],
   "complete": true,
   "artifact_errors": [],
   "disclosure": {

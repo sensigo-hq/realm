@@ -92,11 +92,12 @@ function textLines(text: string, indent: string): string[] {
 
 /**
  * The lines for one entry's `model_text` view, under `indent`: `evidence` for a step's entry,
- * `failure` for a drive failure (the absence sentences differ). `undefined` prints nothing.
+ * `failure` for a drive failure, `try` for a try that is not on the record (the absence sentences
+ * differ). `undefined` prints nothing.
  */
 export function modelTextLines(
   view: ModelTextView | undefined,
-  where: 'evidence' | 'failure',
+  where: 'evidence' | 'failure' | 'try',
   indent: string,
 ): string[] {
   if (view === undefined) return [];
@@ -117,12 +118,24 @@ export function modelTextLines(
         ),
       ];
     case 'no_requests':
+      if (where === 'try')
+        return [
+          line(
+            "Model text: none for this try. A provider module's requests are kept once its call has ended.",
+          ),
+        ];
       return [
         line(
           "Model text: none for this failure. It came before any model request, or its step's requests are on the step's own entry.",
         ),
       ];
     case 'none_on_record':
+      if (where === 'try')
+        return [
+          line(
+            "Model text: not kept here. If it was recorded, it is with the step's drive failure or on the step's own entry.",
+          ),
+        ];
       return [
         line(
           where === 'failure'

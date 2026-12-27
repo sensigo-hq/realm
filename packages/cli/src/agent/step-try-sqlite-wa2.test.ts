@@ -1,14 +1,15 @@
-// step-try-sqlite-wa2.test.ts: write-ahead piece 2, the agreed checks. Maria's parcel is lost and her
+// step-try-sqlite-wa2.test.ts: write-ahead pieces 2 and 3, the agreed checks. Maria's parcel is lost and her
 // step sends a refund; then the drive is cut before the step's result is saved. Realm has kept what the
-// step had done, and the next `realm agent` names the refund before it runs the step again.
+// step had done, and the next `realm agent` names the refund before it runs the step again. Piece 3, at
+// the end: `realm run inspect` and `realm run export` show it.
 //
 // The drives are the built `realm agent` in a child process, on a real SQLite home, with a real MCP
 // tool server (the shop, which logs what it really did) and Anthropic's own SDK against a local HTTP
-// server that plays the model. "Killed" is SIGKILL to the drive's whole process group.
+// server that plays the model. "Killed" is SIGKILL to every process of the drive at once.
 //
 // Each check says (1) the change that turns it red; (2) what it prints when it fails.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -100,19 +101,36 @@ const children: ChildProcess[] = [];
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  for (const c of children.splice(0)) killGroup(c);
+  for (const c of children.splice(0)) killAll(c);
   model.closeAllConnections();
   await new Promise((r) => model.close(r));
   await h.cleanup();
   rmSync(project, { recursive: true, force: true });
 });
 
-function killGroup(c: ChildProcess): void {
-  try {
-    process.kill(-c.pid!, 'SIGKILL');
-  } catch {
-    /* it has ended */
-  }
+/** The program and every program it started, found by their parents. */
+function family(pid: number): number[] {
+  const { stdout } = spawnSync('ps', ['-eo', 'pid=,ppid='], { encoding: 'utf8' });
+  const rows = stdout.split('\n').map((l) => l.trim().split(/\s+/).map(Number));
+  const under = (p: number): number[] =>
+    rows.filter(([, parent]) => parent === p).flatMap(([child]) => [child!, ...under(child!)]);
+  return [pid, ...under(pid)];
+}
+/**
+ * Kills a drive whole. With its output piped, `realm agent` works in a second process, which would
+ * see the first one die and stop in good order: so each is stopped where it is before any is killed.
+ */
+function killAll(c: ChildProcess): void {
+  if (c.exitCode !== null || c.signalCode !== null) return;
+  const all = family(c.pid!);
+  for (const signal of ['SIGSTOP', 'SIGKILL'] as const)
+    for (const pid of all) {
+      try {
+        process.kill(pid, signal);
+      } catch {
+        /* it has ended */
+      }
+    }
 }
 
 function answer(res: ServerResponse, turn: Turn): void {
@@ -224,7 +242,6 @@ function drive(
 ) {
   const child = spawn(process.execPath, [CLI, 'agent', ...args, ...provider], {
     cwd: project,
-    detached: true,
     env: {
       PATH: process.env['PATH'] ?? '',
       HOME: h.root,
@@ -260,8 +277,11 @@ const shopDid = (): string[] => {
 const tries = (runId: string): Promise<UnsavedTry[]> => h.home.runStore.unsavedTries!.read(runId);
 const toolsOf = (rows: UnsavedTry[]): unknown[] => rows.map((t) => t.tools);
 const kill = async (d: ReturnType<typeof drive>): Promise<void> => {
-  killGroup(d.child);
+  killAll(d.child);
   await d.ended;
+  // A drive that stopped in good order gives its step back; a killed one can't.
+  const { record } = await h.home.runStore.get(d.runId());
+  expect(record.in_progress_steps, 'the drive was stopped, not killed').toHaveLength(1);
 };
 const refund = (answered: boolean) => ({ name: 'shop:send_refund', answered });
 const ticket = (answered: boolean) => ({ name: 'shop:update_ticket', answered });
@@ -487,4 +507,170 @@ describe('write-ahead 2: `realm agent` keeps what a step had done, and says it b
       'Error: tool call timed out after 50ms. It may still have run: check before calling it again.',
     );
   });
+});
+
+/** One command on the shop's store, on the built program; each age it prints reads `<when>`. */
+function realm(args: string[], home = h.root) {
+  const r = spawnSync(process.execPath, [CLI, ...args], {
+    cwd: project,
+    env: { PATH: process.env['PATH'] ?? '', HOME: home, NO_COLOR: '1' },
+    encoding: 'utf8',
+  });
+  const out = r.stdout.replace(/\d+s ago \(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\)/g, '<when>');
+  return { code: r.status, out, err: r.stderr };
+}
+/** Inspect's block of the tries that are not on the record. */
+function triesShown(runId: string, ...flags: string[]): string {
+  const { out } = realm(['run', 'inspect', runId, ...flags]);
+  const from = out.indexOf('Tries that are not on the record');
+  if (from < 0) return `no block in:\n${out}`;
+  return out.slice(from, out.indexOf('\n\n', from));
+}
+const REFUND_CUT = [
+  'Tries that are not on the record:',
+  '  refund, last seen <when>: did not save its result.',
+  '    shop:send_refund: answered',
+];
+const LATER =
+  'an earlier try; the step finished later. Its entry shows the calls of the try that finished.';
+
+/** A refund cut during the next request, then a drive that sends it again and finishes. */
+async function cutThenFinished(): Promise<string> {
+  turns = [use('send_refund'), 'hold'];
+  const one = first(`Token ${SECRET}.`);
+  await until('the second request', () => held === 1, one);
+  await kill(one);
+  turns = [use('send_refund'), DONE];
+  const two = drive(['--run-id', one.runId()]);
+  expect(await two.ended, two.seen.out + two.seen.err).toBe('0');
+  return one.runId();
+}
+
+describe('write-ahead 3: `realm run inspect` and `realm run export` show what a cut try had done', () => {
+  // (1) red if inspect doesn't read the store's tries; (2) prints the block, or inspect's whole output.
+  it.each([
+    ['texts kept', []],
+    ['--no-record-model-text', ['--no-record-model-text']],
+  ])(
+    'check 1 (%s): the model is overloaded after the refund; inspect names it as answered',
+    async (_name, flags) => {
+      await shop();
+      turns = [use('send_refund'), 529];
+      const one = first(undefined, flags);
+      expect(await one.ended, one.seen.out + one.seen.err).toBe('1');
+      expect(triesShown(one.runId())).toBe(REFUND_CUT.join('\n'));
+    },
+    60_000,
+  );
+
+  // (1) red if a try whose program still works reads as cut, if the tool with no answer reads as
+  // answered, or if --verbose leaves the texts out; (2) prints the block.
+  it('check 2: two tools, killed during the second: working now, then the refund answered and the ticket not', async () => {
+    await shop({ slow: 'update_ticket' });
+    turns = [
+      use('send_refund', 'update_ticket').map((t) => ({ ...t, input: { sum: '49 euros' } })),
+    ];
+    const one = first();
+    await until('the ticket tool', () => shopDid().includes('update_ticket'), one);
+    const tools = [
+      '    shop:send_refund: answered',
+      '    shop:update_ticket: no answer (it may still have run)',
+    ];
+    expect(triesShown(one.runId())).toBe(
+      [
+        'Tries that are not on the record:',
+        '  refund: working now, last seen <when>.',
+        ...tools,
+      ].join('\n'),
+    );
+    await kill(one);
+    const shown = triesShown(one.runId(), '--verbose');
+    expect(shown).toContain([...REFUND_CUT.slice(0, 2), ...tools].join('\n'));
+    expect(shown).toContain('49 euros');
+  }, 60_000);
+
+  // (1) red if a finished step hides the cut try; (2) prints the block and the step's calls.
+  it('check 3: a cut try, then one that finishes: both refunds are shown, the first as an earlier try', async () => {
+    await shop();
+    const runId = await cutThenFinished();
+    expect(shopDid()).toEqual(['send_refund', 'send_refund']);
+    expect(triesShown(runId)).toBe(
+      [
+        'Tries that are not on the record:',
+        `  refund, last seen <when>: ${LATER}`,
+        '    shop:send_refund: answered',
+      ].join('\n'),
+    );
+    expect(realm(['run', 'inspect', runId]).out).toContain(
+      'Tool calls (1):\n       [shop:send_refund]',
+    );
+  }, 60_000);
+
+  // (1) red if a damaged row stops inspect or the export, or is left unsaid; (2) prints what they said.
+  it('check 4: a damaged row: inspect prints all the rest, and the export names what it could not read', async () => {
+    await shop();
+    turns = [use('send_refund'), 529];
+    const one = first();
+    await one.ended;
+    const before = realm(['run', 'inspect', one.runId()]).out;
+    const db = await openForeignConnection(h.path);
+    const guard = "SELECT name, sql FROM sqlite_master WHERE name = 'unsaved_tries_update_valid'";
+    const { sql } = db.prepare(guard).get() as { sql: string };
+    db.exec('DROP TRIGGER unsaved_tries_update_valid');
+    db.exec("UPDATE unsaved_tries SET tools = '[{'");
+    db.exec(sql);
+    db.close();
+    const after = realm(['run', 'inspect', one.runId()]);
+    const from = before.indexOf('Tries that are not on the record');
+    const block = before.slice(from, before.indexOf('\n\n', from));
+    expect({ code: after.code, out: after.out }).toEqual({
+      code: 0,
+      out: before.replace(
+        block,
+        'Tries that are not on the record: could not be read. realm db check names the damaged row.',
+      ),
+    });
+    const file = join(project, 'out.json');
+    const exported = realm(['run', 'export', one.runId(), '--out', file]);
+    const bundle = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    expect({ code: exported.code, complete: bundle['complete'] }).toEqual({
+      code: 1,
+      complete: false,
+    });
+    expect(exported.err).toContain('✗ unsaved tries (');
+  }, 60_000);
+
+  // (1) red if the export leaves the tries out or unmasked, or if the import still refuses version 6;
+  // (2) prints the bundle's tries, the file (its secret is a fake) or the import's line.
+  it('check 5: the export holds the cut try and no declared secret, and is imported, with a note', async () => {
+    await shop({ answer: SECRET });
+    const runId = await cutThenFinished();
+    // A program that embeds Realm may save a text it did not mask.
+    await h.home.runStore.unsavedTries!.save({
+      run_id: runId,
+      step_id: 'refund',
+      try_id: 'unmasked',
+      tools: [{ name: 'shop:send_refund', answered: true, said: SECRET }],
+    });
+    const file = join(project, 'out.json');
+    const exported = realm(['run', 'export', runId, '--out', file]);
+    expect(exported.code, exported.err).toBe(0);
+    const text = readFileSync(file, 'utf8');
+    const bundle = JSON.parse(text) as Record<string, unknown>;
+    expect(bundle['realm_export_version']).toBe(6);
+    expect(toolsOf(bundle['unsaved_tries'] as UnsavedTry[])).toEqual([
+      [refund(true)],
+      [{ ...refund(true), said: '[REDACTED]' }],
+    ]);
+    expect(text).not.toContain(SECRET);
+    const other = await makeTempHome();
+    try {
+      const imported = realm(['run', 'import', file], other.root);
+      expect(imported.out + imported.err).toMatch(
+        /^imported {2}.*\[.*unsaved_tries_not_imported: 2 tries\]/m,
+      );
+    } finally {
+      await other.cleanup();
+    }
+  }, 60_000);
 });

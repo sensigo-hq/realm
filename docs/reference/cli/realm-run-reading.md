@@ -295,13 +295,14 @@ Moved from copy 1 to copy 2, 1s ago (2026-12-27T12:20:13Z), by ops@server-1 (fro
 
 Each block is printed only when the run has something for it.
 
-| Block                | Printed when                                   | Holds                                                                                                                                                    |
-| -------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Drive failures`     | `realm agent` gave up on the run at least once | The time, the step, the model provider, the kind of failure, and what the provider had billed; with prices, what that cost (added after version 0.47.0). |
-| `Run Health`         | Realm finds something wrong with the run       | One line for each finding: its name, the step, and a sentence.                                                                                           |
-| `Extension Identity` | The run used code from the project             | Each time the code was loaded: the files, their hashes, and which folder the hashes cover.                                                               |
-| `Drift check`        | `--check-drift` was given                      | For each recorded file, `same`, `DIFFERS` or `MISSING`; for the lockfile, `same`, `DIFFERS` or `not checked` (added after version 0.50.0).               |
-| `Trace Summary`      | A step recorded trace entries                  | How many steps have entries, how many entries were kept and dropped, and the most frequent events.                                                       |
+| Block                              | Printed when                                                                     | Holds                                                                                                                                                    |
+| ---------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Drive failures`                   | `realm agent` gave up on the run at least once                                   | The time, the step, the model provider, the kind of failure, and what the provider had billed; with prices, what that cost (added after version 0.47.0). |
+| `Tries that are not on the record` | A step `realm agent` was driving was cut, or failed, after it had begun its work | Which tools each such try had called, and whether each one answered (added after version 0.51.0). See [below](#a-try-that-is-not-on-the-record).         |
+| `Run Health`                       | Realm finds something wrong with the run                                         | One line for each finding: its name, the step, and a sentence.                                                                                           |
+| `Extension Identity`               | The run used code from the project                                               | Each time the code was loaded: the files, their hashes, and which folder the hashes cover.                                                               |
+| `Drift check`                      | `--check-drift` was given                                                        | For each recorded file, `same`, `DIFFERS` or `MISSING`; for the lockfile, `same`, `DIFFERS` or `not checked` (added after version 0.50.0).               |
+| `Trace Summary`                    | A step recorded trace entries                                                    | How many steps have entries, how many entries were kept and dropped, and the most frequent events.                                                       |
 
 ```text
 Drive failures:
@@ -335,6 +336,41 @@ Drift check (pure recompute of the last execution entry under its recorded rules
 ```
 
 The check reads the files and computes their hashes. It does not load or run them. For a run that used no project code, it prints `Drift check: no extension identity recorded for this run.`; for a run whose only entry is the one written when it was created, `Drift check: no execution has recorded project code yet; the run's creation entry is not compared.`
+
+#### A try that is not on the record
+
+Maria's parcel is lost, and the step `refund` sends her the money. Then the machine dies, before the step's result is saved. The run's record says nothing of the refund, so was Maria paid? `realm run inspect` shows what the step had done:
+
+```text
+Tries that are not on the record:
+  refund, last seen 6s ago (2026-12-27T21:10:24Z): did not save its result.
+    shop:lookup_parcel: answered
+    shop:send_refund: answered
+    shop:add_note: no answer (it may still have run)
+```
+
+The shop got the refund and answered it. The note may or may not have been added: look in the shop itself.
+
+Every such try of the run is listed, the oldest first; at most the last five of a step are kept. The try's line ends with one of these:
+
+| Words                                                                                          | Meaning                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<step>: working now, last seen <when>.`                                                       | A program is working on the step at this moment. The list grows as it goes.                                                                                                                                                                                          |
+| `did not save its result.`                                                                     | The try was cut, or it failed.                                                                                                                                                                                                                                       |
+| `an earlier try; the step finished later. Its entry shows the calls of the try that finished.` | The step has its result now. A tool that is both here and on the step's entry was called twice. One rare exception: when the program was killed in the few milliseconds between saving the result and removing its working copy, the calls here are the entry's own. |
+| `it can't be told from here whether it still works.`                                           | The step is still held, and whether its program still runs cannot be read on this computer: its lease file is gone, for example.                                                                                                                                     |
+
+A tool is listed as `no answer` when its call broke off, when its [`tool_timeout`](../workflow/agent-step-controls.md#tools-and-the-tool-limits) passed, or when the program ended while it ran. A tool that answered with an error of its own is `answered`. A try that called none says `no tool called`.
+
+With `--verbose`, the text of the try's model requests follows, printed as a drive failure's is, so you can read what the step asked for: which order, how much. Where there is no text, one line says why:
+
+- `Model text: not kept here. If it was recorded, it is with the step's drive failure or on the step's own entry.` The drive failed and recorded its failure, so the text is there.
+- `Model text: not kept. Recording was off for this drive (--no-record-model-text).`
+- `Model text: none for this try. A provider module's requests are kept once its call has ended.`
+
+When a saved try cannot be read, one line stands in place of the list, and the rest of the run prints as usual: `Tries that are not on the record: could not be read. realm db check names the damaged row.`
+
+Only `realm agent` and `realm listen` keep these tries. A step an MCP client works on has none.
 
 ### The entry for each step
 
@@ -715,7 +751,7 @@ Invalid override 'confidence=1': missing '.'
 realm run export <run-id> [--out <path>] [--accept-partial-disclosure]
 ```
 
-Writes one JSON file with the run's record, its refused answers and its trace entries. The file is masked: the run's declared secrets, the values of the environment it runs in and the text after a credential's name are written as `[REDACTED]` (added after version 0.47.1; see [the export file](../run-record-and-export.md#the-export-bundle)).
+Writes one JSON file with the run's record, its refused answers, its trace entries and what its cut tries had done (added after version 0.51.0). The file is masked: the run's declared secrets, the values of the environment it runs in and the text after a credential's name are written as `[REDACTED]` (added after version 0.47.1; see [the export file](../run-record-and-export.md#the-export-bundle)).
 
 | Flag                          | Default                 | What it does                                                                                                                                                                     |
 | ----------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
