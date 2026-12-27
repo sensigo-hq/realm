@@ -3,7 +3,7 @@
 //   - the unsaved-tries laws and the per-run artifact contract (`perRunArtifactStoreContract`), every
 //     law of each;
 //   - store format 4's step up and back, which drops the table and counts the tries;
-//   - the home's purge.
+//   - the home's purge, and `realm db check`'s findings.
 //
 // Each assertion says (1) what turns it red and (2) what it prints then.
 import { randomUUID } from 'node:crypto';
@@ -21,6 +21,7 @@ import { openDatabase } from './driver.js';
 import { openMaintenance, type MigrateProgress } from './maintenance.js';
 import { openHome, type RealmHome } from './open-realm-home.js';
 import { storedSchemaDifference } from './schema-ladder.js';
+import type { CheckOptions, CheckReport } from './store-check.js';
 import { faultyFiles, SQLITE, type FaultyFiles } from './test-support/commit-faults.js';
 import { openForeignConnection } from './test-support/foreign-connection.js';
 import { SqliteUnsavedTryStore } from './unsaved-try-store.js';
@@ -224,5 +225,78 @@ describe('the home’s purge takes a run’s tries with the run', () => {
         (await runStore.unsavedTries.read(kept.id)).length,
       ],
     }).toEqual({ receipt: [run.bytes + tries.bytes], counted: true, left: [0, 1] });
+  });
+});
+
+describe('`realm db check` reads the tries', () => {
+  const check = async (home: string, options?: CheckOptions): Promise<CheckReport> => {
+    const m = await openMaintenance({ home, verb: 'check' }, {});
+    try {
+      return await m.check(options);
+    } finally {
+      m.close();
+    }
+  };
+
+  it('names a row it cannot read, a row whose run is not there, and a changed form of a declared secret', async () => {
+    const home = newHome();
+    const handle = await opened(home);
+    const { id } = await newRun(handle);
+    const secret = ['Fake', 'Scan', 'Value', 'Alpha'].join('-');
+    const save = (try_id: string, more: Partial<UnsavedTryRequest>) =>
+      handle.runStore.unsavedTries.save(tried(id, try_id, more));
+    await save('t1', {});
+    await save('t2', {});
+    await save('t3', { tools: [{ name: 'charge', answered: true, note: secret.toUpperCase() }] });
+    await save('t4', {
+      model_text: { recorded: false, why: secret.toLowerCase() } as never,
+    });
+    handle.close();
+    const clean = await check(home);
+    const guard = REALM_STORE_VERSIONS.get(4)!.schema.find((s) =>
+      s.startsWith('CREATE TRIGGER unsaved_tries_update_valid '),
+    )!;
+    await rawly(
+      home,
+      'DROP TRIGGER unsaved_tries_update_valid',
+      `UPDATE unsaved_tries SET tools = '[{"name":' WHERE try_id = 't1'`,
+      `UPDATE unsaved_tries SET model_text = '"text"' WHERE try_id = 't2'`,
+      guard,
+      `INSERT INTO unsaved_tries (run_id, step_id, try_id, started_at, saved_at, tools)
+        VALUES ('gone', 's', 't', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z', '[]')`,
+    );
+    const report = await check(home, { declaredValues: [secret] });
+    const where = (try_id: string): string => `run ${id}, step refund, try ${try_id}`;
+    // (1) red when a finding is missing, names another row or says other words, or a clean home has
+    //     one; (2) prints the findings.
+    expect({
+      clean: clean.findings,
+      rows: report.findings.filter((f) => f.check !== 'declared_forms'),
+      secrets: report.findings
+        .filter((f) => f.check === 'declared_forms')
+        .map(({ run_id, path, kind }) => ({ run_id, path, kind })),
+    }).toEqual({
+      clean: [],
+      rows: [
+        {
+          check: 'records',
+          code: 'record_unreadable',
+          message: '2 rows of unsaved_tries are not the JSON Realm writes.',
+          count: 2,
+          examples: [where('t1'), where('t2')],
+        },
+        {
+          check: 'orphans',
+          code: 'orphaned_rows',
+          message: '1 row belongs to a run that is gone: unsaved_tries 1.',
+          count: 1,
+          examples: ['unsaved_tries, run gone: 1 row'],
+        },
+      ],
+      secrets: [
+        { run_id: id, path: 'unsaved_tries refund try t3: tools[0].note', kind: 'upper-cased' },
+        { run_id: id, path: 'unsaved_tries refund try t4: model_text.why', kind: 'lower-cased' },
+      ],
+    });
   });
 });

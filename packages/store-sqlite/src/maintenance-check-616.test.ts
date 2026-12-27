@@ -2104,6 +2104,11 @@ describe('#616 PR-2c c8b2 — checks 2 and 2a: the orphans by table, and example
       'callbacks',
       "INSERT INTO callbacks (run_id, workflow_id, host, webhook_id, status, attempts, created_at, next_attempt_at, url) VALUES ('gone', 'wf', 'hooks.example:443', 'w-gone', 'pending', 0, '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z', 'https://hooks.example/cb')",
     ],
+    // Schema version 4's tries of an agent step, which go with their run.
+    [
+      'unsaved_tries',
+      "INSERT INTO unsaved_tries (run_id, step_id, try_id, started_at, saved_at, tools) VALUES ('gone', 's', 't', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z', '[]')",
+    ],
   ] as const)('%s alone holds an orphan — named, and nothing else found', async (table, seed) => {
     const home = await storeHome();
     rawly(home, seed);

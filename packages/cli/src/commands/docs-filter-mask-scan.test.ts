@@ -53,7 +53,7 @@ describe('the filter-mask fix, PR 2 — the words of `realm db check --project`'
     // store-check-declared-forms "(1, 2)", "(3)" (each kind in each column), "a truncated case form".
     claim(
       PAGE,
-      "With `--project <dir>`, it also names each stored run that holds, in a changed form, a secret that `<dir>/realm.yaml` declares: upper-cased, lower-cased, capitalised, title-cased, or its first 8 or more characters followed by `…` as the `truncate` filter cuts, in a run's record, its evidence, its write-once fields, its trace or its refused answers.",
+      "With `--project <dir>`, it also names each stored run that holds, in a changed form, a secret that `<dir>/realm.yaml` declares: upper-cased, lower-cased, capitalised, title-cased, or its first 8 or more characters followed by `…` as the `truncate` filter cuts, in a run's record, its evidence, its write-once fields, its trace, its refused answers or its `unsaved_tries` rows.",
     );
     // db-check-declared-forms "(1, 2)" (no form of the value printed; the raw value no finding);
     // store-check-declared-forms "(3) never a hit"; the scaffold's `use:` module does not exist and
