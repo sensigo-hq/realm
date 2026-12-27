@@ -30,6 +30,7 @@ import {
   type DisclosureSet,
 } from '@sensigo/realm';
 import { stripMarks, writerSetFor } from '../../output/writer.js';
+import { toolCallEnd } from '../mcp/mcp-client.js';
 
 const SYSTEM_PROMPT_BASE =
   'You are an AI agent executing a step in a structured workflow.\n' +
@@ -407,7 +408,7 @@ class ToolTimeout extends Error {}
 /** What the model reads of a tool call that threw; `said` is the error's text as the record keeps it. */
 export function toolErrorForModel(err: unknown, said: string): string {
   if (said.length === 0) return 'Error: (redacted)';
-  return err instanceof ToolTimeout
+  return err instanceof ToolTimeout || toolCallEnd(err) === 'broke_off'
     ? `Error: ${said}. It may still have run: check before calling it again.`
     : `Error: ${said}`;
 }

@@ -106,8 +106,16 @@ export interface McpClient {
    * Triggers lazy-connect on first call — the subprocess may spawn here.
    */
   getTools(serverId: string, allowList: string[]): Promise<McpTool[]>;
-  /** Execute a tool on the specified server. */
-  call(serverId: string, toolName: string, args: Record<string, unknown>): Promise<unknown>;
+  /**
+   * Execute a tool on the specified server. The caller stops waiting after `toolTimeoutMs`; the client
+   * waits a little longer, so that a late answer is still seen.
+   */
+  call(
+    serverId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+    toolTimeoutMs: number,
+  ): Promise<unknown>;
   /**
    * Shut down all server connections. Idempotent — safe to call multiple times.
    * Must be called in finally blocks.

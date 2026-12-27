@@ -130,7 +130,7 @@ describe('McpClient', () => {
     const mcpClient = new TestMcpClient([defaultConfig]);
     mcpClient.setNextClient(client);
 
-    await mcpClient.call('test-server', 'echo', {});
+    await mcpClient.call('test-server', 'echo', {}, 30_000);
     expect(mcpClient.connectCallCount).toBe(1);
     await mcpClient.disconnect();
   });
@@ -143,7 +143,7 @@ describe('McpClient', () => {
     const mcpClient = new TestMcpClient([defaultConfig]);
     mcpClient.setNextClient(client);
 
-    const result = await mcpClient.call('test-server', 'echo', {});
+    const result = await mcpClient.call('test-server', 'echo', {}, 30_000);
     // Raw result is a CallToolResult — content array is present and unmodified
     expect((result as { content: unknown[] }).content).toBeDefined();
     expect((result as { content: Array<{ type: string; text: string }> }).content[0]?.text).toBe(
@@ -217,7 +217,9 @@ describe('McpClient', () => {
 
   it('unknown serverId in call throws WorkflowError', async () => {
     const mcpClient = new TestMcpClient([defaultConfig]);
-    await expect(mcpClient.call('does-not-exist', 'any-tool', {})).rejects.toThrow(WorkflowError);
+    await expect(mcpClient.call('does-not-exist', 'any-tool', {}, 30_000)).rejects.toThrow(
+      WorkflowError,
+    );
   });
 
   it('disconnect() called in constructor signal listener uses void — no unhandled rejection', async () => {

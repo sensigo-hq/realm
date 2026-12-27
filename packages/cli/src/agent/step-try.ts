@@ -12,6 +12,7 @@ import {
   type UnsavedTry,
   type UnsavedTryStore,
 } from '@sensigo/realm';
+import { toolCallEnd } from './mcp/mcp-client.js';
 import {
   failureModelTextOf,
   rememberingMask,
@@ -62,18 +63,27 @@ export class StepTry {
     return this.save();
   };
 
-  /** Runs a tool, listed first as not answered. It stays so when it throws, or while it is awaited. */
+  /**
+   * Runs a tool, listed first as not answered. It stays so while it is awaited, and when it throws an
+   * error that its server did not send.
+   */
   async callTool<T>(name: string, run: () => Promise<T>): Promise<T> {
     const call = { name, answered: false };
     this.#tools.push(call);
     // The request that asked for the tool is answered.
     if (this.#call !== undefined) this.#call = { ...this.#call, unanswered: undefined };
     await this.save();
-    const answer = await run();
-    call.answered = true;
-    // A provider module tells of no request, so no save would come before its next one: now.
-    if (this.#call === undefined) await this.save();
-    return answer;
+    try {
+      const answer = await run();
+      call.answered = true;
+      return answer;
+    } catch (err) {
+      call.answered = toolCallEnd(err) === 'answered';
+      throw err;
+    } finally {
+      // A provider module tells of no request, so no save would come before its next one: now.
+      if (call.answered && this.#call === undefined) await this.save();
+    }
   }
 
   /** Saves the try as it stands; nothing once it is over. */
