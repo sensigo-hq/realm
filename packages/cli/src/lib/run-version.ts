@@ -13,10 +13,10 @@ export async function newestVersionHash(
   registry: Pick<WorkflowRegistrar, 'get'>,
   workflowId: string,
 ): Promise<string | undefined> {
-  return registry.get(workflowId).then(
-    (definition) => workflowVersionOf(definition).hash,
-    () => undefined,
-  );
+  return registry
+    .get(workflowId)
+    .then((definition) => workflowVersionOf(definition).hash)
+    .catch(() => undefined);
 }
 
 /**
