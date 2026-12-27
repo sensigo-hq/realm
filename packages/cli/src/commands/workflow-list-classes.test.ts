@@ -57,6 +57,12 @@ describe('realm workflow list — one sentence per class (issue #558 PR-T)', () 
   });
 
   const stderr = (): string => warnSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+  /** The ⚠ lines: CP-3b's ℹ line names the readable copy, which these cells do not judge. */
+  const census = (): string =>
+    stderr()
+      .split('\n')
+      .filter((l) => l.startsWith('⚠'))
+      .join('\n');
 
   it("K8 a LEGACY record (the older cohort's shape) is never a crash (main died at `.length`; review fold C10) — named on the older-version ⚠ line with its way out (#819 U4), never a table row (correction 2, 8.6 (c))", async () => {
     // #819 (U3): the older cohort's shape — a string name and a number version (W-C2R-CORE-12).
@@ -93,7 +99,7 @@ describe('realm workflow list — one sentence per class (issue #558 PR-T)', () 
     // (a) red when the arm's ⚠ line is dropped or names another class, or the count forgets the
     //     entry; (b) prints the warnings and whether the count line is there.
     expect({
-      warned: stderr(),
+      warned: census(),
       count: out.includes('1 workflow registered; 1 entry in the registry could not be read.'),
     }).toEqual({
       warned: `⚠ 1 workflow in the registry has a damaged stored copy: planted${TAIL}`,
@@ -121,7 +127,7 @@ describe('realm workflow list — one sentence per class (issue #558 PR-T)', () 
     await workflowListCommand.parseAsync([], { from: 'user' });
     // (a) red when the text `null` is listed as a workflow, or read as another class; (b) prints the
     //     warnings.
-    expect(stderr()).toBe(`⚠ 1 workflow in the registry has a damaged stored copy: nul${TAIL}`);
+    expect(census()).toBe(`⚠ 1 workflow in the registry has a damaged stored copy: nul${TAIL}`);
   });
 });
 
@@ -154,6 +160,8 @@ describe('realm workflow list — entries by workflow id (#616 PR-2c c5a)', () =
     vi.restoreAllMocks();
   });
 
+  /** The ⚠ lines: CP-3b's ℹ line names the readable copy, which these cells do not judge. */
+  const census = (): string[] => err.filter((l) => l.startsWith('⚠'));
   const damaged = (id: string) =>
     unreadableById(id, storedCopyFaultError(id, { kind: 'not_a_workflow', fault: 'no_steps' }))!;
   const listing = (unreadable: UnreadableIdEntry[]): void => {
@@ -176,7 +184,7 @@ describe('realm workflow list — entries by workflow id (#616 PR-2c c5a)', () =
     await workflowListCommand.parseAsync([], { from: 'user' });
     // (1) red when the names are read from `file` (each line names "undefined"), or a class's line is
     //     missing or worded as the file arm's; (2) prints the count line and every ⚠ line.
-    expect({ count: out.at(-1), lines: err }).toEqual({
+    expect({ count: out.at(-1), lines: census() }).toEqual({
       count: '\n1 workflow registered; 3 entries in the registry could not be read.',
       lines: [
         `⚠ 1 workflow in the registry has a damaged stored copy: bad${TAIL}`,
@@ -191,7 +199,7 @@ describe('realm workflow list — entries by workflow id (#616 PR-2c c5a)', () =
     await workflowListCommand.parseAsync([], { from: 'user' });
     // (1) red when the ids are read from `file`, or each id gets a line of its own; (2) prints the
     //     ⚠ lines.
-    expect(err).toEqual([
+    expect(census()).toEqual([
       `⚠ 2 workflows in the registry have damaged stored copies: b1, b2${TAIL}`,
     ]);
   });

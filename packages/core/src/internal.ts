@@ -1096,11 +1096,14 @@ export { getWorkflowForRun, definitionAbsenceOf } from './workflow/registrar.js'
 // #616 PR-2c c5a: the registry's diagnostic listing — its entry arms, the one function the hosts list
 // a registrar through, and the id arm's entry builder (the SQLite registry's).
 export { listWorkflowsDiagnosed, unreadableById } from './workflow/registrar.js';
-// CP-3b: a verdict beside a registered copy.
+// CP-3b: a verdict beside a registered copy, and the copy's standing under the installed version.
+export { workflowCheckEntry } from './workflow/workflow-check.js';
 export type {
   WorkflowCheck,
   RecordedWorkflowCheck,
   WorkflowCheckNotRun,
+  WorkflowCheckStanding,
+  WorkflowCheckEntry,
 } from './workflow/workflow-check.js';
 export type {
   // #616 PR-2c c5b: the capped read's answer, and the registrar type Realm's homes carry.

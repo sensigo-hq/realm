@@ -769,7 +769,11 @@ describe(
       //     or --json loses an id or class, or `mismatched` is not empty; (b) prints both outputs.
       expect({
         code: [text.code, json.code],
-        warned: text.err.trimEnd(),
+        // CP-3b: the page's block is the ⚠ lines; the ℹ line under them names `good`, never checked.
+        warned: text.err
+          .split('\n')
+          .filter((l) => l.startsWith('⚠'))
+          .join('\n'),
         unreadable: listing.unreadable.map((u) => `${u.workflow_id} ${u.class}`),
         mismatched: listing.mismatched,
       }).toEqual({

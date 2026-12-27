@@ -1,5 +1,5 @@
 // workflow-check.ts — CP-3b: the verdict a Realm's rules gave a registered copy, recorded beside the
-// copy (never in its text).
+// copy (never in its text), and the copy's standing under the installed version.
 
 /**
  * A context check `realm workflow validate --registered` cannot run for a copy that never recorded
@@ -29,4 +29,66 @@ export interface WorkflowCheck {
 export interface RecordedWorkflowCheck extends WorkflowCheck {
   /** When it was recorded. */
   readonly checked_at: string;
+}
+
+/**
+ * A copy's standing under one Realm version: `passes` or `fails` by the newest verdict of a version
+ * with its major and minor (a patch release changes no rule), `unchecked` when only other versions
+ * judged it, `no_record` when none did.
+ * @internal
+ */
+export type WorkflowCheckStanding = 'passes' | 'fails' | 'unchecked' | 'no_record';
+
+/**
+ * What the listings show of a copy's record (`check`): the standing and the verdict it rests on.
+ * @internal
+ */
+export type WorkflowCheckEntry =
+  | ({ readonly standing: Exclude<WorkflowCheckStanding, 'no_record'> } & RecordedWorkflowCheck)
+  | {
+      readonly standing: 'no_record';
+      readonly realm: null;
+      readonly verdict: null;
+      readonly findings: null;
+      readonly not_run: null;
+      readonly checked_at: null;
+    };
+
+function majorMinor(version: string): string {
+  const m = /^(\d+)\.(\d+)/.exec(version);
+  return m === null ? version : `${m[1]}.${m[2]}`;
+}
+
+/**
+ * A copy's `check` under the `installed` version, from its records oldest first: the newest of the
+ * installed major.minor decides; else the newest of any version, as `unchecked`.
+ * @internal
+ */
+export function workflowCheckEntry(
+  records: readonly RecordedWorkflowCheck[],
+  installed: string,
+): WorkflowCheckEntry {
+  const line = majorMinor(installed);
+  let own: RecordedWorkflowCheck | undefined;
+  for (const r of records) if (majorMinor(r.realm) === line) own = r;
+  const row = own ?? records.at(-1);
+  if (row === undefined) {
+    return {
+      standing: 'no_record',
+      realm: null,
+      verdict: null,
+      findings: null,
+      not_run: null,
+      checked_at: null,
+    };
+  }
+  const standing = own === undefined ? 'unchecked' : own.verdict === 'pass' ? 'passes' : 'fails';
+  return {
+    standing,
+    realm: row.realm,
+    verdict: row.verdict,
+    findings: row.findings,
+    not_run: row.not_run,
+    checked_at: row.checked_at,
+  };
 }

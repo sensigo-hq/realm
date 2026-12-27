@@ -2,7 +2,7 @@
 
 <!-- description: Upgrade Realm without surprises: read what changed, upgrade every Realm package together, and check your workflows and runs against the new version. -->
 
-This guide takes an installation from one Realm version to a newer one without surprises. You read what changed, upgrade every Realm package together, and check the workflows and runs you already have against the new version. The outputs on this page are from a real upgrade from 0.50.0 to 0.51.0 on Node 22, except three blocks in step 2, kept as they were: the block that shows two versions in one project and the `ENGINE_HANDLER_FAILED` line, from an earlier upgrade from 0.43.0 to 0.45.0, and the two lines the 0.46.0 `realm` command printed for a project still on 0.43.0. The blocks in [A store version change](#a-store-version-change) and [Going back without losing runs](#going-back-without-losing-runs) are from the version after 0.51.0, built from its source before its release, run on the homes that the published 0.51.0, 0.50.0 and 0.49.0 wrote; the line a 0.51 command prints is from the published 0.51.0. The line `Recorded for this copy: …` in sections 3 and 5 is also from the version after 0.51.0; it is shown with the example's version number, 0.51.0.
+This guide takes an installation from one Realm version to a newer one without surprises. You read what changed, upgrade every Realm package together, and check the workflows and runs you already have against the new version. The outputs on this page are from a real upgrade from 0.50.0 to 0.51.0 on Node 22, except three blocks in step 2, kept as they were: the block that shows two versions in one project and the `ENGINE_HANDLER_FAILED` line, from an earlier upgrade from 0.43.0 to 0.45.0, and the two lines the 0.46.0 `realm` command printed for a project still on 0.43.0. The blocks in [A store version change](#a-store-version-change) and [Going back without losing runs](#going-back-without-losing-runs) are from the version after 0.51.0, built from its source before its release, run on the homes that the published 0.51.0, 0.50.0 and 0.49.0 wrote; the line a 0.51 command prints is from the published 0.51.0. The line `Recorded for this copy: …` in sections 3 and 5 and the `CHECKED` column in section 3 are also from the version after 0.51.0; they are shown with the example's version number, 0.51.0.
 
 ## What an upgrade can change
 
@@ -217,9 +217,9 @@ realm workflow list
 It prints:
 
 ```text
-ID          NAME              VERSION  ORIGIN  SCHEMA
-digest      Summarise a note  1        human   1 (current)
-tidy-notes  Tidy notes        1        human   1 (current)
+ID          NAME              VERSION  ORIGIN  SCHEMA       CHECKED
+digest      Summarise a note  1        human   1 (current)  passes 0.51.0
+tidy-notes  Tidy notes        1        human   1 (current)  passes 0.51.0
 
 2 workflows registered.
 ```
@@ -245,7 +245,7 @@ openai: on OpenAI's own address realm sends a cache key and, for GPT-5.6 and lat
 anthropic: the cache is kept per workspace (per organization on Bedrock and Google Cloud), as Anthropic's page said on 2026-10-09: drives from different workspaces each pay the write
 ```
 
-The command changes no copy and no run; from the version after 0.51.0 it records its verdict beside the copy. Its checks run the new version's loader on the registered copy, as registering the unchanged workflow again would. From the version after 0.48.0 it also prints a cache line for each agent step, sized from the copy as stored, profile text included, not from the files now in the folder (see [the cache lines](../reference/cli/realm-workflow.md#the-cache-lines)).
+The command changes no copy and no run; from the version after 0.51.0 it records its verdict beside the copy, and `realm workflow list` shows it (the `CHECKED` column). Its checks run the new version's loader on the registered copy, as registering the unchanged workflow again would. From the version after 0.48.0 it also prints a cache line for each agent step, sized from the copy as stored, profile text included, not from the files now in the folder (see [the cache lines](../reference/cli/realm-workflow.md#the-cache-lines)).
 
 ## 4. See the new version find a problem
 
@@ -275,7 +275,7 @@ It prints:
 needs attention: intake
 ```
 
-On a later upgrade the registered copies carry over, so check those instead: `realm workflow validate --registered <id>` for each ID that `realm workflow list --json` lists.
+On a later upgrade the registered copies carry over, so check those instead: `realm workflow validate --registered <id>` for each ID that `realm workflow list --json` lists. Until you do, `realm workflow list` shows `no record` for each of them, or the older version that checked it last.
 
 A copy that is already registered is not checked again until you register it again. So a copy registered before 0.44.0 went unchecked through every upgrade since, and started runs whose step could never be completed. The move registers each workflow from its file, so the problem shows now. The upgrade did not break the workflow; it named a problem that was already there.
 

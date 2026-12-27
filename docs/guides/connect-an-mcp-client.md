@@ -78,7 +78,21 @@ Ask the assistant to list the Realm workflows. With one workflow registered, `li
 ```json
 {
   "status": "ok",
-  "workflows": [{ "id": "article", "name": "Write a short article", "version": 1 }],
+  "workflows": [
+    {
+      "id": "article",
+      "name": "Write a short article",
+      "version": 1,
+      "check": {
+        "standing": "passes",
+        "realm": "0.52.0",
+        "verdict": "pass",
+        "findings": [],
+        "not_run": [],
+        "checked_at": "…"
+      }
+    }
+  ],
   "unreadable": [],
   "warnings": [],
   "hint": "Call get_workflow_protocol with a workflow_id before calling start_run. If no workflow matches your task, use create_workflow to define and start your own plan.",

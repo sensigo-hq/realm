@@ -123,8 +123,8 @@ realm workflow list
 ```
 
 ```text
-ID                              NAME           VERSION  ORIGIN  SCHEMA
-release-notes-86de43b5661ea6e9  release-notes  1        agent   1 (current)
+ID                              NAME           VERSION  ORIGIN  SCHEMA       CHECKED
+release-notes-86de43b5661ea6e9  release-notes  1        agent   1 (current)  no record
 ```
 
 The run has a record like any other. `realm run inspect <run-id>` shows each step's answer:

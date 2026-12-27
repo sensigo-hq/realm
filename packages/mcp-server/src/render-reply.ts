@@ -112,6 +112,7 @@ import type {
   RememberedView,
   RunHealthFinding,
   StepCodeSource,
+  WorkflowCheckEntry,
 } from '@sensigo/realm';
 import type { WorkflowProtocol } from './protocol/generator.js';
 import type { ABANDON_RUN_TABLE, AbandonRunSummary } from './tools/abandon-run.js';
@@ -140,6 +141,7 @@ import type { WORKFLOW_PROTOCOL_TABLE } from './tools/get-workflow-protocol.js';
 import type { WORKFLOW_SCHEMA_TABLE, WorkflowSchemaResult } from './tools/get-workflow-schema.js';
 import type {
   LIST_WORKFLOWS_TABLE,
+  ListedWorkflow,
   ListWorkflowsResult,
   UnreadableWorkflowEntry,
 } from './tools/list-workflows.js';
@@ -3229,12 +3231,27 @@ export const DOOR_FACTS = {
   } satisfies FactProducers<typeof WORKFLOW_SCHEMA_TABLE, WorkflowSchemaResult>,
   list_workflows: {
     status: 'enum',
-    workflows: 'author_literal',
     hint: 'enum',
     error_code: 'enum',
     error_details: 'path_fact',
     agent_action: 'enum',
   } satisfies FactProducers<typeof LIST_WORKFLOWS_TABLE, Merged<ListWorkflowsResult>>,
+  // CP-3b: a listed workflow's id and name are the author's; its check's words are closed sets, the
+  // version string Realm's own, the time a stamp.
+  list_workflows_entry: { id: 'author_literal', name: 'author_literal' } satisfies FactProducers<
+    (typeof LIST_WORKFLOWS_TABLE)['workflows']['nested'],
+    ListedWorkflow
+  >,
+  list_workflows_check: {
+    standing: 'enum',
+    realm: 'id',
+    verdict: 'enum',
+    not_run: 'enum',
+    checked_at: 'time',
+  } satisfies FactProducers<
+    (typeof LIST_WORKFLOWS_TABLE)['workflows']['nested']['check']['nested'],
+    Merged<WorkflowCheckEntry>
+  >,
   list_workflows_unreadable: {
     file: 'path_fact',
     // #616 PR-2c c5a: the id arm's name for the workflow (the SQLite registry's entries).

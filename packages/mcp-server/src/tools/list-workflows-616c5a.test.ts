@@ -98,7 +98,22 @@ describe('#616 PR-2c c10b-2b — list_workflows on the real registry', () => {
       keys: unreadable.map((u) => Object.keys(u).sort()),
       warnings: reply['warnings'],
     }).toEqual({
-      workflows: [{ id: 'wf', name: 'WF', version: 1 }],
+      // CP-3b: the real registry keeps a record; this copy has none yet.
+      workflows: [
+        {
+          id: 'wf',
+          name: 'WF',
+          version: 1,
+          check: {
+            standing: 'no_record',
+            realm: null,
+            verdict: null,
+            findings: null,
+            not_run: null,
+            checked_at: null,
+          },
+        },
+      ],
       unreadable: [
         {
           workflow_id: 'damaged',
@@ -162,7 +177,8 @@ describe('#616 PR-2c c5a — list_workflows over a registrar that is not the JSO
       warnings: reply['warnings'],
       hint: reply['hint'],
     }).toEqual({
-      workflows: [{ id: 'wf', name: 'WF', version: 1 }],
+      // CP-3b: a registry without the record's members gives no standing, never `no_record`.
+      workflows: [{ id: 'wf', name: 'WF', version: 1, check: null }],
       unreadable: [],
       warnings: [],
       hint: 'Call get_workflow_protocol with a workflow_id before calling start_run. If no workflow matches your task, use create_workflow to define and start your own plan.',

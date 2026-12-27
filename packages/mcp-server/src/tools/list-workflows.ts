@@ -5,10 +5,13 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   listWorkflowsDiagnosed,
+  VERSION,
+  workflowCheckEntry,
   type DisclosureClass,
   type KeysOfUnion,
   type UnreadableFileEntry,
   type UnreadableRegistryEntry,
+  type WorkflowCheckEntry,
   type WorkflowRegistrar,
 } from '@sensigo/realm';
 import {
@@ -49,10 +52,19 @@ export interface HandleStores {
  */
 export type UnreadableWorkflowEntry = UnreadableRegistryEntry;
 
+/** A listed workflow. CP-3b: `check` is its standing under this Realm's rules, from the record beside
+ *  the stored copy; `null` when the registry keeps no record (a registrar without `listChecks`). */
+export interface ListedWorkflow {
+  id: string;
+  name: string;
+  version: number;
+  check: WorkflowCheckEntry | null;
+}
+
 export type ListWorkflowsResult =
   | {
       status: 'ok';
-      workflows: Array<{ id: string; name: string; version: number }>;
+      workflows: ListedWorkflow[];
       unreadable: UnreadableWorkflowEntry[];
       /** Non-empty when `unreadable` is, or when the reply passes the ceiling (#872 (b1): the
        *  overflow line) — the envelope grammar's channel a client reads before `hint` (walk 2: a
@@ -146,10 +158,16 @@ export async function handleListWorkflows(
         },
   );
   const byFile = entries.some((u) => u.file !== undefined);
+  const records = await stores.workflowStore.listChecks?.();
   const count = `${String(entries.length)} registered workflow ${entries.length === 1 ? 'copy' : 'copies'} could not be read`;
   return {
     status: 'ok',
-    workflows: workflows.map((w) => ({ id: w.id, name: w.name, version: w.version })),
+    workflows: workflows.map((w) => ({
+      id: w.id,
+      name: w.name,
+      version: w.version,
+      check: records === undefined ? null : workflowCheckEntry(records.get(w.id) ?? [], VERSION),
+    })),
     unreadable: entries,
     warnings: entries.length === 0 ? [] : [`${count} — see 'unreadable'.`],
     hint:
@@ -171,7 +189,24 @@ export async function handleListWorkflows(
  *  gave (a diagnostic copy); paths, ids and the composed hint are facts. */
 export const LIST_WORKFLOWS_TABLE = {
   status: 'fact',
-  workflows: 'fact',
+  // CP-3b: the entries' check carries the loader's own text (`findings`).
+  workflows: {
+    nested: {
+      id: 'fact',
+      name: 'fact',
+      version: 'fact',
+      check: {
+        nested: {
+          standing: 'fact',
+          realm: 'fact',
+          verdict: 'fact',
+          findings: 'bounded',
+          not_run: 'fact',
+          checked_at: 'fact',
+        } satisfies Record<KeysOfUnion<WorkflowCheckEntry>, DisclosureClass>,
+      },
+    } satisfies Record<keyof ListedWorkflow, DisclosureClass>,
+  },
   unreadable: {
     nested: {
       file: 'fact',
