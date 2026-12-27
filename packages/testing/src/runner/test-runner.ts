@@ -321,7 +321,9 @@ async function runSingleFixture(
       const pending = describePending(definition, currentSnap, fixtureRegistry);
       // #729 PR-0 (Part C, F10): the runner is a library door — it reads the run's ways, composed by
       // core, and words them with the library's words (`libraryCannotRunWords`).
-      const ways = composeWaysAt(currentRun, viewAt, {
+      // Read as a run held to no version, so the words name no `realm run move` for it either.
+      const { definition: _held, ...unheld } = currentRun;
+      const ways = composeWaysAt(unheld, viewAt, {
         definition,
         registry: fixtureRegistry,
         persistsClaims: store.persistsClaims === true,

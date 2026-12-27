@@ -50,14 +50,18 @@ Two things follow from that.
 
 **Edits do nothing until you register again.** Changing `workflow.yaml` does not change what runs until you run `realm workflow register` once more. While you are editing, `realm workflow watch` registers on every save.
 
-**Registering again replaces the copy, for runs that have already started too.** Realm keeps one copy per `id`. A run does not carry its own copy of the workflow: it reads the registered one each time it moves. In a test, a run was started, the workflow was edited and registered again, and the run's next step showed the new text:
+**An open run keeps the version it began with.** Registering again makes the new text the newest version, and runs started from then on use it. A run that is already open goes on with the text it started from, and ends by it: a refund that began with two approvals still asks for both after you take the second one out of the workflow. So you can register a change at any time. When it leaves open runs behind, `realm workflow register` says so:
 
 ```text
-before: Execute step 'assess': Decide how risky the refund is and state the amount.
-after : Execute step 'assess': CHANGED AFTER THE RUN STARTED.
+Registered: refund v1 (2 steps)
+1 open run stays on an earlier version, changed today. See what moving it would change: realm run move --workflow refund
 ```
 
-So do not re-register a workflow in a way that changes its steps while runs of it are still open. The `version` field does not protect you here: it is a label you set, and Realm does not keep older versions.
+To bring an open run to the newest version, move it. `realm run move <run-id>` shows what would change before anything does. See [Move an open run to a new version](../guides/operate-runs.md#move-an-open-run-to-a-new-version).
+
+The `version` field in the file does not decide any of this. It is a label you set for people to read. Realm tells versions apart by their text, and keeps every text that was registered.
+
+This was added after version 0.51.0. Up to 0.51.0, a run read the registered copy each time it moved, so registering a change also changed the runs that were open.
 
 ## Runs
 

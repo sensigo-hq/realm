@@ -56,8 +56,9 @@ const wf = (id: string, steps: Record<string, StepDefinition>): WorkflowDefiniti
 const PRE: Partial<StepDefinition> = { preconditions: ['run.params.ok == true'] };
 const PRE_REFUSAL =
   "Precondition failed for step 'ask'. Precondition failed: 'run.params.ok == true'. Resolved value: undefined.";
-const wayOut = (id: string): string =>
-  `Run ${id} stays open (phase 'running'): correct the workflow, register it again, then realm run advance ${id} — or end it: realm run abandon ${id}`;
+/** `held`: a step of the run has run, so the run stays on its version and has to be moved. */
+const wayOut = (id: string, held = true): string =>
+  `Run ${id} stays open (phase 'running'): correct the workflow, register it again, then ${held ? `realm run move ${id} --force and ` : ''}realm run advance ${id} — or end it: realm run abandon ${id}`;
 
 const ADVANCE_CHAINED = (id: string): string[] => [
   "Owed to the engine: 'prep'.",
@@ -98,7 +99,7 @@ describe('#625 PR-2a, C82 — realm run inspect and realm run advance name a ref
       // (a) red when inspect reads the engine steps alone; (b) prints the index and the next line.
       expect({ found: at > -1, next: lines[at + 1] }).toEqual({
         found: true,
-        next: wayOut(run.id),
+        next: wayOut(run.id, false),
       });
       const { record: c } = await runs.create({
         workflowId: ready.id,
@@ -127,7 +128,7 @@ describe('#625 PR-2a, C82 — realm run inspect and realm run advance name a ref
             code: 1,
             lines: [
               `Nothing is owed to the engine: 'ask' cannot run (precondition): ${PRE_REFUSAL}`,
-              wayOut(id),
+              wayOut(id, false),
             ],
           }),
         ],

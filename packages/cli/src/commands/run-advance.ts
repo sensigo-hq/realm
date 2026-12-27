@@ -61,6 +61,7 @@ import {
 import {
   agentReadyLine,
   cannotGoOnWithRefusal,
+  wrongNameLines,
   cannotRunWayOut,
   heldEntriesOf,
   heldLine,
@@ -538,6 +539,7 @@ export async function advanceRunFromShell(
     if (cannotGoOnWithRefusal(ways)) {
       print(cannotRunWayOut(ways, runId, deriveRunPhase(run), writerCtx()));
     }
+    for (const line of wrongNameLines(ways, runId, writerCtx())) print(line);
     // decision C23 with D4.4: a step that cannot run here (refused before its claim, or
     // capability-blocked) exits 1 whether or not anything else was owed — the same code as after a
     // call that ran other steps.
@@ -805,6 +807,7 @@ export async function advanceRunFromShell(
       ? cannotRunWayOut(afterWays, runId, deriveRunPhase(after), writerCtx())
       : `Run ${runId}: phase '${writerCtx().word(deriveRunPhase(after), RUN_PHASE_WORDS)}'`,
   );
+  for (const line of wrongNameLines(afterWays, runId, writerCtx())) print(line);
   const refused = !after.terminal_state && stepsThatCannotRun(afterView).length > 0;
   // #922 P2-2 (ladder row 4): steps held past their deadline as the only thing it waits on.
   const pastHeldOnly = !after.terminal_state && waitsOnlyOnPastHeld(afterWays);

@@ -1004,11 +1004,7 @@ export const runCommand = new Command('run')
           sayRememberedNothing();
           sayReplaced();
           const { record, at } = read;
-          const first = await registerFirstLine(
-            (await home()).workflowStore,
-            definition.id,
-            inputPath,
-          );
+          const first = await registerFirstLine((await home()).workflowStore, record, inputPath);
           text =
             cutLines(
               record,
@@ -1710,11 +1706,7 @@ export const runCommand = new Command('run')
             exitProcess(1);
           }
           const { record, at: recordAt } = read;
-          const first = await registerFirstLine(
-            (await home()).workflowStore,
-            definition.id,
-            inputPath,
-          );
+          const first = await registerFirstLine((await home()).workflowStore, record, inputPath);
           console.error(
             renderDetachMap(
               record,

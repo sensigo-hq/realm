@@ -265,7 +265,7 @@ describe('#627 W — cell 13: inspect’s open-gate block', () => {
         '  Question: not recorded — this gate was opened by a version of Realm that did not keep its message',
     });
   }, 60_000);
-  it('correction 2 (2.1): a prompt-only gate → the step’s prompt, labelled as read from the workflow as registered now', async () => {
+  it('correction 2 (2.1): a prompt-only gate → the step’s prompt, labelled as read from its workflow', async () => {
     const h = await home(false);
     await letGoOfVersion(h.store, h.runId);
     const withPrompt = loadWorkflowFromString(
@@ -281,7 +281,7 @@ describe('#627 W — cell 13: inspect’s open-gate block', () => {
       .find((l) => l.startsWith('  Question'));
     // (a) red when inspect prints "none" for a gate whose step declares a prompt; (b) prints the line.
     expect(line).toBe(
-      `  Question (the step's prompt, from the workflow as registered now): "Ship the release to production?"`,
+      `  Question (the step's prompt, from its workflow): "Ship the release to production?"`,
     );
   }, 60_000);
 

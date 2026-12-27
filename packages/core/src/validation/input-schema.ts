@@ -116,14 +116,15 @@ export function isAsyncSchemaRefusal(err: unknown): err is WorkflowError {
 }
 
 /** The run-time form: what a check of a definition stored before this refusal existed replies. A
- *  YAML workflow heals by registering it again (a run reads its definition by id); a workflow
+ *  YAML workflow heals by registering it again and moving the run to it; a workflow
  *  made by `create_workflow` gets a new id when created again, so its old run is abandoned. */
 function asyncSchemaRefusal(schema: unknown): WorkflowError {
   return new WorkflowError(
     `This schema declares ${asyncSchemaValidity(rootAsyncValue(schema))}, so this check ` +
-      `cannot run. Remove \`$async\` from the schema and register the workflow again, then ` +
-      `retry; for a workflow made by \`create_workflow\`, create it again without \`$async\`, ` +
-      `start a new run on it, and abandon this one.`,
+      `cannot run. Remove \`$async\` from the schema and register the workflow again, move a run ` +
+      `that keeps its earlier version to it (realm run move <run-id> --force), then retry; for a ` +
+      `workflow made by \`create_workflow\`, create it again without \`$async\`, start a new run ` +
+      `on it, and abandon this one.`,
     {
       code: 'VALIDATION_WORKFLOW_SCHEMA',
       category: 'VALIDATION',

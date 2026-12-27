@@ -357,7 +357,7 @@ describe('check_quotes — every fault is a four-clause refusal', () => {
   // Correction 1 (H6): the STEP failed; resume is offered only for a run that ended failed.
   const CONSEQUENCE = 'so the quote check did not run and this step failed.';
   const READMISSION =
-    'then register the workflow again and start a new run; if this run ended failed, realm run resume <run-id> --from <step> runs the step again instead.';
+    'then register the workflow again and start a new run; if this run ended failed, realm run move <run-id> --force, then realm run resume <run-id> --from <step>, runs the step again on the corrected workflow instead.';
   const FAULTS: Array<[string, StepContext, string]> = [
     [
       'an unknown config key',
@@ -707,36 +707,41 @@ describe('check_quotes — correction 1 (H6): the re-admission clause, by how th
     return { store, runId: created.id };
   }
 
-  it('a run that ends failed: resume opens it again, and the newly registered workflow is refused: the run is held to the version it began with', async () => {
+  it('a run that ends failed: moved to the corrected workflow and resumed as the message says, it goes on to its end', async () => {
     const faulty = def({ quote_feild: 'quote' });
     const { store, runId } = await started(faulty);
     const { record: failed } = await store.get(runId);
     const fixed = def({});
-    const offer = offeredResumeWay(failed, fixed);
-    await store.update(applyResume(failed, 'quote_check', fixed).run);
-    const refused = await advanceRun(store, fixed, {
+    const moved = await store.settleStep(
+      runId,
+      { kind: 'move_run', expected_version: failed.version, door: 'realm_run_move' },
+      fixed,
+    );
+    const offer = offeredResumeWay(moved.run, fixed);
+    await store.update(applyResume(moved.run, 'quote_check', fixed).run);
+    const advanced = await advanceRun(store, fixed, {
       runId,
       registry: createDefaultRegistry(),
     });
     const { record: after } = await store.get(runId);
-    // (a) red when the corrected workflow, which is another version, is let into the run, or resume
-    //     does not open it; (b) prints the phases, the offered command's step and the refusal.
+    // (a) red when the message leaves the move out, or a run that did what it says is still held to
+    //     the workflow it failed on; (b) prints the phases, the offered command's step and the reply.
     expect({
       firstPhase: failed.run_phase,
       clause: failed.terminal_reason?.includes(
-        'if this run ended failed, realm run resume <run-id> --from <step> runs the step again instead.',
+        'if this run ended failed, realm run move <run-id> --force, then realm run resume <run-id> --from <step>, runs the step again on the corrected workflow instead.',
       ),
       offered: offer?.steps,
-      refused: refused.error_code,
+      advanced: advanced.status,
       phase: after.run_phase,
       done: after.completed_steps,
     }).toEqual({
       firstPhase: 'failed',
       clause: true,
       offered: ['quote_check'],
-      refused: 'STATE_WORKFLOW_VERSION_MISMATCH',
-      phase: 'running',
-      done: ['extract'],
+      advanced: 'ok',
+      phase: 'completed',
+      done: ['extract', 'quote_check'],
     });
   });
 
@@ -768,7 +773,7 @@ describe('check_quotes — correction 1 (H6): the re-admission clause, by how th
       phase: run.run_phase,
       failed: run.failed_steps,
       offered: offeredResumeWay(run, definition),
-      conditional: message.includes('if this run ended failed, realm run resume'),
+      conditional: message.includes('if this run ended failed, realm run move'),
       unconditional:
         /did not run and this step failed\..*?, then register the workflow again and run the step again/.test(
           message,
@@ -934,7 +939,7 @@ describe('#845 1b-ii-c check 3: a step whose output has no field to point at (A1
     [
       'control: source { text: null } keeps the field’s words',
       at({ fetch: { text: null }, extract: { candidates: LIST } }),
-      "check_quotes: 'fetch.text' is not the document's text (got null), so the quote check did not run and this step failed. Point source_field at the field of 'fetch' that holds the text, then register the workflow again and start a new run; if this run ended failed, realm run resume <run-id> --from <step> runs the step again instead.",
+      "check_quotes: 'fetch.text' is not the document's text (got null), so the quote check did not run and this step failed. Point source_field at the field of 'fetch' that holds the text, then register the workflow again and start a new run; if this run ended failed, realm run move <run-id> --force, then realm run resume <run-id> --from <step>, runs the step again on the corrected workflow instead.",
     ],
   ];
   for (const [name, context, words] of ROWS) {

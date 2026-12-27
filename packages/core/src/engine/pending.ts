@@ -35,6 +35,7 @@ import {
 import { consumesInputMap, resolveInputMap } from './input-map.js';
 import { capabilityRefusalWords, requirementForStep } from './capability.js';
 import { parseStamp, isPastDeadline } from './instants.js';
+import { moveCommandOf } from '../workflow/workflow-version.js';
 import {
   readAttributed,
   readDrivenBy,
@@ -156,17 +157,20 @@ export function checkPreClaim(args: {
       // decision C49: the view's `refusal` is #508's read-time voice (`finding`) — a step not yet
       // dispatched, shown beside other steps that run — while the `error` `executeStep` returns
       // stays the dispatch voice, so its reply is byte-identical.
+      const move = moveCommandOf(run, definition);
       const refusal = buildTrustRefusal({
         kind: stepDef!.execution,
         value: stepDef!.trust,
         step,
         surface: 'finding',
+        ...(move !== undefined ? { move } : {}),
       });
       const message = buildTrustRefusal({
         kind: stepDef!.execution,
         value: stepDef!.trust,
         step,
         surface: 'dispatch',
+        ...(move !== undefined ? { move } : {}),
       });
       return {
         refused_by: 'trust',

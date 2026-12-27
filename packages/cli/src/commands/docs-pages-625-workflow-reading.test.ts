@@ -253,7 +253,7 @@ describe(
     it('lines 154, 182, 185–186: when nothing else can run and a step is refused before its claim, the way out follows the Cannot run lines — and only then', async () => {
       claim(
         RD_PAGE,
-        '| `Run <id> stays open` | When the run cannot go on until its workflow is corrected | The way out: correct the workflow, register it again, then `realm run advance`; or `realm run abandon`. Added after version 0.46.0. |',
+        '| `Run <id> stays open` | When the run cannot go on until its workflow is corrected | The way out: correct the workflow, register it again, then `realm run move` and `realm run advance`; or `realm run abandon`. Added after version 0.46.0, `realm run move` after version 0.51.0. |',
       );
       claim(
         RD_PAGE,
@@ -361,6 +361,7 @@ describe(
       const trustDef = lone('bad-trust', []);
       (trustDef.steps['compute'] as { trust?: unknown }).trust = 'bogus_value';
       const bad = await started(trustDef);
+      // Nothing of these runs has run, so they are not held to a version yet: nothing to move.
       const wayOut = (id: string) =>
         `Run ${id} stays open (phase 'running'): correct the workflow, register it again, then realm run advance ${id} — or end it: realm run abandon ${id}`;
       const tail = (id: string) => head(inspect(id));
@@ -773,6 +774,7 @@ describe(
         err: [
           'Workflow stalled: nothing else can run.',
           "'compute' cannot run here (capability): handler 'missing_h' is not registered here — load the missing extension, or run the step on a runner that has it.",
+          `If the workflow names the wrong handler: correct it, register it again, then realm run move ${cap} --force and realm run advance ${cap}`,
           `To end the run instead: realm run abandon ${cap}`,
         ],
         code: 1,
@@ -978,7 +980,7 @@ describe(
         }),
       });
       // The same composer's words.
-      expect(map[at + 3]!.trim()).toBe(attendingLine(1));
+      expect(map[at + 2]!.trim()).toBe(attendingLine(1));
     });
 
     it('round 25, C196: wherever the map prints `Drive it:` (the stall route too) the line follows it; a map with no `Drive it:` line (a question open, the run ended) has none', async () => {
@@ -1157,9 +1159,8 @@ describe(
             ]);
             const id = (await runIds(h.home.runStore)).find((r) => !before.has(r))!;
             const gate = (await readRecord(id)).pending_gate!.gate_id;
-            realm(home, ['workflow', 'register', join(dir, 'workflow.yaml')]);
             const map = mapLines(id);
-            const line = map[1]!
+            const line = map[0]!
               .replace(/^ {2}Respond: {3}/, '')
               .split('<id>')
               .join(id);
@@ -1167,8 +1168,7 @@ describe(
             const after = await readRecord(id);
             seen[name] = {
               code,
-              first: map[0],
-              respond: map[1]!.split(gate).join('<gate>'),
+              respond: map[0]!.split(gate).join('<gate>'),
               bash: pasted.status,
               recorded: after.settled?.['approve']?.choice ?? null,
               open: after.pending_gate !== undefined,
@@ -1179,7 +1179,6 @@ describe(
           expect(seen).toEqual({
             'c206-two': {
               code: 1,
-              first: `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
               respond:
                 '  Respond:   realm run respond <id> --gate <gate> --choice <one of: ship, hold>',
               bash: 2,
@@ -1188,7 +1187,6 @@ describe(
             },
             'c206-one': {
               code: 1,
-              first: `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
               respond: '  Respond:   realm run respond <id> --gate <gate> --choice ack',
               bash: 0,
               recorded: 'ack',
@@ -1219,21 +1217,18 @@ describe(
           '    execution: auto',
         ]);
         const id = (await runIds(h.home.runStore))[0]!;
-        realm(home, ['workflow', 'register', join(dir, 'workflow.yaml')]);
         const advanced = realm(home, ['run', 'advance', id]);
         const after = await readRecord(id);
         // (a) red when the line reads as a promise that both run, or the call runs `fetch` past the
         //     question; (b) prints them.
         expect({
           code,
-          first: mapLines(id)[0],
-          advance: mapLines(id)[1],
+          advance: mapLines(id)[0],
           ran: advanced.out.filter((l) => l.startsWith('→ ')),
           fetchRan: after.completed_steps.includes('fetch'),
           phase: after.run_phase,
         }).toEqual({
           code: 1,
-          first: `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
           advance:
             "  Advance:   realm run advance <id> — for what the engine owes ('approve', 'fetch'), with no model; it runs them until a step opens a question, fails or ends the run",
           ran: ['→ approve'],
@@ -1326,7 +1321,6 @@ describe(
           code: 1,
           map: [
             "Prompt cancelled — detached from run '<id>' at step 'ask' (phase: running). The run is saved.",
-            `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
             "  Advance:   realm run advance <id> — for what the engine owes ('b'), with no model",
             '  Drive it:  realm agent --run-id <id> --provider <provider> --model <model>',
             `             ${attendingLine(2)}`,
@@ -1340,7 +1334,7 @@ describe(
       it('an `auto` step whose input its schema refuses, left at its prompt: each step that cannot run and the way out, then `Inspect`', async () => {
         claim(
           WF_PAGE,
-          "When neither holds: a run that cannot go on from here (an `auto` step whose input its schema refuses, left at its prompt, for one) gets the lines `realm run respond` prints for such a run, each step that cannot run and then the way out (for that step, `'<step>' cannot run (input_schema): <why>.`, then — for a step that builds no input from an `input_map` — `'<step>' takes its input from an operator, checked against its input_schema; no realm command supplies it.` (added after version 0.47.0), and `Run <id> stays open (phase 'running'): for '<step>', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run advance <id> — or end it: realm run abandon <id>`; for a step that builds its input with an `input_map`, `for '<step>', correct its input_map or its input_schema and register the workflow again`), then `Inspect`;",
+          "When neither holds: a run that cannot go on from here (an `auto` step whose input its schema refuses, left at its prompt, for one) gets the lines `realm run respond` prints for such a run, each step that cannot run and then the way out (for that step, `'<step>' cannot run (input_schema): <why>.`, then — for a step that builds no input from an `input_map` — `'<step>' takes its input from an operator, checked against its input_schema; no realm command supplies it.` (added after version 0.47.0), and `Run <id> stays open (phase 'running'): for '<step>', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run move <id> --force and realm run advance <id> — or end it: realm run abandon <id>`; for a step that builds its input with an `input_map`, `for '<step>', correct its input_map or its input_schema and register the workflow again`), then `Inspect`;",
         );
         mocks.question.mockImplementation(async () => {
           throw leave();
@@ -1366,12 +1360,11 @@ describe(
           code: 1,
           map: [
             "Prompt cancelled — detached from run '<id>' at step 'c' (phase: running). The run is saved.",
-            `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
             "  'c' cannot run (input_schema): Invalid input for step 'c': the input must have required property 'n'.",
             // #729 PR-0 (Amendment 14, Q12): `c` builds no input from an `input_map` — the lever's fact.
             "  'c' takes its input from an operator, checked against its input_schema; no realm command supplies it.",
             // F15: `c` is refused for its input, with no `depends_on`: its own way out
-            "  Run <id> stays open (phase 'running'): for 'c', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run advance <id> — or end it: realm run abandon <id>",
+            "  Run <id> stays open (phase 'running'): for 'c', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run move <id> --force and realm run advance <id> — or end it: realm run abandon <id>",
             '  Inspect:   realm run inspect <id>',
           ],
         });
@@ -1408,14 +1401,13 @@ describe(
           code: 1,
           map: [
             "Prompt cancelled — detached from run '<id>' at step 'g' (phase: running). The run is saved.",
-            `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
             "  Go on:     once 'g' is no longer in flight, realm run advance <id>",
             '  Inspect:   realm run inspect <id>',
           ],
         });
       });
 
-      it('the run ended with a failed step while the prompt waited (left before the prompt saw it): `Resume:` above `Inspect`; following it, once registered, makes the step runnable again', async () => {
+      it('the run ended with a failed step while the prompt waited (left before the prompt saw it): `Resume:` above `Inspect`; following it makes the step runnable again', async () => {
         claim(
           WF_PAGE,
           'A run that has ended gets `Inspect`, after a `Resume:` line, `realm run resume <id> --from <step>` (`--from <one of: …>` for several), when a step failed that `realm run resume` takes.',
@@ -1454,14 +1446,12 @@ describe(
         });
         const code = await run(yaml);
         const id = (await runIds(h.home.runStore))[0]!;
-        const registered = realm(home, ['workflow', 'register', join(dir, 'workflow.yaml')]);
         const resumed = realm(home, ['run', 'resume', id, '--from', 's']);
         // (a) red when an ended run with a failed step resume takes gets no `Resume:` line, or the
         //     line's command is refused; (b) prints the map and the resume.
         expect({
           code,
           map: mapLines(id),
-          registered: registered.code,
           resumed: [resumed.code, resumed.out[0]],
         }).toEqual({
           code: 1,
@@ -1469,11 +1459,9 @@ describe(
             "Prompt cancelled — detached from run '<id>' at step 'g' (phase: failed). The run is saved.",
             // #625 A1b-2: another program failed the run, and nothing this command printed said so.
             "  Ended:     Step 's' failed.",
-            `  First:     realm workflow register ${join(dir, 'workflow.yaml')}`,
             '  Resume:    realm run resume <id> --from s',
             '  Inspect:   realm run inspect <id>',
           ],
-          registered: 0,
           resumed: [0, `Resumed run '${id}': step 's' re-enabled and run reset to 'running'.`],
         });
       });

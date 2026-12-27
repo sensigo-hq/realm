@@ -14,11 +14,13 @@ import {
   formatInstantWords,
   parseStamp,
   agentRenderedList,
+  cannotGoOnFrom,
   cannotGoOnUntilCorrected,
   cannotRunSummary,
   doorWithholdsAnswers,
   generateSchemaSkeleton,
   libraryCannotRunWords,
+  missingCodeKind,
   listWords,
   narrowForDoor,
   quotedNames,
@@ -624,6 +626,7 @@ export const MCP_WAYS: WayRenderer<McpNextAction, McpHost> = {
   // #922: a person's act — on MCP never an instruction (`null`; an elsewhere entry and, with an
   // operator route, the person block's command).
   reclaim: () => null,
+  move: () => null,
   // #627 W (§5.2b): show the waiting question again, as a form in the user's app — offered only on
   // the `asked`-with-forms row (`narrowForDoor`'s door verdict). Its words are the tool's own (W-q1).
   present: (way) => ({
@@ -776,15 +779,44 @@ function heldOf(narrowed: Narrowed | undefined): HeldEntry[] {
   );
 }
 
+/** What brings a run to a corrected workflow: a person's command, since no tool moves a run. */
+function moveWords(way: WayOf<'move'>): string {
+  return `Run ${way.run_id} stays on one version of its workflow. Once a corrected one is registered, a person moves it: \`realm run move ${way.run_id} --force\`.`;
+}
+
+/**
+ * The ways this door cannot enact, as `elsewhere` shows them. Registering the workflow again, and
+ * moving the run, are left out when all they could mend is a wrong name of code this program lacks:
+ * the hint says that, with its condition.
+ */
+function elsewhereEntriesOf(narrowed: Narrowed | undefined): Unavailable[] {
+  const all = narrowed?.unavailable ?? [];
+  const mends = all.some(
+    (u) => u.code === 'refused_before_claim' || u.code === 'definition_absent',
+  );
+  return all.filter(
+    (u) =>
+      u.code === 'door_cannot_enact' && (mends || (u.verb !== 'register' && u.verb !== 'move')),
+  );
+}
+
 /** The words of an elsewhere entry: the operator's way and why this door cannot enact it. */
-function elsewhereWords(entry: Unavailable, host: McpHost, held: readonly HeldEntry[]): string {
+function elsewhereWords(entry: Unavailable, host: McpHost, narrowed: Narrowed | undefined): string {
   const way = entry.remedy[0];
-  if (way?.verb === 'register') return registerWords(way, host);
+  if (way?.verb === 'register') {
+    const asks = [...(narrowed?.ways ?? []), ...(narrowed?.unavailable ?? [])];
+    return registerWords(
+      way,
+      host,
+      asks.some((a) => a.verb === 'respond'),
+    );
+  }
+  if (way?.verb === 'move') return moveWords(way);
   if (way?.verb === 'reclaim') {
     // #922 P2-1 (walk O1): a step whose deadline passed says so first — its entry has no deadline of
     // its own (`door_cannot_enact`), so the state is read off the reply's held entry for the step.
     // #729 CW-3a: a claim whose lease no program held leads with the not-held line.
-    const heldEntry = held.find((u) => u.step === way.step);
+    const heldEntry = heldOf(narrowed).find((u) => u.step === way.step);
     // #922 (B, b7f72a42): the conditions' words come before any command that frees the step; #729
     // CW-4a: a leased claim's, with what its lease check found (the held entry's fact).
     const words = way.conditions.flatMap(
@@ -831,7 +863,7 @@ const moreHeld = (n: number): string => `${n} more held step${n === 1 ? '' : 's'
 function elsewhereOf(
   entries: readonly Unavailable[],
   host: McpHost,
-  held: readonly HeldEntry[],
+  narrowed: Narrowed | undefined,
 ): McpElsewhereEntry[] {
   const { shown, more } = boundedElsewhere(entries);
   const listed: McpElsewhereEntry[] = shown.map((u) => ({
@@ -840,7 +872,7 @@ function elsewhereOf(
     instruction: null,
     for: 'operator',
     reason: 'door_cannot_enact',
-    human_readable: elsewhereWords(u, host, held),
+    human_readable: elsewhereWords(u, host, narrowed),
   }));
   if (more === undefined) return listed;
   const tool = MCP_WAYS.inspect(more.inspect, undefined, host)!.instruction!.tool;
@@ -863,14 +895,14 @@ function elsewhereOf(
  * door that hands questions to the person, the question then waits for an answer outside this
  * conversation too.
  */
-function registerWords(way: RegisterWay, host: McpHost): string {
+function registerWords(way: RegisterWay, host: McpHost, question = true): string {
   // #616 PR-2c c10a-4c: a copy in a database has no file, and is still a copy that cannot be used.
   const unusable = way.path !== undefined || way.copy === 'unusable';
   const named = way.path !== undefined ? ` (${way.path})` : '';
   const repair = unusable
     ? `Workflow '${way.workflow_id}''s registered copy${named} cannot be used; an operator repairs it, outside this conversation.`
     : `An operator registers workflow '${way.workflow_id}' again, outside this conversation.`;
-  if (!doorWithholdsAnswers(mcpDoorPolicy(host))) return repair;
+  if (!(question || unusable) || !doorWithholdsAnswers(mcpDoorPolicy(host))) return repair;
   return unusable
     ? `${repair} Once the copy is repaired, the question waits for an answer outside this conversation.`
     : `${repair} Once it is registered, the question waits for an answer outside this conversation.`;
@@ -979,6 +1011,18 @@ function capabilityHintWords(entries: readonly Unavailable[]): string {
   return `${withFullStop(cannotRunSummary(caps))} ${CAPABILITY_LIST_POINTER}`;
 }
 
+/**
+ * The way on when the run stops on a step whose code is not here, and it is the workflow that names
+ * the code wrongly; empty in every other state.
+ */
+function wrongNameWords(narrowed: Narrowed | undefined, ended: boolean): string {
+  if (ended || narrowed === undefined) return '';
+  if (!cannotGoOnFrom(narrowed) || cannotGoOnUntilCorrected(narrowed)) return '';
+  const caps = cannotRunEntries(narrowed);
+  const next = thenAdvance(caps[0]);
+  return ` If the workflow names the wrong ${missingCodeKind(caps)}: correct it and register it again, ${next.startsWith('call') ? 'then ' : ''}${next}.`;
+}
+
 /** A run_step entry for a step that cannot run (C82): refused before its claim, or a capability. */
 function cannotRunEntries(narrowed: Narrowed | undefined): Unavailable[] {
   return (narrowed?.unavailable ?? []).filter(
@@ -1076,6 +1120,18 @@ function cannotGoOnWithRefusal(narrowed: Narrowed | undefined, ended: boolean): 
 }
 
 /**
+ * What takes a run on after its workflow was corrected and registered again: `advance_run`, and first,
+ * for a run that stays on its version (core's `move` way on the refused step), the move, which no tool
+ * does.
+ */
+function thenAdvance(entry: Unavailable | undefined, on = ''): string {
+  const move = entry?.remedy.find((w) => w.verb === 'move');
+  return move?.verb === 'move'
+    ? `have someone run \`realm run move ${move.run_id} --force\`, then call advance_run${on}`
+    : `call advance_run${on}`;
+}
+
+/**
  * The way out for a caller that speaks the tools (C51, C57): each refused step's own way, then the
  * run's. T-20 (i): when a way is a new run with params that fit, the run's way says that THIS run
  * stays open — advanced after a fix — or how to end it ("then, after a fix, call advance_run" read
@@ -1086,7 +1142,8 @@ function wayOutWords(narrowed: Narrowed): string {
     (u): u is Unavailable & { code: 'refused_before_claim' } => u.code === 'refused_before_claim',
   );
   if (refused.every((u) => u.facts.check !== 'input_schema')) {
-    return 'Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.';
+    const next = thenAdvance(refused[0]);
+    return `Correct the workflow and register it again, ${next.startsWith('call') ? 'then ' : ''}${next}; or end the run with abandon_run.`;
   }
   // #872 (b1) correction 1 (H3): steps whose way has the same words share it — at most ten ways, in
   // first-entry order, each naming three steps and how many more; the steps of any further way are
@@ -1114,8 +1171,8 @@ function wayOutWords(narrowed: Narrowed): string {
     (u) => u.no_remedy?.cause === 'operator_command_untyped' && u.no_remedy.command === 'start',
   );
   const run = newRun
-    ? 'this run stays open — after a fix, call advance_run on it; or end it with abandon_run.'
-    : 'then, after a fix, call advance_run; or end the run with abandon_run.';
+    ? `this run stays open — after a fix, ${thenAdvance(refused[0], ' on it')}; or end it with abandon_run.`
+    : `then, after a fix, ${thenAdvance(refused[0])}; or end the run with abandon_run.`;
   return `${ways.charAt(0).toUpperCase()}${ways.slice(1)}; ${run}`;
 }
 
@@ -1188,6 +1245,7 @@ function nextSentence(narrowed: Narrowed | undefined, ended: boolean): string {
   if (cannotGoOnWithRefusal(narrowed, ended) && narrowed !== undefined) {
     sentence += ` ${wayOutWords(narrowed)}`;
   }
+  sentence += wrongNameWords(narrowed, ended);
   if (sentence.length > 0) return sentence;
   // #922 P2-1 (R13): each held step's state, grouped, from the one held-words table — an agent is
   // told to wait only for a step that can still finish.
@@ -1285,6 +1343,8 @@ function remedyWords(remedy: readonly WayOn[], replyRunId: string, host: McpHost
           return way.run_id === replyRunId ? '' : ` Read run '${way.run_id}' with get_run_state.`;
         case 'register':
           return ` ${registerWords(way, host)}`;
+        case 'move':
+          return ` ${moveWords(way)}`;
         default:
           return '';
       }
@@ -1354,7 +1414,9 @@ function hintOf(
     // #872 (a) correction 1 (C5): the attempted step's own clause when it is the only step that
     // cannot run here; with two or more, the one sentence that counts them all (the attempted step
     // among them), so the agent learns the whole set from the first attempt.
-    if (blocked !== undefined) hint += ` ${capabilityHintWords(reply.unavailable)}`;
+    if (blocked !== undefined) {
+      hint += ` ${capabilityHintWords(reply.unavailable)}${wrongNameWords(narrowed, ended)}`;
+    }
   }
   return hint;
 }
@@ -1438,10 +1500,8 @@ export function renderReply(replyIn: EngineReply, hostIn: McpHost): RenderedRepl
   const also = (narrowed?.ways ?? [])
     .filter((w) => (w.verb === 'inspect' || w.verb === 'abandon') && forAgent(w))
     .map((w) => ({ verb: w.verb as 'inspect' | 'abandon', ...renderWay(w, reply.basis, host)! }));
-  const elsewhereEntries = (narrowed?.unavailable ?? []).filter(
-    (u) => u.code === 'door_cannot_enact',
-  );
-  const elsewhere = elsewhereOf(elsewhereEntries, host, heldOf(narrowed));
+  const elsewhereEntries = elsewhereEntriesOf(narrowed);
+  const elsewhere = elsewhereOf(elsewhereEntries, host, narrowed);
   const ended = reply.run_phase !== undefined && TERMINAL_PHASES.has(reply.run_phase);
   const rendered = renderedListOf(reply, narrowed, progress);
   const agentAction = agentActionOf(reply.intrinsic_action, reply.reply_kind, rendered);
@@ -1502,7 +1562,7 @@ export function renderReply(replyIn: EngineReply, hostIn: McpHost): RenderedRepl
       ? withCopiesShaped(hidingFailureText(reply, envelope), reply, swapped)
       : envelope;
   const person = [
-    personBlockOf(elsewhereEntries, reply.basis, host, heldOf(narrowed)),
+    personBlockOf(elsewhereEntries, reply.basis, host, narrowed),
     cutWayOf(reply, host),
   ]
     .filter((part): part is string => part !== undefined)
@@ -1723,7 +1783,7 @@ function personBlockOf(
   entries: readonly Unavailable[],
   basis: Basis | undefined,
   host: McpHost,
-  held: readonly HeldEntry[],
+  narrowed: Narrowed | undefined,
 ): string | undefined {
   const route = host.operatorRoute;
   if (route === undefined) return undefined;
@@ -1735,7 +1795,7 @@ function personBlockOf(
       const command = route.render(way, basis);
       return command === null
         ? undefined
-        : `${elsewhereWords(u, host, held)} The operator's command: ${command}`;
+        : `${elsewhereWords(u, host, narrowed)} The operator's command: ${command}`;
     })
     .filter((line): line is string => line !== undefined);
   const inspect = more !== undefined ? route.render(more.inspect, basis) : null;
@@ -1822,12 +1882,10 @@ export function renderWaysOf(
       verb: w.verb as 'inspect' | 'abandon',
       ...renderWay(w, composed.basis, host)!,
     }));
-  const elsewhereEntries = (narrowed?.unavailable ?? []).filter(
-    (u) => u.code === 'door_cannot_enact',
-  );
-  const elsewhere = elsewhereOf(elsewhereEntries, host, heldOf(narrowed));
+  const elsewhereEntries = elsewhereEntriesOf(narrowed);
+  const elsewhere = elsewhereOf(elsewhereEntries, host, narrowed);
   const rendered = renderedListOf(reply, narrowed, progress);
-  const person = personBlockOf(elsewhereEntries, composed.basis, host, heldOf(narrowed));
+  const person = personBlockOf(elsewhereEntries, composed.basis, host, narrowed);
   return {
     narrowed,
     next_actions,

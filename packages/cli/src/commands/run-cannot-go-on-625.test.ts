@@ -82,7 +82,7 @@ describe('#625 PR-2a, C64 — realm workflow run: a step no typed output can unb
   const asked = (): string[] => mocks.question.mock.calls.map((c: unknown[]) => String(c[0]));
   const runId = async (): Promise<string> => (await runIds(h.home.runStore))[0]!;
   const wayOut = (id: string): string =>
-    `Run ${id} stays open (phase 'running'): correct the workflow, register it again, then realm run advance ${id} — or end it: realm run abandon ${id}`;
+    `Run ${id} stays open (phase 'running'): correct the workflow, register it again, then realm run move ${id} --force and realm run advance ${id} — or end it: realm run abandon ${id}`;
 
   async function run(text: string, extra: string[] = []): Promise<number> {
     writeFileSync(join(dir, 'workflow.yaml'), text, 'utf8');
@@ -122,6 +122,7 @@ describe('#625 PR-2a, C64 — realm workflow run: a step no typed output can unb
     expect(errored()).toEqual([
       '\nWorkflow stalled: nothing else can run.',
       "'compute' cannot run here (capability): handler 'missing_h' is not registered here — load the missing extension, or run the step on a runner that has it.",
+      `If the workflow names the wrong handler: correct it, register it again, then realm run move ${await runId()} --force and realm run advance ${await runId()}`,
       `To end the run instead: realm run abandon ${await runId()}`,
     ]);
   });

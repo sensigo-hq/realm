@@ -119,6 +119,7 @@ import {
   cannotRunClause,
   cannotRunEntries,
   cannotRunWayOut,
+  wrongNameLines,
   cliCommandOf,
   heldEntriesOf,
   stopReasons,
@@ -1219,7 +1220,7 @@ async function driveRun(
       const read = await deps.store.get(runId);
       const first =
         options.sourcePath !== undefined
-          ? await registerFirstLine(deps.workflowStore, definition.id, options.sourcePath)
+          ? await registerFirstLine(deps.workflowStore, read.record, options.sourcePath)
           : undefined;
       const lines = cutLines(
         read.record,
@@ -1819,8 +1820,8 @@ async function driveRun(
               // F7 (e): the way out is said only of a run that is still open — a run another program
               // ended meanwhile goes to the drive's own end check.
               if (currentRun.terminal_state) continue;
-              // decision C44: the way out is to correct the workflow and register it again (the run
-              // picks up the corrected definition), then advance — or to end the run.
+              // decision C44: the way out is to correct the workflow and register it again (and move a
+              // run that is held to its version), then advance — or to end the run.
               console.error(
                 `\n✗ The drive stops: nothing else can run, and '${first}' cannot run (${stop.refused_by}). ` +
                   cannotRunWayOut(
@@ -3369,6 +3370,7 @@ async function driveRun(
               ? ` after ${repairsUsed} schema-repair attempts`
               : '';
           if (isCapabilityBlock) {
+            const latest = currentSnap;
             hold(errorSnapshot!);
             const block = findCapabilityBlockedSteps(currentRun).find(
               (b) => b.step === stoppedStep,
@@ -3382,6 +3384,17 @@ async function driveRun(
             console.error(
               `\n⚠ Step '${stoppedStep}'${ranAfter} is blocked: ${need} is not registered in this runner. ` +
                 `The run is NOT ${writerCtx().word('failed', RUN_PHASE_WORDS)} — add ${need} and re-attach (\`${writerCtx().cmd(`realm agent --run-id ${runId} ${deps.reattachFlags ?? '--provider <provider> --model <model>'}`)}\`).`,
+            );
+            // A reply held since an earlier step is older than what the drive has done after it.
+            const now = latest.record.version > currentRun.version ? latest : currentSnap;
+            const blocked = composeWaysAt(now.record, now.at, {
+              definition,
+              registry: deps.registry,
+              persistsClaims: keepsClaims,
+              lease_facts: now.lease_facts,
+            });
+            wrongNameLines(blocked, runId).forEach((_, i) =>
+              console.error(wrongNameLines(blocked, runId, writerCtx())[i]),
             );
           } else {
             console.error(

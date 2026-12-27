@@ -62,13 +62,14 @@ The line under `Failed:` was added after version 0.50.0. Further down, `Run Heal
 
 ## Decide what to do
 
-| The run is                            | Do this                                                                       |
-| ------------------------------------- | ----------------------------------------------------------------------------- |
-| `gate_waiting`                        | Answer the gate. See [Waiting at a gate](#waiting-at-a-gate).                 |
-| `running`, and its driver has stopped | Start a driver on it again. See [Open, with no driver](#open-with-no-driver). |
-| `failed`, and the cause is now fixed  | Resume it. See [Failed](#failed).                                             |
-| open, and should not continue         | Abandon it. See [No longer wanted](#no-longer-wanted).                        |
-| finished, and old                     | Purge it. See [Keep the store tidy](#keep-the-store-tidy).                    |
+| The run is                            | Do this                                                                                            |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `gate_waiting`                        | Answer the gate. See [Waiting at a gate](#waiting-at-a-gate).                                      |
+| `running`, and its driver has stopped | Start a driver on it again. See [Open, with no driver](#open-with-no-driver).                      |
+| `failed`, and the cause is now fixed  | Resume it. See [Failed](#failed).                                                                  |
+| open, on an earlier workflow version  | Leave it, or move it. See [Move an open run to a new version](#move-an-open-run-to-a-new-version). |
+| open, and should not continue         | Abandon it. See [No longer wanted](#no-longer-wanted).                                             |
+| finished, and old                     | Purge it. See [Keep the store tidy](#keep-the-store-tidy).                                         |
 
 ## Waiting at a gate
 
@@ -121,7 +122,69 @@ The run is open again. Steps that had completed stay completed; the named step w
 Step 'fetch' is not in failed_steps for run '44df45a3-630d-4679-961e-4cc1616307b4'.
 ```
 
+A failed run stays on the workflow version it began with. When you fixed the cause in the workflow itself and registered it again, `resume` prints one line more:
+
+```text
+It goes on with an earlier version of refund. To use the newest: realm run move f9b2993d-8b47-4614-b0ed-91efe6241a77 --force
+```
+
+Run that command before the next one, or the step runs as it was and fails again. Added after version 0.51.0.
+
 A run that was `aborted` cannot be resumed. Start a new run.
+
+## Move an open run to a new version
+
+A run ends by the version of the workflow it began with. Registering a new version changes nothing for the runs that are open. When one of them should take the new version, move it. Added after version 0.51.0.
+
+Here Maria's refund waits for the manager. After the manager, finance has to approve it too. You take the finance approval out of the workflow and register it again:
+
+```bash
+realm workflow register refund
+```
+
+```text
+Registered: refund v1 (2 steps)
+1 open run stays on an earlier version, changed today. See what moving it would change: realm run move --workflow refund
+```
+
+Look at what would change for Maria's run. This writes nothing:
+
+```bash
+realm run move <run-id>
+```
+
+```text
+Run 3fabdc8f-8a08-4694-a94d-dda729c67e0d (refund, waiting for an answer to 'manager_ok'):
+  Will not run any more: finance_ok
+  Changed, still to come: pay
+It fits. Nothing was changed. To move it:
+  realm run move 3fabdc8f-8a08-4694-a94d-dda729c67e0d --force
+```
+
+If that is what you want, run the last line. It prints the same changes, then `Moved.` and what comes next:
+
+```text
+Moved.
+A question is open — realm run respond 3fabdc8f-8a08-4694-a94d-dda729c67e0d --gate 5cdc86b5-ec60-46ba-97e7-11594d98b91c --choice <one of: approve, refuse>
+```
+
+The question the manager already has stays open. When the manager approves, the refund is paid, and nobody asks finance.
+
+`realm run move --workflow refund` shows every open run of the workflow at once, and with `--force` moves the ones that fit.
+
+**A run that does not fit** is left exactly as it was, and the command says why. Here `pay` had already run when the workflow was changed to call that step `pay_refund`:
+
+```text
+Run ccd3fc16-2051-4b90-adfc-ef536ca25d02 (refund, running):
+It doesn't fit the newest version, and nothing was changed:
+  'pay' has already run (it finished), and the newest version doesn't have it but has new steps: pay_refund. If one of them does the same work, moving would do it twice. If 'pay' was really removed, say so: --dropped pay
+```
+
+Moving this run would pay the customer twice, so leave it: it ends by the version it is on. Use `--dropped pay` only when no new step does what `pay` did.
+
+**A run that cannot go on because of a mistake in the workflow** needs a move too: correct the workflow, register it again, move the run, then let it go on. Every line Realm prints for such a run gives the commands, with the run's ID filled in.
+
+For every option and every reason a run does not fit, see [`realm run move`](../reference/cli/realm-run-acting.md#move).
 
 ## No longer wanted
 

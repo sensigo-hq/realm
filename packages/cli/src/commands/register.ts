@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { renderLoaderWarning, WorkflowError } from '@sensigo/realm';
 import { openCliHome } from '../lib/home.js';
 import { registerNamingTakeover } from '../lib/two-projects.js';
+import { newestVersionHash, runsLeftBehind } from '../lib/run-version.js';
 import type { WorkflowDefinition } from '@sensigo/realm';
 import {
   printLoaderWarnings,
@@ -96,7 +97,8 @@ export const registerCommand = new Command('register')
         }
 
         // #616 PR-2a (iii): the one door, opened inside this try, as the registry was built here.
-        const store = (await openCliHome()).workflowStore;
+        const { workflowStore: store, runStore } = await openCliHome();
+        const before = await newestVersionHash(store, definition.id);
         const takeover = await registerNamingTakeover(store, definition);
         // CP-3b: this acceptance is a whole judgment by this Realm's rules — recorded beside the copy.
         await recordAcceptance(store, definition.id);
@@ -114,6 +116,8 @@ export const registerCommand = new Command('register')
         console.log(
           `Registered: ${definition.id} v${definition.version} (${stepCount} ${stepCount === 1 ? 'step' : 'steps'})${extensionTail}`,
         );
+        const behind = await runsLeftBehind(runStore, store, definition.id, before);
+        if (behind !== undefined) console.log(behind.line);
         if (definition.description !== undefined) {
           console.log(`  ${definition.description}`);
         }

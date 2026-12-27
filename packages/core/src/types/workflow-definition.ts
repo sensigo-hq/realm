@@ -294,6 +294,7 @@ function trustRefusalTail(
   kind: ExecutionMode,
   surface: TrustRefusalSurface,
   didYouMean: string | undefined,
+  move: string | undefined,
 ): string {
   if (kind === 'finalizer') {
     return (
@@ -306,21 +307,24 @@ function trustRefusalTail(
       return (
         `A step's 'trust' accepts ${TRUST_LEVELS.join(', ')}.` +
         (didYouMean !== undefined ? ` Did you mean '${didYouMean}'?` : '') +
-        ` Correct the value, then 'realm workflow register <path>' — any run of this ` +
-        `workflow picks up the corrected definition on its next attempt at this step.`
+        ` Correct the value, then 'realm workflow register <path>'. A run already started keeps ` +
+        `its version until it is moved: realm run move <run-id> --force.`
       );
     case 'dispatch':
       return (
         `A step's 'trust' accepts ${TRUST_LEVELS.join(', ')}.` +
         (didYouMean !== undefined ? ` Did you mean '${didYouMean}'?` : '') +
-        ` Correct the value, then 'realm workflow register <path>' and retry this step — ` +
-        `this run picks up the corrected definition.`
+        (move !== undefined
+          ? ` Correct the value, then 'realm workflow register <path>', '${move}', and retry this step.`
+          : ` Correct the value, then 'realm workflow register <path>' and retry this step — ` +
+            `this run picks up the corrected definition.`)
       );
     case 'finding':
       return (
         `Accepts ${TRUST_LEVELS.join(', ')}` +
         (didYouMean !== undefined ? `; did you mean '${didYouMean}'?` : '') +
-        ` — correct the value and 'realm workflow register <path>'.`
+        ` — correct the value and 'realm workflow register <path>'` +
+        (move !== undefined ? `, then '${move}'.` : '.')
       );
     case 'briefing':
       return (
@@ -358,6 +362,8 @@ export function buildTrustRefusal(args: {
   value: unknown;
   step: string;
   surface: TrustRefusalSurface;
+  /** The command that brings this run to the corrected workflow, for a run held to one version. */
+  move?: string;
 }): string {
   const { kind, value, step, surface } = args;
   const arm = selectTrustRefusalArm(value);
@@ -380,7 +386,7 @@ export function buildTrustRefusal(args: {
 
   const prefix = surface === 'load' || surface === 'dispatch' ? `Step '${step}': ` : '';
   const consequence = trustRefusalConsequence(surface);
-  const tail = trustRefusalTail(kind, surface, didYouMean);
+  const tail = trustRefusalTail(kind, surface, didYouMean, args.move);
 
   return `${prefix}${armClause} — ${consequence}. ${tail}`;
 }

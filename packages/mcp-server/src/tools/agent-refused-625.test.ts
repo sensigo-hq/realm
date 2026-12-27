@@ -18,8 +18,9 @@ import { handleGetRunState } from './get-run-state.js';
 import { handleExecuteStep } from './execute-step.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 
-const WAY_OUT =
-  'Correct the workflow and register it again, then call advance_run; or end the run with abandon_run.';
+/** The way out: the run stays on its version, so a person moves it (versions piece 4). */
+const wayOut = (id: unknown): string =>
+  `Correct the workflow and register it again, have someone run \`realm run move ${String(id)} --force\`, then call advance_run; or end the run with abandon_run.`;
 
 const agent = (extra: Partial<StepDefinition> = {}, depends_on: string[] = []): StepDefinition =>
   ({ description: 'An agent step.', execution: 'agent', depends_on, ...extra }) as StepDefinition;
@@ -32,8 +33,8 @@ const PRE: Partial<StepDefinition> = { preconditions: ['run.params.ok == true'] 
 const TRUST = { trust: 'bogus_value' } as unknown as Partial<StepDefinition>;
 const PRE_REFUSAL =
   "Precondition failed for step 'ask'. Precondition failed: 'run.params.ok == true'. Resolved value: undefined.";
-const TRUST_REFUSAL =
-  "'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>'.";
+const trustRefusal = (id: unknown): string =>
+  `'trust: "bogus_value"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>', then 'realm run move ${String(id)} --force'.`;
 
 /** `prep` (a bare auto step: it records the run's params, decision C3) then `ask`, whose
  *  precondition reads it. */
@@ -72,7 +73,7 @@ describe('#625 PR-2a, C82 — an agent step refused before its claim, over the M
     const { r, hint } = await start(def('ar-head', { ask: agent(PRE) }));
     // (a) red when the view offers the agent step unchecked; (b) prints the hint and the actions.
     expect({ hint, next: tools(r.next_actions) }).toEqual({
-      hint: `Run '<run>' created for workflow 'ar-head'. 'ask' cannot run (precondition): ${PRE_REFUSAL} ${WAY_OUT}`,
+      hint: `Run '<run>' created for workflow 'ar-head'. 'ask' cannot run (precondition): ${PRE_REFUSAL} ${wayOut('<run>')}`,
       next: [],
     });
   });
@@ -92,7 +93,7 @@ describe('#625 PR-2a, C82 — an agent step refused before its claim, over the M
       status: 'ok',
       hint:
         "Step 'prep' completed. 'ask' cannot run (precondition): Precondition failed for step 'ask'. Precondition failed: 'prep.ok == true'. Resolved value: undefined. " +
-        WAY_OUT,
+        wayOut('<run>'),
       next: [],
     });
   });
@@ -144,7 +145,7 @@ describe('#625 PR-2a, C82 — an agent step refused before its claim, over the M
     const { r } = await start(def('ar-state-trust', { ask: agent(TRUST) }));
     const state = await handleGetRunState({ run_id: r.run_id }, { runStore, workflowStore });
     expect(state.agent_refused).toEqual([
-      { step: 'ask', runnable_here: false, refused_by: 'trust', refusal: TRUST_REFUSAL },
+      { step: 'ask', runnable_here: false, refused_by: 'trust', refusal: trustRefusal(r.run_id) },
     ]);
   });
 
@@ -158,7 +159,7 @@ describe('#625 PR-2a, C82 — an agent step refused before its claim, over the M
       // (a) red when the by-name way out reads engine steps only; (b) prints status and hint.
       expect({ status: reply.status, hint: reply.context_hint }).toEqual({
         status: 'blocked',
-        hint: `Precondition failed for step 'ask'. ${WAY_OUT}`,
+        hint: `Precondition failed for step 'ask'. ${wayOut(r.run_id)}`,
       });
     });
 
@@ -187,7 +188,7 @@ describe('#625 PR-2a, C82 — an agent step refused before its claim, over the M
       }).toEqual({
         status: 'error',
         error_code: 'VALIDATION_TRUST_VALUE',
-        hint: `Error during 'ask'. Run phase: 'running'. ${WAY_OUT}`,
+        hint: `Error during 'ask'. Run phase: 'running'. ${wayOut(r.run_id)}`,
       });
     });
   });

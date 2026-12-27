@@ -4,6 +4,7 @@
 import {
   WorkflowError,
   deriveRunPhase,
+  getWorkflowForRun,
   parseStamp,
   pendingCleanupWay,
   shellWord,
@@ -26,16 +27,20 @@ export type StopOwn =
   | { inCall: boolean; channel: 'run' }
   | { inCall: boolean; channel: 'agent'; step: string | undefined };
 /**
- * The `First:` line: the commands that finish a run read the workflow from the registry, and a run
- * started from a file is not in it (#742). `undefined` when the workflow is registered. `path` is
- * the path the command was given.
+ * The `First:` line (#742), for a run whose workflow the commands that finish it could not read: the
+ * store has neither the version the run is on nor a registered one. `path` is the path the command was
+ * given.
  */
 export async function registerFirstLine(
-  workflowStore: Pick<WorkflowRegistrar, 'get'>,
-  workflowId: string,
+  workflowStore: Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
+  run: RunRecord,
   path: string,
 ): Promise<string | undefined> {
-  const missing = await workflowStore.get(workflowId).then(
+  const missing = await getWorkflowForRun(workflowStore, run, {
+    retryVerb: 'try again',
+    verb: 'finish',
+    terminalOk: true,
+  }).then(
     () => false,
     (err: unknown) => err instanceof WorkflowError && err.code === 'STATE_WORKFLOW_NOT_FOUND',
   );

@@ -78,6 +78,7 @@ import {
   cannotRunEntries,
   cannotRunParts,
   cannotRunWayOut,
+  wrongNameLines,
   capabilityMarkerWayOut,
   operatorInputLine,
   owedCallWords,
@@ -176,7 +177,7 @@ import { callbackLine, readCallbackView } from '../lib/callback/inspect-line.js'
  * it cannot be read; the gate's step is not in it; the gate declares a message (an earlier version
  * opened it without keeping it — its words are never printed, they may have changed since); the step
  * declares a `prompt` — the question, through the one composer (`pendingGateQuestion`), LABELLED as
- * read from the workflow as registered now (R14; V-1 freezes it at open); else none.
+ * read from the run's version of the workflow (R14; V-1 freezes it at open); else none.
  */
 function openQuestionLine(
   // #715 (b) (02 §D.4): the read, judged at its reading — the fallback's prompt renders there.
@@ -218,7 +219,7 @@ function openQuestionLine(
       return "  Question: not shown — the step's prompt could not be rendered";
     }
     if (question !== undefined)
-      return `  Question (the step's prompt, from the workflow as registered now): ${questionSpan(quotedForTerminal(question))}`;
+      return `  Question (the step's prompt, from its workflow): ${questionSpan(quotedForTerminal(question))}`;
   }
   return '  Question: none — the gate declares no message and its step no prompt';
 }
@@ -1799,6 +1800,7 @@ export async function inspectRun(
     // the steps that cannot run — the line `realm run advance` and the drive's stop line print.
     if (cannotGoOnWithRefusal(ways))
       lines.push(cannotRunWayOut(ways, run.id, deriveRunPhase(run), writerCtx()));
+    lines.push(...wrongNameLines(ways, run.id, writerCtx()));
   }
   // decision C211 (walk c14 W2-2): at an open question, the steps it holds — they go on after the
   // answer, and nothing is owed until then.

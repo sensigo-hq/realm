@@ -76,7 +76,7 @@ When the answer leaves nothing that can run from here — no agent step ready, n
 Responded: 77772f0c-a80d-49d3-b665-4ac186186fd1 | choice 'approve' | new state 'running'
 'compute' cannot run (input_schema): Invalid input for step 'compute': the input must have required property 'n'.
 'compute' takes its input from an operator, checked against its input_schema; no realm command supplies it.
-Run 77772f0c-a80d-49d3-b665-4ac186186fd1 stays open (phase 'running'): for 'compute', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run advance 77772f0c-a80d-49d3-b665-4ac186186fd1 — or end it: realm run abandon 77772f0c-a80d-49d3-b665-4ac186186fd1
+Run 77772f0c-a80d-49d3-b665-4ac186186fd1 stays open (phase 'running'): for 'compute', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run move 77772f0c-a80d-49d3-b665-4ac186186fd1 --force and realm run advance 77772f0c-a80d-49d3-b665-4ac186186fd1 — or end it: realm run abandon 77772f0c-a80d-49d3-b665-4ac186186fd1
 ```
 
 A step that needs a handler or adapter this program lacks ends with its own way out (`— load the missing extension, or run the step on a runner that has it.`), and when no step is refused before its claim the last line is `To end the run instead: realm run abandon <id>`
@@ -204,11 +204,11 @@ Run 65d2afc8-2cb3-4401-808c-1d83a40bf989: phase 'completed'
 
 The line ends `, and failed; …` when the other program's run of the step failed. While the other program still holds the step it reads `• Step '<step>' was taken by <program> at <time>; this program's outcome for it was not recorded.` (for a claim that names a lease, `…; <what the lease check found>; this program's outcome for it was not recorded.`, added after version 0.50.0), and when the run ended without the step settling, `• Step '<step>': the run ended (<phase>) before this program's outcome for it was recorded.` When no program holds the step and it has not settled, it reads `• Step '<step>': another process removed the claim this program held on it; this program's outcome for it was not recorded.`, and the step is owed again: the command goes on with it as with any owed step. A step whose outcome was not recorded did not fail here, also when the other program's run of it failed: the exit code is the one for what is left. When the record changed after the command read it and before it claimed the step (another program ended the run, or opened a question on another step), the step did not run here: no line says it did, and the `Stopped:` lines say what the record shows. Added after version 0.46.0.
 
-When the engine can run nothing, the last preview line says why and nothing runs. It opens `Nothing is owed to the engine: <reason>` when nothing is owed (the run ended, a question is open, only agent steps are ready), and `The engine can run nothing now: <reason>` when steps are still owed to the engine but none can run here now (a step that cannot run, or a step in flight in another program). A reason that ends with a command ends the line there, with no full stop, so the command can be copied as printed; any other ends with a full stop. With more than one reason, the opening ends with its colon and each reason is a line of its own, indented two spaces (added after version 0.46.0, which joined them with `; ` and ended the line with a full stop). When the run stops on a step refused before its claim (an invalid `trust`, a failed precondition, an input its schema refuses) and nothing else is ready, the last line gives the way out — for a refused `trust` or precondition, correcting the workflow and registering it again is the fix, since the run picks up the corrected definition; for an input its schema refuses, the line names each such step's own way (a new run with params that fit, or a corrected `input_schema`; with `depends_on` the engine gives the step no input, so a corrected `input_schema`; for a step that builds its input with an `input_map`, a corrected `input_map` or `input_schema`, or a new run with params that fit when the key its schema refuses is built from `run.params`):
+When the engine can run nothing, the last preview line says why and nothing runs. It opens `Nothing is owed to the engine: <reason>` when nothing is owed (the run ended, a question is open, only agent steps are ready), and `The engine can run nothing now: <reason>` when steps are still owed to the engine but none can run here now (a step that cannot run, or a step in flight in another program). A reason that ends with a command ends the line there, with no full stop, so the command can be copied as printed; any other ends with a full stop. With more than one reason, the opening ends with its colon and each reason is a line of its own, indented two spaces (added after version 0.46.0, which joined them with `; ` and ended the line with a full stop). When the run stops on a step refused before its claim (an invalid `trust`, a failed precondition, an input its schema refuses) and nothing else is ready, the last line gives the way out — for a refused `trust` or precondition, correcting the workflow, registering it again and moving the run to it ([`move`](#move)) is the fix; for an input its schema refuses, the line names each such step's own way (a new run with params that fit, or a corrected `input_schema`; with `depends_on` the engine gives the step no input, so a corrected `input_schema`; for a step that builds its input with an `input_map`, a corrected `input_map` or `input_schema`, or a new run with params that fit when the key its schema refuses is built from `run.params`):
 
 ```text
 The engine can run nothing now: 'compute' cannot run (input_schema): Invalid input for step 'compute': the input must have required property 'n'.
-Run 507090b5-3b5b-4a6c-a814-3faa03404f95 stays open (phase 'running'): for 'compute', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run advance 507090b5-3b5b-4a6c-a814-3faa03404f95 — or end it: realm run abandon 507090b5-3b5b-4a6c-a814-3faa03404f95
+Run 507090b5-3b5b-4a6c-a814-3faa03404f95 stays open (phase 'running'): for 'compute', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run move 507090b5-3b5b-4a6c-a814-3faa03404f95 --force and realm run advance 507090b5-3b5b-4a6c-a814-3faa03404f95 — or end it: realm run abandon 507090b5-3b5b-4a6c-a814-3faa03404f95
 ```
 
 After a call that ran other steps, the same way out takes the place of the `Run <id>: phase '<phase>'` line. A step another program holds:
@@ -265,13 +265,21 @@ To run the step the engine owes ('a') without a model, from a program that has h
 
 When a step it names needs a handler or adapter other than the `filesystem` adapter and the `check_quotes` handler, which every Realm program has, `, from a program that has handler '<name>'` (or `adapter '<name>'`) comes before the `:` (resume loads no project code, so it cannot check). Added after version 0.48.0.
 
-When the step that is ready again cannot run — the workflow was registered again with a check the step fails — and nothing else can run, driving the run would only stop on that step: the step and the way out take the place of the `Drive it with:` lines. Added after version 0.46.0, which prints the `Drive it with:` lines in this case too:
+A run stays on one version of its workflow. When a newer one is registered, a line under the first says so and names the command that moves the run, which has to come before the step runs again if the correction was made in the workflow. Added after version 0.51.0:
+
+```text
+Resumed run 'f9b2993d-8b47-4614-b0ed-91efe6241a77': step 'pay' re-enabled and run reset to 'running'.
+It goes on with an earlier version of refund. To use the newest: realm run move f9b2993d-8b47-4614-b0ed-91efe6241a77 --force
+To run the step the engine owes ('pay') without a model, from a program that has handler 'picky': realm run advance f9b2993d-8b47-4614-b0ed-91efe6241a77
+```
+
+When the step that is ready again cannot run — the run was moved to a version with a check the step fails — and nothing else can run, driving the run would only stop on that step: the step and the way out take the place of the `Drive it with:` lines. Added after version 0.46.0, which prints the `Drive it with:` lines in this case too:
 
 ```text
 Resumed run '729eaab3-6203-46cb-9c5c-3714070723a8': step 'a' re-enabled and run reset to 'running'.
 'a' cannot run (input_schema): Invalid input for step 'a': the input must have required property 'n'.
 'a' takes its input from an operator, checked against its input_schema; no realm command supplies it.
-Run 729eaab3-6203-46cb-9c5c-3714070723a8 stays open (phase 'running'): for 'a', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run advance 729eaab3-6203-46cb-9c5c-3714070723a8 — or end it: realm run abandon 729eaab3-6203-46cb-9c5c-3714070723a8
+Run 729eaab3-6203-46cb-9c5c-3714070723a8 stays open (phase 'running'): for 'a', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run move 729eaab3-6203-46cb-9c5c-3714070723a8 --force and realm run advance 729eaab3-6203-46cb-9c5c-3714070723a8 — or end it: realm run abandon 729eaab3-6203-46cb-9c5c-3714070723a8
 ```
 
 `resume` runs no step. Cleanup steps that had not yet run for the ended run are cancelled, and each is named on a line that starts with `⚠`.
@@ -297,7 +305,7 @@ realm run move <run-id> [--dropped <step>]... [--force]
 realm run move --workflow <id> [--dropped <step>]... [--force]
 ```
 
-An open run stays on the version of its workflow it began with. `move` brings it to the newest registered version. Without `--force` it shows what would change and writes nothing. A failed or abandoned run can be moved too, by its ID: it stays ended, and [`resume`](#resume) goes on from there. Added after version 0.51.0.
+An open run stays on one version of its workflow: the one it began with, or the one it was last moved to. `move` brings it to the newest registered version. Without `--force` it shows what would change and writes nothing. A failed or abandoned run can be moved too, by its ID: it stays ended, and [`resume`](#resume) goes on from there. Added after version 0.51.0.
 
 | Flag               | What it does                                                                                                                                      |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -331,7 +339,9 @@ Moved.
 A question is open — realm run respond ed60b977-444e-4456-8d45-7b9d566480f1 --gate 069d338c-e619-4df3-adc1-57e02ea3146c --choice <one of: approve, refuse>
 ```
 
-What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. Under `Will run now`, a step whose `when` cannot be decided yet says so: `pay_refund (only if its condition holds)`. When a step is skipped, one that comes after it can be skipped too. When the newest version has nothing left for the run to do, the run ends in the same write, and the preview says so. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
+What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. Under `Will run now`, a step whose `when` cannot be decided yet says so: `pay_refund (only if its condition holds)`. When a step is skipped, one that comes after it can be skipped too. When the newest version has nothing left for the run to do, the run ends in the same write, and the preview says so. When a program had recorded that it could not run a step because it lacked the step's handler or adapter, and the newest version names another one, that record is removed. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
+
+When the text of the version the run is on cannot be read any more, the run can still be moved. The preview says `The version it is held to can't be read, so the steps it had are not compared.`, and a finished step that the newest version does not have is then refused as below whenever that version has a step this run never ran.
 
 A run does not fit, and is left exactly as it was, when:
 
@@ -664,7 +674,7 @@ When it leaves nothing that can run from here, the steps that cannot run and the
 Run '1d703406-777f-4bc6-a6bc-6058b4d8f490' is not terminal (phase: 'running') — nothing further to drain.
 'compute' cannot run (input_schema): Invalid input for step 'compute': the input must have required property 'n'.
 'compute' takes its input from an operator, checked against its input_schema; no realm command supplies it.
-Run 1d703406-777f-4bc6-a6bc-6058b4d8f490 stays open (phase 'running'): for 'compute', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run advance 1d703406-777f-4bc6-a6bc-6058b4d8f490 — or end it: realm run abandon 1d703406-777f-4bc6-a6bc-6058b4d8f490
+Run 1d703406-777f-4bc6-a6bc-6058b4d8f490 stays open (phase 'running'): for 'compute', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run move 1d703406-777f-4bc6-a6bc-6058b4d8f490 --force and realm run advance 1d703406-777f-4bc6-a6bc-6058b4d8f490 — or end it: realm run abandon 1d703406-777f-4bc6-a6bc-6058b4d8f490
 ```
 
 When it leaves no work for the engine and nothing that cannot run, but an agent step ready or a step in flight in another program, the line `realm run advance` prints for it follows (the guard that passed above leaves the agent step `ship` ready). Added after version 0.46.0, which prints nothing after `nothing further to drain.` there:
@@ -701,7 +711,7 @@ Run '03431f4f-7b71-4ad0-98b1-f1d51cc5c4c8' has no pending finalizers. Nothing to
 Run 'cba9901c-fa22-47dd-97e2-47439238d01f' is not terminal (phase: 'running') — nothing to drain. To end the run: realm run abandon cba9901c-fa22-47dd-97e2-47439238d01f
 Run 'daeede5e-c0dd-4b88-9caf-6efa089902dd' is not terminal (phase: 'running') — nothing to drain. To run the step the engine owes ('after'): realm run advance daeede5e-c0dd-4b88-9caf-6efa089902dd
 To end the run instead: realm run abandon daeede5e-c0dd-4b88-9caf-6efa089902dd
-Run '573ff99d-44fc-42c9-98e8-c394fed45e6e' is not terminal (phase: 'running') — nothing to drain. 'compute' cannot run (input_schema): Invalid input for step 'compute': the input must have required property 'n'. 'compute' takes its input from an operator, checked against its input_schema; no realm command supplies it. Run 573ff99d-44fc-42c9-98e8-c394fed45e6e stays open (phase 'running'): for 'compute', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run advance 573ff99d-44fc-42c9-98e8-c394fed45e6e — or end it: realm run abandon 573ff99d-44fc-42c9-98e8-c394fed45e6e
+Run '573ff99d-44fc-42c9-98e8-c394fed45e6e' is not terminal (phase: 'running') — nothing to drain. 'compute' cannot run (input_schema): Invalid input for step 'compute': the input must have required property 'n'. 'compute' takes its input from an operator, checked against its input_schema; no realm command supplies it. Run 573ff99d-44fc-42c9-98e8-c394fed45e6e stays open (phase 'running'): for 'compute', start a run with params that fit, or correct its input_schema and register the workflow again; then, after a fix, realm run move 573ff99d-44fc-42c9-98e8-c394fed45e6e --force and realm run advance 573ff99d-44fc-42c9-98e8-c394fed45e6e — or end it: realm run abandon 573ff99d-44fc-42c9-98e8-c394fed45e6e
 Run 'e1a7c2b4-6d90-4f3e-8b25-0c7d9e1f4a68' is not terminal (phase: 'running') — nothing to drain. An agent step is ready: 'write' — drive it with realm agent --run-id e1a7c2b4-6d90-4f3e-8b25-0c7d9e1f4a68 --provider <provider> --model <model>
 To end the run instead: realm run abandon e1a7c2b4-6d90-4f3e-8b25-0c7d9e1f4a68
 Run '5b3f90de-2c47-4a18-9e6d-f81a0b7c3d25' is not terminal (phase: 'running') — nothing to drain. 'fetch' is held; wait for it. Its deadline is ahead (2026-10-09T10:15:02.338Z); if its program is still running, the step runs twice. It is not declared idempotent, so running it again may repeat its effects. To free it anyway, run: realm run reclaim 5b3f90de-2c47-4a18-9e6d-f81a0b7c3d25 --step fetch --claimed-at 2026-10-09T09:14:02.338Z --force
@@ -785,7 +795,7 @@ When the store's free pages could not all be returned, one more line says so: `r
 
 A run that changed after `purge` selected it is reported `blocked` and kept whole — a run that was resumed with the sentence that it is no longer terminal, and any other change, such as a cleanup step that completed, as `changed_since_selected` (added after version 0.48.0). A blocked run keeps every row: a run that owes a cleanup step is blocked as `drain_pending` with its trace entries and refused answers kept, and a dry run lists it among the runs that would be purged.
 
-The line about `realm run resume` counts the selected runs that had a failed step `resume` could have made runnable again: a failed cleanup step is not counted, since `resume --from` refuses it. A run whose workflow cannot be read is counted when it has any failed step: `resume` refuses it until the workflow is registered again, and only the workflow tells a cleanup step from another.
+The line about `realm run resume` counts the selected runs that had a failed step `resume` could have made runnable again: a failed cleanup step is not counted, since `resume --from` refuses it. A run whose workflow cannot be read is counted when it has any failed step: `resume` refuses it until the workflow can be read again, and only the workflow tells a cleanup step from another.
 
 Given a run ID in place of `--older-than`, `purge` works on that one run:
 

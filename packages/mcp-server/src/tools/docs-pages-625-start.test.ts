@@ -156,8 +156,8 @@ const batchRun = async (call: (n: string, a: Reply) => Promise<Reply>, id: strin
     }>
   )[0]!.run_id;
 
-const TRUST =
-  "'trust: \"bogus_value\"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>'.";
+const trust = (id: unknown): string =>
+  `'trust: "bogus_value"' is not a recognized value — the engine will refuse this step at dispatch (VALIDATION_TRUST_VALUE). Accepts auto, human_confirmed, human_reviewed — correct the value and 'realm workflow register <path>', then 'realm run move ${String(id)} --force'.`;
 const NOT_HERE = "handler 'missing_h' is not registered here";
 const WAS_NOT = "handler 'missing_h' was not registered in the runner that last attempted it";
 const WAY_OUT_HERE = ' — load the missing extension, or run the step on a runner that has it';
@@ -300,7 +300,7 @@ describe(
         await call('start_run', { workflow_id: 'kinds', params: { extra: 1, count: 'x' } })
       )['run_id'] as string;
       const why: Record<string, [string, string]> = {
-        t: ['trust', TRUST],
+        t: ['trust', trust(id)],
         p: [
           'precondition',
           "Precondition failed for step 'p'. Precondition failed: 'run.params.ok == true'. Resolved value: undefined.",
@@ -337,7 +337,7 @@ describe(
         (f) => f['kind'] === 'trust_value_invalid',
       );
       // (a) red when the trust refusal is not in the run-health finding's own words; (b) prints both.
-      expect(JSON.stringify(finding)).toContain(JSON.stringify(TRUST).slice(1, -1));
+      expect(JSON.stringify(finding)).toContain(JSON.stringify(trust(id)).slice(1, -1));
       const inspect = realm(h, ['run', 'inspect', id]).out;
       // (a) red when inspect does not print each refused step in the page's words; (b) prints them.
       for (const [step, [check, reason]] of Object.entries(why)) {
@@ -367,7 +367,7 @@ describe(
         // own way out, in the workflow's order, in the page's words.
         err: [
           fill(stopTemplate, { step: 't', check: 'trust', id, phase: 'running' }).replace(
-            /: correct the workflow, register it again, then realm run advance .*$/,
+            /: correct the workflow, register it again, then realm run move .*$/,
             `: ${['t', 'p', 's', 'n']
               .map((step) =>
                 fill(why[step]![0] === 'input_schema' ? inputWayTemplate : fixWayTemplate, {
@@ -376,7 +376,7 @@ describe(
               )
               .join(
                 '; ',
-              )}; then, after a fix, realm run advance ${id} — or end it: realm run abandon ${id}`,
+              )}; then, after a fix, realm run move ${id} --force and realm run advance ${id} — or end it: realm run abandon ${id}`,
           ),
         ],
       });
@@ -487,8 +487,10 @@ describe(
           last: { description: 'Last.', execution: 'agent', depends_on: ['a_s'] },
         },
       } as unknown as WorkflowDefinition);
+      const started = await call('start_run', { workflow_id: 'agents' });
+      const id = started['run_id'] as string;
       const refused = {
-        a_t: ['trust', TRUST],
+        a_t: ['trust', trust(id)],
         a_p: [
           'precondition',
           "Precondition failed for step 'a_p'. Precondition failed: 'run.params.ok == true'. Resolved value: undefined.",
@@ -497,8 +499,6 @@ describe(
       const words = Object.entries(refused).map(([step, [check, why]]) =>
         fill("'<step>' cannot run (<check>): <why>.", { step, check, why }).replace(/\.\.$/, '.'),
       );
-      const started = await call('start_run', { workflow_id: 'agents' });
-      const id = started['run_id'] as string;
       const state = await call('get_run_state', { run_id: id });
       const answered = await call('execute_step', {
         run_id: id,
@@ -548,10 +548,10 @@ describe(
       }).toEqual({ named: [1, 1], asked: ['Last.'] });
     });
 
-    it('step-kinds.md: a drive stopped on an input its schema rejects records a drive failure that run list --stuck names; correcting and registering the workflow, then realm run advance, runs the step', async () => {
+    it('step-kinds.md: a drive stopped on an input its schema rejects records a drive failure that run list --stuck names; correcting and registering the workflow, moving the run to it, then realm run advance, runs the step', async () => {
       claim(
         KINDS,
-        "Correcting the workflow and registering it again is the fix: the run picks up the corrected definition, and `realm run advance` then runs the step when it is an `auto` step; for an agent step it names the drive (`Nothing is owed to the engine: an agent step is ready: '<step>' — drive it with realm agent --run-id <id> --provider <provider> --model <model>`). An input its schema rejects is also recorded as a drive failure, so `realm run list --stuck` names the step.",
+        "Correcting the workflow, registering it again and moving the run to it is the fix (the move added after version 0.51.0, up to which a run took the registered copy by itself); `realm run advance` then runs the step when it is an `auto` step; for an agent step it names the drive (`Nothing is owed to the engine: an agent step is ready: '<step>' — drive it with realm agent --run-id <id> --provider <provider> --model <model>`). An input its schema rejects is also recorded as a drive failure, so `realm run list --stuck` names the step.",
       );
       const h = await home();
       const yaml = (field: string) =>
@@ -592,15 +592,16 @@ describe(
       writeFileSync(join(h, 'workflow.yaml'), yaml('order'));
       // (a) red when the corrected workflow cannot be registered; (b) prints the exit.
       expect(realm(h, ['workflow', 'register', 'workflow.yaml']).code, 'fixture').toBe(0);
+      const move = realm(h, ['run', 'move', id, '--force']);
       const advance = realm(h, ['run', 'advance', id]);
-      // (a) red when the corrected definition reaches the open run, which stays on the version it was
-      //     started from; (b) prints advance's exit and the completed steps.
+      // (a) red when the run is not brought to the corrected definition, or advance does not run its
+      //     step; (b) prints the exits and the completed steps.
       expect({
-        code: advance.code,
+        codes: [move.code, advance.code],
         completed: (await runStore.get(id)).record.completed_steps,
       }).toEqual({
-        code: 1,
-        completed: [],
+        codes: [0, 0],
+        completed: ['s'],
       });
     });
 
@@ -678,7 +679,7 @@ describe(
       //     (b) prints both.
       expect({
         mcp: (JSON.parse(viaMcp.content[0]!.text) as Reply)['engine_runnable'],
-        advance: [advance.code, advance.out.at(-1)],
+        advance: [advance.code, advance.out.at(-2), advance.out.at(-1)],
       }).toEqual({
         mcp: [
           {
@@ -694,6 +695,7 @@ describe(
         advance: [
           1,
           `The engine can run nothing now: 'h' cannot run here (capability): ${NOT_HERE}${WAY_OUT_HERE}.`,
+          `If the workflow names the wrong handler: correct it, register it again, then realm run move ${id} --force and realm run advance ${id}`,
         ],
       });
       const drive = () => realm(h, ['agent', '--run-id', id, '--provider-module', './p.mjs']);
@@ -717,6 +719,7 @@ describe(
           ['→ [auto] h', `• Step 'h' cannot run here (capability): ${NOT_HERE}${WAY_OUT_HERE}`],
           [
             `⚠ Step 'h' is blocked: handler 'missing_h' is not registered in this runner. The run is NOT failed — add handler 'missing_h' and re-attach (\`realm agent --run-id ${id} --provider-module ./p.mjs\`).`,
+            `If the workflow names the wrong handler: correct it, register it again, then realm run move ${id} --force and realm run advance ${id}`,
           ],
         ],
         blocks: [{ kind: 'handler', name: 'missing_h' }, 1, 2],

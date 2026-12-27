@@ -21,6 +21,7 @@ import {
   heldStateOf,
   heldWordsStateOf,
   libraryCannotRunWords,
+  missingCodeKind,
   listWords,
   oneOf,
   preconditionHint,
@@ -117,6 +118,7 @@ export const CLI_COMMANDS: WayRenderer<string, CliHost> = {
     (host.ctx ?? PLAIN).cmd(
       `realm run reclaim ${way.run_id} ${reclaimStepFlag(way.step)}${way.claimed_at !== undefined ? ` --claimed-at ${shellWord(way.claimed_at)}` : ''} --force`,
     ),
+  move: (way, _basis, host) => (host.ctx ?? PLAIN).cmd(`realm run move ${way.run_id} --force`),
 };
 
 /** #922: the ONE step flag of a reclaim command — `--step=<name>` for a name that starts with `-`
@@ -253,6 +255,15 @@ export function cannotGoOnWithRefusal(
 }
 
 /**
+ * What takes a run on after its workflow was corrected and registered again: its next step, and first
+ * the move for a run that stays on its version (core's `move` way on the refused step).
+ */
+function thenGoOn(entry: Unavailable | undefined, runId: string, ctx: RenderCtx): string {
+  const move = commandOfVerb(entry?.remedy ?? [], 'move', hostOf(ctx));
+  return `${move !== undefined ? `${move} and ` : ''}${ctx.cmd(`realm run advance ${runId}`)}`;
+}
+
+/**
  * The one way out for a run that stops on a step refused before its claim (C44; F15; T-20 (i)): the
  * run stays open — its phase said — then the fix and the alternative (abandon). Every refusal for
  * trust or precondition: the one fix; otherwise each step's own way, then, after a fix, advance — or
@@ -265,9 +276,9 @@ export function cannotRunWayOut(
   ctx: RenderCtx = PLAIN,
 ): string {
   const head = `Run ${runId} stays open (phase '${ctx.word(phase, RUN_PHASE_WORDS)}'): `;
-  const advance = ctx.cmd(`realm run advance ${runId}`);
   const abandon = ctx.cmd(`realm run abandon ${runId}`);
   const refused = refusedBeforeClaim(composed);
+  const advance = thenGoOn(refused[0], runId, ctx);
   if (refused.every((e) => e.facts.check !== 'input_schema')) {
     return `${head}correct the workflow, register it again, then ${advance} — or end it: ${abandon}`;
   }
@@ -276,11 +287,27 @@ export function cannotRunWayOut(
 }
 
 /**
+ * The way on when a run stops on a step whose code is not here, and it is the workflow that names the
+ * code wrongly: a line, or none in every other state.
+ */
+export function wrongNameLines(
+  composed: Pick<ComposedWays, 'ways' | 'unavailable'>,
+  runId: string,
+  ctx: RenderCtx = PLAIN,
+): string[] {
+  if (!cannotGoOnHere(composed) || cannotGoOnWithRefusal(composed)) return [];
+  const blocked = cannotRunEntries(composed);
+  return [
+    `If the workflow names the wrong ${missingCodeKind(blocked)}: correct it, register it again, then ${thenGoOn(blocked[0], runId, ctx)}`,
+  ];
+}
+
+/**
  * What an operator surface prints when the run cannot go on from here (C62, C64, C82): one line per
  * step that cannot run — `'<s>' cannot run (<check>): <refusal>.`, a marker's capability refusal
  * with its own way out, an operator's lever as its fact line (Amendment 14) — then the run's way
- * out: {@link cannotRunWayOut} when a step is refused before its claim, otherwise the alternative to
- * running the step elsewhere (abandon). Empty in every other state. `realm run respond`, `realm run
+ * out: {@link cannotRunWayOut} when a step is refused before its claim, otherwise {@link wrongNameLines}
+ * and the alternative to running the step elsewhere (abandon). Empty in every other state. `realm run respond`, `realm run
  * drain`, `realm run resume`, `realm workflow run` and `realm listen`'s sweeper print these lines;
  * none composes its own.
  */
@@ -303,6 +330,7 @@ export function cannotGoOnLines(
     if (lever !== undefined) lines.push(withFullStop(lever));
   }
   lines.push(
+    ...wrongNameLines(composed, runId, ctx),
     cannotGoOnWithRefusal(composed)
       ? cannotRunWayOut(composed, runId, phase, ctx)
       : `To end the run instead: ${commandOfVerb(composed.ways, 'abandon', hostOf(ctx)) ?? ctx.cmd(`realm run abandon ${runId}`)}`,

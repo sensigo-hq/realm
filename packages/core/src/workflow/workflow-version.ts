@@ -27,6 +27,21 @@ export function workflowVersionOf(definition: WorkflowDefinition): WorkflowVersi
 }
 
 /**
+ * The command that brings `run` to its workflow's newest version, or `undefined` for a run that takes
+ * the newest anyway. `read` is the definition the caller judges the run by: another text than the one
+ * the run names means the store does not have that one.
+ */
+export function moveCommandOf(
+  run: Pick<RunRecord, 'id' | 'definition'>,
+  read: WorkflowDefinition,
+): string | undefined {
+  const held = run.definition?.hash;
+  return held !== undefined && workflowVersionOf(read).hash === held
+    ? `realm run move ${run.id} --force`
+    : undefined;
+}
+
+/**
  * The text a create was given (`CreateRunOptions.definition`), or `undefined` when it was given none.
  * A definition of another workflow than the run's is refused; a store calls this before it reads or
  * writes anything. A definition whose `id` is not text (a file that says `id: 5`, which runs with a

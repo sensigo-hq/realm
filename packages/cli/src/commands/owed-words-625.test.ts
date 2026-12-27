@@ -841,7 +841,7 @@ describe('#625 PR-2a, C43 and C44 — realm run advance: the opening says whethe
       expect(lines.slice(3, 5)).toEqual(["Owed to the engine: 'b'.", '→ b']);
       expect(lines[5]!.startsWith("Stopped: 'a' cannot run (trust): ")).toBe(true);
       expect(lines.slice(6)).toEqual([
-        `Run ${run.id} stays open (phase 'running'): correct the workflow, register it again, then realm run advance ${run.id} — or end it: realm run abandon ${run.id}`,
+        `Run ${run.id} stays open (phase 'running'): correct the workflow, register it again, then realm run move ${run.id} --force and realm run advance ${run.id} — or end it: realm run abandon ${run.id}`,
       ]);
     } finally {
       await cleanup();

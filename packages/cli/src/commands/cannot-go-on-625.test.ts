@@ -27,7 +27,6 @@ import { sweepExpiredGates } from './listen.js';
 import { printChildrenWhenATestFails } from '../test-support/child-output.js';
 import { createTestHome, type TestHome } from '@sensigo/realm-testing';
 import { makeTempHome } from '../test-support/temp-home.js';
-import { letGoOfVersion } from '../test-support/run-version.js';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 if (!existsSync(CLI_ENTRY)) {
@@ -84,14 +83,15 @@ const LEVER_FACT =
   "'compute' takes its input from an operator, checked against its input_schema; no realm command supplies it";
 const LEVER = `${LEVER_FACT}.`;
 const wayOut = (id: string): string =>
-  `Run ${id} stays open (phase 'running'): correct the workflow, register it again, then realm run advance ${id} — or end it: realm run abandon ${id}`;
-/** F15: the way out when `compute` is refused for its input — by whether it has `depends_on`. */
+  `Run ${id} stays open (phase 'running'): correct the workflow, register it again, then realm run move ${id} --force and realm run advance ${id} — or end it: realm run abandon ${id}`;
+/** F15: the way out when `compute` is refused for its input — by whether it has `depends_on` (a run
+ * no step of which has run is not held to a version yet: nothing to move). */
 const inputWayOut = (id: string, deps: boolean): string =>
   `Run ${id} stays open (phase 'running'): for 'compute', ${
     deps
       ? 'the engine gives it no input, so correct its input_schema and register the workflow again'
       : 'start a run with params that fit, or correct its input_schema and register the workflow again'
-  }; then, after a fix, realm run advance ${id} — or end it: realm run abandon ${id}`;
+  }; then, after a fix, ${deps ? `realm run move ${id} --force and ` : ''}realm run advance ${id} — or end it: realm run abandon ${id}`;
 
 async function stores(located = false): Promise<{
   home: string;
@@ -303,7 +303,6 @@ describe('#625 PR-2a, C64 — the census: drain, resume and the sweeper name the
         registry,
       });
       expect((await runs.get(run.id)).record.failed_steps).toEqual(['a']);
-      await letGoOfVersion(runs, run.id);
       await workflows.register(
         wf('c64-resume', {
           a: {
@@ -314,6 +313,7 @@ describe('#625 PR-2a, C64 — the census: drain, resume and the sweeper name the
           },
         }),
       );
+      realm(home, ['run', 'move', run.id, '--force']);
       const r = realm(home, ['run', 'resume', run.id, '--from', 'a']);
       expect(r.status).toBe(0);
       // decision C68: the steps and the way out take the place of #676's `Drive it with:` line
@@ -354,7 +354,6 @@ describe('#625 PR-2a, C64 — the census: drain, resume and the sweeper name the
         dispatcher: async () => ({}),
         registry,
       });
-      await letGoOfVersion(runs, run.id);
       await workflows.register(
         wf('c68-resume-ready', {
           a: {
@@ -366,6 +365,7 @@ describe('#625 PR-2a, C64 — the census: drain, resume and the sweeper name the
           ask: { description: 'Ask.', execution: 'agent', depends_on: [] },
         }),
       );
+      realm(home, ['run', 'move', run.id, '--force']);
       const r = realm(home, ['run', 'resume', run.id, '--from', 'a']);
       expect(r.status).toBe(0);
       // (a) red when the drive line is withheld outside the cannot-go-on state; (b) prints stdout.

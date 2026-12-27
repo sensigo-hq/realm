@@ -1018,7 +1018,8 @@
         "abandon": "0.50.0",
         "register": "0.50.0",
         "present": "0.50.0",
-        "reclaim": "0.50.0"
+        "reclaim": "0.50.0",
+        "move": "0.51.0"
       },
       "elsewhere[].for": {
         "operator": "0.50.0"

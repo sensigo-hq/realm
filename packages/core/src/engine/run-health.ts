@@ -140,6 +140,7 @@ import {
   type AdvanceWay,
   type Unavailable,
 } from './ways.js';
+import { moveCommandOf } from '../workflow/workflow-version.js';
 import { CLOCK_SKEW_EPSILON_MS, parseStamp, recordStampedAheadSentence } from './instants.js';
 import { formatInstantWords } from '../utils/duration.js';
 import { NAMES_SHOWN, quotedNames } from '../utils/list-words.js';
@@ -785,6 +786,7 @@ function classifyRecordHealth(
         // the others name a service-trust confusion or the human_notified tombstone by their own
         // arm. `stepDef!` is sound: `findEligibleSteps` never returns a guard/finalizer step
         // name (eligibility.ts), so `stepDef.execution` is always 'auto' or 'agent' here.
+        const move = moveCommandOf(run, opts.definition);
         findings.push({
           kind: 'trust_value_invalid',
           step: stepName,
@@ -793,6 +795,7 @@ function classifyRecordHealth(
             value: stepDef!.trust,
             step: stepName,
             surface: 'finding',
+            ...(move !== undefined ? { move } : {}),
           }),
           evidence: { trust: stepDef!.trust },
         });

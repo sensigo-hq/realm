@@ -135,7 +135,7 @@ describe('#688 over MCP — the view, and a refusal’s reply', () => {
   it('cell 4 (b): execute_step on the mapped step whose built input lacks `text` — report_to_user, and the way out in the hint', async () => {
     claim(
       'docs/reference/mcp/tools.md',
-      "A step that builds its input with an `input_map` (one with a `handler` or a `uses_service`) has its schema check what the map builds, and its way is `For '<step>', correct its input_map or its input_schema and register the workflow again; …`, with `start a run with params that fit (its param '<param>'), or ` before `correct` when the key its schema refuses is built from `run.params` — and then `this run stays open — after a fix, call advance_run on it; or end it with abandon_run.`",
+      "A step that builds its input with an `input_map` (one with a `handler` or a `uses_service`) has its schema check what the map builds, and its way is `For '<step>', correct its input_map or its input_schema and register the workflow again; …`, with `start a run with params that fit (its param '<param>'), or ` before `correct` when the key its schema refuses is built from `run.params` — and then ``this run stays open — after a fix, have someone run `realm run move <id> --force`, then call advance_run on it; or end it with abandon_run.``",
     );
     claim(
       'docs/reference/mcp/run-state-and-health.md',
@@ -173,7 +173,7 @@ describe('#688 over MCP — the view, and a refusal’s reply', () => {
       status: 'error',
       code: 'VALIDATION_INPUT_SCHEMA',
       action: 'report_to_user',
-      hint: "Error during 'publish'. Run phase: 'running'. For 'publish', correct its input_map or its input_schema and register the workflow again; then, after a fix, call advance_run; or end the run with abandon_run.",
+      hint: `Error during 'publish'. Run phase: 'running'. For 'publish', correct its input_map or its input_schema and register the workflow again; then, after a fix, have someone run \`realm run move ${runId} --force\`, then call advance_run; or end the run with abandon_run.`,
       // issue #759: the list's total rides beside it (an input_map-built refusal — no countdown).
       details: ['errors', 'error_count'],
       missing: 'text',
@@ -192,7 +192,7 @@ describe('#688 over MCP — the view, and a refusal’s reply', () => {
     //     reply's action and whole hint.
     expect({ action: r['agent_action'], hint: r['context_hint'] }).toEqual({
       action: 'report_to_user',
-      hint: "Error during 'x'. Run phase: 'running'. For 'x', start a run with params that fit (its param 'num'), or correct its input_map or its input_schema and register the workflow again; this run stays open — after a fix, call advance_run on it; or end it with abandon_run.",
+      hint: `Error during 'x'. Run phase: 'running'. For 'x', start a run with params that fit (its param 'num'), or correct its input_map or its input_schema and register the workflow again; this run stays open — after a fix, have someone run \`realm run move ${runId} --force\`, then call advance_run on it; or end it with abandon_run.`,
     });
   });
 
@@ -225,8 +225,7 @@ describe('#688 over MCP — the view, and a refusal’s reply', () => {
     });
     await call('execute_step', { run_id: runId, command: 'review', params: {} });
     const again = await call('execute_step', { run_id: runId, command: 'publish', params: {} });
-    const way =
-      "For 'publish', correct its input_map or its input_schema and register the workflow again; then, after a fix, call advance_run; or end the run with abandon_run.";
+    const way = `For 'publish', correct its input_map or its input_schema and register the workflow again; then, after a fix, have someone run \`realm run move ${runId} --force\`, then call advance_run; or end the run with abandon_run.`;
     const hint = String(again['context_hint']);
     // (a) red when, with `review` done and nothing else able to run, the hint lacks the way out;
     //     (b) prints the hint's ending, and the whole hint in the message.
@@ -285,7 +284,7 @@ describe('#688 over MCP — the view, and a refusal’s reply', () => {
       status: 'error',
       code: 'VALIDATION_INPUT_SCHEMA',
       action: 'report_to_user',
-      hint: "Error during 'read_note'. Run phase: 'running'. For 'read_note', start a run with params that fit (its param 'path'), or correct its input_map or its input_schema and register the workflow again; this run stays open — after a fix, call advance_run on it; or end it with abandon_run.",
+      hint: `Error during 'read_note'. Run phase: 'running'. For 'read_note', start a run with params that fit (its param 'path'), or correct its input_map or its input_schema and register the workflow again; this run stays open — after a fix, have someone run \`realm run move ${runId} --force\`, then call advance_run on it; or end it with abandon_run.`,
       // issue #759: the list's total rides beside it (an input_map-built refusal — no countdown).
       details: ['errors', 'error_count'],
     });
@@ -336,7 +335,7 @@ describe('#688 over MCP — the view, and a refusal’s reply', () => {
     //     (`p2`'s new run with params that fit); (b) prints the action and the whole hint.
     expect({ action: r['agent_action'], hint: r['context_hint'] }).toEqual({
       action: 'report_to_user',
-      hint: "Error during 'p1'. Run phase: 'running'. For 'p1', correct its input_map or its input_schema and register the workflow again; for 'p2', start a run with params that fit (its param 't'), or correct its input_map or its input_schema and register the workflow again; this run stays open — after a fix, call advance_run on it; or end it with abandon_run.",
+      hint: `Error during 'p1'. Run phase: 'running'. For 'p1', correct its input_map or its input_schema and register the workflow again; for 'p2', start a run with params that fit (its param 't'), or correct its input_map or its input_schema and register the workflow again; this run stays open — after a fix, have someone run \`realm run move ${runId} --force\`, then call advance_run on it; or end it with abandon_run.`,
     });
   });
 });

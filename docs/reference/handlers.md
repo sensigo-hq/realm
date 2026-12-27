@@ -330,7 +330,10 @@ Error loading extensions: Extension handler 'order_total' is declared by both '.
 
 ```text
 ⚠ Step 'only' is blocked: handler 'missing' is not registered in this runner. The run is NOT failed — add handler 'missing' and re-attach (`realm agent --run-id 019e6924-4d83-4488-aca8-046ae4b8ec8a --provider anthropic --model claude-sonnet-5-5`).
+If the workflow names the wrong handler: correct it, register it again, then realm run move 019e6924-4d83-4488-aca8-046ae4b8ec8a --force and realm run advance 019e6924-4d83-4488-aca8-046ae4b8ec8a
 ```
+
+The last line, for a name the workflow has wrong, was added after version 0.51.0.
 
 The re-attach command repeats the flags the drive was started with: the model flags, `--extensions-module`, `--project`, `--schema-retries` when it is not 2, `--llm-timeout` and `--mint-writer-nonce`; it leaves out `--workflow`, `--params` and `--register`. It also repeats `--prompt-cache` when the drive was given it and its provider applies it, `auto` included, never the default (added after version 0.47.0). It also repeats `--cache-diagnostics off` when the drive was given it (added after version 0.48.0). Version 0.45.0 prints `realm agent --run-id <run-id>` alone there.
 

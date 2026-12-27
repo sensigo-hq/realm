@@ -107,7 +107,7 @@ describe('#625 PR-2a, F17 — the MCP pages say what the build does', () => {
       );
       claim(
         TOOLS,
-        "Each entry's `next_actions` names its run's first call — empty when what the run owes needs a handler or adapter this server lacks (its `context_hint` then names the step: `'<step>' cannot run here (capability): …`; with two or more such steps it gives the one sentence that counts them, as `start_run`'s hint does — added after version 0.48.0) — and its `context_hint` is",
+        "Each entry's `next_actions` names its run's first call — empty when what the run owes needs a handler or adapter this server lacks (its `context_hint` then names the step: `'<step>' cannot run here (capability): …`; with two or more such steps it gives the one sentence that counts them, as `start_run`'s hint does — added after version 0.48.0 — and then, as there, the way on for a name the workflow has wrong) — and its `context_hint` is",
       );
       const registry = new ExtensionRegistry();
       if (has) registry.register('handler', 'totl', { id: 'totl', execute: async () => ({}) });
@@ -142,7 +142,7 @@ describe('#625 PR-2a, F17 — the MCP pages say what the build does', () => {
             }
           : {
               entry: [],
-              hint: "Run '<run>' created for workflow 'f17-price'. 'total' cannot run here (capability): handler 'totl' is not registered here — load the missing extension, or run the step on a runner that has it.",
+              hint: "Run '<run>' created for workflow 'f17-price'. 'total' cannot run here (capability): handler 'totl' is not registered here — load the missing extension, or run the step on a runner that has it. If the workflow names the wrong handler: correct it and register it again, have someone run `realm run move <run> --force`, then call advance_run.",
               status: 'blocked_on_capability',
               state: [],
             },

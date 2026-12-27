@@ -553,7 +553,7 @@ describe('#872 (a) — tools.md: two or more steps that cannot run here, said on
     // (a) red when the hint or the page's example changes alone (the count, a group, the way out,
     //     the pointer); (b) prints the real hint.
     expect(r['context_hint']).toBe(
-      `Run '${String(r['run_id'])}' created for workflow 'example-872'. 3 steps cannot run here (capability): handler 'enrich' ('fetch', 'tag'); handler 'publish' ('post') — load the missing extensions, or run these steps on a runner that has them. See engine_runnable in get_run_state.`,
+      `Run '${String(r['run_id'])}' created for workflow 'example-872'. 3 steps cannot run here (capability): handler 'enrich' ('fetch', 'tag'); handler 'publish' ('post') — load the missing extensions, or run these steps on a runner that has them. See engine_runnable in get_run_state. If the workflow names the wrong handler: correct it and register it again, have someone run \`realm run move ${String(r['run_id'])} --force\`, then call advance_run.`,
     );
   });
 });

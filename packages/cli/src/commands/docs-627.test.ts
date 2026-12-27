@@ -675,7 +675,7 @@ describe('#627 W — the other pages W changed', () => {
     const READ = 'docs/reference/cli/realm-run-reading.md';
     claim(
       READ,
-      'For a gate with no message, it is the step\'s prompt, read from the workflow as registered now and rendered with what the step had when the gate opened, and the line says so: `Question (the step\'s prompt, from the workflow as registered now): "…"`.',
+      "For a gate with no message, it is the step's prompt, read from the run's version of the workflow and rendered with what the step had when the gate opened, and the line says so: `Question (the step's prompt, from its workflow): \"…\"`.",
     );
     for (const absence of [
       '`Question: none — the gate declares no message and its step no prompt`',

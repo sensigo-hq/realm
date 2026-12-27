@@ -200,10 +200,12 @@ describe(
       return def;
     }
 
-    async function started(def: WorkflowDefinition): Promise<string> {
+    async function started(def: WorkflowDefinition, held = false): Promise<string> {
       const { record: run } = await runStore.create({
         workflowId: def.id,
         workflowVersion: 1,
+        // Held to its version from the start, as every command that starts a run writes it.
+        ...(held ? { definition: def } : {}),
         params: {},
       });
       return run.id;
@@ -417,6 +419,7 @@ describe(
       expect(rc.out).toEqual([
         `Responded: ${qc.id} | choice 'approve' | new state 'running'`,
         "'x' cannot run here (capability): handler 'missing_h' is not registered here — load the missing extension, or run the step on a runner that has it.",
+        `If the workflow names the wrong handler: correct it, register it again, then realm run move ${qc.id} --force and realm run advance ${qc.id}`,
         `To end the run instead: realm run abandon ${qc.id}`,
       ]);
     });
@@ -939,7 +942,7 @@ describe(
         );
         claim(
           PAGE,
-          "When the run stops on a step refused before its claim (an invalid `trust`, a failed precondition, an input its schema refuses) and nothing else is ready, the last line gives the way out — for a refused `trust` or precondition, correcting the workflow and registering it again is the fix, since the run picks up the corrected definition; for an input its schema refuses, the line names each such step's own way (a new run with params that fit, or a corrected `input_schema`; with `depends_on` the engine gives the step no input, so a corrected `input_schema`; for a step that builds its input with an `input_map`, a corrected `input_map` or `input_schema`, or a new run with params that fit when the key its schema refuses is built from `run.params`):",
+          "When the run stops on a step refused before its claim (an invalid `trust`, a failed precondition, an input its schema refuses) and nothing else is ready, the last line gives the way out — for a refused `trust` or precondition, correcting the workflow, registering it again and moving the run to it ([`move`](#move)) is the fix; for an input its schema refuses, the line names each such step's own way (a new run with params that fit, or a corrected `input_schema`; with `depends_on` the engine gives the step no input, so a corrected `input_schema`; for a step that builds its input with an `input_map`, a corrected `input_map` or `input_schema`, or a new run with params that fit when the key its schema refuses is built from `run.params`):",
         );
         claim(
           PAGE,
@@ -947,7 +950,7 @@ describe(
         );
         // A step that cannot run: the page's screen.
         const stuck = await project('acting-nothing-refused', needsN('compute', []), false);
-        const id = await started(stuck.def);
+        const id = await started(stuck.def, true);
         const r = realm(['run', 'advance', id]);
         // (a) red when the last lines differ from the page's screen, exit 0, or a step ran; (b)
         //     prints both.
@@ -962,7 +965,7 @@ describe(
           }),
           ran: 0,
         });
-        // ...and the run picks up the corrected definition once registered again.
+        // ...and the run picks up the corrected definition once it is registered again and moved to it.
         writeFileSync(
           join(stuck.dir, 'workflows', 'wf', 'workflow.yaml'),
           yamlOf('acting-nothing-refused', autoStep('compute', [])),
@@ -972,6 +975,7 @@ describe(
         expect(
           realm(['workflow', 'register', 'workflows/wf/workflow.yaml'], { cwd: stuck.dir }).code,
         ).toBe(0);
+        expect(realm(['run', 'move', id, '--force']).code).toBe(0);
         const fixed = realm(['run', 'advance', id]);
         // (a) red when the corrected definition is not the one the run uses; (b) prints stdout.
         expect(fixed.out.slice(-2)).toEqual(['→ compute', `Run ${id}: phase 'completed'`]);
@@ -1040,7 +1044,7 @@ describe(
             '→ a',
             "Stopped: 'compute' cannot run (input_schema): Invalid input for step 'compute': the input must have required property 'n'",
             // F15: `compute` (with `depends_on`) is refused for its input — its own way out
-            `Run ${idr} stays open (phase 'running'): for 'compute', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run advance ${idr} — or end it: realm run abandon ${idr}`,
+            `Run ${idr} stays open (phase 'running'): for 'compute', the engine gives it no input, so correct its input_schema and register the workflow again; then, after a fix, realm run move ${idr} --force and realm run advance ${idr} — or end it: realm run abandon ${idr}`,
           ],
         });
       },
@@ -1435,7 +1439,7 @@ describe(
       );
       claim(
         PAGE,
-        'When the step that is ready again cannot run — the workflow was registered again with a check the step fails — and nothing else can run, driving the run would only stop on that step: the step and the way out take the place of the `Drive it with:` lines.',
+        'When the step that is ready again cannot run — the run was moved to a version with a check the step fails — and nothing else can run, driving the run would only stop on that step: the step and the way out take the place of the `Drive it with:` lines.',
       );
       const failing = autoStep('a', [], ['handler: boom']);
       const proj = await project('acting-resume', failing, true);
@@ -1457,7 +1461,6 @@ describe(
       // Registered again with a check `a` fails: the step and the way out.
       const id2 = await started(proj.def);
       await failedOnce(id2);
-      await letGoOfVersion(runStore, id2);
       writeFileSync(
         join(proj.dir, 'workflows', 'wf', 'workflow.yaml'),
         yamlOf(
@@ -1471,6 +1474,7 @@ describe(
       expect(
         realm(['workflow', 'register', 'workflows/wf/workflow.yaml'], { cwd: proj.dir }).code,
       ).toBe(0);
+      realm(['run', 'move', id2, '--force']);
       const r2 = realm(['run', 'resume', id2, '--from', 'a']);
       // (a) red when resume prints the Drive it with: lines for a step that cannot run, or other
       //     lines than the page's screen; (b) prints both.
@@ -1531,7 +1535,7 @@ describe(
       const owes = await project('acting-drain-nothing', autoStep('after', []), false);
       const id = await started(owes.def);
       const stuck = await project('acting-drain-nothing-stuck', needsN('compute', []), false);
-      const ids = await started(stuck.def);
+      const ids = await started(stuck.def, true);
       // decision C205: an agent step ready; a step in flight in another program.
       const ready = await project('acting-drain-nothing-ready', agentStep('write', []), false);
       const ida = await started(ready.def);
@@ -2351,7 +2355,7 @@ describe(
     it("purge (C213, round 28 finding 3): the resume count is resume's own rule — a failed cleanup step is not counted; a run whose workflow cannot be read is counted with any failed step", async () => {
       claim(
         PAGE,
-        'The line about `realm run resume` counts the selected runs that had a failed step `resume` could have made runnable again: a failed cleanup step is not counted, since `resume --from` refuses it. A run whose workflow cannot be read is counted when it has any failed step: `resume` refuses it until the workflow is registered again, and only the workflow tells a cleanup step from another.',
+        'The line about `realm run resume` counts the selected runs that had a failed step `resume` could have made runnable again: a failed cleanup step is not counted, since `resume --from` refuses it. A run whose workflow cannot be read is counted when it has any failed step: `resume` refuses it until the workflow can be read again, and only the workflow tells a cleanup step from another.',
       );
       const steps = [
         autoStep('s', [], ['handler: boom']),
