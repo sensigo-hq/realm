@@ -140,6 +140,7 @@ import {
 } from './callers.js';
 import { describeThrown, describeUnrecognised, releaseLineError } from '../release-line.js';
 import { createDefaultRegistry } from '../extensions/default-registry.js';
+import { StepOutcomeUnknown } from '../extensions/outcome-unknown.js';
 import type { ServiceAdapter, ServiceResponse } from '../extensions/service-adapter.js';
 import {
   renderTemplate,
@@ -737,6 +738,7 @@ async function callAdapter(
       signal,
     );
   } catch (err) {
+    if (err instanceof StepOutcomeUnknown) throw err;
     if (err instanceof WorkflowError) {
       if (err.code === 'SERVICE_RATE_LIMITED') {
         // Resolve retry_after through the three-tier fallback chain:
@@ -916,7 +918,7 @@ async function callHandler(
       signal,
     );
   } catch (err) {
-    if (err instanceof WorkflowError) throw err;
+    if (err instanceof WorkflowError || err instanceof StepOutcomeUnknown) throw err;
     // issue #620 PR-C: say which copy the error came from before wrapping it.
     const unrecognised = describeUnrecognised(err, WorkflowError);
     const message = `Handler '${handlerName}' threw: ${describeThrown(err)}`;
@@ -4107,6 +4109,11 @@ async function executeStepBody(
           inputTokenEstimate = Math.ceil(JSON.stringify(resolvedParams).length / 4);
         }
       } catch (err) {
+        if (err instanceof StepOutcomeUnknown) {
+          // Not failed and not done: nothing is recorded, and the claim stays.
+          err.stepId = options.command;
+          throw err;
+        }
         if (err instanceof WorkflowError) {
           attemptError = err;
         } else {

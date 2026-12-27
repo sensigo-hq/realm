@@ -1,0 +1,192 @@
+// old-code-process.ts — the process of one kept copy of a project's code (`old-code.ts` starts it). It
+// imports the copy's files the ordinary way, says what they export, and calls it when asked.
+import { mkdirSync, readFileSync } from 'node:fs';
+import Module, { registerHooks, type ResolveFnOutput } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import { WorkflowError } from '@sensigo/realm';
+import type { KeptCode } from './keep-project-code.js';
+import { importModuleNamespace, setJitiOptions } from './load-project-extensions.js';
+import type { Ask, Described, Exports, Format, Told, What } from './old-code.js';
+
+const copy = process.argv[2]!;
+const { own } = JSON.parse(readFileSync(join(copy, 'code.json'), 'utf8')) as KeptCode;
+
+// ─── When it ends ───────────────────────────────────────────────────────────────────────────────
+
+// When Realm ends, however it ends, so does this. Code stuck in a loop never hears it, so a thread
+// looks once a second as well.
+process.on('disconnect', () => process.exit(0));
+new Worker(
+  `const p = ${process.ppid}; setInterval(() => { if (process.ppid !== p) process.kill(process.pid, 'SIGKILL'); }, 1000);`,
+  { eval: true, execArgv: [], env: {} },
+).unref();
+// Ctrl+C in a terminal reaches this process too: Realm decides what stops.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => {});
+
+// ─── What Realm hears, in one order: the variables the code sets, before what it prints or answers ─
+
+const known: Record<string, string | undefined> = { ...process.env };
+function tell(message: Told): void {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(process.env))
+    if (value !== undefined && value !== known[name]) env[name] = known[name] = value;
+  process.send!({ ...message, ...(Object.keys(env).length > 0 ? { env } : {}) });
+}
+for (const out of ['stdout', 'stderr'] as const)
+  process[out].write = ((text: string | Uint8Array, ...rest: unknown[]) => {
+    tell({ out, text: typeof text === 'string' ? text : Buffer.from(text).toString() });
+    const done = rest.find((r) => typeof r === 'function') as (() => void) | undefined;
+    done?.();
+    return true;
+  }) as typeof process.stdout.write;
+
+// ─── Where its files are ────────────────────────────────────────────────────────────────────────
+
+const inCopy = (path: string | undefined): boolean => path?.startsWith(copy + '/') === true;
+/** What `spec` means in the file `parent`: first the copy's file; the project's, if none was kept. */
+function find<T>(
+  spec: string,
+  parent: string | undefined,
+  look: (spec: string, parent?: string) => T,
+): T {
+  if (spec.startsWith('/') && (inCopy(spec) || inCopy(parent))) {
+    const path = inCopy(spec) ? spec.slice(copy.length) : spec;
+    try {
+      return look(copy + path);
+    } catch {
+      return look(path);
+    }
+  }
+  try {
+    return look(spec);
+  } catch (err) {
+    if (!inCopy(parent)) throw err;
+    const project = parent!.slice(copy.length);
+    try {
+      return spec.startsWith('.') ? look(resolve(dirname(project), spec)) : look(spec, project);
+    } catch {
+      throw err;
+    }
+  }
+}
+registerHooks({
+  resolve(spec, context, next) {
+    const isUrl = spec.startsWith('file:');
+    const tail = isUrl ? (/[?#].*$/.exec(spec)?.[0] ?? '') : '';
+    const parent = context.parentURL;
+    const required = context.conditions.includes('require');
+    return find<ResolveFnOutput>(
+      isUrl ? fileURLToPath(spec) : spec,
+      parent?.startsWith('file:') === true ? fileURLToPath(parent) : undefined,
+      (s, from) =>
+        next(
+          s.startsWith('/') && !required ? pathToFileURL(s).href + tail : s,
+          from === undefined ? context : { ...context, parentURL: pathToFileURL(from).href },
+        ),
+    );
+  },
+});
+// Node 22 does not ask the hook for `require.resolve`, which is where jiti looks last; 24 does. What is
+// replaced here is not documented.
+if (Number(process.versions.node.split('.')[0]) < 24) {
+  type Resolve = (spec: string, parent?: { filename?: string }, ...rest: unknown[]) => string;
+  const finder = Module as unknown as { _resolveFilename: Resolve };
+  const node = finder._resolveFilename;
+  finder._resolveFilename = (spec, parent, ...rest) =>
+    find(spec, parent?.filename, (s, from) =>
+      from === undefined
+        ? node.call(finder, s, parent, ...rest)
+        : Module.createRequire(from).resolve(s),
+    );
+}
+// jiti finds the project's TypeScript by itself, so it is told where that is; and it keeps what it
+// compiles beside the copies, never in one.
+const major = process.versions.node.split('.')[0]!;
+const cache = join(copy, '../../code-cache', `node-${major}`);
+mkdirSync(cache, { recursive: true, mode: 0o700 });
+setJitiOptions({ alias: Object.fromEntries(own.map((o) => [o, copy + o])), cache });
+
+// ─── What it answers ────────────────────────────────────────────────────────────────────────────
+
+type Thing = Record<string, unknown>;
+type Fn = (...args: unknown[]) => unknown;
+const DOES = ['execute', 'fetch', 'create', 'update', 'delete', 'process'];
+const FIELDS = ['id', 'uses_resources', 'config_schema', 'defaultRetryAfterSeconds'];
+const describe = (thing: Thing): Described => ({
+  ...Object.fromEntries(FIELDS.map((f) => [f, thing[f]])),
+  does: DOES.filter((op) => typeof thing[op] === 'function'),
+});
+const LISTS = ['adapters', 'handlers', 'processors'];
+/** The handlers, adapters and processors of a module that exports a list of them. */
+const listed = (value: Thing): Record<string, Record<string, Described>> =>
+  Object.fromEntries(
+    LISTS.filter((map) => value[map] !== undefined).map((map) => [
+      map,
+      Object.fromEntries(
+        Object.entries(value[map] as Record<string, Thing>).map(([name, t]) => [name, describe(t)]),
+      ),
+    ]),
+  );
+
+async function exportsOf({ path, label }: What): Promise<{ all: Thing; format: Format }> {
+  const { namespace, format } = await importModuleNamespace(path, label);
+  const inner = namespace['default'] as Thing | undefined;
+  return { all: inner?.['__esModule'] === true ? { ...namespace, ...inner } : namespace, format };
+}
+/** What each function made, in a holder: a function may answer with a promise, which is not a handler. */
+const made = new Map<number, { thing: unknown }>();
+async function thingOf(what: What): Promise<{ thing: unknown }> {
+  const { all } = await exportsOf(what);
+  const named = all[what.export!];
+  if (what.listed !== undefined) {
+    const { map, name } = what.listed;
+    return { thing: (named as Record<string, Thing>)[map]![name] };
+  }
+  const { given, as } = what.make!;
+  if (!made.has(as)) made.set(as, { thing: (named as Fn)(given) });
+  return made.get(as)!;
+}
+const stops = new Map<number, AbortController>();
+async function answer(id: number, what: What): Promise<unknown> {
+  if (what.export === undefined) {
+    const { all, format } = await exportsOf(what);
+    const exports: Exports = {};
+    for (const [name, value] of Object.entries(all))
+      if (typeof value === 'function') exports[name] = 'function';
+      else if (name === 'default' && typeof value === 'object' && value !== null)
+        exports[name] = listed(value as Thing);
+    return { format, exports };
+  }
+  const thing = (await thingOf(what)).thing as Record<string, Fn>;
+  if (what.op === undefined) return describe(thing);
+  const stop = new AbortController();
+  stops.set(id, stop);
+  try {
+    return await thing[what.op]!(...what.args!, stop.signal);
+  } finally {
+    stops.delete(id);
+  }
+}
+function thrown(err: unknown): NonNullable<Told['error']> {
+  if (!(err instanceof Error)) return { message: String(err), name: 'Error' };
+  const { code } = err as { code?: unknown };
+  return {
+    message: err.message,
+    name: err.name,
+    ...(err.stack !== undefined ? { stack: err.stack } : {}),
+    ...(typeof code === 'string' ? { code } : {}),
+    ...(err instanceof WorkflowError ? { realm: { ...err } } : {}),
+  };
+}
+process.on('message', (asked: Ask) => {
+  const { id } = asked;
+  if ('stop' in asked) {
+    tell({ id, heard: true });
+    return stops.get(id)?.abort();
+  }
+  answer(id, asked)
+    .then((ok) => tell({ id, ok }))
+    .catch((err: unknown) => tell({ id, error: thrown(err) }));
+});
