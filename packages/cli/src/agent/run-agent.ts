@@ -1457,6 +1457,8 @@ async function driveRun(
             console.log(
               `This run was moved to another version of '${definition.id}'. Going on with that one.`,
             );
+            // A version whose code cannot be loaded is no failure of the step that ran last.
+            currentStepName = undefined;
             const next = await deps.reread!(currentRun);
             const { workflowPath: _path, register: _register, ...rest } = options;
             return {
