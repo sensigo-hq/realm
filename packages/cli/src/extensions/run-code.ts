@@ -39,7 +39,7 @@ export async function codeForRun(
   const root = realOrSelf(resolve(definition.trust_root ?? projectDir ?? '.'));
   // A run that was moved goes on with today's code too: a move does not bring the code along yet.
   const isOnTodays = run?.definition?.follows === true || run?.definition?.origin === 'move';
-  // One that needs its copy no longer runs nothing of it, and the copy may be gone (`old-copies.ts`).
+  // A run that no longer needs its copy runs nothing of it, and the copy may be gone (`old-copies.ts`).
   const began = isOnTodays || (run && !isNeededBy(run)) ? undefined : run?.project_code;
   const isKept = began?.kept === true;
   if (!starting && !isKept && (firstLoaded.has(root) || !many)) {
