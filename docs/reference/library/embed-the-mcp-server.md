@@ -315,7 +315,7 @@ interface PriceUsage {
 
 ### RealmMcpServerOptions
 
-interface · public (beta: limits): those members may change in a minor release until they settle · from `@sensigo/realm-mcp`
+interface · public (beta: limits, lookAtProgram): those members may change in a minor release until they settle · from `@sensigo/realm-mcp`
 
 What `createRealmMcpServer` is given: the four stores, which it requires, and the registry,
 prices and other settings it may take.
@@ -328,7 +328,10 @@ interface RealmMcpServerOptions {
         reading?: boolean;
     }) => Promise<ExtensionRegistry>;
     priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
-    lookAtProgram?: LookAtProgram;
+    lookAtProgram?: (listed: {
+        program: string;
+        version?: string;
+    }, known: readonly ProgramSeen[]) => Promise<Omit<ProgramSeen, 'at'>>;
     workflowStore: WorkflowRegistrar;
     runStore: RunStore;
     traceBufferStore: TraceBufferStore;
