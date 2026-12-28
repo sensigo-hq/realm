@@ -369,6 +369,16 @@ Moved.
 A question is open — realm run respond ed60b977-444e-4456-8d45-7b9d566480f1 --gate 069d338c-e619-4df3-adc1-57e02ea3146c --choice <one of: approve, refuse>
 ```
 
+**Its models.** When a step still to come would be asked of another model, because the step or the workflow's `defaults` names another one now, a line says which. `the one given at the start` stands for `--model` (added after version 0.51.0):
+
+```text
+Run c6c58673-4747-401b-b0b2-0e0bdf6d5d78 (refund, waiting for an answer to 'manager_ok'):
+  Changed, still to come: sort, decide
+  Asks for another model: sort (claude-sonnet-5-5 → claude-opus-5-5), decide (claude-sonnet-4-6 → claude-haiku-5-5), write (claude-sonnet-5-5 → claude-haiku-5-5)
+It fits. Nothing was changed. To move it:
+  realm run move c6c58673-4747-401b-b0b2-0e0bdf6d5d78 --force
+```
+
 A run of a workflow with [`open_runs: follow`](../workflow/top-level-fields.md#open_runs) has nothing to move, and the command says so: `Run <id> follows the newest version by itself (open_runs: follow).` Only `--take` brings such a run something: its listed files stay as they were too.
 
 **Its code.** When the project's code is no longer [the code the run keeps](../project-extensions.md#which-code-a-run-runs), the preview lists the files that differ, up to 10 of each kind (`changed`, `new`, `gone`, `packages`):

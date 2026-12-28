@@ -48,7 +48,7 @@ const ELSEWHERE = (name: string): string =>
   `Step '${name}': 'model' is only valid on execution: agent steps — it chooses the model that answers the step's request, and no other kind makes one, so here it would choose nothing. Move it to the agent step it should choose for, or remove it.`;
 const VALUE = (where: string, got: string): string =>
   `${where} must be a model id such as 'claude-haiku-5-5' or 'openai:gpt-6.2', written out (got ${got}).`;
-const MAP = `'defaults' must be a map with 'model', the model of every agent step that names none. (line 4)`;
+const MAP = `'defaults' must be a map with 'model', the model of every agent step that names none. YAML shared between steps goes under a field that starts with 'x-', such as 'x-shared'. (line 4)`;
 const unknown = (member: string): string => `UNKNOWN_WORKFLOW_KEY '${member}'`;
 const model = (value: string): string =>
   file('', step('sort', 'agent', 'prompt: Sort it.', `model: ${value}`));

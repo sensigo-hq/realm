@@ -10,7 +10,7 @@ import {
   type CacheAuto,
   type WorkflowDefinition,
 } from '@sensigo/realm';
-import { settleAutoFromPriceFile } from './auto-prices.js';
+import { settleAutoFromPriceFile, type ReadPriceFile } from './auto-prices.js';
 import type { EarlierRuns } from './earlier-runs.js';
 import type { AutoStepRule, CallCacheChoice } from './providers/llm-provider.js';
 
@@ -38,6 +38,8 @@ export async function chooseStepCaches(input: {
   rule: AutoStepRule;
   economicsPath: string | undefined;
   model: string;
+  /** Reads the price file, for a drive that prices the steps of several models from one read. */
+  readFile?: ReadPriceFile;
 }): Promise<{ choices: StepCacheChoices; warning?: string }> {
   // The end of each step's last gap, standing for the next request's start: the host's clock, as a
   // `request_start` is; compared only with an earlier request's start.
@@ -89,6 +91,7 @@ export async function chooseStepCaches(input: {
     },
     input.economicsPath,
     input.model,
+    input.readFile,
   );
   return { choices, ...(read.warning !== undefined ? { warning: read.warning } : {}) };
 }

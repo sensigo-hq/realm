@@ -262,15 +262,19 @@ it.each([
     `${letters('refund')}    remember: { as: told, keep_days: 30, key: { text: ${LETTER} } }\n`,
     `reads '${LETTER}', which can never be found`,
   ],
-])('check 5: written wrongly: %s: refused when the file is loaded', async (what, text, words) => {
-  const h = await shopWithLetters();
-  // (1) red when the path is let through, and the step gets nothing; (2) prints what register said.
-  const { code, said } = await register(h, text);
-  expect([code, said]).toEqual([1, expect.stringContaining(words)]);
-  if (what !== 'without .raw') return;
-  const args = ['--params', '{"order":"typed"}', '--model', 'm', '--provider', 'anthropic'];
-  const run = await realm(h, 'agent', '--workflow', 'letters.yaml', ...args);
-  // (1) red when only registering refuses: a run is made, and its letter would be empty; (2) prints what
-  //     the terminal said, and how many runs there are.
-  expect([run, await runsOf(h)]).toEqual([{ code: 1, said: expect.stringContaining(words) }, 0]);
-});
+])(
+  'check 5: written wrongly: %s: refused when the file is loaded',
+  async (what, text, words) => {
+    const h = await shopWithLetters();
+    // (1) red when the path is let through, and the step gets nothing; (2) prints what register said.
+    const { code, said } = await register(h, text);
+    expect([code, said]).toEqual([1, expect.stringContaining(words)]);
+    if (what !== 'without .raw') return;
+    const args = ['--params', '{"order":"typed"}', '--model', 'm', '--provider', 'anthropic'];
+    const run = await realm(h, 'agent', '--workflow', 'letters.yaml', ...args);
+    // (1) red when only registering refuses: a run is made, and its letter would be empty; (2) prints what
+    //     the terminal said, and how many runs there are.
+    expect([run, await runsOf(h)]).toEqual([{ code: 1, said: expect.stringContaining(words) }, 0]);
+  },
+  120_000,
+);

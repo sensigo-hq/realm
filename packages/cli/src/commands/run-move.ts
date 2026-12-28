@@ -45,6 +45,7 @@ import {
 } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
 import { dayWords } from '../lib/run-version.js';
+import { stillToCome } from '../lib/steps-to-come.js';
 import {
   cannotKeep,
   codeChanges,
@@ -242,27 +243,6 @@ function misfitReasons(
 }
 
 /**
- * The steps of `definition` that can still run: not finished, not skipped, not the open question. A
- * failed run's are the ones a resume would leave, so its failed steps count and its skips are worked out.
- */
-function stillToCome(
-  definition: WorkflowDefinition,
-  before: RunRecord,
-  after: RunRecord,
-): string[] {
-  const skipped = before.terminal_state
-    ? propagateSkips({ ...before, failed_steps: [], skipped_steps: [] }, definition).skipped
-    : after.skipped_steps;
-  const done = new Set([
-    ...before.completed_steps,
-    ...(before.terminal_state ? [] : before.failed_steps),
-    ...skipped,
-    ...(before.pending_gate !== undefined ? [before.pending_gate.step_name] : []),
-  ]);
-  return Object.keys(definition.steps).filter((step) => !done.has(step));
-}
-
-/**
  * What the move changes for `run`: the lines between its first line and the verdict. `held`: the version
  * it is held to, when that can be read, and `now` its steps still to come.
  */
@@ -280,6 +260,20 @@ function changeLines(
     const hash = profile && definition.resolved_profiles?.[profile]?.content_hash;
     return JSON.stringify([definition.steps[step], hash]);
   };
+  // The model an agent step asks for: its own, else the one of every step that names none.
+  const asks = (definition: WorkflowDefinition | undefined, step: string): string | undefined => {
+    const def = definition?.steps[step];
+    return def?.execution === 'agent'
+      ? (def.model ?? definition?.defaults?.model ?? '')
+      : undefined;
+  };
+  const inWords = (model: string): string => (model === '' ? 'the one given at the start' : model);
+  const otherModel = then.flatMap((step) => {
+    const [was, is] = [now.includes(step) ? asks(held, step) : undefined, asks(target, step)];
+    return was === undefined || is === undefined || was === is
+      ? []
+      : [`${step} (${inWords(was)} → ${inWords(is)})`];
+  });
   // Skipped earlier, though this version, asked afresh, would not skip it.
   const afresh = propagateSkips({ ...moved.run, skipped_steps: [] }, target).skipped;
   const gone = goneFrom(run, target);
@@ -304,6 +298,7 @@ function changeLines(
           (step) => held && now.includes(step) && textOf(held, step) !== textOf(target, step),
         ),
       ],
+      ['Asks for another model', otherModel],
       [
         'Stays skipped',
         run.terminal_state
@@ -400,7 +395,7 @@ async function judge(
   const taken = take.filter((name) => changed.some((one) => one.name === name));
   const todays = await loadWorkflowContext(target, snap.at, taken);
   const texts = { ...read, ...todays };
-  const files = listedLines(id, changed, taken);
+  const files = listedLines(changed, taken);
   if (isNewest && !code.brings && !code.refused && taken.length === 0) {
     const withCode = code.isTodays === true ? ", with today's code" : '';
     const asKept = take.length > 0 ? `, and its ${quoted(take)} ${isOrAre(take)} today's` : '';
@@ -450,7 +445,7 @@ async function judge(
       run,
       moved,
       own && rename(own),
-      own ? stillToCome(own, stored, stored).map((step) => nameIn(renamed, step)) : [],
+      own ? stillToCome(own, stored).map((step) => nameIn(renamed, step)) : [],
       target,
     ),
     ...code.lines,
@@ -465,7 +460,6 @@ const isOrAre = (names: readonly unknown[]): string => (names.length === 1 ? 'is
 
 /** The listed files that differ from today's: those the run gets, and those it keeps as they are. */
 function listedLines(
-  id: string,
   changed: Awaited<ReturnType<typeof listedChanges>>,
   taken: readonly string[],
 ): string[] {

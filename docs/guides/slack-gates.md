@@ -96,7 +96,7 @@ Start it with `realm agent`. Use `--register`, so that the gate can also be answ
 realm agent --workflow ./ --register --provider anthropic --model claude-sonnet-5-5
 ```
 
-This workflow's steps call no model, but `realm agent` still needs a model provider key and `--model`: it checks them before it reads the workflow. The command uses Anthropic and the model `claude-sonnet-5-5`; with an OpenAI key, use `--provider openai --model <a model from OpenAI's list>` ([OpenAI's models](https://developers.openai.com/api/docs/models)). Version 0.45.0 has a default model, so `--model` can be left out there.
+This workflow's steps call no model, but `realm agent` still needs a model provider key, and `--model`, since this workflow names no model. The command uses Anthropic and the model `claude-sonnet-5-5`; with an OpenAI key, use `--provider openai --model <a model from OpenAI's list>` ([OpenAI's models](https://developers.openai.com/api/docs/models)). Version 0.45.0 has a default model, so `--model` can be left out there.
 
 It prints:
 

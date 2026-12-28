@@ -992,7 +992,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       if (type !== 'not_found_error') return undefined;
       if (message !== 'model: ' + this.model) return undefined;
       return (
-        `Anthropic offers no model named ${this.model} to this API key. Check the name given to --model; ` +
+        `Anthropic offers no model named ${this.model} to this API key. Check the name, given with --model or in the workflow; ` +
         `current models are listed at ${ANTHROPIC_MODELS_URL} and retired ones at ` +
         'https://platform.claude.com/docs/en/about-claude/model-deprecations.'
       );
