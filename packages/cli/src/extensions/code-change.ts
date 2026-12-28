@@ -8,6 +8,7 @@ import {
   contextTextsOf,
   deriveRunPhase,
   findListed,
+  inOneGo,
   keepsItsCode,
   loadWorkflowContext,
   usesOf,
@@ -316,7 +317,7 @@ export function keptWithRunsLines(definition: WorkflowDefinition): string[] {
     try {
       if (!statSync(source.path).isDirectory()) return [file];
       if (!usesOf(definition, name).place) return [];
-      const { files, bytes, environments } = findListed(source.path);
+      const { files, bytes, environments } = inOneGo(findListed(source.path));
       const pythons = new Set<string>();
       for (const [at, environment] of environments) {
         const said = environmentWords(at, environment);

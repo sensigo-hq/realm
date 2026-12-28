@@ -16,6 +16,7 @@ import {
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { WorkflowContextSnapshot } from '../types/run-record.js';
 import { realmHomePath } from '../store/realm-home.js';
+import type { InParts } from './in-turns.js';
 import {
   CONFIG,
   hasLostItsPython,
@@ -76,7 +77,7 @@ function checkName(path: string, isFolder: boolean): void {
  * not. Throws {@link noCopy}, and what the disk says. `isPython`: a Python's own folder, which nobody
  * put anything in.
  */
-export function findListed(path: string, isPython = false): FoundFiles {
+export function* findListed(path: string, isPython = false): InParts<FoundFiles> {
   const root = realpathSync(path);
   const isFolder = statSync(root).isDirectory();
   const listed = basename(path);
@@ -90,18 +91,19 @@ export function findListed(path: string, isPython = false): FoundFiles {
     found.files.set(at, { from, stamp: `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}` });
     found.bytes += Number(s.size);
   };
-  const enter = (folder: string, at: string, inside: readonly string[]): void => {
+  const enter = function* (folder: string, at: string, inside: readonly string[]): InParts<void> {
     if (!isPython) checkName(folder, true);
     const inIt = readdirSync(folder, { withFileTypes: true });
     if (!isPython && inIt.some((e) => e.name === CONFIG && e.isFile()))
       environments.set(at, pythonEnvironment(folder, join(path, relative(listed, at))));
     for (const e of inIt) {
+      yield;
       const from = join(folder, e.name);
       const to = join(at, e.name);
       if (LEFT_OUT.includes(e.name)) continue;
-      if (e.isDirectory()) enter(from, to, [...inside, from]);
+      if (e.isDirectory()) yield* enter(from, to, [...inside, from]);
       else if (e.isFile()) add(from, to);
-      else if (e.isSymbolicLink()) follow(from, to, inside);
+      else if (e.isSymbolicLink()) yield* follow(from, to, inside);
     }
   };
   /** Notes a link in an environment's `bin/` that leads to another name there or to its Python. */
@@ -126,7 +128,7 @@ export function findListed(path: string, isPython = false): FoundFiles {
     if (python && target && isIn(python, target)) programs.set(at, relative(python, target));
     return true;
   };
-  const follow = (link: string, at: string, inside: readonly string[]): void => {
+  const follow = function* (link: string, at: string, inside: readonly string[]): InParts<void> {
     if (leadsToPython(link, at)) return;
     let target: string;
     try {
@@ -142,10 +144,10 @@ export function findListed(path: string, isPython = false): FoundFiles {
     else if (!leadsTo.isDirectory()) add(target, at);
     else if (inside.some((folder) => isIn(target, folder)))
       throw noCopy(`the link ${link} leads to a folder around it: ${target}`);
-    else enter(target, at, [...inside, target]);
+    else yield* enter(target, at, [...inside, target]);
   };
   checkName(path, isFolder);
-  if (isFolder) enter(root, listed, [root]);
+  if (isFolder) yield* enter(root, listed, [root]);
   else add(root, listed);
   if (!isFolder && found.files.size === 0) throw noCopy(`${path} is not a file or a folder`);
   return found;
@@ -154,11 +156,11 @@ export function findListed(path: string, isPython = false): FoundFiles {
 /** A file as this process last read it; an unchanged one is not read again. */
 const seen = new Map<string, { stamp: string; sha: string; is?: string }>();
 /** The hash of a file's content, and what its content says that it is, when that is never kept. */
-function read(path: string, stamp: string): { sha: string; is?: string } {
+function* read(path: string, stamp: string): InParts<{ sha: string; is?: string }> {
   const held = seen.get(path);
   if (held?.stamp === stamp) return held;
   let is: string | undefined;
-  const sha = hashOfFile(path, (start) => {
+  const sha = yield* hashOfFile(path, (start) => {
     if (PACKAGES.test(path)) return; // packages bring keys for their tests, and tables
     if (start.startsWith('SQLite format 3\0')) is = 'is a SQLite database';
     else if (start.length < MB && PRIVATE_KEY.test(start)) is = 'holds a private key';
@@ -169,7 +171,7 @@ function read(path: string, stamp: string): { sha: string; is?: string } {
 }
 
 /** The hash of a file's content, read in parts; `look` gets the first MB, one character for each byte. */
-export function hashOfFile(path: string, look?: (start: string) => void): string {
+export function* hashOfFile(path: string, look?: (start: string) => void): InParts<string> {
   const hash = createHash('sha256');
   const part = Buffer.allocUnsafe(MB);
   const file = openSync(path, 'r');
@@ -177,6 +179,7 @@ export function hashOfFile(path: string, look?: (start: string) => void): string
     for (let at = 0, n; (n = readSync(file, part)) > 0; at += n) {
       hash.update(part.subarray(0, n));
       if (at === 0) look?.(part.toString('latin1', 0, n));
+      yield;
     }
   } finally {
     closeSync(file);
@@ -185,17 +188,18 @@ export function hashOfFile(path: string, look?: (start: string) => void): string
 }
 
 /** Reads what {@link findListed} found. Throws {@link noCopy}, and what the disk says. */
-export function readListed(found: FoundFiles, isPython = false): ListedFiles {
+export function* readListed(found: FoundFiles, isPython = false): InParts<ListedFiles> {
   const { listed, files, links } = found;
   const contents: ListedFiles['files'] = new Map();
   for (const [at, { from, stamp }] of files) {
-    const { sha, is } = read(from, stamp);
+    const { sha, is } = yield* read(from, stamp);
+    yield;
     if (is !== undefined && !isPython) throw noCopy(`${from} ${is}`);
     contents.set(at, { sha, from });
   }
   const environments: ListedFiles['environments'] = new Map();
   for (const [at, one] of found.environments) {
-    const python = one.python && readListed(findListed(one.python, true), true);
+    const python = one.python && (yield* readListed(yield* findListed(one.python, true), true));
     environments.set(at, { ...one, ...(python ? { files: python } : {}) });
   }
   return named(listed, contents, links, environments);

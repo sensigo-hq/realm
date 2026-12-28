@@ -4,7 +4,6 @@
 import {
   chmodSync,
   constants,
-  copyFileSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -17,9 +16,16 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { init, parse } from 'es-module-lexer';
-import { hashOfFile, noCopy, parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
+import {
+  hashOfFile,
+  inTurns,
+  noCopy,
+  parseDeploymentManifest,
+  realmHomePath,
+} from '@sensigo/realm';
 import type { ListedFiles, RunProjectCode, WorkflowDefinition } from '@sensigo/realm';
 import { keepNode } from './kept-node.js';
 import { environmentsInCopy, makeCaches } from './python-copy.js';
@@ -139,7 +145,7 @@ interface Making {
   folder: string;
   copy: string;
   /** Puts a file there: `write` makes it from its source, unless its content is stored already. */
-  file(at: string, sha: string, write: (to: string) => void): void;
+  file(at: string, sha: string, write: (to: string) => void | Promise<void>): Promise<void>;
   link(at: string, target: string): void;
 }
 
@@ -181,22 +187,22 @@ async function makeOne(
     const said = await fill({
       folder: making,
       copy,
-      file(at, sha, write) {
+      async file(at, sha, write) {
         const to = place(at);
-        const make = (): void => {
-          write(to);
+        const make = async (): Promise<void> => {
+          await write(to);
           chmodSync(to, 0o555);
         };
         const content = join(contents, sha);
         if (!existsSync(content)) {
-          make();
+          await make();
           added.push(content);
           renameSync(to, content);
         }
         try {
           linkSync(content, to);
         } catch {
-          make(); // another disk, or too many links to one file
+          await make(); // another disk, or too many links to one file
         }
       },
       link: (at, target) => symlinkSync(target, place(at)),
@@ -229,7 +235,7 @@ const keepCopy = (code: ProjectCode, home: string): Promise<boolean> =>
       const own = CODE.test(path) && !isInstalled(path);
       const kept = own ? Buffer.from(addressed(bytes.toString('utf8'), path)) : bytes;
       const stored = own ? sha256(kept) : sha;
-      file(path, stored, (to) => writeFileSync(to, kept));
+      await file(path, stored, (to) => writeFileSync(to, kept));
       files.push({ path, sha, ...(stored !== sha ? { stored } : {}) });
     }
     for (const [path, target] of code.links) link(path, relative(dirname(path), target) || '.');
@@ -263,10 +269,10 @@ async function keepListed(of: ListedFiles, isPython = false): Promise<void> {
       const changed = 'from' in content ? forCopy.textOf(at, content.from, content.sha) : undefined;
       const text = 'text' in content ? content.text : changed;
       const stored = changed === undefined ? content.sha : sha256(changed);
-      file(at, stored, (to) => {
+      await file(at, stored, async (to) => {
         if (text !== undefined) return writeFileSync(to, text);
-        copyFileSync((content as { from: string }).from, to, constants.COPYFILE_FICLONE);
-        isSame &&= hashOfFile(to) === content.sha;
+        await copyFile((content as { from: string }).from, to, constants.COPYFILE_FICLONE);
+        isSame &&= (await inTurns(hashOfFile(to))) === content.sha;
       });
       list.push({ path: `/${at}`, sha: content.sha, ...(changed !== undefined ? { stored } : {}) });
     }

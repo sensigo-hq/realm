@@ -5402,6 +5402,8 @@ holdWorkflowVersion · value · public
 holdsShapedFailureMessage · value · internal
 holdsShapedQuestion · value · internal
 identityRefusalLine · value · internal
+inOneGo · value · internal
+inTurns · value · internal
 inboundMarkerWarning · value · internal
 instantText · value · internal
 interpolateConfigTree · value · internal
