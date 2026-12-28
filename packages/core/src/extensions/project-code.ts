@@ -6,6 +6,7 @@ import type { CreateRunOptions, RunStore } from '../store/store-interface.js';
 import { persistsField } from '../store/store-fidelity.js';
 import { deriveRunPhase } from '../engine/eligibility.js';
 import { RESUMABLE_PHASES } from '../engine/lifecycle.js';
+import { keepsItsCode } from '../types/extension-identity.js';
 import type { RunProjectCode, RunRecord } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import type { ExtensionRegistry } from './registry.js';
@@ -33,10 +34,6 @@ export async function projectCodeToStart(
   const projectCode = await keepers.get(registry)?.(definition);
   return projectCode === undefined ? {} : { projectCode };
 }
-
-/** Whether the run goes by the code it keeps, so that only a move brings it other code. */
-export const keepsItsCode = (run: Pick<RunRecord, 'project_code' | 'definition'>): boolean =>
-  run.project_code?.kept === true && run.definition?.follows !== true;
 
 /**
  * Says that the code `run` keeps is older than the project's, and names the move; `undefined` when it is

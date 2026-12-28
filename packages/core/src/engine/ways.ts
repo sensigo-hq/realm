@@ -54,7 +54,7 @@ import { capText, tierFor, type DisclosureSet } from '../utils/redaction.js';
 import { NAMES_SHOWN, quotedNames } from '../utils/list-words.js';
 import { isPastDeadline, parseStamp } from './instants.js';
 import { heldVersionHash, moveCommandOf } from '../workflow/workflow-version.js';
-import { keepsItsCode } from '../extensions/project-code.js';
+import { keepsItsCode } from '../types/extension-identity.js';
 import { consumesInputMap, newRunCanChangeInput, refusedInputField } from './input-map.js';
 
 // ─── Parties and slots ──────────────────────────────────────────────────────────────────────────

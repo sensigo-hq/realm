@@ -11,7 +11,7 @@
 // reason about capability the SAME way the dispatcher does, so a warning and a block can never disagree.
 import type { WorkflowDefinition, StepDefinition } from '../types/workflow-definition.js';
 import type { ListedRecord, RunRecord } from '../types/run-record.js';
-import { keepsItsCode } from '../extensions/project-code.js';
+import { keepsItsCode } from '../types/extension-identity.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import type { CapabilityBasis } from './pending.js';
 
@@ -127,8 +127,9 @@ export function capabilityWarning(
  * #872 (a): the ONE spelling of a capability refusal (decision C41) — what this program's registry
  * lacks (`registry`), or what the runner that last attempted the step lacked (`marker`). The wire
  * `refusal` (`checkPreClaim`) and every door's line (`cannotRunParts` in `ways.ts`) compose it; the caller
- * decides whether the name is bounded. Here, in a module with no runtime import (#872 (a)
- * correction 1, C2), so `pending.ts` and `ways.ts` both import it without a cycle.
+ * decides whether the name is bounded. Here, in a module that at runtime imports only
+ * `types/extension-identity.ts`, which imports nothing (#872 (a) correction 1, C2), so `pending.ts`
+ * and `ways.ts` both import it without a cycle.
  */
 export function capabilityRefusalWords(
   kind: 'handler' | 'adapter',

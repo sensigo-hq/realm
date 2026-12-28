@@ -174,6 +174,10 @@ export function extensionLockfileDiffers(
   return true;
 }
 
+/** Whether the run goes by the code it keeps, so that only a move brings it other code. */
+export const keepsItsCode = (run: Pick<RunRecord, 'project_code' | 'definition'>): boolean =>
+  run.project_code?.kept === true && run.definition?.follows !== true;
+
 /**
  * Whether `identity` is of the code that `run` keeps a copy of: by the code's name, so wherever it was
  * loaded from. A run that follows the newest version keeps none: it runs today's.

@@ -57,6 +57,7 @@ import {
   isIdentityToRecord,
   isRunsOwnCode,
   lastExecutionIdentity,
+  keepsItsCode,
 } from '../types/extension-identity.js';
 import type {
   EngineReply,
@@ -133,7 +134,6 @@ import {
 import { computeBackoff } from './backoff.js';
 import { evaluateAllPreconditions, evaluateGuardConditions } from './precondition.js';
 import { ExtensionRegistry } from '../extensions/registry.js';
-import { keepsItsCode } from '../extensions/project-code.js';
 import { admitEntry } from '../admission.js';
 import {
   ENTRY_CALLERS,

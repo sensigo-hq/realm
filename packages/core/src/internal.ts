@@ -32,7 +32,6 @@ export { leaseFactsOf, leaseFactOf, NO_LEASE_FACTS, LeaseFactsClass } from './st
 export type { LeaseFacts, Unleased } from './store/lease-facts.js';
 export { persistsField } from './store/store-fidelity.js';
 export {
-  keepsItsCode,
   oldCodeSentence,
   projectCodeToStart,
   setOldCodeWords,
@@ -1031,6 +1030,7 @@ export {
   startIdentityEntry,
   lastExecutionIdentity,
   isRunsOwnCode,
+  keepsItsCode,
 } from './types/extension-identity.js';
 
 // Evidence
