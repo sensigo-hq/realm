@@ -292,7 +292,7 @@ Version: copy 2 of refund, registered 4s ago (2026-12-27T12:20:10Z).
 Moved from copy 1 to copy 2, 1s ago (2026-12-27T12:20:13Z), by ops@server-1 (from the OS user, via move).
 ```
 
-When the move brought today's code too, the line reads `Moved from copy 3 to copy 4, with the project's code of that day, …`; when it brought only the code, `Moved to the project's code of that day, …`. When only its Node changed, it reads `Moved to Node 24, …`.
+When the move brought today's code too, the line reads `Moved from copy 3 to copy 4, with the project's code of that day, …`; when it brought only the code, `Moved to the project's code of that day, …`. When only its Node changed, it reads `Moved to Node 24, …`, or `Moved to the Node of that day, …` when that Node [can't be kept](../project-extensions.md#which-code-a-run-runs).
 
 #### `Code`
 

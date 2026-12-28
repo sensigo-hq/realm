@@ -20,7 +20,8 @@ import { promisify } from 'node:util';
 import { keepsItsCode, type RunRecord } from '@sensigo/realm';
 import { compareNames, markUsed } from './old-copies.js';
 
-const run = promisify(execFile);
+const run = (file: string, args: string[], options = {}): Promise<{ stdout: string }> =>
+  promisify(execFile)(file, args, { ...options, encoding: 'utf8' });
 const VERSION = process.versions.node;
 const PLACE = `${process.platform}-${process.arch}`;
 const majorOf = (version: string): string => version.split('.')[0]!;

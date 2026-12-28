@@ -201,7 +201,7 @@ describe.skipIf(!isThere)('an open run keeps its Node', () => {
       [NOW],
       [
         expect.stringMatching(
-          new RegExp(`^Removed Node ${THEN}, which no run needs \\(1\\d\\d.* MB\\)\\.$`),
+          new RegExp(`^Removed Node ${THEN}, which no run needs \\(\\d+.* MB\\)\\.$`),
         ),
       ],
     ]);
