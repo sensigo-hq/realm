@@ -707,6 +707,9 @@ const RUN_MOVE_TABLE = {
   by: { nested: ATTRIBUTED_TABLE },
   door: 'fact',
   dropped: 'fact',
+  renamed: 'fact',
+  entries_before: 'fact',
+  failures_before: 'fact',
 } as const satisfies Row<RunMove>;
 
 /** The project code a run was started with: a hash, whether Realm has it, and one of a few words. */
@@ -1090,6 +1093,7 @@ export const RUN_MOVE_FACTS = {
   at: 'time',
   door: 'enum',
   dropped: 'author_literal',
+  renamed: 'author_literal',
 } as const satisfies FactProducers<typeof RUN_MOVE_TABLE, RunMove>;
 
 export const RUN_PROJECT_CODE_FACTS = {

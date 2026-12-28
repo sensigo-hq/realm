@@ -7,6 +7,7 @@ import {
   rememberedNothingLineOf,
   type RunRecord,
   type WorkflowDefinition,
+  evidenceToday,
 } from '@sensigo/realm';
 
 /** A stored word with every control character written as an escape (as inspect's `warnLine`). */
@@ -17,7 +18,7 @@ function escaped(word: string): string {
 
 /** A record's entries, or none when it holds no list. */
 function entriesOf(record: RunRecord): readonly unknown[] {
-  const evidence: unknown = record.evidence;
+  const evidence: unknown = evidenceToday(record);
   return Array.isArray(evidence) ? evidence : [];
 }
 

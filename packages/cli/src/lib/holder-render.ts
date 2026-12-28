@@ -34,6 +34,7 @@ import {
   type DisclosureAudience,
   type DisclosureSet,
   type InspectWay,
+  evidenceToday,
 } from '@sensigo/realm';
 import type {
   EngineReply,
@@ -389,7 +390,7 @@ export function takenFirstLine(
   keepsClaims: boolean,
   ctx: RenderCtx = PLAIN,
 ): string | undefined {
-  const added = after.record.evidence
+  const added = evidenceToday(after.record)
     .slice(before.evidence.length)
     .filter((e) => e.step_id === step && e.output_summary?.['reclaimed'] === true);
   const entry = added[added.length - 1];
@@ -550,7 +551,7 @@ export function ranElsewherePhrase(
       ? 'failed'
       : undefined;
   if (done === undefined) return undefined;
-  const ev = [...run.evidence]
+  const ev = [...evidenceToday(run)]
     .reverse()
     .find((e) => e.step_id === step && e.kind !== 'gate_response');
   const by =
@@ -902,7 +903,7 @@ export function renderAnswerLine(
 
 /** The arrival facts of the answer the record holds for a step's question (its last answer entry). */
 export function recordedArrival(run: RunRecord, step: string): AnswerArrival {
-  const entries = (Array.isArray(run.evidence) ? run.evidence : []).filter(
+  const entries = (Array.isArray(run.evidence) ? evidenceToday(run) : []).filter(
     (e) => isAnswerEntry(e) && (e as { step_id?: unknown }).step_id === step,
   );
   return answerArrivalOf(entries[entries.length - 1]);

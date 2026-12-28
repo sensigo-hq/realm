@@ -62,7 +62,10 @@ import type { UnsavedTryStore } from './unsaved-tries.js';
  *    leaves a run that follows whichever version a program brings. Declaring it also says that the store
  *    keeps each history entry's `definition_hash`, and that its `claimStep` and `settleStep` hold a run
  *    to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`), which
- *    only `settleStep`'s `move_run` changes, and that it keeps the run's `moves`. Added after version
+ *    only `settleStep`'s `move_run` changes, and that it keeps the run's `moves`. When a move carries
+ *    `renamed` (steps with a new name in the version it brings), the store gives the same new names,
+ *    in the move's own write, to what it keeps by step name beside the record; history entries keep
+ *    the old one, and `evidenceToday` reads them (the law `MOVE_RENAMES_STEPS`). Added after version
  *    0.51.0.
  *  - `project_code`: the project code the run was started with (`RunRecord.project_code`). For a store
  *    that does not declare it, Realm keeps no copy of the code and the run names none. Added after

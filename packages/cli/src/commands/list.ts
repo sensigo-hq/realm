@@ -16,6 +16,7 @@ import {
   formatInstantWords,
   probeClassOf,
   shellWord,
+  evidenceToday,
 } from '@sensigo/realm';
 import type {
   RunStore,
@@ -415,7 +416,9 @@ export async function listRuns(
     // #715 (b) (03 §B.2 A7): the stored UTC instant, as stored — never the host's local zone.
     const updated = run.updated_at;
     const steps = new Set(
-      run.evidence.filter((e) => e.kind !== 'gate_response').map((e) => e.step_id),
+      evidenceToday(run)
+        .filter((e) => e.kind !== 'gate_response')
+        .map((e) => e.step_id),
     ).size;
     let line = `${chalk.dim(run.id)}  ${chalk.bold(run.workflow_id)} v${run.workflow_version}  ${state}  ${updated}  ${steps} step(s)`;
     if (stuck === true) {

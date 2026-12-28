@@ -85,6 +85,8 @@ export interface MemoryWrite {
   readonly workflowVersion: number;
   /** The run's whole evidence after the write, entry `seq` at `evidence[seq]`. */
   readonly evidence: readonly unknown[];
+  /** The run's own: a renamed step's earlier entries keep its old name. */
+  readonly moves: RunRecord['moves'];
   /** The number of entries stored before the write: rows are derived from this `seq` on. */
   readonly fromSeq: number;
   /** A reading the caller took (`save`'s caller, the import), so an entry past its time gives none. */

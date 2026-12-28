@@ -382,6 +382,7 @@ export function insertRunRecord(db: DatabaseLike, record: RunRecord, now?: Date)
       workflowId: record.workflow_id,
       workflowVersion: record.workflow_version,
       evidence,
+      moves: record.moves,
       fromSeq: 0,
       ...(now !== undefined ? { now } : {}),
     });
@@ -566,6 +567,7 @@ export function writeRunUpdate(
         workflowId: nextCore['workflow_id'] as string,
         workflowVersion: nextCore['workflow_version'] as number,
         evidence: objects,
+        moves: nextCore['moves'] as RunRecord['moves'],
         fromSeq: firstNewSeq,
       });
     }

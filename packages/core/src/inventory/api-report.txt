@@ -2563,7 +2563,7 @@ Money · type · internal
 MoneySource · type · internal
 MoneySourceTotal · type · internal
 MoveRunDelta · type · public
-  interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped'> {
+  interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed'> {
       kind: 'move_run';
       expected_version: number;
   }
@@ -3439,6 +3439,9 @@ RunMove · type · public
       by?: Attributed;
       door: 'realm_run_move' | (string & {});
       dropped?: string[];
+      renamed?: Record<string, string>;
+      entries_before?: number;
+      failures_before?: number;
   }
 
 RunPhase · type · public
@@ -5250,6 +5253,7 @@ drainFinalizers · value · public
   }>;
 
 driveFailureTextLoss · value · internal
+driveFailuresToday · value · internal
 dueCallbacks · value · internal
 dueExpiry · value · internal
 dueExpiryWords · value · internal
@@ -5271,6 +5275,12 @@ evaluateAllPreconditions · value · internal
 evaluateFence · value · internal
 evaluatePrecondition · value · internal
 evidenceModelTextView · value · internal
+evidenceToday · value · public
+  function evidenceToday<E>(run: {
+      readonly evidence: readonly E[];
+      readonly moves?: readonly RunMove[] | undefined;
+  }): E[];
+
 executeChain · value · public
   function executeChain(store: RunStore, definition: WorkflowDefinition, options: ExecuteChainOptions): Promise<EngineReply>;
 
@@ -5641,6 +5651,7 @@ setClockErrorSink · value · public
   function setClockErrorSink(sink: (err: unknown) => void): void;
 
 setProjectCodeKeeper · value · internal
+settledStepOf · value · internal
 shapeOf · value · internal
 shellWord · value · internal
 shouldEnforceTimeout · value · internal
@@ -5651,6 +5662,7 @@ statIfExists · value · internal
 stepBrief · value · internal
 stepCacheGaps · value · internal
 stepCompletedWords · value · internal
+stepMeantBy · value · internal
 stepNotEligibleError · value · internal
 stepStateOf · value · internal
 stepsThatCannotRun · value · internal

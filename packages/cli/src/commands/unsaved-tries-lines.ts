@@ -11,6 +11,7 @@ import {
   type RunStore,
   type Snapshot,
   type UnsavedTry,
+  evidenceToday,
 } from '@sensigo/realm';
 import { failureModelTextView, isModelFailureDefault } from '@sensigo/realm/internal';
 import { quotedForTerminal } from '../lib/holder-render.js';
@@ -28,7 +29,9 @@ function nameText(name: string): string {
 function finishedLater(read: Snapshot, step: string): boolean {
   const { record } = read;
   if (!record.completed_steps.includes(step)) return false;
-  const answers = record.evidence.filter((e) => e.step_id === step && e.kind !== 'gate_response');
+  const answers = evidenceToday(record).filter(
+    (e) => e.step_id === step && e.kind !== 'gate_response',
+  );
   return !isModelFailureDefault(answers.at(-1));
 }
 

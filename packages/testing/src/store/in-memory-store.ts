@@ -319,6 +319,12 @@ export class InMemoryUnsavedTryStore implements UnsavedTryStore {
     );
   }
 
+  /** A move that renamed steps: run `runId`'s tries are of the steps' new names. */
+  rename(runId: string, nameNow: (step: string) => string): void {
+    const renamed = this.rowsOf(runId).map((r) => ({ ...r, step_id: nameNow(r.step_id) }));
+    this.rows.set(runId, renamed);
+  }
+
   async read(runId: string): Promise<UnsavedTry[]> {
     const order = (r: UnsavedTry): string[] => [r.started_at, r.step_id, r.try_id];
     const rows = JSON.parse(JSON.stringify(this.rowsOf(runId))) as UnsavedTry[];
@@ -610,6 +616,7 @@ export interface EarlierRun {
   readonly workflow_id: string;
   readonly workflow_version: number;
   readonly evidence: readonly unknown[];
+  readonly moves?: RunRecord['moves'];
 }
 
 /**
@@ -633,6 +640,7 @@ export class InMemoryMemoryStore implements MemoryStore {
       workflowVersion: run.workflow_version,
       runId: run.id,
       evidence: Array.isArray(run.evidence) ? run.evidence : [],
+      moves: run.moves,
       fromSeq: Array.isArray(before.evidence) ? before.evidence.length : 0,
       forgotten: [],
       horizons: [],
@@ -643,6 +651,19 @@ export class InMemoryMemoryStore implements MemoryStore {
       // The holder's saved row ends its reservation: from then on the row counts.
       const key = reservationKeyOf(row);
       if (this.reservations.get(key)?.run_id === row.run_id) this.reservations.delete(key);
+    }
+  }
+
+  /** A move that renamed steps: the reservations of run `runId` name them by their new names. */
+  rename(runId: string, nameNow: (step: string) => string): void {
+    for (const [key, held] of this.reservations) {
+      if (held.run_id !== runId) continue;
+      const { started_step } = held;
+      this.reservations.set(key, {
+        ...held,
+        saving_steps: held.saving_steps.map(nameNow),
+        ...(started_step !== undefined ? { started_step: nameNow(started_step) } : {}),
+      });
     }
   }
 
@@ -1206,6 +1227,14 @@ export class InMemoryStore implements RunStore {
     };
     this.runs.set(updated.id, updated);
     this.remembering?.add(updated, fresh);
+    if (delta.kind === 'move_run' && delta.renamed !== undefined) {
+      const { renamed } = delta;
+      const nameNow = (step: string): string =>
+        Object.hasOwn(renamed, step) ? renamed[step]! : step;
+      this.remembering?.rename(runId, nameNow);
+      if (this.unsavedTries instanceof InMemoryUnsavedTryStore)
+        this.unsavedTries.rename(runId, nameNow);
+    }
     const applied: StoreSettlement = { ...outcome, run: updated, at };
     return this.keepsLeases ? this.settlementWithLeaseFacts(applied) : applied;
   }

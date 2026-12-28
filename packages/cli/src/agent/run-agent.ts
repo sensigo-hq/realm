@@ -66,6 +66,8 @@ import {
   isModelFailureDefault,
   heldVersionHash,
   StepOutcomeUnknown,
+  driveFailuresToday,
+  evidenceToday,
 } from '@sensigo/realm';
 import type {
   RunRecord,
@@ -271,7 +273,7 @@ export function lastRecordedRequest(
   if (!isRecordObject(run)) return undefined;
   let fromEvidence: RecordedRequest | undefined;
   let evidenceIndex = -1;
-  const evidence: unknown = run.evidence;
+  const evidence: unknown = evidenceToday(run);
   if (Array.isArray(evidence)) {
     for (let i = evidence.length - 1; i >= 0; i -= 1) {
       const entry: unknown = evidence[i];
@@ -291,9 +293,7 @@ export function lastRecordedRequest(
   }
   let fromFailure: RecordedRequest | undefined;
   let failureCount = -1;
-  const failures: unknown = isRecordObject(run.drive_failures)
-    ? run.drive_failures.entries
-    : undefined;
+  const failures: unknown = driveFailuresToday(run);
   if (Array.isArray(failures)) {
     for (let i = failures.length - 1; i >= 0; i -= 1) {
       const entry: unknown = failures[i];
@@ -665,7 +665,7 @@ function memberNotSettledLine(
  * reply loaded no run.
  */
 function defaultAnswerLine(record: RunRecord | undefined, step: string): string | undefined {
-  const own = (record?.evidence ?? []).filter(
+  const own = (record === undefined ? [] : evidenceToday(record)).filter(
     (e) => e.step_id === step && e.kind !== 'gate_response',
   );
   const last = own[own.length - 1];
@@ -967,7 +967,7 @@ async function driveRun(
     if (first === undefined) return false;
     return deps.store.get(runId).then(
       ({ record: r }) =>
-        r.evidence.some(
+        evidenceToday(r).some(
           (e) =>
             e.step_id === step &&
             (e.diagnostics?.cache?.requests ?? []).some((q) => sameRequest(q, first)),
@@ -1194,7 +1194,9 @@ async function driveRun(
         if (!endingSaid) console.log(endedWhileHeldLine(h.step, record, writerCtx()));
         endingSaid = true;
       } else {
-        const newest = record.evidence.filter((e) => e.step_id === h.step).at(-1);
+        const newest = evidenceToday(record)
+          .filter((e) => e.step_id === h.step)
+          .at(-1);
         const byReclaim =
           answer.kind === 'not_ours' && newest?.output_summary?.['reclaimed'] === true;
         console.log(giveBackLine(h.step, { kind: 'removed', byReclaim }));
@@ -3744,7 +3746,7 @@ async function driveRun(
 
     // Print the last agent step's output so the result is visible without
     // a separate `realm run inspect` call.
-    const lastAgentEvidence = [...currentRun.evidence]
+    const lastAgentEvidence = [...evidenceToday(currentRun)]
       .reverse()
       .find(
         (snapshot) =>

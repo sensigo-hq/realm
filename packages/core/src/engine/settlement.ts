@@ -69,6 +69,7 @@ import { evaluateGuardConditions, type GuardConditionResult } from './preconditi
 import { boundWhole } from '../utils/redaction.js';
 import { requirementForStep } from './capability.js';
 import { heldVersionHash, workflowVersionOf } from '../workflow/workflow-version.js';
+import { evidenceToday, withStepsRenamed } from './step-name.js';
 
 /** Projects the per-step settled-map entry shape directly off `RunRecord` — avoids a second,
  *  independently-maintained type that could drift from the field it describes. */
@@ -362,7 +363,7 @@ function applyTerminalPostconditions(
     // defaulted_steps stamped IFF a COMPLETE-terminal edge (§4.2; the FM-5/#232 guard) — never on
     // a fail/abort seal, even one that terminalizes.
     if (stampDefaulted) {
-      const defaultedSteps = deriveDefaultedSteps(sealed.evidence);
+      const defaultedSteps = deriveDefaultedSteps(evidenceToday(sealed));
       if (defaultedSteps.length > 0) sealed = { ...sealed, defaulted_steps: defaultedSteps };
     }
     // issue #367: the two transform-scoped congruence assertions, on the record THIS function
@@ -685,7 +686,7 @@ function applyCompleteOrFailEdge(
     new Set(withSkipped.failed_steps).size > 1
       ? renderFailCause(
           withSkipped.failed_steps,
-          failureMessagesWithOverlay(withSkipped.evidence, step, failureMessage),
+          failureMessagesWithOverlay(evidenceToday(withSkipped), step, failureMessage),
         )
       : stepFailedReason(step, failureMessage ?? 'unknown error');
   const draft: RunRecord = {
@@ -1353,7 +1354,7 @@ function applySettleGuard(
               withSkipped.failed_steps,
               // Defensive once evidence carries the path (issue #373 correction); kept against
               // caller-shaped evidence that arrives without it.
-              failureMessagesWithOverlay(withSkipped.evidence, step, guardPath),
+              failureMessagesWithOverlay(evidenceToday(withSkipped), step, guardPath),
             )
           : `Guard step '${step}' failed: ${guardPath}`,
     };
@@ -1618,7 +1619,7 @@ function applyMarkFinalizer(fresh: RunRecord, delta: MarkFinalizerDelta): Settle
     new Set(withLedgerAndEvidence.failed_steps).size > 1
       ? renderFailCause(
           withLedgerAndEvidence.failed_steps,
-          failureMessagesFromEvidence(withLedgerAndEvidence.evidence),
+          failureMessagesFromEvidence(evidenceToday(withLedgerAndEvidence)),
         )
       : undefined;
   const run: RunRecord = {
@@ -1773,7 +1774,9 @@ function applyMoveRun(
     );
   }
   // What a program lacked for a step says nothing of the code the new version names for it.
-  const { capability_blocks, ...rest } = fresh;
+  const { renamed } = delta;
+  const { capability_blocks, ...rest } =
+    renamed === undefined ? fresh : withStepsRenamed(fresh, renamed);
   const blocks = Object.entries(capability_blocks ?? {}).filter(([step, { requirement }]) => {
     const def = given.steps[step];
     const needs = def && requirementForStep(step, def, given);
@@ -1792,6 +1795,13 @@ function applyMoveRun(
         ...(delta.by !== undefined ? { by: delta.by } : {}),
         door: delta.door,
         ...(delta.dropped !== undefined ? { dropped: delta.dropped } : {}),
+        ...(renamed !== undefined
+          ? {
+              renamed,
+              entries_before: fresh.evidence.length,
+              failures_before: fresh.drive_failures?.total ?? 0,
+            }
+          : {}),
       },
     ],
   };

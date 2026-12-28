@@ -44,6 +44,7 @@ import {
   type Attributed,
   type ActorAbsent,
 } from './holder.js';
+import { evidenceToday } from './step-name.js';
 
 /**
  * The checks that refuse a step before it is claimed, in the order `executeStep` runs them.
@@ -1392,8 +1393,9 @@ export function describeRunDriver(
   newer_without_driver: number;
 } {
   let newer = 0;
-  for (let i = run.evidence.length - 1; i >= 0; i--) {
-    const entry = run.evidence[i]!;
+  const evidence = evidenceToday(run);
+  for (let i = evidence.length - 1; i >= 0; i--) {
+    const entry = evidence[i]!;
     // #627 W (§5.8): an answer's entry now names the program that RECORDED it (`driven_by`), which
     // is not the program that drives the run's steps — so an answer is still never this line's
     // driver, as before W (when answers carried no `driven_by`). `realm run inspect` names who

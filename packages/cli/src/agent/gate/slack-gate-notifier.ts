@@ -35,6 +35,7 @@ import {
   type OutboundLeaseRequest,
   type OutboundLedger,
   judgeAnswerer,
+  settledStepOf,
 } from '@sensigo/realm';
 import { stripMarks, withoutMarks, writerCtx, writerSetFor } from '../../output/writer.js';
 import { cliCommandOf } from '../../commands/ways-renderer.js';
@@ -58,7 +59,7 @@ import {
 import { connectSocketMode } from './slack-socket-client.js';
 import { deadlineSignal, readWithin, SLACK_CALL_DEADLINE_MS } from './slack-call.js';
 import { scheduleGateExpiryTimer } from './gate-expiry-timer.js';
-import { settledStepOf, type ReadRunVersion } from './run-version.js';
+import type { ReadRunVersion } from './run-version.js';
 import { OUTBOUND_LEASE_SECONDS, sendOnce } from './outbound-send.js';
 import {
   createSlackPostFile,

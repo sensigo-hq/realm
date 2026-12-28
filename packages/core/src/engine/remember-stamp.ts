@@ -23,6 +23,7 @@ import { isRememberBlock } from '../workflow/remember-block.js';
 import { resolveInputMap } from './input-map.js';
 import { parseStamp } from './instants.js';
 import { rememberedNothingSentence } from './remember-words.js';
+import { evidenceToday } from './step-name.js';
 
 /** The most a remembered value may hold, as JSON in UTF-8 bytes; recall's cap reuses it (unit 3). */
 export const REMEMBER_VALUE_MAX_BYTES = 32_768;
@@ -92,8 +93,9 @@ function keptValue(
  *  question opened on (the step's last entry before the answer that is not a `gate_response`). */
 function settledByDefault(entry: EvidenceSnapshot, run: RunRecord): boolean {
   if (entry.kind !== 'gate_response') return entry.diagnostics?.settled_by_default === true;
-  for (let i = run.evidence.length - 1; i >= 0; i -= 1) {
-    const prior = run.evidence[i]!;
+  const evidence = evidenceToday(run);
+  for (let i = evidence.length - 1; i >= 0; i -= 1) {
+    const prior = evidence[i]!;
     if (prior.step_id !== entry.step_id || prior.kind === 'gate_response') continue;
     return prior.diagnostics?.settled_by_default === true;
   }

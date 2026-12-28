@@ -32,6 +32,7 @@ import {
   type RunRecord,
   type Snapshot,
   type WorkflowDefinition,
+  evidenceToday,
 } from '@sensigo/realm';
 import { requestPath } from './health-address.js';
 
@@ -250,7 +251,7 @@ async function completedFields(
   const cleanup = run.finalizer_ledger ?? {};
   const replaced =
     replacedBuiltInsOf(
-      run.evidence.filter((e) => !Object.hasOwn(cleanup, e.step_id)),
+      evidenceToday(run).filter((e) => !Object.hasOwn(cleanup, e.step_id)),
       0,
     ).length > 0;
   const flag = {

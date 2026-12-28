@@ -3,7 +3,12 @@
 // `rememberedNothingLines` has: each entry new since the command's first read of the run (its
 // position in `evidence`) is judged once. The words are core's one composer's
 // (`replacedBuiltInLines`), and one line is never printed twice by one command.
-import { replacedBuiltInLines, replacedBuiltInsOf, type RunRecord } from '@sensigo/realm';
+import {
+  replacedBuiltInLines,
+  replacedBuiltInsOf,
+  type RunRecord,
+  evidenceToday,
+} from '@sensigo/realm';
 
 /**
  * A reader of the records one command reads: given each in turn, it returns the lines for the
@@ -12,7 +17,7 @@ import { replacedBuiltInLines, replacedBuiltInsOf, type RunRecord } from '@sensi
  */
 export function replacedBuiltInReader(firstRead?: RunRecord): (record: RunRecord) => string[] {
   const entriesOf = (record: RunRecord): RunRecord['evidence'] =>
-    Array.isArray(record.evidence) ? record.evidence : [];
+    Array.isArray(record.evidence) ? evidenceToday(record) : [];
   let seen = firstRead !== undefined ? entriesOf(firstRead).length : undefined;
   const said = new Set<string>();
   return (record) => {

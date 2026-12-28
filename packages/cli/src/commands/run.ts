@@ -40,6 +40,8 @@ import {
   type EvidenceSnapshot,
   isRecallStep,
   StepOutcomeUnknown,
+  evidenceToday,
+  settledStepOf,
 } from '@sensigo/realm';
 import { renderOutcome } from '@sensigo/realm-mcp';
 import {
@@ -1147,7 +1149,7 @@ export const runCommand = new Command('run')
               if (stopping) await parked();
               holdSnapshot(await store.get(runId));
               // readline ends the prompt's line when the question is closed.
-              console.log(`  ${questionClosedLine(run, g.step_name, writerCtx())}`);
+              console.log(`  ${questionClosedLine(run, settledStepOf(run, g), writerCtx())}`);
               continue;
             } finally {
               // Never waited for here: an operator's cancel passes through and exits as before.
@@ -1634,7 +1636,7 @@ export const runCommand = new Command('run')
             // Keyed on `stopped_step` (decision C73): a value other than this step means the engine
             // ran that step after this one, so this one settled — no record is read to guess it.
             holdSnapshot(judged);
-            const ev = [...run.evidence].reverse().find((e) => e.step_id === stepName);
+            const ev = [...evidenceToday(run)].reverse().find((e) => e.step_id === stepName);
             // I-9b, as above.
             const hash =
               ev !== undefined

@@ -261,6 +261,28 @@ function holdRun(
   };
 }
 
+/** The new name of the step a column holds, out of the pairs (`?2`); NULL when it was not renamed. */
+const newNameOf = (column: string): string =>
+  `(SELECT value FROM json_each(?2) WHERE key = ${column})`;
+
+/** The step names kept beside a run's row, given their new names in the move's own transaction. */
+function renameBeside(db: DatabaseLike, runId: string, renamed: Record<string, string>): void {
+  const pairs = JSON.stringify(renamed);
+  for (const table of ['trace_buffer', 'unsaved_tries']) {
+    db.prepare(
+      `UPDATE ${table} SET step_id = ${newNameOf('step_id')}
+WHERE run_id = ?1 AND ${newNameOf('step_id')} IS NOT NULL`,
+    ).run(runId, pairs);
+  }
+  db.prepare(
+    `UPDATE memory_reservations SET
+  saving_steps = (SELECT json_group_array(COALESCE(${newNameOf('step.value')}, step.value))
+    FROM json_each(saving_steps) AS step),
+  started_step = COALESCE(${newNameOf('started_step')}, started_step)
+WHERE run_id = ?1`,
+  ).run(runId, pairs);
+}
+
 /**
  * One run read in the caller's snapshot, judged at `reading` floored by its own `updated_at`; a run
  * that does not exist is core's not-found refusal. A stored run that cannot be read back throws the
@@ -997,6 +1019,8 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         };
         const { core, evidence } = prepareSettlementWrite(fresh, updated);
         const text = writeRunUpdate(db, runId, core, evidence);
+        if (delta.kind === 'move_run' && delta.renamed !== undefined)
+          renameBeside(db, runId, delta.renamed);
         return {
           result: { ...outcome, run: updated, at },
           written: { text, version: updated.version },
