@@ -299,6 +299,7 @@ WHERE json_valid(v.definition) AND EXISTS (
   WHERE leaf.type = 'text' AND trim(leaf.atom) GLOB 'workflow.context.*'
     AND instr(leaf.fullkey, '$literal') = 0)`;
 const READ_A_FILE_LATER = `${CAN_GO_ON} AND json_type(record, '$.workflow_context_added') IS NOT NULL`;
+
 /** The runs that go on with a result under a name its step no longer has: an entry made before a move
  *  that renamed its step. That Realm looks for the result under the new name. */
 const HAS_A_RENAMED_RESULT = `${CAN_GO_ON} AND EXISTS (

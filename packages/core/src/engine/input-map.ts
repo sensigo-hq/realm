@@ -67,14 +67,19 @@ export function templateTextsOf(run: RunRecord, { context_wrapper }: WorkflowDef
 const contextEntryOf = (path: string): string | undefined =>
   /^workflow\.context\.(.+)\.raw$/.exec(path.trim())?.[1];
 
+/** The paths in the `input_map` that builds `step`'s input, each with its key (`to.name`). */
+export function inputPathsOf(step: InputMapStep | undefined): Array<[key: string, path: string]> {
+  const read = (node: unknown, key: string): Array<[string, string]> => {
+    if (typeof node === 'string') return [[key, node.trim()]];
+    if (typeof node !== 'object' || node === null || '$literal' in node) return [];
+    return Object.entries(node).flatMap(([k, v]) => read(v, key === '' ? k : `${key}.${k}`));
+  };
+  return step !== undefined && consumesInputMap(step) ? read(step.input_map, '') : [];
+}
+
 /** The `workflow_context` entries whose text `step`'s `input_map` hands to its code. */
 export function textsHandedTo(step: InputMapStep | undefined): string[] {
-  const read = (node: unknown): string[] => {
-    if (typeof node === 'string') return [contextEntryOf(node) ?? []].flat();
-    if (typeof node !== 'object' || node === null || '$literal' in node) return [];
-    return Object.values(node).flatMap(read);
-  };
-  return step !== undefined && consumesInputMap(step) ? [...new Set(read(step.input_map))] : [];
+  return [...new Set(inputPathsOf(step).flatMap(([, path]) => contextEntryOf(path) ?? []))];
 }
 
 /** Whether a text can be handed to a step's code: its file was read, and is text. */

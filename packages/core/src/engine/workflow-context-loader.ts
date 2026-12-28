@@ -8,7 +8,14 @@ import type { CreateRunOptions, RunStore } from '../store/store-interface.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import type { RunRecord, WorkflowContextSnapshot } from '../types/run-record.js';
 import { WorkflowError } from '../types/workflow-error.js';
-import { contextTextsOf, isTextThere, textsHandedTo, withNewTexts } from './input-map.js';
+import { neverWords } from '../workflow/path-reasons.js';
+import {
+  contextTextsOf,
+  inputPathsOf,
+  isTextThere,
+  textsHandedTo,
+  withNewTexts,
+} from './input-map.js';
 import type { Snapshot } from './snapshot.js';
 
 type Texts = Record<string, WorkflowContextSnapshot>;
@@ -84,14 +91,25 @@ const cannotRead = (missing: readonly string[], then: string): WorkflowError =>
   });
 
 /**
- * Refuses a workflow file with a step that is handed a text that is not there: one `Invalid workflow:`
- * error, one entry for each. `validate --registered` calls it too, with the paths the copy was
+ * Refuses a workflow file with a step that is handed a text that is not there, or that names one
+ * without `.raw` and so would be handed nothing: one `Invalid workflow:` error, one entry for each. `validate --registered` calls it too, with the paths the copy was
  * registered with.
  * @throws WorkflowError (`VALIDATION_WORKFLOW_SCHEMA`) naming every step, entry and file.
  */
 export function checkInputTexts(definition: WorkflowDefinition): void {
   const needed = Object.values(definition.steps).flatMap(textsHandedTo);
-  const errors = missingTexts(definition, readTexts(definition, '', needed));
+  const listed = definition.workflow_context ?? {};
+  const notRaw = Object.entries(definition.steps).flatMap(([step, def]) =>
+    inputPathsOf(def).flatMap(([key, path]) => {
+      const name = /^workflow\.context\.(.+)$/.exec(path)?.[1];
+      if (name === undefined || name.endsWith('.raw')) return [];
+      const cause = Object.hasOwn(listed, name)
+        ? ({ rule: 'context_not_raw', fix: `${path}.raw` } as const)
+        : ({ rule: 'no_context_entry', name } as const);
+      return neverWords(`Step '${step}': input_map '${key}'`, path, cause, 'input_map').text;
+    }),
+  );
+  const errors = [...notRaw, ...missingTexts(definition, readTexts(definition, '', needed))];
   if (errors.length === 0) return;
   throw new WorkflowError(`Invalid workflow: ${errors.join('; ')}`, {
     errors,
@@ -140,9 +158,10 @@ export async function readNewTexts(
 }
 
 /**
- * Reads what `run` has not read yet and keeps it (on a store that has no place for it, in the answer only). When another program did so at the same moment, its
- * text is the one the run has. `step`: the step about to run, refused here, with nothing written, when
- * a text it is handed is not there.
+ * Reads what `run` has not read yet and keeps it. On a store that has no place for it, only the answer
+ * has it. When another program read a file at the same moment, its text is the one the run has.
+ * `step`: the step about to run, refused here, with nothing written, when a text it is handed is not
+ * there.
  */
 export async function keepNewTexts(
   store: RunStore,
