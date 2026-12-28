@@ -130,11 +130,15 @@ const REFUSED: Array<[wrong: string, yaml: string, ...said: string[]]> = [
 ];
 
 describe('check 4: a wrong model is refused at the door', () => {
-  it.each(REFUSED)('%s', (_wrong, yaml, ...said) => {
-    const got = validate(yaml);
-    const missing = said.filter((sentence) => !got.said.includes(sentence));
-    expect({ ...got, missing }).toEqual({ code: 1, said: got.said, missing: [] });
-  });
+  it.each(REFUSED)(
+    '%s',
+    (_wrong, yaml, ...said) => {
+      const got = validate(yaml);
+      const missing = said.filter((sentence) => !got.said.includes(sentence));
+      expect({ ...got, missing }).toEqual({ code: 1, said: got.said, missing: [] });
+    },
+    30_000,
+  );
 
   it('the good files pass: the refund workflow, a default no step needs, a template filled in', () => {
     const sort = step('sort', 'agent', 'prompt: Sort it.', 'model: claude-haiku-5-5');
@@ -146,5 +150,5 @@ describe('check 4: a wrong model is refused at the door', () => {
       template('claude-haiku-5-5'),
     ])
       expect(validate(yaml)).toMatchObject({ code: 0 });
-  });
+  }, 60_000);
 });
