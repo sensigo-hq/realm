@@ -6,12 +6,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { WorkflowError } from '@sensigo/realm';
+import type { StepContext } from '@sensigo/realm';
 import type { KeptCode } from './keep-project-code.js';
 import { importModuleNamespace, setJitiOptions } from './load-project-extensions.js';
+import { inCopy, inProject, inStep, place, seeCodeOf, whileLoading } from './old-code-files.js';
 import type { Ask, Described, Exports, Format, Told, What } from './old-code.js';
 
 const copy = process.argv[2]!;
-const { own } = JSON.parse(readFileSync(join(copy, 'code.json'), 'utf8')) as KeptCode;
+const kept = JSON.parse(readFileSync(join(copy, 'code.json'), 'utf8')) as KeptCode;
+seeCodeOf({ ...kept, copy });
 
 // ─── When it ends ───────────────────────────────────────────────────────────────────────────────
 
@@ -44,7 +47,6 @@ for (const out of ['stdout', 'stderr'] as const)
 
 // ─── Where its files are ────────────────────────────────────────────────────────────────────────
 
-const inCopy = (path: string | undefined): boolean => path?.startsWith(copy + '/') === true;
 /** What `spec` means in the file `parent`: first the copy's file; the project's, if none was kept. */
 function find<T>(
   spec: string,
@@ -52,7 +54,7 @@ function find<T>(
   look: (spec: string, parent?: string) => T,
 ): T {
   if (spec.startsWith('/') && (inCopy(spec) || inCopy(parent))) {
-    const path = inCopy(spec) ? spec.slice(copy.length) : spec;
+    const path = inProject(spec);
     try {
       return look(copy + path);
     } catch {
@@ -63,7 +65,7 @@ function find<T>(
     return look(spec);
   } catch (err) {
     if (!inCopy(parent)) throw err;
-    const project = parent!.slice(copy.length);
+    const project = inProject(parent!);
     try {
       return spec.startsWith('.') ? look(resolve(dirname(project), spec)) : look(spec, project);
     } catch {
@@ -71,20 +73,41 @@ function find<T>(
     }
   }
 }
+/** As `find`, but a code file is run from where `place` says. `pathOf` gives the path that was found. */
+function seek<T>(
+  spec: string,
+  parent: string | undefined,
+  look: (spec: string, parent?: string) => T,
+  pathOf: (found: T) => string | undefined,
+  missing: string,
+): T {
+  const found = find(spec, parent, look);
+  const at = pathOf(found);
+  if (at === undefined) return found;
+  let asked: string | undefined;
+  if (spec.startsWith('/')) asked = inProject(spec);
+  else if (/^\.\.?(\/|$)/.test(spec) && parent !== undefined)
+    asked = resolve(dirname(inProject(parent)), spec);
+  const to = place(at, asked, missing);
+  return to === at ? found : look(to);
+}
+const pathOfUrl = (url: string | undefined): string | undefined =>
+  url?.startsWith('file:') === true ? fileURLToPath(url) : undefined;
 registerHooks({
   resolve(spec, context, next) {
     const isUrl = spec.startsWith('file:');
     const tail = isUrl ? (/[?#].*$/.exec(spec)?.[0] ?? '') : '';
-    const parent = context.parentURL;
     const required = context.conditions.includes('require');
-    return find<ResolveFnOutput>(
+    return seek<ResolveFnOutput>(
       isUrl ? fileURLToPath(spec) : spec,
-      parent?.startsWith('file:') === true ? fileURLToPath(parent) : undefined,
+      pathOfUrl(context.parentURL),
       (s, from) =>
         next(
           s.startsWith('/') && !required ? pathToFileURL(s).href + tail : s,
           from === undefined ? context : { ...context, parentURL: pathToFileURL(from).href },
         ),
+      ({ url }) => pathOfUrl(url),
+      required ? 'MODULE_NOT_FOUND' : 'ERR_MODULE_NOT_FOUND',
     );
   },
 });
@@ -95,10 +118,15 @@ if (Number(process.versions.node.split('.')[0]) < 24) {
   const finder = Module as unknown as { _resolveFilename: Resolve };
   const node = finder._resolveFilename;
   finder._resolveFilename = (spec, parent, ...rest) =>
-    find(spec, parent?.filename, (s, from) =>
-      from === undefined
-        ? node.call(finder, s, parent, ...rest)
-        : Module.createRequire(from).resolve(s),
+    seek<string>(
+      spec,
+      parent?.filename,
+      (s, from) =>
+        from === undefined
+          ? node.call(finder, s, parent, ...rest)
+          : Module.createRequire(from).resolve(s),
+      (path) => (path.startsWith('/') ? path : undefined),
+      'MODULE_NOT_FOUND',
     );
 }
 // jiti finds the project's TypeScript by itself, so it is told where that is; and it keeps what it
@@ -106,7 +134,7 @@ if (Number(process.versions.node.split('.')[0]) < 24) {
 const major = process.versions.node.split('.')[0]!;
 const cache = join(copy, '../../code-cache', `node-${major}`);
 mkdirSync(cache, { recursive: true, mode: 0o700 });
-setJitiOptions({ alias: Object.fromEntries(own.map((o) => [o, copy + o])), cache });
+setJitiOptions({ alias: Object.fromEntries(kept.own.map((o) => [o, copy + o])), cache });
 
 // ─── What it answers ────────────────────────────────────────────────────────────────────────────
 
@@ -154,9 +182,12 @@ async function thingOf(what: What): Promise<{ thing: unknown }> {
   return made.get(as)!;
 }
 const stops = new Map<number, AbortController>();
-async function answer(id: number, what: What): Promise<unknown> {
+async function answer(id: number, what: What, warnings: Set<string>): Promise<unknown> {
+  // A handler is told which run it works for; the rest is not.
+  const run =
+    what.op === 'execute' ? (what.args![1] as Partial<StepContext> | undefined)?.run_id : undefined;
   if (what.export === undefined) {
-    const { all, format } = await exportsOf(what);
+    const { all, format } = await whileLoading(run, () => exportsOf(what));
     const exports: Exports = {};
     for (const [name, value] of Object.entries(all))
       if (typeof value === 'function') exports[name] = 'function';
@@ -164,12 +195,13 @@ async function answer(id: number, what: What): Promise<unknown> {
         exports[name] = listed(value as Thing);
     return { format, exports };
   }
-  const thing = (await thingOf(what)).thing as Record<string, Fn>;
+  const { thing: made } = await whileLoading(run, () => thingOf(what));
+  const thing = made as Record<string, Fn>;
   if (what.op === undefined) return describe(thing);
   const stop = new AbortController();
   stops.set(id, stop);
   try {
-    return await thing[what.op]!(...what.args!, stop.signal);
+    return await inStep(run, warnings, () => thing[what.op!]!(...what.args!, stop.signal));
   } finally {
     stops.delete(id);
   }
@@ -192,7 +224,8 @@ process.on('message', (asked: Ask) => {
     tell({ id, heard: true });
     return stops.get(id)?.abort();
   }
-  answer(id, asked)
-    .then((ok) => tell({ id, ok }))
-    .catch((err: unknown) => tell({ id, error: thrown(err) }));
+  const warnings = new Set<string>();
+  answer(id, asked, warnings)
+    .then((ok) => tell({ id, ok, warnings: [...warnings] }))
+    .catch((err: unknown) => tell({ id, error: thrown(err), warnings: [...warnings] }));
 });

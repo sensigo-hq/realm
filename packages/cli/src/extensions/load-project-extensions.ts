@@ -463,7 +463,12 @@ export async function loadProjectExtensions(
   if (forRun === undefined) return loadFrom(undefined, definition, opts);
   const { kept, said } = await codeForRun(definition, opts?.projectDir, forRun);
   if (kept !== undefined && forRun.reading === true) return namesOf(kept, definition, opts);
-  const loaded = await loadFrom(kept, definition, opts);
+  const loaded = await loadFrom(kept, definition, opts).catch((err: unknown) => {
+    // What old code may not load is refused with a way out, and only here is the run known.
+    if (err instanceof Error && kept !== undefined && forRun.run !== undefined)
+      err.message = err.message.replace('realm run move <run>', `realm run move ${forRun.run.id}`);
+    throw err;
+  });
   // The run records the code that was loaded for it, not what the folder has a moment later.
   if (said !== undefined) setProjectCodeKeeper(loaded.registry, async () => said);
   return loaded;

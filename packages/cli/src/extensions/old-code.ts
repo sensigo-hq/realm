@@ -12,6 +12,7 @@ import {
   StepOutcomeUnknown,
   WorkflowError,
 } from '@sensigo/realm';
+import type { StepHandlerResult } from '@sensigo/realm';
 import { addDeclaredValues, writerSynced } from '../output/writer.js';
 
 export type Format = 'esm' | 'cjs' | 'ts-jiti';
@@ -44,6 +45,8 @@ export interface Told {
   text?: string;
   /** It heard that it is to stop. */
   heard?: true;
+  /** What a step is to be told of the code files it asked for. */
+  warnings?: string[];
   ok?: unknown;
   error?: {
     message: string;
@@ -57,8 +60,8 @@ export interface Told {
 }
 
 interface Call {
-  /** It runs a step's code, and does not just load it. */
-  runs: boolean;
+  /** What it runs of a step's code; absent when it only loads it. */
+  op: string | undefined;
   resolve: (value: unknown) => void;
   reject: (why: Error) => void;
   /** Set while the process has been told to stop this call and has not answered. */
@@ -122,7 +125,7 @@ function ask(copy: string, what: What, signal?: AbortSignal): Promise<unknown> {
   // Nothing hears a send that fails: the process is gone then, and its end answers the call.
   const send = (message: Ask): void => void p.child.send(message, () => {});
   return new Promise((resolve, reject) => {
-    const call: Call = { runs: what.op !== undefined, resolve, reject };
+    const call: Call = { op: what.op, resolve, reject };
     p.calls.set(id, call);
     holdOpen(p);
     send({ id, ...what });
@@ -161,7 +164,16 @@ function start(copy: string): OldProcess {
     holdOpen(p);
     return call;
   };
-  const take = async ({ id, env, out, text, heard, ok, error }: Told): Promise<void> => {
+  const take = async ({
+    id,
+    env,
+    out,
+    text,
+    heard,
+    ok,
+    error,
+    warnings = [],
+  }: Told): Promise<void> => {
     if (env !== undefined) {
       hide(copy, env);
       await writerSynced();
@@ -170,9 +182,12 @@ function start(copy: string): OldProcess {
     if (id === undefined) return;
     if (heard === true) return clearTimeout(p.calls.get(id)?.deaf);
     const call = settle(id);
-    if (error === undefined) return call?.resolve(ok);
+    if (error === undefined) return call?.resolve(warned(call.op, ok, warnings));
     if (error.unloaded === true) forget(); // Node remembers a module that failed to load
-    call?.reject(call.runs ? asThrown(error) : noteFailureWords(asThrown(error)));
+    // What the step was refused, when the code gave another reason.
+    const more = warnings.filter((w) => !error.message.includes(/^'[^']*'/.exec(w)![0]));
+    if (more.length > 0) error.message += ` (${more.join(' ')})`;
+    call?.reject(call.op !== undefined ? asThrown(error) : noteFailureWords(asThrown(error)));
     if (live.get(copy) !== p && p.calls.size === 0) child.kill('SIGKILL');
   };
   child.on('message', (told: Told) => {
@@ -187,10 +202,11 @@ function start(copy: string): OldProcess {
     forget();
     p.said = p.said.then(() => {
       for (const id of [...p.calls.keys()]) {
-        const { runs, reject } = settle(id)!;
+        const { op, reject } = settle(id)!;
         const how = failed?.message ?? signal ?? `exit ${exitCode}`;
         // It never started: nothing was done.
-        if (runs && failed === undefined) reject(new StepOutcomeUnknown(exitCode, signal));
+        if (op !== undefined && failed === undefined)
+          reject(new StepOutcomeUnknown(exitCode, signal));
         else reject(new Error(`The process for the code this run began with stopped (${how})`));
       }
     });
@@ -213,6 +229,16 @@ function hide(copy: string, env: Record<string, string>): void {
   addDeclaredValues(
     Object.fromEntries(secret.map(({ source, value }) => [`${copy} ${source}`, value])),
   );
+}
+
+/** A handler's answer takes the warnings into the step's record; the rest has only the log for them. */
+function warned(op: string | undefined, ok: unknown, warnings: string[]): unknown {
+  const result = ok as StepHandlerResult | undefined;
+  if (warnings.length === 0) return ok;
+  if (op === 'execute' && result?.abort === undefined)
+    return { ...result, warn: { message: [result?.warn?.message, ...warnings].join(' ').trim() } };
+  for (const w of warnings) console.warn(`[realm] ${w}`);
+  return ok;
 }
 
 function asThrown({ message, name, stack, code, realm }: NonNullable<Told['error']>): Error {
