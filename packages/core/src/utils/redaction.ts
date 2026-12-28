@@ -511,7 +511,9 @@ export function emptyDisclosureSet(
 
 /** Launcher keys whose values are public by name (issue #407; exact, case-sensitive), and the
  *  shell's own path metadata (D-6): the shell sets `PWD`, `OLDPWD` and `_` to paths, and a secret is
- *  never only such a path. A value another variable also holds stays a member (the shadow rule),
+ *  never only such a path. The three names that `brew shellenv` exports on a Mac are folders too, such
+ *  as `/opt/homebrew`; no other `HOMEBREW_` name is here, for one can hold a token. A value another variable
+ *  also holds stays a member (the shadow rule),
  *  except a value that names the working directory, which no variable makes a member (F2). */
 const EXCLUDED_LAUNCHER_METADATA = new Set([
   'npm_package_name',
@@ -520,6 +522,9 @@ const EXCLUDED_LAUNCHER_METADATA = new Set([
   'PWD',
   'OLDPWD',
   '_',
+  'HOMEBREW_PREFIX',
+  'HOMEBREW_CELLAR',
+  'HOMEBREW_REPOSITORY',
 ]);
 /**
  * D-14: realm's own settings, excluded by name — every `REALM_*` variable realm's code reads from

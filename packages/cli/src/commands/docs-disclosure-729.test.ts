@@ -149,10 +149,10 @@ describe(`${ENV_PAGE} — REALM_NOT_SECRET`, () => {
     });
   });
 
-  it("realm's own settings, the shell's PWD, OLDPWD and _, and npm's three, are not treated as secrets; REALM_SERVE_TOKEN, REALM_ENCRYPTION_KEY and REALM_ENCRYPTION_KEY_COMMAND are (D-14, D-6)", () => {
+  it("realm's own settings, the shell's PWD, OLDPWD and _, Homebrew's three folders, and npm's three, are not treated as secrets; REALM_SERVE_TOKEN, REALM_ENCRYPTION_KEY and REALM_ENCRYPTION_KEY_COMMAND are (D-14, D-6)", () => {
     claim(
       ENV_PAGE,
-      "Realm's own settings in this table (`REALM_DEV`, `REALM_NO_NUDGE`, `REALM_REQUIRE_WRITER_NONCE`, `REALM_OPERATOR`, `REALM_MCP_GATE_ANSWERS`, `REALM_MCP_FORM_WAIT_SECONDS`, `REALM_MCP_FAILURE_TEXT`, `REALM_STORE_FS` and `REALM_ENCRYPTION_KEY_FILE`) are not treated as secrets, and neither are `PWD`, `OLDPWD` and `_`, which the shell sets to paths, nor `npm_package_name`, `npm_package_version` and `npm_lifecycle_event`, which npm sets; `REALM_SERVE_TOKEN`, `REALM_ENCRYPTION_KEY` and `REALM_ENCRYPTION_KEY_COMMAND`, which are credentials, are.",
+      "Realm's own settings in this table (`REALM_DEV`, `REALM_NO_NUDGE`, `REALM_REQUIRE_WRITER_NONCE`, `REALM_OPERATOR`, `REALM_MCP_GATE_ANSWERS`, `REALM_MCP_FORM_WAIT_SECONDS`, `REALM_MCP_FAILURE_TEXT`, `REALM_STORE_FS` and `REALM_ENCRYPTION_KEY_FILE`) are not treated as secrets, and neither are `PWD`, `OLDPWD` and `_`, which the shell sets to paths, nor `HOMEBREW_PREFIX`, `HOMEBREW_CELLAR` and `HOMEBREW_REPOSITORY`, which Homebrew sets to folders, nor `npm_package_name`, `npm_package_version` and `npm_lifecycle_event`, which npm sets; `REALM_SERVE_TOKEN`, `REALM_ENCRYPTION_KEY` and `REALM_ENCRYPTION_KEY_COMMAND`, which are credentials, are.",
     );
     const env = {
       REALM_OPERATOR: 'fake-operator-0729',
@@ -169,9 +169,15 @@ describe(`${ENV_PAGE} — REALM_NOT_SECRET`, () => {
       npm_package_name: 'fake-package-0729',
       npm_package_version: '0.0.0-fake0729',
       npm_lifecycle_event: 'fake-script-0729',
+      HOMEBREW_PREFIX: '/opt/fake-brew-0729',
+      HOMEBREW_REPOSITORY: '/opt/fake-brew-0729/repo',
+      HOMEBREW_CELLAR: '/opt/fake-cellar-0729',
+      ANOTHER_X: '/opt/fake-cellar-0729',
+      HOMEBREW_GITHUB_API_TOKEN: 'FAKEbrewtoken0729',
     };
     // (a) red when a setting (the master key file's path among them), a shell path or an npm value
-    //     is hidden, or a credential (the serve token, the master key, its command) shows; (b) prints
+    //     is hidden, a credential (the serve token, the master key, its command, Homebrew's token)
+    //     shows, or a folder of Homebrew's that another variable holds too shows; (b) prints
     //     the variable names that are members (names only).
     expect(
       ['log', 'agent'].map((audience) =>
@@ -182,7 +188,19 @@ describe(`${ENV_PAGE} — REALM_NOT_SECRET`, () => {
         'env:REALM_SERVE_TOKEN',
         'env:REALM_ENCRYPTION_KEY',
         'env:REALM_ENCRYPTION_KEY_COMMAND',
+        'env:ANOTHER_X',
+        'env:HOMEBREW_GITHUB_API_TOKEN',
       ]),
+    );
+    const brewAtHome = buildDisclosureSet({
+      env: { HOME: '/home/fake-maria-0729', HOMEBREW_PREFIX: '/home/fake-maria-0729/.brew' },
+      declared: {},
+      declaredState: 'resolved',
+      audience: 'log',
+    }).set;
+    // (a) red when the home folder shows in a log because Homebrew is under it; (b) prints the text.
+    expect(disclose('git: /home/fake-maria-0729/.brew/bin/git', brewAtHome, 'all').text).toBe(
+      'git: [REDACTED]/.brew/bin/git',
     );
   });
 

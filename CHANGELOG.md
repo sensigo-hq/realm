@@ -57,6 +57,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **Homebrew's folders are no longer hidden.** On a Mac, `brew shellenv` sets `HOMEBREW_PREFIX`, `HOMEBREW_CELLAR` and `HOMEBREW_REPOSITORY` to folders such as `/opt/homebrew`. A log, a message in Slack and an assistant's reply had `[REDACTED]/bin/git` in place of `/opt/homebrew/bin/git`, as for any environment value. These three now show. Every other `HOMEBREW_` value stays hidden, such as `HOMEBREW_GITHUB_API_TOKEN`; so does a value that another variable holds too, and in a log the home folder when Homebrew is under it.
 - **`realm workflow run` and `realm agent` no longer tell you to register the workflow first.** For a workflow started from its file they stopped with a `First: realm workflow register <path>` line above the command that goes on. The run keeps the file's text, so the command works without it; the line is printed only when that text cannot be read.
 - When a tool call passes its `tool_timeout`, or the tool's server stops during the call, the model is now also told `It may still have run: check before calling it again.` Realm stops waiting for the tool; it does not stop the tool.
 
