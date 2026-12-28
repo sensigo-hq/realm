@@ -246,13 +246,15 @@ describe.each<Kind>(['TypeScript', 'ES modules', 'CommonJS'])('the shop in %s', 
     const added = [await typed(h, c!), await yes(call, d!)];
     fs.rmSync(file('late/za.X'));
     await yes(call, last!);
-    // (1) red when `require` answers from memory for a folder that has lost a file (paid without the
-    //     limit), or when that memory is thrown away with it (the last refund would be the first
-    //     again); (2) prints who was paid, by what, and as which payment of that process.
+    // (1) red when a file that came later is run, or when what `require` holds is thrown away (the
+    //     last refund would be the first again); (2) prints who was paid, by what, and as which
+    //     payment of that process.
     expect(rows()).toEqual([
       { order: 'first', ...paid('old', 5000) },
       { order: 'last', ...paid('old', 5000, { nth: 2 }) },
     ]);
+    // (1) red when nobody looks for the missing file, or `require` answers from memory: the step is
+    //     not told why; (2) prints what each place said.
     expect(gone[0]).toContain(isGone('late/limit.X', 'late/pay.X', a!.id));
     expect(gone[1]).toContain(isGone('late/limit.X', 'late/pay.X', b!.id));
     expect(added[0]).toContain(cameLater('late/za.X', c!.id));
