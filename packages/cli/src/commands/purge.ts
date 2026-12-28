@@ -724,8 +724,10 @@ function printSavedEntries(entries: number | undefined, runs: number, dryRun: bo
   console.log(`${who} saved ${what}: see realm memory list.`);
 }
 
-/** What went with the last run that needed it: copies of project code. */
-function printRemovedCopies({ copies, bytes }: Removed): void {
+/** What went with the last run that needed it: copies of project code, and kept Nodes. */
+function printRemovedCopies({ copies, bytes, nodes }: Removed): void {
+  for (const node of nodes)
+    console.log(`Removed Node ${node.version}, which no run needs (${formatBytes(node.bytes)}).`);
   if (copies === 0) return;
   const what = copies === 1 ? '1 copy' : `${copies} copies`;
   console.log(`Removed ${what} of project code that no run needs (${formatBytes(bytes)}).`);

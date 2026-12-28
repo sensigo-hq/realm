@@ -82,6 +82,7 @@ import {
 } from '../output/writer.js';
 import { relayIfLogged } from '../output/relay.js';
 import { openCliHome } from '../lib/home.js';
+import { otherNodeOf } from '../extensions/kept-node.js';
 import { codeKeptWords, inTerminal } from '../lib/run-version.js';
 
 /** How the project code of this program compares with the run's last record, in words. */
@@ -294,15 +295,18 @@ export function projectLoadOf(
   workflow: Pick<WorkflowDefinition, 'extensions'>,
   loaded: { registry: ExtensionRegistry; manifestPath?: string; isCopy?: true },
   overrideActive: boolean,
-  run?: Pick<RunRecord, 'moves' | 'created_at'>,
+  run?: Pick<RunRecord, 'moves' | 'created_at' | 'project_code' | 'definition'>,
 ): ProjectLoad {
   const readsManifest = loaded.manifestPath !== undefined;
+  const node = run && otherNodeOf(run);
   return {
     hasCode: overrideActive
       ? declaresExtensionModules(workflow) || readsManifest
       : loaded.registry.identity !== undefined,
     readsManifest,
-    ...(loaded.isCopy === true && run !== undefined ? { asOf: codeKeptWords(run) } : {}),
+    ...(loaded.isCopy === true && run !== undefined
+      ? { asOf: codeKeptWords(run) + (node !== undefined ? `, on Node ${node}` : '') }
+      : {}),
   };
 }
 

@@ -35,7 +35,7 @@ const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(don
 export async function paid(by: string, order: string, password: string): Promise<object> {
   const linked = await import(join(import.meta.dirname, 'handlers/pay.ts'));
   const amount = (await linked.pay().execute()).data.paid + ' ' + label;
-  const row = { order, by, code: '${v}', amount, password, bank: process.env['BANK_PASSWORD'], pid: process.pid, file: /[^( ]*pay\\.ts/.exec(new Error().stack)[0] };
+  const row = { order, by, code: '${v}', amount, password, bank: process.env['BANK_PASSWORD'], node: process.versions.node.split('.')[0], pid: process.pid, file: /[^( ]*pay\\.ts/.exec(new Error().stack)[0] };
   appendFileSync(join(import.meta.dirname, 'ledger.txt'), JSON.stringify(row) + '\\n');
   console.log('paying ' + order + ' with ' + password);
   console.error('and bank ' + process.env['BANK_PASSWORD']);
@@ -126,6 +126,8 @@ export interface Row {
   amount: string;
   password: string;
   bank: string;
+  /** The major version of the Node that made the payment. */
+  node: string;
   pid: number;
   /** Where the code that paid says it is. */
   file: string;

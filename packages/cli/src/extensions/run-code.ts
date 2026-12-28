@@ -1,11 +1,12 @@
 // run-code.ts — which code the steps of a run run: the project's folder, loaded in this program, or the
-// copy the run was started with, in a process of its own.
+// copy the run was started with, in a process of its own, on the Node the run was started with.
 import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { WorkflowError } from '@sensigo/realm';
 import type { RunProjectCode, RunRecord, WorkflowDefinition } from '@sensigo/realm';
 import { realOrSelf } from './extension-identity.js';
-import { keptCodeNamed, projectCodeNow, type KeptCode } from './keep-project-code.js';
+import { keptCodeNamed, projectCodeNow, realHome, type KeptCode } from './keep-project-code.js';
+import { keptNode, NODE_HERE, otherNodeOf } from './kept-node.js';
 import { runsOldCode } from './old-code.js';
 import { isNeededBy } from './old-copies.js';
 import type { ProjectCode } from './project-code.js';
@@ -48,25 +49,36 @@ export async function codeForRun(
     if (!firstLoaded.has(root)) firstLoaded.set(root, undefined);
     return {};
   }
+  // Its code runs on that Node also when it hasn't changed: its packages were built for it.
+  const node = run === undefined || isOnTodays ? undefined : otherNodeOf(run);
   const { code, said } = await projectCodeNow(definition, projectDir, starting);
   const own = starting && definition.open_runs !== 'follow' ? said : began;
   const name = own?.kept === true ? own.hash : undefined;
   const isLoaded = !firstLoaded.has(root) || firstLoaded.get(root) === name;
-  if (name === undefined || (name === code?.name && isLoaded)) {
+  if (name === undefined || (name === code?.name && isLoaded && node === undefined)) {
     if (!firstLoaded.has(root)) firstLoaded.set(root, code?.name);
     return {
       ...(said !== undefined ? { said } : {}),
       ...(name !== undefined ? { name } : {}),
     };
   }
-  const kept = keptCodeNamed(name);
-  if (
-    kept === undefined ||
-    (!runsOldCode(kept.copy) && !kept.files.every(({ path }) => existsSync(join(kept.copy, path))))
-  )
-    throw codeIsGone(name, root, kept, code, run?.id);
+  const found = keptCodeNamed(name);
+  const kept = found && { ...found, ...(node !== undefined && { node }) };
+  if (kept === undefined || !runsOldCode(kept)) {
+    if (kept?.files.every(({ path }) => existsSync(join(kept.copy, path))) !== true)
+      throw codeIsGone(name, root, kept, code, run?.id, node);
+    if (node !== undefined && keptNode(realHome(), node) === undefined)
+      throw refusedAsGone(
+        `${onOtherNode(node)} The Node ${node} that Realm kept for it is no longer in Realm's folder.`,
+        `start Realm with Node ${node}, or go on with today's: realm run move ${run!.id}`,
+        { project_code_gone: name, node_gone: node },
+      );
+  }
   return { kept, name, ...(said !== undefined ? { said } : {}) };
 }
+
+const onOtherNode = (node: string): string =>
+  `This run began on Node ${node}, and Realm runs on Node ${NODE_HERE} here.`;
 
 function codeIsGone(
   name: string,
@@ -74,7 +86,23 @@ function codeIsGone(
   kept: KeptCode | undefined,
   code: ProjectCode | undefined,
   run: string | undefined,
+  node: string | undefined,
 ): WorkflowError {
+  const gone = `The code this run began with is no longer in Realm's folder (${name.slice(0, 12)})`;
+  const details = { project_code_gone: name };
+  const move = run !== undefined ? `, or go on with today's: realm run move ${run}` : '';
+  if (code?.name === name)
+    return node !== undefined
+      ? refusedAsGone(
+          `${gone}. ${onOtherNode(node)}`,
+          `start Realm with Node ${node}${move}`,
+          details,
+        )
+      : refusedAsGone(
+          `${gone}, and this program still has older code of the project.`,
+          'start this program again',
+          details,
+        );
   const began = new Map(kept?.files.map(({ path, sha }) => [path, sha]));
   const now = code?.files ?? new Map<string, string>();
   const changed =
@@ -83,26 +111,27 @@ function codeIsGone(
       : [...new Set([...began.keys(), ...now.keys()])].filter((p) => began.get(p) !== now.get(p));
   const more = changed.length > 3 ? ` and ${changed.length - 3} more` : '';
   const named = changed.slice(0, 3).map((path) => `\`${relative(root, path)}\``);
-  const [why, wayOut] =
-    code?.name === name
-      ? ['this program still has older code of the project', 'start this program again']
-      : [
-          `the project's code has changed since${named.length > 0 ? `: ${named.join(', ')}${more}` : ''}`,
-          "put the project's code back as it was" +
-            (run !== undefined ? `, or go on with today's: realm run move ${run}` : ''),
-        ];
-  return new WorkflowError(
-    `The code this run began with is no longer in Realm's folder (${name.slice(0, 12)}), and ${why}. ` +
-      `Nothing was run and nothing was recorded. To go on, ${wayOut}.`,
-    {
-      code: 'RESOURCE_NOT_ACCESSIBLE',
-      category: 'RESOURCE',
-      agentAction: 'report_to_user',
-      retryable: false,
-      details: { project_code_gone: name },
-    },
+  return refusedAsGone(
+    `${gone}, and the project's code has changed since${named.length > 0 ? `: ${named.join(', ')}${more}` : ''}.`,
+    "put the project's code back as it was" +
+      (node !== undefined ? ` and start Realm with Node ${node}` : '') +
+      move,
+    details,
   );
 }
+
+const refusedAsGone = (
+  why: string,
+  wayOut: string,
+  details: Record<string, string>,
+): WorkflowError =>
+  new WorkflowError(`${why} Nothing was run and nothing was recorded. To go on, ${wayOut}.`, {
+    code: 'RESOURCE_NOT_ACCESSIBLE',
+    category: 'RESOURCE',
+    agentAction: 'report_to_user',
+    retryable: false,
+    details,
+  });
 
 /**
  * The code a run began with can't be run with the project's own jiti (`jiti-check.ts`): what is said to

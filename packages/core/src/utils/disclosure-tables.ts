@@ -700,9 +700,11 @@ const RUN_DEFINITION_TABLE = {
   follows: 'fact',
 } as const satisfies Row<NonNullable<RunRecord['definition']>>;
 
-/** The project code a run was started with: a hash, whether Realm has it, and one of a few words. */
+/** The project code a run was started with: a hash, whether Realm has it, Node's major version, and one
+ *  of a few words. */
 const RUN_PROJECT_CODE_TABLE = {
   hash: 'fact',
+  node: 'fact',
   kept: 'fact',
   why: 'fact',
 } as const satisfies Record<KeysOfUnion<RunProjectCode>, DisclosureClass>;

@@ -214,7 +214,7 @@ The copy holds the code files in the project's folder, the files and packages th
 
 - **what the code reads:** a letter, a prompt, a `.env`, the settings in `realm.yaml`;
 - **a code file outside the project's folder whose name is only known while the code runs,** such as `import(name)`; [`realm workflow register`](cli/realm-workflow.md#register) names the line;
-- **a program that a step starts,** such as a Python script;
+- **a program that a step starts,** such as a Python script. Started as `node`, it is today's Node; started as `process.execPath`, the one the run began with;
 - **Realm's own packages.**
 
 What works differently for a run that goes on in its older code, in a process of its own:
@@ -222,8 +222,18 @@ What works differently for a run that goes on in its older code, in a process of
 - `opendir`, `stat` and a program such as `ls` see today's folder. Code that finds its own files with them stops when one was added or renamed since, instead of running it.
 - A package that looks for the project from its own place, such as `app-root-path`, finds the copy.
 - A code file that a run writes into the project can't be loaded by a later command of that run. The step is refused, and the message gives the ways out.
-- What a module keeps in its memory, a rate limit included, is kept once for each version of the code.
+- What a module keeps in its memory, a rate limit included, is kept once for each version of the code, and for each Node it runs on.
 - An app that stayed open, in a project of ES modules, may need a new start after such a refusal, also when the file that caused it is gone.
+
+**Its Node.** An installed package can have a part that was built for one major version of Node, such as a database driver. So Realm keeps the Node that a run began with too, under [`node/`](environment-and-files.md), and the run's record names its major version. When Realm runs on another one later, because you installed Node 24 or because your AI app has a Node of its own, the run's code still runs on Node 22, also when the code is the same. A newer 22.x that starts a run takes the place of the older one, so open runs get its security fixes. `realm run move` brings a run the Node that the command runs on, together with today's code.
+
+The first start with a new Node waits until its copy is made: about a tenth of a second, and up to some seconds from a slow disk. When the kept Node is gone, the run is refused and nothing of it runs:
+
+```text
+This run began on Node 22, and Realm runs on Node 24 here. The Node 22 that Realm kept for it is no longer in Realm's folder. Nothing was run and nothing was recorded. To go on, start Realm with Node 22, or go on with today's: realm run move <run-id>.
+```
+
+The Node that Debian and Ubuntu install with `apt` can't be kept, because it reads a part of itself from `/usr/share` each time it starts. Runs started with it use the Node of the day, and [`realm workflow register`](cli/realm-workflow.md#register) says so. Node from [nodejs.org](https://nodejs.org), from `nvm` and from Homebrew can be kept.
 
 ### `realm agent --run-id` and code that does not load
 

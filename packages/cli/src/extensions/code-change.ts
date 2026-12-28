@@ -15,7 +15,8 @@ import type { WorkflowDefinition } from '@sensigo/realm';
 import { codeKeptWords } from '../lib/run-version.js';
 import { writerCtx } from '../output/writer.js';
 import { isNeededBy } from './old-copies.js';
-import { keptCodeNamed, projectCodeNow, type KeptCode } from './keep-project-code.js';
+import { keptCodeNamed, projectCodeNow, realHome, type KeptCode } from './keep-project-code.js';
+import { canKeepNode, keptNode, NODE_HERE, otherNodeOf } from './kept-node.js';
 import { packageOf, type ProjectCode } from './project-code.js';
 
 export interface CodeChange {
@@ -30,6 +31,10 @@ export interface CodeChange {
   /** Why the run can't have today's code: it keeps a good copy, which is not given up for nothing. */
   refused?: string;
 }
+
+/** Whether two runs would name the same code, on whichever Node. */
+const isSameCode = (a: RunProjectCode | undefined, b: RunProjectCode | undefined): boolean =>
+  isDeepStrictEqual({ ...a, node: undefined }, { ...b, node: undefined });
 
 export const cannotKeep = (why: string): string =>
   `Today's code of the project can't be kept: ${withFullStop(why)} The run keeps the code it has, ` +
@@ -49,14 +54,17 @@ export function codeChanges(
     if (folder === undefined) return { lines: [] };
     if (!todays.has(folder)) todays.set(folder, projectCodeNow(target, folder, false));
     const { code, said, why } = await todays.get(folder)!;
-    if (isDeepStrictEqual(said, began))
+    const node = otherNodeOf(run);
+    const isSame = isSameCode(said, began);
+    if (isSame && node === undefined)
       return { lines: [], ...(began?.kept === true ? { isTodays: true } : {}) };
     const brings = said !== undefined ? { to: said } : {};
     const change = { brings, ...(code !== undefined ? { code } : {}) };
     if (began?.kept !== true) return { lines: [], ...change };
     if (why !== undefined) return { lines: [], refused: cannotKeep(why) };
-    const lines =
-      kept === undefined
+    const lines = isSame
+      ? []
+      : kept === undefined
         ? [
             "  Its old code is no longer in Realm's folder, so the files can't be compared. It goes on with today's.",
           ]
@@ -65,6 +73,13 @@ export function codeChanges(
               "  Today's code is over the limit (50,000 files or 500 MB), so no copy is kept: from now on this run uses the code in the folder on that day.",
             ]
           : differences(run, kept, code);
+    if (node !== undefined)
+      lines.push(
+        `  It began on Node ${node}. This is Node ${NODE_HERE}` +
+          (said?.kept !== true || canKeepNode(realHome())
+            ? '.'
+            : ", which can't be kept as it is installed here: from now on this run uses the Node of that day."),
+      );
     return { lines, ...change };
   };
 }
@@ -128,23 +143,25 @@ function differences(run: RunRecord, kept: KeptCode, now: ProjectCode | undefine
 
 /**
  * The code a run keeps, beside its project's of today: `files`, what differs, empty when that is not
- * known (the copy is gone, or today's code is over the limit); absent when nothing does. `undefined` when
- * today's can't be read, or no folder is known.
+ * known (the copy is gone, or today's code is over the limit); absent when nothing does. `node`: the one
+ * it goes on with, when that is not this program's. `undefined` when today's code can't be read, or no
+ * folder is known.
  */
 export async function keptBesideTodays(
-  run: Pick<RunRecord, 'project_code'>,
+  run: Pick<RunRecord, 'project_code' | 'definition'>,
   definition: WorkflowDefinition,
   projectDir?: string,
-): Promise<{ isGone: boolean; files?: string[] } | undefined> {
+): Promise<{ isGone: boolean; files?: string[]; node?: string } | undefined> {
   const began = run.project_code;
   const kept = began?.kept === true ? keptCodeNamed(began.hash) : undefined;
   const { code, said, why } = await projectCodeNow(definition, projectDir ?? kept?.root, false);
   if (why !== undefined || said === undefined) return undefined;
-  const isGone = kept === undefined;
-  if (isDeepStrictEqual(said, began)) return { isGone };
-  if (kept === undefined || code === undefined) return { isGone, files: [] };
+  const node = otherNodeOf(run);
+  const beside = { isGone: kept === undefined, ...(node !== undefined && { node }) };
+  if (isSameCode(said, began)) return beside;
+  if (kept === undefined || code === undefined) return { ...beside, files: [] };
   const files = Object.values(whatDiffers(kept, code)).flat();
-  return { isGone, ...(files.length > 0 ? { files } : {}) };
+  return { ...beside, ...(files.length > 0 ? { files } : {}) };
 }
 
 /** What registering a workflow says of its project's code, and which of its runs keep older code. */
@@ -168,6 +185,11 @@ export async function codeAtRegistering(definition: WorkflowDefinition): Promise
         `will use the code in the folder on that day.`,
     );
   }
+  if (said.kept && definition.open_runs !== 'follow' && !canKeepNode(realHome()))
+    lines.push(
+      `Node ${NODE_HERE} as it is installed here can't be kept with a run, so open runs of ` +
+        `${definition.id} will use the Node of that day. Install Node from nodejs.org to change that.`,
+    );
   const places = code?.namedAsItRuns.map((p) => `${relative(code.root, p.file)}:${p.line}`) ?? [];
   if (places.length > 0 && definition.open_runs !== 'follow') {
     lines.push(
@@ -211,14 +233,28 @@ export async function runCodeLine(
   if (!canGoOn) return `Code: the project's code of ${when}.`;
   const beside = definition && (await keptBesideTodays(run, definition));
   const isGone = keptCodeNamed(began.hash) === undefined;
-  const now =
-    beside === undefined || (isGone && beside.files === undefined)
-      ? ''
-      : beside.files === undefined
-        ? " The project's code is still the same."
-        : (isGone ? '' : ` The project's code has changed since${filesWords(beside.files)}.`) +
-          ` ${writerCtx().cmd(`realm run move ${run.id}`)} shows what it would change.`;
-  return `Code: kept on ${when}${isGone ? ", and no longer in Realm's folder" : ''}.${now}`;
+  const node = otherNodeOf(run);
+  const isNodeGone = node !== undefined && keptNode(realHome(), node) === undefined;
+  const changed = beside?.files !== undefined;
+  const now = [
+    ...(isNodeGone ? [`That Node is no longer in Realm's folder.`] : []),
+    ...(beside === undefined || isGone
+      ? []
+      : changed
+        ? [`The project's code has changed since${filesWords(beside.files!)}.`]
+        : node === undefined
+          ? ["The project's code is still the same."]
+          : []),
+    ...(node !== undefined ? [`This is Node ${NODE_HERE}.`] : []),
+    ...(changed || node !== undefined
+      ? [`${writerCtx().cmd(`realm run move ${run.id}`)} shows what it would change.`]
+      : []),
+  ];
+  return [
+    `Code: kept on ${when}${node !== undefined ? `, with Node ${node}` : ''}` +
+      `${isGone ? ", and no longer in Realm's folder" : ''}.`,
+    ...now,
+  ].join(' ');
 }
 
 /** Up to three of the files that differ: `: pay.ts, bank.ts, tax.ts and 4 more`. */
@@ -235,12 +271,19 @@ export const oldCodeWords =
   (projectDir?: string): OldCodeWords =>
   async (run, definition, inDoor) => {
     const beside = await keptBesideTodays(run, definition, projectDir);
-    if (beside?.files === undefined) return undefined;
+    if (beside === undefined) return undefined;
+    const { isGone, files, node } = beside;
+    if (files === undefined && node === undefined) return undefined;
     const kept = `kept on ${codeKeptWords(run)}`;
+    const onNode = node !== undefined ? `, on Node ${node}` : '';
     return (
-      (beside.isGone
+      (isGone
         ? `The code this run ${kept} is no longer in Realm's folder.`
-        : `This run uses the code ${kept}. The project's code has changed since${filesWords(beside.files, '`')}.`) +
+        : node !== undefined && keptNode(realHome(), node) === undefined
+          ? `The Node ${node} that Realm kept for this run is no longer in Realm's folder.`
+          : files === undefined
+            ? `This run goes on with Node ${node}, which it began with; this is Node ${NODE_HERE}.`
+            : `This run uses the code ${kept}${onNode}. The project's code has changed since${filesWords(files, '`')}.`) +
       ` To use today's${inDoor(`realm run move ${run.id} --force`)}`
     );
   };

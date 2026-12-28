@@ -267,7 +267,7 @@ Registered: refund v1 (2 steps)
 
 When some runs are behind in the version and others only in the code, the line says `2 open runs stay on an earlier version or on earlier code, …`.
 
-Two lines say what a run started from now on will not keep of your code (added after version 0.51.0). The first is for a project that is too big to copy, and names the folder that holds the most:
+Three lines say what a run started from now on will not keep (added after version 0.51.0). The first is for a project that is too big to copy, and names the folder that holds the most:
 
 ```text
 The code of refund is not kept: it is over the limit of 500 MB (the biggest folder: data/models). Its open runs will use the code in the folder on that day.
@@ -279,7 +279,13 @@ The other limit is 50,000 files. When counting takes longer than two seconds, it
 Loads files whose names are only known while it runs: steps.ts:2. Files in the project's folder are kept with a run; one outside it is used as it is on that day.
 ```
 
-Neither line stops the registration, and neither is printed for a workflow with `open_runs: follow`, whose runs keep no code.
+The third is for a Node that [can't be kept](../project-extensions.md#which-code-a-run-runs), such as the one Debian and Ubuntu install:
+
+```text
+Node 24 as it is installed here can't be kept with a run, so open runs of refund will use the Node of that day. Install Node from nodejs.org to change that.
+```
+
+None of these lines stops the registration, and none is printed for a workflow with `open_runs: follow`, whose runs keep no code.
 
 A version is a text and the folder it was registered from. The same file registered from another folder is a new version, so open runs stay on the earlier one.
 

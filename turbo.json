@@ -20,7 +20,8 @@
         "@sensigo/realm-mcp#build",
         "@sensigo/realm-cli#build",
         "@sensigo/realm-store-sqlite#build"
-      ]
+      ],
+      "env": ["REALM_OTHER_NODE"]
     },
     "lint": {}
   }

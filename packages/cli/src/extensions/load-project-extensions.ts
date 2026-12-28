@@ -569,6 +569,7 @@ async function loadFrom(
 
   const cacheKey = [
     `mode:${secretMode}`,
+    ...(kept?.node !== undefined ? [`node:${kept.node}`] : []),
     `manifest:${manifestCtx?.realPath ?? '\u0000none'}`,
     `root:${manifestCtx?.rootReal ?? '\u0000none'}`,
     ...(moduleRefs ?? []).map((m) => `ext:${m.resolved}`),
@@ -627,7 +628,7 @@ async function loadFrom(
       imported =
         kept === undefined
           ? await importModuleNamespace(resolvedPath, label)
-          : await importOldCode(kept.copy, resolvedPath, label);
+          : await importOldCode(kept, resolvedPath, label);
     } catch (err) {
       hashes.importFailed(resolvedPath);
       throw err;

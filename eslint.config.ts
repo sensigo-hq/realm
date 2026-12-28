@@ -231,7 +231,7 @@ const CLOCK_OUTSIDE_SITES = [
   'cli/src/commands/watch.ts#renderProfilesGone',
   'cli/src/extensions/extension-identity.ts#computeExtensionIdentity',
   'cli/src/extensions/extension-identity.ts#errorExtensionIdentityEntry',
-  'cli/src/extensions/keep-project-code.ts#markUsed',
+  'cli/src/extensions/old-copies.ts#markUsed',
   'cli/src/extensions/old-copies.ts#age',
   'cli/src/lib/cacheability.ts#buildCacheabilityReport',
   'cli/src/lib/callback/signature.ts#webhookTimestamp',

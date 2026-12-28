@@ -2248,11 +2248,13 @@ export interface DriveFailuresField {
  * The project code a run was started with, as `RunRecord.project_code` keeps it. `kept: true`: Realm
  * has a copy, named by `hash`, under `code` in its home. `kept: false`: it has none, and `why` says
  * why: `too_big` (over 50,000 files or 500 MB) or `could_not_copy`. A later version may write other
- * reasons, so accept a word you don't know. Added after version 0.51.0.
+ * reasons, so accept a word you don't know. `node` is the major version of Node that the run goes on
+ * with, as `22`; absent when Realm could not keep that Node. Added after version 0.51.0.
  * @public
  */
 export type RunProjectCode =
-  { hash: string; kept: true } | { kept: false; why: 'too_big' | 'could_not_copy' | (string & {}) };
+  | { hash: string; kept: true; node?: string }
+  | { kept: false; why: 'too_big' | 'could_not_copy' | (string & {}) };
 
 /**
  * A run as its store keeps it: its workflow and version, its phase, its params, its evidence

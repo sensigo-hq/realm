@@ -104,7 +104,8 @@ export async function runVersionWords(
               ? `, by ${UNSHOWABLE_NAME}`
               : '';
         const steps = Object.entries(m.renamed ?? {}).map(([was, is]) => `${was} is now ${is}`);
-        const code = "the project's code of that day";
+        const { from: had, to: has } = m.project_code ?? {};
+        const code = onlyNodeMoved(had, has) ?? "the project's code of that day";
         const to =
           m.from === m.to
             ? `to ${code}`
@@ -135,6 +136,16 @@ export function codeKeptWords(run: Pick<RunRecord, 'moves' | 'created_at'>): str
   const at = new Date(brought?.at ?? run.created_at);
   const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return `${dayWords(at)}, ${time}`;
+}
+
+/** What a move brought when it brought only another Node: `Node 24`. */
+export function onlyNodeMoved(
+  from: RunRecord['project_code'],
+  to: RunRecord['project_code'],
+): string | undefined {
+  if (from?.kept !== true || to?.kept !== true) return undefined;
+  if (from.hash !== to.hash || from.node === to.node) return undefined;
+  return to.node !== undefined ? `Node ${to.node}` : 'the Node of that day';
 }
 
 /** The command that brings a run today's code, as the terminal's lines give it (`oldCodeSentence`). */

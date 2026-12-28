@@ -40,7 +40,7 @@ import { openCliHome, type CliHome } from '../lib/home.js';
 import { dayWords } from '../lib/run-version.js';
 import { stillToCome } from '../lib/steps-to-come.js';
 import { cannotKeep, codeChanges } from '../extensions/code-change.js';
-import { whyNotKept } from '../extensions/keep-project-code.js';
+import { keepTodays } from '../extensions/keep-project-code.js';
 import type { ProjectCode } from '../extensions/project-code.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { RUN_PHASE_WORDS, writerCtx } from '../output/writer.js';
@@ -569,13 +569,17 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
     }
     let settled: StoreSettlement;
     const delta: MoveRunDelta = { ...one.delta, ...(by !== undefined ? { by } : {}) };
-    const why = one.code && whyNotKept(one.code);
+    const { why, node } = (one.code && (await keepTodays(one.code))) ?? {};
     if (why !== undefined && one.keeps === true) {
       console.log(cannotKeep(why));
       continue;
     }
     // A run that kept none goes on as a new run would: without a copy.
     if (why !== undefined) delta.project_code = { to: { kept: false, why: 'could_not_copy' } };
+    else if (one.code !== undefined)
+      delta.project_code = {
+        to: { hash: one.code.name, kept: true, ...(node !== undefined && { node }) },
+      };
     try {
       settled = await home.runStore.settleStep(one.id, delta, target);
       if (!settled.applied) throw new Error(`the run has ended (${settled.run.run_phase})`);

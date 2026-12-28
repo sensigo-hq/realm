@@ -18,8 +18,12 @@ export const SECRETS = ['pay-pass-111', 'labels-pass-222', 'key-333', 'maria@sho
 export let T: string;
 export let shop: string;
 export const open: Array<() => unknown> = [];
+/** The Node that `realm` and the programs around it run on from now on: this one's, unless given. */
+let node = process.execPath;
+export const onNode = (path = process.execPath): void => void (node = path);
 /** A new, empty machine folder for one test; `endShop` stops what the test started and removes it. */
 export function beginShop(): void {
+  onNode();
   T = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'realm-code-')));
   shop = join(T, 'shop');
 }
@@ -163,7 +167,7 @@ export async function realm(
   h: TempHome,
   ...args: string[]
 ): Promise<{ code: unknown; said: string }> {
-  const child = spawn(process.execPath, [CLI, ...args], {
+  const child = spawn(node, [CLI, ...args], {
     cwd: shop,
     env: envOf(h),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -187,6 +191,8 @@ export interface App {
   pid: number;
   /** What its `realm mcp` wrote to the app's log. */
   log: () => string;
+  /** The person closes the app. */
+  close: () => Promise<void>;
 }
 /** With `ask`, the app shows Realm's questions as forms, and `ask` gives the person's choice. */
 export async function app(h: TempHome, ask?: () => Promise<string>): Promise<App> {
@@ -202,7 +208,7 @@ export async function app(h: TempHome, ask?: () => Promise<string>): Promise<App
   const answers = ask !== undefined ? 'asked' : 'permitted';
   const args = [CLI, 'mcp', '--project', shop, '--gate-answers', answers];
   const server = new StdioClientTransport({
-    command: process.execPath,
+    command: node,
     args,
     cwd: shop,
     env: envOf(h),
@@ -220,12 +226,12 @@ export async function app(h: TempHome, ask?: () => Promise<string>): Promise<App
     if (!text.startsWith('{')) throw new Error(`the tool answered: ${text}`);
     return JSON.parse(text) as Json;
   };
-  return Object.assign(call, { pid: server.pid!, log: () => log });
+  return Object.assign(call, { pid: server.pid!, log: () => log, close: () => client.close() });
 }
 /** `realm listen`, serving the quick refund: sends it an event and answers with the run's id. */
 export async function listen(h: TempHome): Promise<(id: string) => Promise<string>> {
   const args = [CLI, 'listen', 'quick.yaml', '--model', 'm', '--provider', 'anthropic'];
-  const child = spawn(process.execPath, [...args, '--port', '0'], {
+  const child = spawn(node, [...args, '--port', '0'], {
     cwd: shop,
     env: envOf(h),
     stdio: ['ignore', 'pipe', 'pipe'],
