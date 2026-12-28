@@ -2,7 +2,7 @@
 
 <!-- description: Every field that can appear at the top level of workflow.yaml, with its type, whether it is required, what it does, and an example that was run. -->
 
-This page lists every field that can appear at the top level of `workflow.yaml`. There are 16, taken from the list the loader checks files against. For each one it gives the type, whether it is required, what it does, and an example that was run.
+This page lists every field that can appear at the top level of `workflow.yaml`. There are 17, taken from the list the loader checks files against. For each one it gives the type, whether it is required, what it does, and an example that was run.
 
 The same lists are published as a JSON Schema of the whole file, `docs/reference/workflow/workflow.schema.json` in the repository, built from them by `npm run docs:schema`; a test regenerates it and fails when it differs, so the file and the loader cannot drift; the installed version prints it with `realm workflow schema`, and an MCP client reads it with `get_workflow_schema` (added after version 0.50.0).
 
@@ -27,6 +27,7 @@ For the fields of a step, see [Step fields](step-fields.md).
 | [`workflow_context`](#workflow_context) | map            | No       | Files whose text any prompt can include.                                      |
 | [`context_wrapper`](#context_wrapper)   | string         | No       | How that text is marked off in a prompt.                                      |
 | [`open_runs`](#open_runs)               | string         | No       | Whether open runs stay on their version when you register the workflow again. |
+| [`defaults`](#defaults)                 | map            | No       | What agent steps get that name nothing themselves: the model.                 |
 | [`trigger`](#trigger)                   | map            | No       | The webhook that starts runs.                                                 |
 
 The examples below are parts of one file, shown whole in [A file that uses every field](#a-file-that-uses-every-field).
@@ -280,6 +281,24 @@ Any other value is refused: `Invalid workflow: 'open_runs' must be 'stay' or 'fo
 
 Added after version 0.51.0. Up to 0.51.0 every run took the newest version, as with `follow`.
 
+## `defaults`
+
+- **Type:** map with one key, `model`. **Optional.**
+- `model` is the model of every agent step that names none, when `realm agent` or `realm listen` drives the run. It is written as a step's own [`model`](step-fields.md#model): `claude-sonnet-5-5` is a model of the run's vendor, `openai:gpt-6.2` one of OpenAI.
+
+```yaml
+defaults:
+  model: claude-sonnet-5-5
+```
+
+A step's own `model` wins over the run's `--model`, and `--model` wins over `defaults.model`. So with this file, `--model claude-opus-5-5` moves every step that names no model to Opus for that run, and a step with `model: claude-haiku-5-5` stays on Haiku.
+
+Under MCP the assistant's own model does the steps; `defaults` changes nothing there. A workflow without an agent step has no use for it, so there it is refused. When every agent step names its own model, it is there for the next step someone adds.
+
+To say which model a workflow uses, write `defaults`, not `model` at the top of the file: that field is one [Realm writes](#fields-that-realm-writes), and it says which model created the workflow.
+
+Added after version 0.51.0.
+
 ## `trigger`
 
 - **Type:** map. **Optional.**
@@ -388,6 +407,9 @@ workflow_context:
     description: Terms used in the notes.
 context_wrapper: brackets
 open_runs: stay
+
+defaults:
+  model: claude-sonnet-5-5
 
 trigger:
   type: webhook

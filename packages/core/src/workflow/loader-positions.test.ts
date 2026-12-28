@@ -104,7 +104,7 @@ describe('#392 — the unresolvable branch renders exactly as it did before', ()
     const src = `id: unplaceable-wf
 name: Unplaceable
 version: 1
-defaults: &d
+x-shared: &d
   execution: auto
 steps:
   step_one:
@@ -130,7 +130,7 @@ steps:
     loadWorkflowFromString(`id: unplaceable-render-wf
 name: Unplaceable Render
 version: 1
-defaults: &d
+x-shared: &d
   execution: auto
 steps:
   step_one:

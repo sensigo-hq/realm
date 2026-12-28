@@ -883,6 +883,13 @@ export interface StepDefinition {
    */
   llm_timeout_seconds?: number;
   /**
+   * The model that answers this step's request, under `realm agent`: a model id of the run's vendor
+   * (`claude-haiku-5-5`), or one with its vendor before it (`openai:gpt-6.2`). It wins over the run's
+   * `--model` and {@link WorkflowDefinition.defaults}. Only valid on `execution: agent` steps. Under
+   * MCP the assistant's own model does the step. Added after version 0.51.0.
+   */
+  model?: string;
+  /**
    * Gap 2, unit (ii-b2): what happens to this agent step when its model request fails for good
    * (`STEP_RETRY_EXHAUSTED` or `MODEL_REQUEST_FAILED`, with `$settlement.<step>.failure_kind`).
    * `'fail'`: `realm agent` fails the step, so the workflow's failure route can run (a
@@ -1055,6 +1062,7 @@ export const KNOWN_STEP_KEYS = [
   'tool_timeout',
   'structured_output',
   'llm_timeout_seconds',
+  'model',
   'on_model_failure',
   'remember',
   'recall',
@@ -1169,6 +1177,11 @@ export interface WorkflowDefinition {
    */
   open_runs?: 'stay' | 'follow';
   /**
+   * What the agent steps get that don't say it themselves: `model`, as {@link StepDefinition.model} is
+   * written. The run's `--model` wins over it. Added after version 0.51.0.
+   */
+  defaults?: WorkflowDefaults;
+  /**
    * How the workflow was originally created. Stamped at registration time — runtime-only.
    * Never write to workflow YAML.
    * 'human' — registered via YAML file (CLI register / watch).
@@ -1176,7 +1189,7 @@ export interface WorkflowDefinition {
    */
   origin?: 'human' | 'agent';
   /**
-   * LLM model identifier used to create this workflow (e.g. "claude-sonnet-4-6", "gpt-4o").
+   * LLM model identifier used to create this workflow, not one that a step runs on (e.g. "claude-sonnet-4-6", "gpt-4o").
    * Only meaningful when origin is 'agent'. Self-reported — not verified.
    * Runtime-only — do not write to workflow YAML.
    */
@@ -1219,6 +1232,7 @@ export const KNOWN_WORKFLOW_KEYS = [
   'workflow_context',
   'context_wrapper',
   'open_runs',
+  'defaults',
   'trigger',
 ] as const;
 
@@ -1271,6 +1285,17 @@ const _workflowKeysExtraCheck: _WorkflowKeysExtra extends never
 const _workflowKeysOverlapCheck: _WorkflowKeysOverlap extends never
   ? true
   : ['KNOWN_WORKFLOW_KEYS and RUNTIME_ONLY_WORKFLOW_KEYS overlap', _WorkflowKeysOverlap] = true;
+
+/**
+ * The `defaults` of a workflow. Added after version 0.51.0.
+ * @public
+ */
+export interface WorkflowDefaults {
+  /** The model of every agent step that names none. */
+  model: string;
+}
+/** Every key {@link WorkflowDefaults} declares. */
+export const KNOWN_DEFAULTS_KEYS = ['model'] as const satisfies readonly (keyof WorkflowDefaults)[];
 
 /**
  * A single named entry in the workflow_context section.

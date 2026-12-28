@@ -2240,4 +2240,5 @@ Names this job reaches whose entry is on another page.
 - [`WebhookAuth`](define-and-load-a-workflow.md#webhookauth): How a webhook trigger checks that a request is genuine: a shared secret, GitHub's or Stripe's signature, an HMAC, or none (`WebhookTrigger.auth`).
 - [`WebhookTrigger`](define-and-load-a-workflow.md#webhooktrigger): A workflow's webhook trigger: the path it answers, how it checks requests, which requests it takes, how it drops repeats, and how it maps a payload to run params.
 - [`WorkflowContextEntry`](define-and-load-a-workflow.md#workflowcontextentry): A single named entry in the workflow_context section.
+- [`WorkflowDefaults`](define-and-load-a-workflow.md#workflowdefaults): The `defaults` of a workflow.
 - [`WorkflowDefinition`](define-and-load-a-workflow.md#workflowdefinition): A workflow as the loaders return it: its id, name and version, its params schema, its steps, and its services, protocol and trigger when it has them.

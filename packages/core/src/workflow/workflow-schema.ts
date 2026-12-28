@@ -82,6 +82,8 @@ const text = { type: 'string' };
 const texts = { type: 'array', items: text };
 const map = { type: 'object' };
 const flag = { type: 'boolean' };
+/** Looser than the loader, which also refuses a vendor alone and `{{`. */
+const modelValue = { type: 'string', pattern: '\\S' };
 const wholeAbove0 = { type: 'integer', minimum: 1 };
 const above0 = { type: 'number', exclusiveMinimum: 0 };
 const atLeast0 = { type: 'number', minimum: 0 };
@@ -124,6 +126,7 @@ const ROWS = {
     workflow_context: 'Files whose text any prompt can include.',
     context_wrapper: 'How that text is marked off in a prompt.',
     open_runs: 'Whether open runs stay on their version when you register the workflow again.',
+    defaults: 'What agent steps get that name nothing themselves: the model.',
     trigger: 'The webhook that starts runs.',
   },
   protocol: {
@@ -269,6 +272,7 @@ const ROWS = {
       'Asks the model provider to hold answers to the schema, under `realm agent`.',
     validation_exhaustion: 'How many refused answers end the step, and what happens then.',
     llm_timeout_seconds: 'The longest one model request may take, under `realm agent`.',
+    model: 'The model that answers this step, under `realm agent`.',
     on_model_failure:
       'What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure).',
     remember: 'What the step keeps for later runs of its workflow.',
@@ -363,6 +367,7 @@ const STEP_SHAPES: Record<string, Schema> = {
     whenIs('mode', 'default', needs('default_output')),
   ),
   llm_timeout_seconds: wholeAbove0,
+  model: modelValue,
   on_model_failure: words('on_model_failure'),
   // The loader's own block schema, its keywords as they are; only descriptions added.
   remember: {
@@ -513,6 +518,7 @@ const WORKFLOW_SHAPES = {
   },
   context_wrapper: words('context_wrapper'),
   open_runs: words('open_runs'),
+  defaults: object({ model: modelValue }, { required: ['model'], additionalProperties: false }),
   trigger: triggerSchema(),
 } satisfies Record<(typeof KNOWN_WORKFLOW_KEYS)[number], Schema>;
 

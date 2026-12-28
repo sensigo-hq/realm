@@ -1242,6 +1242,7 @@ Names this job reaches whose entry is on another page.
 - [`WorkflowCheckNotRun`](implement-a-store.md#workflowchecknotrun): A context check `realm workflow validate --registered` cannot run for a copy that never recorded the path it needs (a copy `create_workflow` made, or one registered before v0.14).
 - [`WorkflowContextEntry`](define-and-load-a-workflow.md#workflowcontextentry): A single named entry in the workflow_context section.
 - [`WorkflowContextSnapshot`](read-a-runs-record.md#workflowcontextsnapshot): Snapshot of a single workflow context entry taken at run start.
+- [`WorkflowDefaults`](define-and-load-a-workflow.md#workflowdefaults): The `defaults` of a workflow.
 - [`WorkflowDefinition`](define-and-load-a-workflow.md#workflowdefinition): A workflow as the loaders return it: its id, name and version, its params schema, its steps, and its services, protocol and trigger when it has them.
 - [`WorkflowRegistrar`](implement-a-store.md#workflowregistrar): Where a program registers its workflows and reads them back by id.
 - [`WorkflowVersionPlace`](implement-a-store.md#workflowversionplace): What `WorkflowRegistrar.describeVersion` gives for one text of a workflow.

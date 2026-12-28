@@ -14,6 +14,7 @@ import type {
 import {
   KNOWN_STEP_KEYS,
   KNOWN_WORKFLOW_KEYS,
+  KNOWN_DEFAULTS_KEYS,
   SCHEMA_TYPED_STEP_KEYS,
   SCHEMA_TYPED_WORKFLOW_KEYS,
   KNOWN_RETRY_KEYS,
@@ -42,7 +43,8 @@ import { checkInputMapPaths, type LoaderNote, type NotCheckedPath } from './inpu
 import type { WhenLeaf } from './when-paths.js';
 import { checkProvidedNames, type DeclaredNames } from './name-check.js';
 import { checkTemplates } from './template-check.js';
-import { checkStepFieldTypes, checkWorkflowFieldTypes } from './field-types.js';
+import { checkStepFieldTypes, checkWorkflowFieldTypes, kindOf } from './field-types.js';
+import { isModelValue, modelValueRefusal } from './step-models.js';
 import { checkWorkflowId } from './workflow-id.js';
 import { templateLeaves } from './template-paths.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
@@ -1450,6 +1452,15 @@ function parseWorkflowString(
                 `author's, carried verbatim and never read; '${w.key}' is not one.`,
             };
           }
+          // The likeliest slip for `defaults`: the stamp of the same name says who wrote the workflow.
+          if (w.key === 'model') {
+            return {
+              ...w,
+              message:
+                `${w.message.replace(/\.$/, '')} — to choose the model of the agent steps, write ` +
+                `'defaults:' with 'model:' under it, or 'model' on a step.`,
+            };
+          }
           return w;
         }),
       );
@@ -2220,6 +2231,18 @@ function parseWorkflowString(
           withStepLine(
             stepName,
             `Step '${stepName}': 'llm_timeout_seconds' must be a positive integer`,
+          ),
+        );
+      }
+
+      // A model that could not be meant is refused on every way of loading: the step must never run on
+      // another one. Only on an agent step, as `on_model_failure` below.
+      if ('model' in step && step['execution'] === 'agent' && !isModelValue(step['model'])) {
+        errors.push(
+          withKeyLine(
+            stepName,
+            'model',
+            modelValueRefusal(`Step '${stepName}': 'model'`, step['model']),
           ),
         );
       }
@@ -4023,6 +4046,47 @@ function parseWorkflowString(
           `'open_runs' must be 'stay' or 'follow' (found: '${String(openRunsRaw)}')`,
         ),
       );
+    }
+    if ('defaults' in doc) {
+      const defaultsRaw = doc['defaults'];
+      const isMap = kindOf(defaultsRaw) === 'a map';
+      const defaults = (isMap ? defaultsRaw : {}) as Record<string, unknown>;
+      const inDefaults = Object.entries(defaults).map(
+        ([key, v]) => [`defaults.${key}`, v] as const,
+      );
+      warnings.push(
+        ...findUnknownKeys(
+          Object.fromEntries(inDefaults),
+          KNOWN_DEFAULTS_KEYS.map((key) => `defaults.${key}`),
+          {
+            scope: 'workflow',
+            code: 'UNKNOWN_WORKFLOW_KEY',
+            id: typeof doc['id'] === 'string' ? doc['id'] : '<unknown>',
+            positionOf: (key) => sourceMap.posOf(['defaults', key.slice('defaults.'.length)]),
+          },
+        ),
+      );
+      const refuse = (path: readonly string[], message: string): void => {
+        errors.push(withTopLevelLine(path, message));
+      };
+      if (!('model' in defaults)) {
+        refuse(
+          ['defaults'],
+          `'defaults' must be a map with 'model', the model of every agent step that names none.`,
+        );
+      } else if (!isModelValue(defaults['model'])) {
+        refuse(['defaults', 'model'], modelValueRefusal(`'defaults.model'`, defaults['model']));
+      } else if (
+        !Object.values(stepsRaw).some(
+          (s) => (s as Record<string, unknown> | null)?.['execution'] === 'agent',
+        )
+      ) {
+        refuse(
+          ['defaults', 'model'],
+          `'defaults.model' would choose nothing: this workflow has no agent step, and only an agent ` +
+            `step asks a model. Add the agent step it is for, or remove it.`,
+        );
+      }
     }
     const workflowContextRaw = doc['workflow_context'];
     if (workflowContextRaw !== undefined) {
