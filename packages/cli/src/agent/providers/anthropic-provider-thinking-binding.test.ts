@@ -339,7 +339,7 @@ describe('AnthropicProvider.callStepWithTools — thinking stays with its list o
 
   it('cell 10 — a thinking-only turn at the correction path last slot is sent as content: [] (T6)', async () => {
     script = [
-      { content: [thinking('sig-1')], stop_reason: 'max_tokens' },
+      { content: [thinking('sig-1')], stop_reason: 'end_turn' },
       { content: [submit({ answer: 'done' })] },
     ];
     const result = await provider().callStepWithTools('prompt', [lookupTool()], NOOP_EXECUTOR, {

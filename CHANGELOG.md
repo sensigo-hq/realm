@@ -46,6 +46,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - **A `tool_timeout` above 60 seconds works.** A step with `tool_timeout: 120` calls a report tool that needs 90 seconds. The call ended after 60 seconds with `MCP error -32001: Request timed out`, and the model never got the report. Now the tool has the 120 seconds that the step gives it.
+- **A model's answer that was cut off is no longer acted on.** The model is writing the call "refund Maria 40 EUR, order 1187" and reaches its length limit after her name. `realm agent` could call the refund tool with what had arrived: Maria, and no amount. Now it calls none of the tools of that answer, does not use the answer even when it can be read, and the step says that it was cut off and what to do. The same holds when the model refused, or when the conversation no longer fits it. A step with tools used to ask again up to its `max_tool_calls` after a refusal; it now stops at once, and `on_model_failure` applies.
 
 ## [0.51.0] — 2026-12-26
 

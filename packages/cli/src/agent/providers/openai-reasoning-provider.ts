@@ -14,6 +14,7 @@ import {
 import { OPENAI_DEFAULT_BASE_URL } from './openai-provider.js';
 // caching 3-B (D2): the one cache-key rule, shared with the Chat Completions provider.
 import { openAiCachePlan, openAiSplitFacts, withCacheKey } from './openai-provider.js';
+import { openAiEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import {
   buildSystemPrompt,
   extractJsonObject,
@@ -245,7 +246,9 @@ export class OpenAIReasoningProvider extends LlmProvider {
     // folded into the user message, so its messages are that one user message, as sent (unit A2b:
     // and the last send while it has no answer).
     const texts = callTexts.answered;
-    const makeRequest = async (msgs: Message[]): Promise<string> => {
+    const makeRequest = async (
+      msgs: Message[],
+    ): Promise<{ content: string; endedEarly: EndedEarly | undefined }> => {
       const requestStart = new Date().toISOString();
       const base = {
         model: this.model,
@@ -280,11 +283,15 @@ export class OpenAIReasoningProvider extends LlmProvider {
         texts,
         openAiAnsweredText(body, response),
       );
-      return (response.choices[0]?.message?.content as string | undefined) ?? '';
+      const content = (response.choices[0]?.message?.content as string | undefined) ?? '';
+      return { content, endedEarly: openAiEndedEarly(response) };
     };
 
-    const content = await makeRequest(messages);
-    const parsed = extractJsonObject(content);
+    const { content, endedEarly } = await makeRequest(messages);
+    // A cut answer is not used, even when it parses: the one retry below asks for it whole. Asking a
+    // model that refused again is of no use.
+    if (endedEarly?.why === 'refused') refuseEndedEarly(endedEarly);
+    const parsed = endedEarly === undefined ? extractJsonObject(content) : null;
     if (parsed !== null) return { output: parsed, usage: requests, modelText: texts };
     // Retry once with an explicit reminder to return JSON.
     const retryMessages: Message[] = [
@@ -295,7 +302,8 @@ export class OpenAIReasoningProvider extends LlmProvider {
         content: 'Your previous response was not valid JSON. Respond with a JSON object only.',
       },
     ];
-    const retry = await makeRequest(retryMessages);
+    const { content: retry, endedEarly: retryEndedEarly } = await makeRequest(retryMessages);
+    refuseEndedEarly(retryEndedEarly);
     const retryParsed = extractJsonObject(retry);
     if (retryParsed !== null) return { output: retryParsed, usage: requests, modelText: texts };
     // issue #600 PR 1a (D9): two billed, completed requests preceded this throw.
