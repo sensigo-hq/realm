@@ -20,6 +20,7 @@ import {
   realm,
   shop,
   stored,
+  T,
 } from '../test-support/marias-shop.js';
 import type { TempHome } from '../test-support/temp-home.js';
 
@@ -30,9 +31,9 @@ afterEach(endShop);
 const PAY = `import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-export const pay = () => ({ id: 'pay', async execute({ params: { scripts, terms } }, { run_params }) {
+export const pay = () => ({ id: 'pay', async execute({ params: { scripts, terms, ...more } }, { run_params }) {
   const said = String(execFileSync(join(scripts, 'refund.sh'))).trim();
-  const row = [run_params.order, said, basename(terms), readFileSync(terms, 'latin1'), readFileSync(join(import.meta.dirname, 'rate.txt'), 'utf8')];
+  const row = [run_params.order, said, basename(terms), readFileSync(terms, 'latin1'), readFileSync(join(import.meta.dirname, 'rate.txt'), 'utf8'), ...Object.values(more)];
   appendFileSync(join(import.meta.dirname, 'sent.txt'), JSON.stringify(row) + '\\n');
   return { data: { paid: true } };
 } });
@@ -113,7 +114,10 @@ const runsOf = async (h: TempHome): Promise<number> => {
 
 it('check 1: the script, the file it uses and the PDF change while the question waits: the old ones are run and sent, in the terminal and in the app; a file that is not listed is the one of the day; a refund started later has the new ones', async () => {
   const h = await shopWithScripts();
-  await register(h);
+  // (1) red when register doesn't say what is kept; (2) prints what it said.
+  expect((await register(h)).said).toMatch(
+    /^Kept with each run: scripts \(2 files, \d+ B\), terms\.pdf$/m,
+  );
   const call = await app(h);
   const [typed, inApp] = [await asked(call, 'typed'), await asked(call, 'in-app')];
   save('2');
@@ -175,6 +179,81 @@ it('check 2: a secret in the folder: a `.env`, a key, a database: refused at reg
   ]);
 }, 120_000);
 
+/** The refund whose question shows a letter, which its step sends too. */
+const LETTER = WORKFLOW.replace('steps:', '  letter: { source: { path: ./letter.txt } }\nsteps:')
+  .replace('Refund?', "'Send this? {{ workflow.context.letter.raw }}'")
+  .replace('terms.path }', 'terms.path, letter: workflow.context.letter.raw }');
+
+it('check 3: a bug in the script is corrected while the question waits: the step fails, and the terminal and the app name the command; typed as printed, the corrected script runs and the approved letter is sent; the letter can not be taken', async () => {
+  const h = await shopWithScripts();
+  put('shop/scripts/fees.sh', 'exit 3\n');
+  put('shop/letter.txt', 'The approved letter.');
+  await register(h, LETTER);
+  const call = await app(h);
+  const [typed, inApp] = [await asked(call, 'typed'), await asked(call, 'in-app')];
+  put('shop/scripts/fees.sh', 'FEE=2\n');
+  put('shop/letter.txt', 'Another letter.');
+  const preview = (await realm(h, 'run', 'move', typed.id)).said;
+  const letter = await realm(h, 'run', 'move', typed.id, '--take', 'letter', '--force');
+  await realm(h, 'run', 'respond', typed.id, '--gate', typed.gate, '--choice', 'approve');
+  const failed = (await realm(h, 'run', 'advance', typed.id)).said;
+  const inReply = await yes(call, inApp);
+  const resumed = (await realm(h, 'run', 'resume', inApp.id, '--from', 'pay')).said;
+  const command = (id: string): string => `realm run move ${id} --take scripts --force`;
+  // (1) red when the difference is not looked for, or a person's text can be taken; (2) prints what the
+  //     preview, the refusal, the terminal, the app and resume said.
+  expect({ preview, letter, failed, inReply, resumed }).toEqual({
+    preview: expect.stringContaining("'scripts', 'letter' have changed since."),
+    letter: { code: 1, said: expect.stringContaining('For a new one, start a new run.') },
+    failed: expect.stringContaining(command(typed.id)),
+    inReply: expect.stringContaining(command(inApp.id)),
+    resumed: expect.stringContaining(command(inApp.id)),
+  });
+  for (const { id } of [typed, inApp]) await realm(h, ...command(id).split(' ').slice(1));
+  await realm(h, 'run', 'resume', typed.id, '--from', 'pay');
+  for (const { id } of [typed, inApp]) await realm(h, 'run', 'advance', id);
+  const now = ['script 1, fee 2', 'terms.pdf', pdf('1'), '1', 'The approved letter.'];
+  // (1) red when the move brings no file, or the letter with it; (2) prints what was run and sent.
+  expect(sent()).toEqual({ typed: now, 'in-app': now });
+}, 120_000);
+
+it('a newer version uses the letter in the other way: it is made of what the run has, never of the file of the day', async () => {
+  const h = await shopWithScripts();
+  put('shop/letter.txt', 'The approved letter.');
+  const sends = PAY.replace(
+    '...Object.values(more)',
+    "...Object.values(more).map((l) => (l.startsWith('/') ? readFileSync(l, 'utf8') : l))",
+  );
+  put('shop/pay.ts', sends);
+  const text =
+    LETTER +
+    "  tell: { description: Tell the buyer., execution: agent, depends_on: [ask], prompt: 'Tell them: {{ workflow.context.letter.raw }}' }\n";
+  const place = text
+    .replaceAll('{{ workflow.context.letter.raw }}', '')
+    .replace('letter.raw', 'letter.path');
+  const flows = { text, place };
+  const call = await app(h);
+  const prompts: unknown[] = [];
+  for (const [began, now] of [
+    ['text', 'place'],
+    ['place', 'text'],
+  ] as const) {
+    fs.writeFileSync(join(shop, 'letter.txt'), 'The approved letter.');
+    await register(h, flows[began]);
+    const run = await asked(call, began);
+    put('shop/letter.txt', 'Another letter.');
+    await register(h, flows[now]);
+    await realm(h, 'run', 'move', run.id, '--force');
+    prompts.push(/Tell them: [^"\\]*/.exec(await yes(call, run))?.[0]);
+  }
+  const old = ['script 1, fee 1', 'terms.pdf', pdf('1'), '1', 'The approved letter.'];
+  // (1) red when today's file is read; (2) prints what was run and sent, and the model's prompts.
+  expect([sent(), prompts]).toEqual([
+    { text: old, place: old },
+    ['Tell them: ', 'Tell them: The approved letter.'],
+  ]);
+}, 120_000);
+
 it('check 4: over 2 GB: refused at register, with the size and the biggest entry', async () => {
   const h = await shopWithScripts();
   // A file with a hole in it: it takes no place on the disk.
@@ -188,7 +267,7 @@ it('check 4: over 2 GB: refused at register, with the size and the biggest entry
   });
 }, 120_000);
 
-it('check 5: two refunds share the copies: they stay when one is purged, and go with the other; a copy deleted by hand: the step is refused, and nothing is started or recorded', async () => {
+it('check 5: two refunds share the copies: they stay when one is purged, and go with the other; a copy deleted by hand: the step is refused, nothing is started or recorded, and the printed way on works', async () => {
   const h = await shopWithScripts();
   await register(h);
   const call = await app(h);
@@ -212,8 +291,9 @@ it('check 5: two refunds share the copies: they stay when one is purged, and go 
   };
   await realm(h, 'run', 'respond', one.id, '--gate', one.gate, '--choice', 'approve');
   const first = await purged(one.id);
-  const place = join(codeIn(h), kept[0]!);
-  fs.renameSync(place, `${place}-away`);
+  // Both copies are deleted by hand. The PDF is the same as it was; the scripts are not.
+  fs.writeFileSync(join(shop, 'terms.pdf'), pdf('1'), 'latin1');
+  for (const copy of kept) fs.renameSync(join(codeIn(h), copy), join(T, copy));
   const before = await stored(h, two.id);
   const said = await yes(call, two);
   // (1) red when a run that needs a copy is not counted, or the step runs without its copy; (2) prints the
@@ -226,7 +306,13 @@ it('check 5: two refunds share the copies: they stay when one is purged, and go 
     {},
   ]);
   expect((await stored(h, two.id)).evidence.length).toBe(before.evidence.length + 1);
-  fs.renameSync(`${place}-away`, place);
+  const command = `realm run move ${two.id} --take scripts --force`;
+  expect(said).toContain(`can go on with today's: ${command}`);
+  await realm(h, ...command.split(' ').slice(1));
+  await realm(h, 'run', 'advance', two.id);
+  // (1) red when a copy whose file is still the same is not made again, or the command brings nothing; (2)
+  //     prints what was run and sent.
+  expect(sent()).toEqual({ two: ['script 2, fee 2', 'terms.pdf', pdf('1'), '2'] });
   const last = await purged(two.id);
   // (1) red when a listed copy is not taken for one that can go; (2) prints them, and what purge said.
   expect(last).toEqual({

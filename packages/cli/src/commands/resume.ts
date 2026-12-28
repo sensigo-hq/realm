@@ -265,18 +265,19 @@ export async function resumeRun(
   return { voided, disclosures, resumed };
 }
 
-/** Said when the run goes on with code that its project has changed since: the move first. */
+/** Said when the run goes on with code, or `step` with files, that the project has changed since: the move first. */
 async function olderCodeLine(
   run: RunRecord,
+  step: string,
   workflowStore: WorkflowRegistrar,
 ): Promise<string | undefined> {
-  const { getWorkflowForRun, keepsItsCode } = await import('@sensigo/realm');
-  if (!keepsItsCode(run)) return undefined;
+  const { entriesHandedTo, getWorkflowForRun } = await import('@sensigo/realm');
   const { oldCodeWords } = await import('../extensions/code-change.js');
   const { inTerminal } = await import('../lib/run-version.js');
   try {
     const own = await getWorkflowForRun(workflowStore, run, { retryVerb: '', verb: 'resume' });
-    return await oldCodeWords()(run, own, inTerminal);
+    const files = entriesHandedTo(own.steps[step], 'path');
+    return await oldCodeWords()(run, own, inTerminal, files);
   } catch {
     return undefined; // the resume itself succeeded; the line is advice
   }
@@ -285,21 +286,30 @@ async function olderCodeLine(
 /** Said when the run goes on by an earlier version than the one registered now: the move first. */
 async function earlierVersionLine(
   run: RunRecord,
+  step: string,
   workflowStore: Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
 ): Promise<string | undefined> {
-  const { heldVersionHash, workflowVersionOf } = await import('@sensigo/realm');
+  const { entriesHandedTo, heldVersionHash, workflowVersionOf } = await import('@sensigo/realm');
+  const { copyOf, listedChanges } = await import('../extensions/code-change.js');
+  let take: string[];
   const held = heldVersionHash(run);
   if (held === undefined) return undefined;
   try {
     const own = await workflowStore.getVersion?.(run.workflow_id, held);
     const newest = workflowVersionOf(await workflowStore.get(run.workflow_id)).hash;
     if (own === undefined || newest === held) return undefined;
+    const changed = await listedChanges(run, own, entriesHandedTo(own.steps[step], 'path'));
+    take = changed.filter(({ canTake }) => canTake).map(({ name }) => name);
   } catch {
     return undefined; // the resume itself succeeded; the line is advice
   }
   return (
-    `It goes on with an earlier version of ${run.workflow_id}. To use the newest: ` +
-    writerCtx().cmd(`realm run move ${run.id} --force`)
+    `It goes on with an earlier version of ${run.workflow_id}` +
+    (take.length > 0 ? ` and its own ${copyOf(take)}` : '') +
+    '. To use the newest: ' +
+    writerCtx().cmd(
+      `realm run move ${run.id} ${take.map((name) => `--take ${name} `).join('')}--force`,
+    )
   );
 }
 
@@ -386,8 +396,8 @@ export const resumeCommand = new Command('resume')
       // C205 (round 27 finding 5): the drive only when an agent step is ready — engine work alone is
       // the owed call's (below), which needs no model. With no view, the drive as before.
       const earlier =
-        (await earlierVersionLine(written.record, workflowStore)) ??
-        (await olderCodeLine(written.record, workflowStore));
+        (await earlierVersionLine(written.record, opts.from, workflowStore)) ??
+        (await olderCodeLine(written.record, opts.from, workflowStore));
       const noDrive = view !== undefined && (view.stuck || !view.agentReady);
       console.log(
         `Resumed run '${runId}': step '${opts.from}' re-enabled and run reset to '${writerCtx().word('running', RUN_PHASE_WORDS)}'.` +

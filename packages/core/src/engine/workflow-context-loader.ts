@@ -25,6 +25,7 @@ import {
   noCopy,
   overLimit,
   readListed,
+  textAsListed,
   type FoundFiles,
 } from './listed-files.js';
 import type { Snapshot } from './snapshot.js';
@@ -77,16 +78,14 @@ function readTexts(
     const files = found.get(name);
     try {
       if (files !== undefined && tooBig !== undefined) throw tooBig;
-      const copy = files && readListed(files);
-      if (copy !== undefined) text.kept = copy.name;
+      if (files !== undefined) text.kept = readListed(files).name;
       if (files === undefined || usesOf(definition, name).text) {
         const read = readFileSync(text.source_path);
         text.content = read.toString('utf-8');
         text.content_hash = crypto.createHash('sha256').update(text.content).digest('hex');
         if (!isUtf8(read)) text.not_text = true;
-        // The text and the copy are one content: a letter is approved and sent.
-        else if (copy !== undefined && copy.files.get(copy.listed)?.sha !== text.content_hash)
-          throw noCopy(CHANGING);
+        // The copy is made of this same reading: a letter is approved and sent.
+        else if (files !== undefined) text.kept = textAsListed(text).name;
       }
     } catch (err) {
       const { source_path } = text;
@@ -110,16 +109,19 @@ export async function keepCopies(texts: Texts, keep: KeepListedFiles | undefined
   return kept;
 }
 
-const CHANGING = 'it was changed while it was read';
-/** Makes the copy `entry` names from the files that were just read; answers with why it can't. */
+/**
+ * Makes the copy `entry` names, from the text beside it or from today's files, whichever is the same;
+ * answers with why it can't.
+ */
 async function makeCopy(
   entry: WorkflowContextSnapshot,
   keep: KeepListedFiles | undefined,
 ): Promise<string | undefined> {
   try {
     if (keep === undefined) throw noCopy("this program can't keep files with a run");
-    const files = readListed(findListed(entry.source_path));
-    if (files.name !== entry.kept) throw noCopy(CHANGING);
+    const own = textAsListed(entry);
+    const files = own.name === entry.kept ? own : readListed(findListed(entry.source_path));
+    if (files.name !== entry.kept) throw noCopy('it was changed while it was read');
     await keep(files);
     return undefined;
   } catch (err) {
@@ -147,26 +149,16 @@ const handedTo = (step: StepDefinition | undefined) =>
     entriesHandedTo(step, as).map((name) => ({ name, as })),
   );
 
-/**
- * One sentence for each text or copy that `steps` are handed and `texts` cannot give. `ofRun`: they are a
- * run's, so each copy must be in Realm's folder.
- */
+/** One sentence for each text or copy that `steps` are handed and `texts` cannot give. */
 export function missingTexts(
   definition: WorkflowDefinition,
   texts: Texts,
   steps: readonly string[] = Object.keys(definition.steps),
-  ofRun = false,
 ): string[] {
   return steps.flatMap((step) =>
     handedTo(definition.steps[step]).flatMap(({ name, as }) => {
-      const text = Object.hasOwn(texts, name) ? texts[name] : undefined;
+      const why = whyMissing(name, as, Object.hasOwn(texts, name) ? texts[name] : undefined);
       const what = as === 'raw' ? 'text' : 'place';
-      const place = as === 'path' && ofRun && text !== undefined ? keptPlaceOf(text) : undefined;
-      const why =
-        whyMissing(name, as, text) ??
-        (place !== undefined && !existsSync(place)
-          ? `this run's copy of it is no longer in Realm's folder: ${place}`
-          : undefined);
       return why === undefined
         ? []
         : [`Step '${step}' is handed the ${what} of '${name}' (workflow_context), but ${why}`];
@@ -189,15 +181,12 @@ function whyMissing(
       : `it is a folder, which has no text: ${source_path}. Hand over its place: workflow.context.${name}.path`;
   if (error?.startsWith(NO_COPY)) return error;
   if (error !== undefined) return `it can't be read: ${source_path} (${error})`;
-  if (as === 'path')
-    return kept === undefined
-      ? 'the version this run began with used only its text, so the run has no copy of it'
-      : undefined;
+  if (as === 'path') return kept === undefined ? 'the run has no copy of it' : undefined;
   if (isTextThere(text)) return undefined;
   return not_text === true
     ? `its file is not text in UTF-8: ${source_path} (save a letter as UTF-8; a PDF or an ` +
         `image can't be handed over as text)`
-    : 'the version this run began with used only its place, so the run has no text of it';
+    : "the run has only a copy of it, which is no longer in Realm's folder";
 }
 
 const cannotRead = (missing: readonly string[], then: string): WorkflowError =>
@@ -267,8 +256,9 @@ export async function workflowContextToStart(
 /**
  * Reads the files `definition` lists and `run` has not read: a run started by an earlier Realm or on a
  * store that keeps no texts, and one whose workflow lists more files than the version it began with.
- * Also what `steps` are handed and could not be read before. What the run has already stays. The copies
- * are the caller's to make (`keepCopies`).
+ * Also what `steps` are handed and could not be read before. What the run has already stays: when this
+ * version uses the text of an entry of which the run has a copy, or the other way round, it is made of
+ * what the run has. The copies are the caller's to make (`keepCopies`).
  */
 export async function readNewTexts(
   definition: WorkflowDefinition,
@@ -277,13 +267,37 @@ export async function readNewTexts(
   at: Date,
 ): Promise<Texts> {
   const texts = contextTextsOf(run) ?? {};
+  const fromOwn: Texts = {};
   const needed = steps.flatMap((step) => handedTo(definition.steps[step]).map(({ name }) => name));
-  const names = Object.keys(definition.workflow_context ?? {}).filter(
-    (name) =>
-      !Object.hasOwn(texts, name) ||
-      (needed.includes(name) && texts[name]!.kept === undefined && !isTextThere(texts[name])),
-  );
-  return names.length === 0 ? {} : loadWorkflowContext(definition, at, names);
+  const names = Object.keys(definition.workflow_context ?? {}).filter((name) => {
+    const has = Object.hasOwn(texts, name) ? texts[name]! : undefined;
+    if (has === undefined) return true;
+    const { text, place } = usesOf(definition, name);
+    if (place && has.kept === undefined && isTextThere(has))
+      fromOwn[name] = { ...has, kept: textAsListed(has).name };
+    if (has.kept !== undefined) {
+      const own = text && !isTextThere(has) ? textOfCopy(has) : undefined;
+      if (own !== undefined) fromOwn[name] = own;
+      return false;
+    }
+    return needed.includes(name) && !isTextThere(has);
+  });
+  return {
+    ...fromOwn,
+    ...(names.length > 0 && (await loadWorkflowContext(definition, at, names))),
+  };
+}
+
+/** `entry` with the text of its copy; `undefined` when that is gone. */
+function textOfCopy(entry: WorkflowContextSnapshot): WorkflowContextSnapshot | undefined {
+  try {
+    const read = readFileSync(keptPlaceOf(entry)!);
+    const content = read.toString('utf-8');
+    const content_hash = crypto.createHash('sha256').update(content).digest('hex');
+    return { ...entry, content, content_hash, ...(isUtf8(read) ? {} : { not_text: true }) };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -306,20 +320,38 @@ export async function keepNewTexts(
     const { workflow_context_snapshots: began } = run;
     const field = began === undefined ? 'workflow_context_snapshots' : 'workflow_context_added';
     const isKept = persistsField(store, field);
-    const now = withNewTexts(
-      run,
-      await keepCopies(
-        await readNewTexts(definition, run, steps, store.clock.now()),
-        isKept ? listedFilesKeeperOf(registry) : undefined,
-      ),
+    const keep = isKept ? listedFilesKeeperOf(registry) : undefined;
+    const had = contextTextsOf(run) ?? {};
+    const read = await keepCopies(
+      await readNewTexts(definition, run, steps, store.clock.now()),
+      keep,
     );
-    const missing = missingTexts(definition, contextTextsOf(now) ?? {}, steps, true);
+    const texts = { ...had, ...read };
+    const goOn = (text: string): string => `Nothing was run. Run ${run.id} can go on ${text}.`;
+    const missing = missingTexts(definition, texts, steps);
     if (missing.length > 0) {
-      const then = handedTo(definition.steps[step!]).some(({ as }) => as === 'path')
-        ? 'It can go on when that is corrected.'
-        : `Run ${run.id} can go on when the file is there.`;
-      throw cannotRead(missing, `Nothing was run. ${then}`);
+      const isFile = entriesHandedTo(definition.steps[step!], 'path').length === 0;
+      throw cannotRead(missing, goOn(isFile ? 'when the file is there' : 'when that is corrected'));
     }
+    const lost: Array<{ name: string; why: string }> = [];
+    for (const name of steps.flatMap((s) => entriesHandedTo(definition.steps[s], 'path'))) {
+      const place = keptPlaceOf(texts[name]!)!;
+      if (existsSync(place) || (await makeCopy(texts[name]!, keep)) === undefined) continue;
+      const why = `Step '${step}' is handed the place of '${name}' (workflow_context), but this run's copy of it is no longer in Realm's folder: ${place}`;
+      lost.push({ name, why });
+    }
+    if (lost.length > 0) {
+      const take = lost.map(({ name }) => `--take ${name} `).join('');
+      throw cannotRead(
+        lost.map(({ why }) => why),
+        goOn(`with today's: realm run move ${run.id} ${take}--force`),
+      );
+    }
+    // A text the run has is never given up because its copy could not be made.
+    const news = Object.entries(read).filter(
+      ([name, { error }]) => error === undefined || !isTextThere(had[name]),
+    );
+    const now = withNewTexts(run, Object.fromEntries(news));
     if (now === run) return snap;
     if (!isKept) return { ...snap, record: now };
     try {

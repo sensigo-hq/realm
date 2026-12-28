@@ -726,6 +726,7 @@ const RUN_MOVE_TABLE = {
   project_code: {
     nested: { from: { nested: RUN_PROJECT_CODE_TABLE }, to: { nested: RUN_PROJECT_CODE_TABLE } },
   },
+  taken: 'fact',
 } as const satisfies Row<RunMove>;
 
 /** A stored run: params and every step's data are values; ids, step sets, times and ledgers are
@@ -1105,6 +1106,7 @@ export const RUN_MOVE_FACTS = {
   door: 'enum',
   dropped: 'author_literal',
   renamed: 'author_literal',
+  taken: 'author_literal',
 } as const satisfies FactProducers<typeof RUN_MOVE_TABLE, RunMove>;
 
 export const RUN_PROJECT_CODE_FACTS = {

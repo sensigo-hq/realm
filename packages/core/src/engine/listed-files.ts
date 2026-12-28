@@ -23,7 +23,7 @@ export interface ListedFiles {
   /** The listed file's or folder's own name. */
   listed: string;
   /** Each file by its path in the copy: the hash of its content, and where that is. */
-  files: Map<string, { sha: string; from: string }>;
+  files: Map<string, { sha: string } & ({ from: string } | { text: string })>;
   /** Each link inside the folder, and what it says, from its own place. */
   links: Map<string, string>;
 }
@@ -48,6 +48,7 @@ const PRIVATE_KEY =
   /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----(\r?\n|(\\r)?\\n)[ \t]*([A-Za-z0-9+/=]{16}|Proc-Type:)/;
 const PACKAGES = /\/(node_modules|site-packages)\//;
 
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 const isIn = (folder: string, path: string): boolean => `${path}/`.startsWith(`${folder}/`);
 
 /** Refuses what a file's or folder's own name says that it holds. */
@@ -154,12 +155,23 @@ export function readListed({ listed, files, links }: FoundFiles): ListedFiles {
     if (is !== undefined) throw noCopy(`${from} ${is}`);
     contents.set(at, { sha, from });
   }
-  const shas = [...contents].map(([at, { sha }]) => [at, sha]);
+  return named(listed, contents, links);
+}
+
+/** The copy of a file whose text a run has. */
+export const textAsListed = ({ source_path, content }: WorkflowContextSnapshot): ListedFiles => {
+  const listed = basename(source_path);
+  return named(listed, new Map([[listed, { sha: sha256(content), text: content }]]), new Map());
+};
+
+function named(
+  listed: string,
+  files: ListedFiles['files'],
+  links: ListedFiles['links'],
+): ListedFiles {
+  const shas = [...files].map(([at, { sha }]) => [at, sha]);
   const parts = [shas, [...links]].map((part) => part.sort(([a], [b]) => (a! < b! ? -1 : 1)));
-  const name = createHash('sha256')
-    .update(JSON.stringify([listed, parts]))
-    .digest('hex');
-  return { name, listed, files: contents, links };
+  return { name: sha256(JSON.stringify([listed, parts])), listed, files, links };
 }
 
 const LIMIT = 2_000_000_000;

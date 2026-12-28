@@ -138,7 +138,7 @@ This run uses the code kept on 28 Dec, 09:24. The project's code has changed sin
 Stopped: the run has ended (failed) — to make 'pay' runnable again: realm run resume 727df288-3c5b-4837-ae05-3e5dc7880d03 --from pay
 ```
 
-First `move`, then `resume`, then the command that `resume` prints: the refund is paid once, by the corrected code. When you correct the file only after the step has failed, `resume` prints the sentence. An assistant connected over MCP reads it too, and asks you to run the `move`. Nothing is said when the code has not changed. Added after version 0.51.0.
+First `move`, then `resume`, then the command that `resume` prints: the refund is paid once, by the corrected code. When you correct the file only after the step has failed, `resume` prints the sentence. An assistant connected over MCP reads it too, and asks you to run the `move`. Nothing is said when the code has not changed. When the bug was in a script [listed under `workflow_context`](../reference/workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with), the command also has `--take` and the script's name there. Added after version 0.51.0.
 
 A run that was `aborted` cannot be resumed. Start a new run.
 

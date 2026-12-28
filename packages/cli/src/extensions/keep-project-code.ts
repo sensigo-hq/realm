@@ -237,6 +237,7 @@ export async function keepListedFiles({ name, listed, files, links }: ListedFile
       let isSame = true;
       for (const [at, content] of files)
         file(at, content.sha, (to) => {
+          if ('text' in content) return writeFileSync(to, content.text);
           copyFileSync(content.from, to, constants.COPYFILE_FICLONE);
           isSame &&= hashOfFile(to) === content.sha;
         });

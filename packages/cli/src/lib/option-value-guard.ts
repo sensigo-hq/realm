@@ -70,10 +70,11 @@ export const GUARDED_OPTIONS: readonly GuardedOption[] = [
   // R1.3 C2c: two repeatable options (their value is an array: each word is judged).
   { command: 'listen', option: '--callback-allow' },
   { command: 'listen', option: '--callback-allow-private' },
-  // realm run move: `--dropped` and `--renamed` are repeatable too.
+  // realm run move: `--dropped`, `--renamed` and `--take` are repeatable too.
   { command: 'move', option: '--workflow' },
   { command: 'move', option: '--dropped' },
   { command: 'move', option: '--renamed' },
+  { command: 'move', option: '--take' },
 ];
 
 /** A string of two or more characters that starts with `-` (Commander's option-looking token). A lone

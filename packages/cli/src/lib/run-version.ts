@@ -106,11 +106,16 @@ export async function runVersionWords(
         const steps = Object.entries(m.renamed ?? {}).map(([was, is]) => `${was} is now ${is}`);
         const { from: had, to: has } = m.project_code ?? {};
         const code = onlyNodeMoved(had, has) ?? "the project's code of that day";
+        const files = m.taken?.map((entry) => `'${entry}'`).join(', ');
+        const brought = [
+          ...(m.project_code !== undefined || files === undefined ? [code] : []),
+          ...(files !== undefined ? [`${files} of that day`] : []),
+        ].join(' and ');
         const to =
           m.from === m.to
-            ? `to ${code}`
+            ? `to ${brought}`
             : `from ${name(m.from, m.at)} to ${name(m.to, m.at)}` +
-              (m.project_code !== undefined ? `, with ${code}` : '');
+              (m.project_code !== undefined || files !== undefined ? `, with ${brought}` : '');
         return (
           `Moved ${to}, ${time(m.at)}${by}` + `${steps.length > 0 ? `: ${steps.join(', ')}` : ''}.`
         );
@@ -133,7 +138,11 @@ export const dayWords = (when: Date): string =>
 /** When the code a run keeps was the project's: at its start, or its last move that brought code. */
 export function codeKeptWords(run: Pick<RunRecord, 'moves' | 'created_at'>): string {
   const brought = run.moves?.filter((move) => move.project_code !== undefined).at(-1);
-  const at = new Date(brought?.at ?? run.created_at);
+  return momentWords(brought?.at ?? run.created_at);
+}
+/** A moment as a person reads it: `25 Dec, 14:03`. */
+export function momentWords(stamp: string): string {
+  const at = new Date(stamp);
   const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return `${dayWords(at)}, ${time}`;
 }

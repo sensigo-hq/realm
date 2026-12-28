@@ -9,6 +9,7 @@ import { RESUMABLE_PHASES } from '../engine/lifecycle.js';
 import { keepsItsCode } from '../types/extension-identity.js';
 import type { RunProjectCode, RunRecord } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
+import { entriesHandedTo } from '../engine/input-map.js';
 import type { ListedFiles } from '../engine/listed-files.js';
 import type { ExtensionRegistry } from './registry.js';
 
@@ -52,13 +53,15 @@ export async function projectCodeToStart(
 }
 
 /**
- * Says that the code `run` keeps is older than the project's, and names the move; `undefined` when it is
- * not. `inDoor` gives the command in the door's own way, after `To use today's`.
+ * Says that the code or the listed files `run` keeps are older than the project's, and names the move;
+ * `undefined` when they are not. `inDoor` gives the command in the door's own way, after `To use today's`;
+ * `files` are the entries whose copy the step was handed.
  */
 export type OldCodeWords = (
   run: RunRecord,
   definition: WorkflowDefinition,
   inDoor: (command: string) => string,
+  files: readonly string[],
 ) => Promise<string | undefined>;
 const oldCodeWords = new WeakMap<ExtensionRegistry, OldCodeWords>();
 
@@ -68,9 +71,9 @@ export function setOldCodeWords(registry: ExtensionRegistry, say: OldCodeWords):
 
 /**
  * What a reply says between a step that failed and the ways back: the step ran the older code its run
- * keeps, and would run it again. `before` is the run as the call found it, `after` as it left it. Nothing
- * when no step failed in the project's code, when the run can't go on, or when the failure itself names
- * the move.
+ * keeps, or was handed the copy of an older script, and would be again. `before` is the run as the call
+ * found it, `after` as it left it. Nothing when no step failed on either, when the run can't go on, or when
+ * the failure itself names the move.
  */
 export async function oldCodeSentence(
   registry: ExtensionRegistry | undefined,
@@ -79,14 +82,17 @@ export async function oldCodeSentence(
   after: RunRecord | undefined,
   inDoor: (command: string) => string,
 ): Promise<string | undefined> {
-  if (registry === undefined || after === undefined || !keepsItsCode(after)) return undefined;
+  if (registry === undefined || after === undefined) return undefined;
   if (after.terminal_state && !RESUMABLE_PHASES.has(deriveRunPhase(after))) return undefined;
   const failed = after.evidence
     .slice(before.evidence.length)
-    .some(({ status, code_source, error }) => {
-      const from =
-        code_source !== undefined && 'from' in code_source ? code_source.from.source : '';
-      return status === 'error' && from === 'project' && !error?.includes('realm run move ');
-    });
-  return failed ? oldCodeWords.get(registry)?.(after, definition, inDoor) : undefined;
+    .filter(({ status, error }) => status === 'error' && !error?.includes('realm run move '));
+  const code =
+    keepsItsCode(after) &&
+    failed.some(
+      ({ code_source: s }) => s !== undefined && 'from' in s && s.from.source === 'project',
+    );
+  const files = failed.flatMap(({ step_id }) => entriesHandedTo(definition.steps[step_id], 'path'));
+  if (!code && files.length === 0) return undefined;
+  return oldCodeWords.get(registry)?.(after, definition, inDoor, files);
 }

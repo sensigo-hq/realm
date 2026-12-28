@@ -560,6 +560,7 @@ async function loadFrom(
     if (entry === undefined) {
       entry = { result: { registry: createDefaultRegistry(), manifest: emptyManifest() } };
       setListedFilesKeeper(entry.result.registry, keepListedFiles);
+      setOldCodeWords(entry.result.registry, oldCodeWords());
       cache.set(DEFAULT_REGISTRY_CACHE_KEY, entry);
     }
     return entry.result;
