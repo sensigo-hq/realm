@@ -3461,6 +3461,7 @@ RunProjectCode · type · public
   type RunProjectCode = {
       hash: string;
       kept: true;
+      node?: string;
   } | {
       kept: false;
       why: 'too_big' | 'could_not_copy' | (string & {});

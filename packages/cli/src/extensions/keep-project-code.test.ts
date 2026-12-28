@@ -55,6 +55,9 @@ vi.mock('node:readline/promises', () => ({
   createInterface: () => ({ question: async () => '', close: () => undefined }),
 }));
 
+/** The major version of the Node that these tests run on, which each run names. */
+const NODE = process.versions.node.split('.')[0];
+
 beforeEach(beginShop);
 afterEach(async () => {
   reading.file = undefined;
@@ -97,7 +100,7 @@ it("check 1: Maria's refund records its code in each of the five ways of startin
   const code: Json = {};
   for (const [way, id] of Object.entries(ids)) code[way] = (await stored(h, id)).project_code;
   const hash = hashOf(await stored(h, ids['start_run']));
-  const same = { hash, kept: true };
+  const same = { hash, kept: true, node: NODE };
   // (1) red when one of the five places does not record it, or two programs name one folder
   //     differently; (2) prints what each way recorded.
   expect(code).toEqual(Object.fromEntries(Object.keys(ids).map((way) => [way, same])));
@@ -291,7 +294,7 @@ it('check 6: two files saved while the copy is made: the copy holds both as they
   // (1) red when a file's content is not compared again as it is copied: the copy would have the old
   //     `amount.ts` with the new `steps.ts`; (2) prints what the run says, the copies and the two files.
   expect([code, more, held('shop/amount.ts'), held('shop/steps.ts')]).toEqual([
-    { hash: copy, kept: true },
+    { hash: copy, kept: true, node: NODE },
     [],
     "export const amount: string = 'USD ';\n",
     "export { pay } from './handlers/pay.ts';\n",

@@ -152,12 +152,9 @@ async function copyParts(to: string): Promise<void> {
   }
   await writeFile(
     join(to, 'start.cjs'),
-    `const { ${LIBRARIES}: all, REALM_NODE_PARTS: parts } = process.env;
-delete process.env.REALM_NODE_PARTS;
-if (parts !== undefined) {
-  if (all === parts) delete process.env.${LIBRARIES};
-  else process.env.${LIBRARIES} = all.slice(parts.length + 1);
-}
+    `const all = process.env.${LIBRARIES} ?? '';
+if (all === __dirname) delete process.env.${LIBRARIES};
+else if (all.startsWith(__dirname + ':')) process.env.${LIBRARIES} = all.slice(__dirname.length + 1);
 process.execPath = require('node:path').join(__dirname, 'node');
 process.execArgv = process.execArgv.filter((arg, i, args) => arg !== __filename && args[i + 1] !== __filename);
 `,
@@ -166,9 +163,9 @@ process.execArgv = process.execArgv.filter((arg, i, args) => arg !== __filename 
   await writeFile(
     join(to, 'node'),
     `#!/bin/sh
-export REALM_NODE_PARTS="\${0%/*}"
-export ${LIBRARIES}="$REALM_NODE_PARTS\${${LIBRARIES}:+:$${LIBRARIES}}"
-exec "$REALM_NODE_PARTS/node.bin" --require "$REALM_NODE_PARTS/start.cjs" "$@"
+parts="\${0%/*}"
+export ${LIBRARIES}="$parts\${${LIBRARIES}:+:$${LIBRARIES}}"
+exec "$parts/node.bin" --require "$parts/start.cjs" "$@"
 `,
     { mode: 0o500 },
   );
