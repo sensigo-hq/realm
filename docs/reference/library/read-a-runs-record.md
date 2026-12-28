@@ -627,7 +627,10 @@ interface · public
 One move of a run to another version of its workflow, as `RunRecord.moves` keeps it. `from` and `to`
 are the hashes of the text it was held to and of the one it is held to since; `by` is the program
 that moved it, absent when it had no name, and `door` the command. `dropped` names the finished steps
-the person said the new version leaves out on purpose. Added after version 0.51.0.
+the person said the new version leaves out on purpose, and `renamed` each step that has a new name
+there, the old name first. History keeps the old names: `entries_before` and
+`failures_before` say how many history entries and drive failures the run had then, and a pair counts
+only for those (`evidenceToday`). Added after version 0.51.0.
 
 ```ts
 interface RunMove {
@@ -637,6 +640,9 @@ interface RunMove {
     by?: Attributed;
     door: 'realm_run_move' | (string & {});
     dropped?: string[];
+    renamed?: Record<string, string>;
+    entries_before?: number;
+    failures_before?: number;
 }
 ```
 

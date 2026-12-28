@@ -48,6 +48,7 @@ import {
   type SettlementDelta,
   type UsageRecord,
   type WorkflowDefinition,
+  evidenceToday,
 } from '@sensigo/realm';
 
 /**
@@ -126,6 +127,11 @@ import {
  * the version its first claim brings; and only a `move_run` settle changes the version a run is held
  * to, adding its entry to `moves`, and one judged at another version of the record writes nothing.
  * Skipped for a store that does not declare `definition`.
+ * `MOVE_RENAMES_STEPS`: after a `move_run` settle with `renamed`, the run's own row names the step by
+ * its new name, its history keeps the old one, and `moves` keeps the pairs with the counts of what was
+ * there; a later step that takes the old name again is itself, in the row and in the history as
+ * `evidenceToday` reads it. The law makes its own workflow. Skipped for a store that does not declare
+ * `definition`.
  * `RECORD_KEEPS_PROJECT_CODE`: a run created with `projectCode` (the code it was started with, or why
  * Realm kept no copy, also one this version does not know) names it as `project_code`, unchanged, after
  * the create, a claim, a settle and an update. Skipped for a store that does not declare `project_code`.
@@ -172,6 +178,7 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'EVIDENCE_KEEPS_REMEMBERED',
   'EVIDENCE_KEEPS_CODE_SOURCE',
   'RECORD_KEEPS_WORKFLOW_VERSION',
+  'MOVE_RENAMES_STEPS',
   'RECORD_KEEPS_PROJECT_CODE',
   'MEMORY_ROW_PER_STAMP',
   'MEMORY_OUTLIVES_PURGE',
@@ -1171,6 +1178,84 @@ function memoryEntry(
     evidence_hash: 'tck-memory',
     ...fields,
   };
+}
+
+/** A workflow of agent steps, one after the other, for the renamed-step law. */
+const stepsInTurn = (version: number, names: readonly string[]): WorkflowDefinition => ({
+  id: 'tck-renamed-steps',
+  name: 'tck-renamed-steps',
+  version,
+  steps: Object.fromEntries(
+    names.map((name, i) => [
+      name,
+      { description: name, execution: 'agent', depends_on: names.slice(Math.max(0, i - 1), i) },
+    ]),
+  ),
+});
+
+/** `pay` finishes, is renamed `pay_refund`, and a later version has another step named `pay`. */
+async function assertRenamedStepsKept(store: RunStore): Promise<void> {
+  const [first, second, third] = [
+    stepsInTurn(1, ['pay', 'receipt']),
+    stepsInTurn(2, ['pay_refund', 'receipt']),
+    stepsInTurn(3, ['pay_refund', 'pay', 'receipt']),
+  ] as const;
+  const { record: run } = await store.create({
+    workflowId: first.id,
+    workflowVersion: 1,
+    params: {},
+    definition: first,
+  });
+  const doPay = async (definition: WorkflowDefinition, what: string) => {
+    const { record } = await store.claimStep(run.id, 'pay', definition);
+    const claimToken = record.claims?.['pay']?.token;
+    const entry = memoryEntry('pay', memoryEntryTimes(store, 1));
+    await store.settleStep(
+      run.id,
+      {
+        kind: 'settle_step',
+        step: 'pay',
+        outcome: 'complete',
+        ...(claimToken !== undefined ? { claimToken } : {}),
+        evidence: [{ ...entry, output_summary: { what } }],
+      },
+      definition,
+    );
+  };
+  const move = async (definition: WorkflowDefinition, renamed?: Record<string, string>) => {
+    const { version } = (await store.get(run.id)).record;
+    const delta = { kind: 'move_run', expected_version: version, door: 'realm_run_move' } as const;
+    await store.settleStep(run.id, { ...delta, ...(renamed && { renamed }) }, definition);
+  };
+  await doPay(first, 'the first');
+  await move(second, { pay: 'pay_refund' });
+  await move(third);
+  await doPay(third, 'the second');
+  const { record } = await store.get(run.id);
+  const read = {
+    done: record.completed_steps,
+    moves: record.moves?.map(({ renamed, entries_before, failures_before }) =>
+      renamed === undefined ? null : { renamed, entries_before, failures_before },
+    ),
+    stored: record.evidence.map((entry) => entry.step_id),
+    today: evidenceToday(record).map((entry) => [entry.step_id, entry.output_summary['what']]),
+  };
+  const want = {
+    done: ['pay_refund', 'pay'],
+    moves: [{ renamed: { pay: 'pay_refund' }, entries_before: 1, failures_before: 0 }, null],
+    stored: ['pay', 'pay'],
+    today: [
+      ['pay_refund', 'the first'],
+      ['pay', 'the second'],
+    ],
+  };
+  if (!isDeepStrictEqual(read, want)) {
+    throw new Error(
+      `MOVE_RENAMES_STEPS: a renamed step keeps its result under its new name, its history the old ` +
+        `name, and a later step that takes the old name is itself: expected ${JSON.stringify(want)}; ` +
+        `read back ${JSON.stringify(read)}`,
+    );
+  }
 }
 
 /** A fresh unkeyed run of a workflow of its own, for one memory case. */
@@ -3487,6 +3572,20 @@ export function runStoreFidelityContract(
           },
         },
   );
+
+  const renameCase =
+    'a move that renames a step names it anew in the run, never in its history, and a later step takes the old name';
+  const keepsMoves = declaredFields.has('definition');
+  cases.push({
+    law: 'MOVE_RENAMES_STEPS',
+    name: keepsMoves
+      ? renameCase
+      : `SKIPPED — store does not declare 'definition' in persistedRunRecordFields: ${renameCase}`,
+    ...(keepsMoves ? {} : { skipped: true }),
+    run: async () => {
+      if (keepsMoves) await assertRenamedStepsKept(adapter.store);
+    },
+  });
 
   // RECORD_KEEPS_PROJECT_CODE. Active only for a store that declares `project_code`.
   const codeCase =

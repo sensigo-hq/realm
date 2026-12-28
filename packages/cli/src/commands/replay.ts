@@ -1,7 +1,12 @@
 // replay command — re-evaluates preconditions with modified step outputs (read-only simulation).
 import { Command } from 'commander';
 import type { ReplayStepResult, ReplayStore, RunRecord, WorkflowDefinition } from '@sensigo/realm';
-import { checkPreconditions, buildSettlementNamespace, getWorkflowForRun } from '@sensigo/realm';
+import {
+  checkPreconditions,
+  buildSettlementNamespace,
+  getWorkflowForRun,
+  evidenceToday,
+} from '@sensigo/realm';
 import { formatPrecondColumn } from './replay-format.js';
 import { openCliHome } from '../lib/home.js';
 
@@ -72,7 +77,7 @@ export function replayRun(
 ): ReplayStepResult[] {
   // Build evidence map from run (last non-gate_response snapshot per step_id).
   const evidenceByStep: Record<string, Record<string, unknown>> = {};
-  for (const snap of run.evidence) {
+  for (const snap of evidenceToday(run)) {
     if (snap.kind === 'gate_response') continue;
     evidenceByStep[snap.step_id] = snap.output_summary;
   }

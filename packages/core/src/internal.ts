@@ -566,6 +566,13 @@ export type { BufferedEntryPartition } from './engine/trace-adoption.js';
 // The shared default-settled-step derivation (issue #232) — the ONE authoritative scan of
 // `evidence[].diagnostics.settled_by_default`; see defaulted-steps.ts's own module doc.
 export { deriveDefaultedSteps, isModelFailureDefault } from './engine/defaulted-steps.js';
+// A renamed step: a run's history read under the name each step has today.
+export {
+  evidenceToday,
+  driveFailuresToday,
+  settledStepOf,
+  stepMeantBy,
+} from './engine/step-name.js';
 // Atomic settlement (issue #279, increment 1, PR-A) — the pure transform + finalizer selection.
 // DORMANT: no engine/mcp call site constructs a SettlementDelta or calls settleStep in this
 // release (enforced by an in-repo source-text guard — see its own test for the exact scope).

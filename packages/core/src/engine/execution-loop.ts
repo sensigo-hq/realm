@@ -211,6 +211,7 @@ import {
   resolvePreExecutionAgentAction,
   resolvePostDispatchAgentAction,
 } from './error-resolution.js';
+import { evidenceToday } from './step-name.js';
 
 /** The host's dispatcher for a step. issue #719 (C4): it may return the step's output as a plain
  *  value, as well as through a promise.
@@ -2154,7 +2155,7 @@ export function outcomeOf(
   attempted: boolean,
   attemptedChoice?: string,
 ): Outcome | undefined {
-  const winning = [...run.evidence]
+  const winning = [...evidenceToday(run)]
     .reverse()
     .find((e) => e.step_id === step && e.kind === 'gate_response');
   const base = {
@@ -2206,7 +2207,7 @@ export function outcomeOf(
   if (skipped?.kind === 'gate_expired')
     return { by: { kind: 'timeout' }, via: { absent: 'settled_by_expiry' }, ...at, ...base };
   if (skipped?.kind === 'gate_cancelled_by_abort') {
-    const cancel = [...run.evidence]
+    const cancel = [...evidenceToday(run)]
       .reverse()
       .find((e) => e.step_id === step && e.output_summary?.['gate_cancelled_by_abort'] === true);
     return {
@@ -2598,7 +2599,7 @@ function openWindow(window: CallWindow | undefined, first: Snapshot | undefined)
 function withReplacedBuiltIns(reply: EngineReply, window: CallWindow): EngineReply {
   const judged = snapshotOfBasis(reply);
   if (judged === undefined || window.start === undefined) return reply;
-  const replaced = replacedBuiltInsOf(judged.record.evidence, window.start);
+  const replaced = replacedBuiltInsOf(evidenceToday(judged.record), window.start);
   if (replaced.length === 0) return reply;
   return {
     ...reply,
@@ -5711,7 +5712,9 @@ function guardEndingReason(
   return outcome === 'abort'
     ? run.aborted_at?.abort_message
     : outcome === 'resolution_error'
-      ? run.evidence.filter((e) => e.step_id === step).slice(-1)[0]?.error
+      ? evidenceToday(run)
+          .filter((e) => e.step_id === step)
+          .slice(-1)[0]?.error
       : undefined;
 }
 
@@ -5808,7 +5811,9 @@ function withCascadedGuards(envelope: EngineReply, result: SettlementResult): En
     data: {},
     // The guard's own evidence entry, read off the record the write produced (before any
     // finalizer drain appended to it).
-    evidence: result.run.evidence.filter((e) => e.step_id === ending.step).slice(-1),
+    evidence: evidenceToday(result.run)
+      .filter((e) => e.step_id === ending.step)
+      .slice(-1),
     context_hint: ending.sentence,
   };
 }
@@ -5844,7 +5849,7 @@ function withGateClaim(
   if (gateClaim === undefined || envelope.status !== 'ok') return envelope;
   let openedBy: Attributed | ActorAbsent;
   if (gateClaim.proof === 'spent') {
-    const driverEntry = [...run.evidence]
+    const driverEntry = [...evidenceToday(run)]
       .reverse()
       .find((e) => e.step_id === envelope.command && e.kind !== 'gate_response');
     openedBy = readDrivenBy(driverEntry);
@@ -5863,7 +5868,7 @@ function withGateClaim(
       : composeGateClaimSentence(gateClaim, answerRecorded, tokenPresented, carry);
   // #625 PR-2b A2a: who answered, read off the gate step's last answer on this reply's record — the
   // answer this call recorded, the earlier one a replay met, or the expiry's (no one answered).
-  const answerEntry = [...run.evidence]
+  const answerEntry = [...evidenceToday(run)]
     .reverse()
     .find((e) => e.step_id === envelope.command && e.kind === 'gate_response');
   return {
@@ -7182,7 +7187,7 @@ async function executeGuardStep(
         new Set(withSkipped.failed_steps).size > 1
           ? renderFailCause(
               withSkipped.failed_steps,
-              failureMessagesWithOverlay(withSkipped.evidence, stepName, guardPath),
+              failureMessagesWithOverlay(evidenceToday(withSkipped), stepName, guardPath),
             )
           : `Guard step '${stepName}' failed: ${guardPath}`,
     };
@@ -7563,7 +7568,7 @@ export async function drainFinalizers(
 
   // #828 unit 3b: the finalizers this drain ran whose code replaced a built-in, from the record its
   // last applied mark returned.
-  const replaced = replacedBuiltInsOf(run.evidence, evidenceBefore);
+  const replaced = replacedBuiltInsOf(evidenceToday(run), evidenceBefore);
   return {
     run,
     at,
@@ -7602,8 +7607,9 @@ export function bareStepOutput(
   if (deps.length === 0) return { source: 'run_params', output: { ...run.params } };
   if (deps.length === 1) {
     const dep = deps[0]!;
-    for (let i = run.evidence.length - 1; i >= 0; i--) {
-      const entry = run.evidence[i]!;
+    const evidence = evidenceToday(run);
+    for (let i = evidence.length - 1; i >= 0; i--) {
+      const entry = evidence[i]!;
       if (entry.step_id === dep && entry.kind !== 'gate_response' && entry.status === 'success') {
         return { source: 'dependency', output: entry.output_summary };
       }
@@ -8792,9 +8798,12 @@ export function openWithOwnAct(hint: string, opening: string): string {
  * the run through a guard returns the guard's) — and is left out when the reply carries no snapshot.
  */
 function ownActOf(named: EngineReply, command: string): NonNullable<EngineReply['own_act']> {
-  const entry = snapshotOfBasis(named)
-    ?.record.evidence.filter((e) => e.step_id === command && e.kind !== 'gate_response')
-    .at(-1);
+  const read = snapshotOfBasis(named)?.record;
+  const entry =
+    read &&
+    evidenceToday(read)
+      .filter((e) => e.step_id === command && e.kind !== 'gate_response')
+      .at(-1);
   return { command, recorded: true, ...(entry !== undefined ? { evidence: entry } : {}) };
 }
 

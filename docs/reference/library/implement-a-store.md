@@ -17,6 +17,7 @@ Where the docs teach it: [Core library: the run store interface](../core-library
 | [`computeClaimDeadline`](#computeclaimdeadline) | function | Computes the claim deadline for `stepName` at claim time. |
 | [`createSystemClock`](#createsystemclock) | function | Builds a system clock with its own waiter-error sink: `now()` is `new Date()`; `at()` arms an `unref`'d timer of at most `MAX_HOP_MS` and re-checks `now()` each time it fires. |
 | [`decideIdempotencyPolicy`](#decideidempotencypolicy) | function | Decide what to do when an idempotency key matches an existing run, per the caller's policy. |
+| [`evidenceToday`](#evidencetoday) | function | The run's history as it is read by step name: each entry's `step_id` is the name its step has today. |
 | [`floorAtHolder`](#flooratholder) | function | The per-key floor of a keyed create's reading, by the `created_at` of the run it supersedes or the newest of the key's runs. |
 | [`floorAtRecord`](#flooratrecord) | function | Floors a reading by a record's own stamp, lifting it by at most `CLOCK_SKEW_EPSILON_MS`. |
 | [`holdWorkflowVersion`](#holdworkflowversion) | function | What a claim or a settlement writes with its change so that a run stays on one version of its workflow, or `undefined` when there is nothing to write. |
@@ -329,6 +330,21 @@ witness fails any in-tree call site that does not derive.
 
 ```ts
 function decideIdempotencyPolicy(matched: Pick<RunRecord, 'id' | 'workflow_id' | 'run_phase' | 'terminal_state'>, options: Pick<CreateRunOptions, 'onTerminalMatch' | 'onLiveMatch'>): IdempotencyDecision;
+```
+
+### evidenceToday
+
+function · public
+
+The run's history as it is read by step name: each entry's `step_id` is the name its step has today.
+The stored entries themselves when no step of the run was renamed. Never write what it returns: an
+entry keeps the name it was stored under. Added after version 0.51.0.
+
+```ts
+function evidenceToday<E>(run: {
+    readonly evidence: readonly E[];
+    readonly moves?: readonly RunMove[] | undefined;
+}): E[];
 ```
 
 ### floorAtHolder
@@ -1322,7 +1338,7 @@ Moves a run to another version of its workflow: the definition given with it. Th
 Added after version 0.51.0.
 
 ```ts
-interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped'> {
+interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed'> {
     kind: 'move_run';
     expected_version: number;
 }
@@ -2747,7 +2763,10 @@ RunRecord might ever carry":
    leaves a run that follows whichever version a program brings. Declaring it also says that the store
    keeps each history entry's `definition_hash`, and that its `claimStep` and `settleStep` hold a run
    to one version (`holdWorkflowVersion`; the store kit's law `RECORD_KEEPS_WORKFLOW_VERSION`), which
-   only `settleStep`'s `move_run` changes, and that it keeps the run's `moves`. Added after version
+   only `settleStep`'s `move_run` changes, and that it keeps the run's `moves`. When a move carries
+   `renamed` (steps with a new name in the version it brings), the store gives the same new names,
+   in the move's own write, to what it keeps by step name beside the record; history entries keep
+   the old one, and `evidenceToday` reads them (the law `MOVE_RENAMES_STEPS`). Added after version
    0.51.0.
  - `project_code`: the project code the run was started with (`RunRecord.project_code`). For a store
    that does not declare it, Realm keeps no copy of the code and the run names none. Added after

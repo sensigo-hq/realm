@@ -9,6 +9,7 @@ import type { EvidenceSnapshot, RunRecord } from '../types/run-record.js';
 import type { StepCodeSource } from '../types/code-source.js';
 import { codeSourceOf } from './code-source.js';
 import { codeSourcePhrase } from './code-source-words.js';
+import { evidenceToday } from './step-name.js';
 
 /** One step whose code replaced a built-in: the step, the built-in's kind and its name. */
 export interface ReplacedBuiltIn {
@@ -56,11 +57,11 @@ const lineOpening = (step: string): string => `Step '${step}' was served by `;
  * replaced that built-in. A member with no such entry, or whose phrase is empty, gets no line.
  */
 export function replacedBuiltInLines(
-  run: Pick<RunRecord, 'evidence'>,
+  run: Pick<RunRecord, 'evidence' | 'moves'>,
   list: readonly ReplacedBuiltIn[],
 ): string[] {
   return list.flatMap((member) => {
-    const entry = run.evidence
+    const entry = evidenceToday(run)
       .filter((e) => {
         const replaced = replacedBy(e);
         return replaced !== undefined && sameStep(replaced, member);

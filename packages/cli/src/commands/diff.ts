@@ -15,6 +15,7 @@ import {
   type ReplayRecord,
   type RunRecord,
   type WorkflowDefinition,
+  evidenceToday,
 } from '@sensigo/realm';
 import { formatPrecondColumn } from './replay-format.js';
 import {
@@ -128,7 +129,7 @@ function answerOf(run: RunRecord, stepId: string): StepAnswer {
 /** The last snapshot per step that is not a gate's answer — what `diff` compares. */
 function lastSnapshots(run: RunRecord): Map<string, EvidenceSnapshot> {
   const last = new Map<string, EvidenceSnapshot>();
-  for (const snap of run.evidence) {
+  for (const snap of evidenceToday(run)) {
     if (snap.kind === 'gate_response') continue;
     last.set(snap.step_id, snap);
   }
@@ -192,7 +193,7 @@ function lastCodeReads(
 ): Map<string, CodeRead> {
   const definition = codeDefinitionFor(run, workflow);
   const reads = new Map<string, CodeRead>();
-  for (const entry of run.evidence) {
+  for (const entry of evidenceToday(run)) {
     const read = codeSourceOf(entry, definition);
     if ('absent_cause' in read && read.absent_cause === 'not_a_code_entry') continue;
     reads.set(entry.step_id, read);

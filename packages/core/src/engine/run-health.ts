@@ -144,6 +144,7 @@ import { moveCommandOf } from '../workflow/workflow-version.js';
 import { CLOCK_SKEW_EPSILON_MS, parseStamp, recordStampedAheadSentence } from './instants.js';
 import { formatInstantWords } from '../utils/duration.js';
 import { NAMES_SHOWN, quotedNames } from '../utils/list-words.js';
+import { driveFailuresToday, evidenceToday } from './step-name.js';
 
 /**
  * Default age threshold for the `never_claimed_idle` finding (issue #221) — 24 hours. Engine-
@@ -315,7 +316,7 @@ function findGateCorruption(run: ListedRecord): RunHealthFinding | undefined {
  */
 function findStructuredOutputDowngrades(run: ListedRecord): RunHealthFinding | undefined {
   const reasonsByStep = new Map<string, Set<string>>();
-  for (const entry of run.evidence) {
+  for (const entry of evidenceToday(run)) {
     const meta = entry.diagnostics?.structured_output;
     if (meta === undefined) continue;
     if (meta.downgrade_reason !== undefined && meta.downgrade_reason !== 'external_agent') {
@@ -376,7 +377,7 @@ function findStructuredOutputDowngrades(run: ListedRecord): RunHealthFinding | u
 function findDriveFailing(snapshot: ListedSnapshot): RunHealthFinding | undefined {
   const { record: run, at: now } = snapshot;
   const field = run.drive_failures;
-  const lastEntry = field?.entries[field.entries.length - 1];
+  const lastEntry = driveFailuresToday(run).at(-1);
   if (field === undefined || lastEntry === undefined) return undefined;
   if (run.terminal_state) return undefined;
 

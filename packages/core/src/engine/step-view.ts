@@ -69,6 +69,7 @@ import type { StepCodeSource } from '../types/code-source.js';
 import { isModelFailureDefault } from './defaulted-steps.js';
 import { parseStamp } from './instants.js';
 import { normalizeRequestStart } from './request-facts.js';
+import { driveFailuresToday, evidenceToday } from './step-name.js';
 
 /**
  * One figure and the scope it was summed over. Never a guess, never a default — `value` is the sum
@@ -1309,7 +1310,7 @@ export function composeStepViews(
   run: RunRecord,
   deps?: { definition?: WorkflowDefinition; priceSource?: PriceSource },
 ): Record<string, StepView> {
-  const evidence: unknown = run.evidence;
+  const evidence: unknown = evidenceToday(run);
   const list: readonly unknown[] = Array.isArray(evidence) ? evidence : [];
   const result: Record<string, StepView> = {};
   // #828 unit 3a-ii: the code reader reads only the run's own version of its workflow.
@@ -1417,7 +1418,7 @@ export function composeDriveFailureCosts(
 ): DriveFailureCost[] {
   const driveFailures: unknown = run.drive_failures;
   if (typeof driveFailures !== 'object' || driveFailures === null) return [];
-  const entriesField = (driveFailures as Record<string, unknown>)['entries'];
+  const entriesField: unknown = driveFailuresToday(run);
   if (!Array.isArray(entriesField)) return [];
   const result: DriveFailureCost[] = [];
   for (const raw of entriesField) {

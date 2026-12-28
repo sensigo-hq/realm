@@ -98,6 +98,7 @@ import {
   CODE_FROM_ABSENCES,
   type CodeSource,
   type StepCodeSource,
+  evidenceToday,
 } from '@sensigo/realm';
 import { mcpHostOf } from './start-run.js';
 import type { McpDoor } from '../door.js';
@@ -1792,7 +1793,7 @@ export async function handleGetRunState(
   // issue #232: read-time derivation (approach 2, DECIDED) — computed UNIFORMLY for every run
   // regardless of terminal state or seal outcome (no guard here, unlike stampDefaultedSteps'
   // complete-only stamping), via the SAME shared helper that stamping itself now calls.
-  const defaultedSteps = deriveDefaultedSteps(run.evidence);
+  const defaultedSteps = deriveDefaultedSteps(evidenceToday(run));
 
   // #872 (b1): the asked steps' page — composed before the reply so its unknown-name lines join
   // `warnings`. Gated non-empty below (composeStepViews returns `{}` for a step-free run).
@@ -1884,7 +1885,7 @@ export async function handleGetRunState(
     // surface a gate that no longer means anything live.
     pending_gate: pendingGate,
     evidence_count: run.evidence.length,
-    last_step: run.evidence.at(-1)?.step_id ?? null,
+    last_step: evidenceToday(run).at(-1)?.step_id ?? null,
     created_at: run.created_at,
     updated_at: run.updated_at,
     params: run.params,

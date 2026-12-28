@@ -19,6 +19,7 @@ import {
   markersIn,
   inboundMarkerWarning,
   type DisclosureSet,
+  stepMeantBy,
 } from '@sensigo/realm';
 import {
   formCallOf,
@@ -270,6 +271,8 @@ export async function handleExecuteStep(
     retryVerb: 'retry',
     verb: 'retry',
   });
+  // An app that took the step before it was renamed answers under the name it was given.
+  args = { ...args, command: stepMeantBy(run, definition, args.command) };
   const params = args.params ?? {};
   const stepDef = definition.steps[args.command];
 

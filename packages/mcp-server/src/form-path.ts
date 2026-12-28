@@ -46,6 +46,7 @@ import {
   discloseGate,
   stripSpanMarks,
   type DisclosureSet,
+  settledStepOf,
 } from '@sensigo/realm';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { FORM_SETTLE_POLL_MS, FORM_WAIT_FLOOR_SECONDS, type McpDoor } from './door.js';
@@ -676,11 +677,12 @@ export async function replyAfterForm(
     ...ways,
   };
   const gate = record.pending_gate;
+  const askedStep = settledStepOf(record, { gate_id: result.gate_id, step_name: result.step });
   if (result.kind === 'answered') {
     if (gate === undefined || gate.gate_id !== result.gate_id) {
       // What settled the question instead — read before the run-ended arm, so a run the other answer
       // ended still says "Not recorded: …"; its run_phase says it ended.
-      const outcome = outcomeOf(record, result.step, result.expires_at, true, result.choice);
+      const outcome = outcomeOf(record, askedStep, result.expires_at, true, result.choice);
       return carried({
         ...base,
         ...(record.terminal_state ? { intrinsic_action: 'stop' as const } : {}),
@@ -722,7 +724,7 @@ export async function replyAfterForm(
     });
   }
   if (gate === undefined || gate.gate_id !== result.gate_id) {
-    const outcome = outcomeOf(record, result.step, result.expires_at, false);
+    const outcome = outcomeOf(record, askedStep, result.expires_at, false);
     return carried({
       ...base,
       context_hint:

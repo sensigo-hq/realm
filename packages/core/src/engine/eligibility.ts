@@ -22,6 +22,7 @@ import { resolvePath } from './render-template.js';
 import { compareValues, parseWhenRhs, splitComparison } from './comparison-expr.js';
 import { boundResolvedValue, capText } from '../utils/redaction.js';
 import { isModelFailureDefault } from './defaulted-steps.js';
+import { evidenceToday } from './step-name.js';
 
 // ---------------------------------------------------------------------------
 // issue #367 — the recorded seal fact: mappings, the permanent legacy read oracle, the run-level
@@ -691,7 +692,7 @@ function traceWhenCondition(
  */
 export function buildEvidenceByStep(run: ListedRecord): Record<string, Record<string, unknown>> {
   const evidenceByStep: Record<string, Record<string, unknown>> = {};
-  for (const snap of run.evidence) {
+  for (const snap of evidenceToday(run)) {
     if (snap.kind === 'gate_response') {
       // Merge gate response (including choice) into step evidence so downstream
       // when-conditions can reference context.resources.<step>.choice.
@@ -811,7 +812,7 @@ export function buildSettlementNamespace(run: ListedRecord): Record<string, Sett
   // its newest entry other than a gate answer is a model-failure default.
   const lastError: Record<string, string> = {};
   const defaultedAfterFailure: Record<string, boolean> = {};
-  for (const snap of run.evidence) {
+  for (const snap of evidenceToday(run)) {
     if (typeof snap.error === 'string') lastError[snap.step_id] = snap.error;
     if (snap.kind !== 'gate_response') {
       lastDiag[snap.step_id] = snap.diagnostics;

@@ -17,6 +17,7 @@ import {
   type RunStore,
   type DisclosureClass,
   type WorkflowRegistrar,
+  stepMeantBy,
 } from '@sensigo/realm';
 import {
   traceEntrySchema,
@@ -283,7 +284,8 @@ export async function handleAppendTrace(
     verb: 'retry',
   });
 
-  // 3. Find the step in the definition.
+  // 3. Find the step in the definition: also under the name it had before a move renamed it.
+  args = { ...args, step_id: stepMeantBy(run, definition, args.step_id) };
   const stepDef = definition.steps[args.step_id];
   if (stepDef === undefined) {
     throw new WorkflowError(`Step '${args.step_id}' not found in workflow '${run.workflow_id}'.`, {

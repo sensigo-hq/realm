@@ -16,6 +16,7 @@ import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import { capText } from '../utils/redaction.js';
 import { codeDefinitionFor, codeSourceOf, type CodeSourceAbsentCause } from './code-source.js';
 import { readFailureWords, type FailureWordField } from './ways.js';
+import { evidenceToday } from './step-name.js';
 
 /**
  * A failed step, as its last failed evidence entry records it (or, from
@@ -173,7 +174,7 @@ export function composeFailures(
 export function lastFailedEntries(
   run: RunRecord,
 ): ReadonlyMap<string, Readonly<Record<string, unknown>>> {
-  const evidence: unknown = run.evidence;
+  const evidence: unknown = evidenceToday(run);
   const lastFailed = new Map<string, Readonly<Record<string, unknown>>>();
   for (const raw of Array.isArray(evidence) ? evidence : []) {
     if (typeof raw !== 'object' || raw === null) continue;

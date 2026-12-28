@@ -282,7 +282,7 @@ export interface SealRunDelta {
  * Added after version 0.51.0.
  * @public
  */
-export interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped'> {
+export interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed'> {
   kind: 'move_run';
   expected_version: number;
 }

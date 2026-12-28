@@ -18,6 +18,8 @@ import { WorkflowError } from '../types/workflow-error.js';
 import { NAME_PATTERN, REMEMBER_KEEP_DAYS_MAX } from '../workflow/remember-block.js';
 import type { RunRecord } from '../types/run-record.js';
 import { hashParams } from './params-hash.js';
+import { evidenceToday } from '../engine/step-name.js';
+import type { RunMove } from '../types/run-record.js';
 
 /**
  * One memory row: what one evidence entry remembered for later runs, as a store keeps it.
@@ -315,6 +317,8 @@ export interface MemoryRowsInput {
   readonly workflowVersion: number;
   readonly runId: string;
   readonly evidence: readonly unknown[];
+  /** The run's own: a step renamed between a question and its answer is one step. */
+  readonly moves?: readonly RunMove[] | undefined;
   readonly fromSeq: number;
   readonly forgotten: readonly MemoryForgetMarker[];
   readonly horizons: readonly MemoryHorizon[];
@@ -374,11 +378,13 @@ function isKeyPart(part: unknown): part is string {
  * one, that of the step's last earlier entry that is not a gate answer, the entry its question
  * opened on (the stamp's own lookup for a defaulted answer).
  */
-function supplierOf(evidence: readonly unknown[], seq: number, entry: Fields): unknown {
+function supplierOf(input: MemoryRowsInput, seq: number, entry: Fields): unknown {
   if (own(entry, 'kind') !== 'gate_response') return own(entry, 'supplied_by');
+  const evidence = evidenceToday(input);
+  const step = own(fieldsOf(evidence[seq])!, 'step_id');
   for (let i = seq - 1; i >= 0; i -= 1) {
     const prior = fieldsOf(evidence[i]);
-    if (prior === undefined || own(prior, 'step_id') !== own(entry, 'step_id')) continue;
+    if (prior === undefined || own(prior, 'step_id') !== step) continue;
     if (own(prior, 'kind') === 'gate_response') continue;
     return own(prior, 'supplied_by');
   }
@@ -400,7 +406,7 @@ function readableRow(
   const expiresAt = own(item, 'expires_at');
   const declared = own(item, 'value');
   const value = fieldsOf(declared !== undefined ? declared : own(entry, 'output_summary'));
-  const supplier = supplierOf(input.evidence, seq, entry);
+  const supplier = supplierOf(input, seq, entry);
   if (typeof as !== 'string' || !NAME.test(as) || parts === undefined) return undefined;
   const names = Object.keys(parts).sort();
   if (names.length === 0) return undefined;

@@ -32,6 +32,7 @@ import type { Snapshot } from './snapshot.js';
 import { isLeaseFact, leaseFactOf } from '../store/lease-facts.js';
 import type { LeaseProbeReason } from '../store/lease-port.js';
 import { readDrivenBy, type ActorAbsent, type Attributed } from './holder.js';
+import { evidenceToday } from './step-name.js';
 
 /**
  * What `reclaimStep` did: moved the claim out, so the step can run again; nothing, as the step was
@@ -147,7 +148,7 @@ function classifyNoActiveClaim(
   if (record.capability_blocks?.[stepName] !== undefined) {
     return { outcome: 'no_active_claim', detail: 'capability_blocked' };
   }
-  const reclaimedBefore = record.evidence.some(
+  const reclaimedBefore = evidenceToday(record).some(
     (e) => e.step_id === stepName && e.output_summary?.['reclaimed'] === true,
   );
   if (reclaimedBefore) {
@@ -886,7 +887,7 @@ export function automaticTakebacksOf(
   run: RunRecord,
   step: string,
 ): { automatic: number; last?: { at: string; driven_by: Attributed | ActorAbsent } } {
-  const entries = run.evidence.filter((e) => e.step_id === step);
+  const entries = evidenceToday(run).filter((e) => e.step_id === step);
   let since = 0;
   entries.forEach((e, i) => {
     if (e.output_summary?.['reclaimed'] === true && e.output_summary['reason'] === 'manual reclaim')

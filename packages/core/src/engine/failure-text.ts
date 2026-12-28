@@ -27,6 +27,7 @@ import { splitComparison } from './comparison-expr.js';
 import { preconditionRefusal } from './precondition.js';
 import { conditionReadsFailureMessages } from './render-template.js';
 import type { PreconditionFacts } from './pending.js';
+import { evidenceToday } from './step-name.js';
 
 /** A failure's words as such a view shows them: their length, `‹string, N characters›`. */
 export function failureTextShape(text: string): string {
@@ -53,7 +54,7 @@ function shapedAfter(reason: string, prefix: string): string {
  *  may name more steps than the stored sentence, whose messages took more room. */
 function severalFailed(run: RunRecord): string {
   const shaped = new Map<string, string>();
-  for (const [step, message] of failureMessagesFromEvidence(run.evidence)) {
+  for (const [step, message] of failureMessagesFromEvidence(evidenceToday(run))) {
     shaped.set(step, failureTextShape(message));
   }
   return renderFailCause(run.failed_steps, shaped);

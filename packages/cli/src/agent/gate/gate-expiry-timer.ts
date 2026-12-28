@@ -15,6 +15,7 @@ import {
   expiryReceiptOf,
   unreadableFactsOf,
   WorkflowError,
+  settledStepOf,
 } from '@sensigo/realm';
 import type {
   EnactedVia,
@@ -24,7 +25,7 @@ import type {
   ExtensionRegistry,
   Attributed,
 } from '@sensigo/realm';
-import { settledStepOf, type ReadRunVersion } from './run-version.js';
+import type { ReadRunVersion } from './run-version.js';
 
 /** The `enacted_via` word of this timer's line — a member of core's vocabulary (decision C124). */
 const TIMER_VIA: EnactedVia = 'timer';
