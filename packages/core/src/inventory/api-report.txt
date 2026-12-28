@@ -2053,6 +2053,7 @@ KIND · value · public
       readonly declared: 3;
   };
 
+KNOWN_DEFAULTS_KEYS · value · internal
 KNOWN_GATE_KEYS · value · internal
 KNOWN_RETRY_KEYS · value · internal
 KNOWN_STEP_KEYS · value · internal
@@ -2561,6 +2562,7 @@ ModelTextRequestCheck · type · internal
 ModelTextRequestView · type · internal
 ModelTextToolListView · type · internal
 ModelTextView · type · internal
+ModelVendor · type · internal
 Money · type · internal
 MoneySource · type · internal
 MoneySourceTotal · type · internal
@@ -3646,6 +3648,7 @@ STEP_CODE_ABSENCES · value · internal
 STEP_CODE_KINDS · value · internal
 STEP_DIAGNOSTICS_TABLE · value · internal
 STEP_KEY_REGISTRY · value · internal
+STEP_MODEL_SOURCES · value · internal
 STOP_KINDS · value · public
   const STOP_KINDS: readonly [
       "held_elsewhere",
@@ -4071,6 +4074,7 @@ StepDefinition · type · public
       preconditions?: string[];
       trust?: TrustLevel;
       llm_timeout_seconds?: number;
+      model?: string;
       on_model_failure?: 'fail' | 'default';
       remember?: RememberConfig;
       recall?: RecallConfig;
@@ -4155,6 +4159,9 @@ StepMeta · type · public
       modelAttempts?: ModelAttempt[];
   }
 
+StepModel · type · internal
+StepModelRefusal · type · internal
+StepModelSource · type · internal
 StepOutcomeUnknown · both · internal
 StepScopedFencePredicate · type · public
   type StepScopedFencePredicate = Extract<FencePredicate, {
@@ -4884,6 +4891,11 @@ WorkflowCopyFault · type · public
   type WorkflowCopyFault = 'schema_version_not_number' | 'no_id' | 'no_steps' | 'not_legacy_shape';
 
 WorkflowCopyParseFault · type · internal
+WorkflowDefaults · type · public
+  interface WorkflowDefaults {
+      model: string;
+  }
+
 WorkflowDefinition · type · public
   interface WorkflowDefinition {
       id: string;
@@ -4908,6 +4920,7 @@ WorkflowDefinition · type · public
       workflow_context?: Record<string, WorkflowContextEntry>;
       context_wrapper?: ContextWrapperFormat;
       open_runs?: 'stay' | 'follow';
+      defaults?: WorkflowDefaults;
       origin?: 'human' | 'agent';
       model?: string;
       agent?: string;
@@ -5679,6 +5692,7 @@ stepBrief · value · internal
 stepCacheGaps · value · internal
 stepCompletedWords · value · internal
 stepMeantBy · value · internal
+stepModels · value · internal
 stepNotEligibleError · value · internal
 stepStateOf · value · internal
 stepsThatCannotRun · value · internal

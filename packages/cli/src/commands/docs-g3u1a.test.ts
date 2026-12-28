@@ -60,7 +60,7 @@ describe('gap 3 (1a), check 13 — the words', () => {
     // Executed by hand at the build: the file validated (its transcript unchanged) and registered.
     claim(
       FIELDS,
-      'This file uses the 38 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates).',
+      'This file uses the 39 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates).',
     );
     claim(
       FIELDS,
