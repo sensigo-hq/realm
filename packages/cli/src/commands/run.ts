@@ -91,7 +91,7 @@ import {
   type HeldEntry,
 } from './ways-renderer.js';
 import { loadProjectExtensions } from '../extensions/load-project-extensions.js';
-import { isCodeGone, type ForRun } from '../extensions/run-code.js';
+import { isCodeRefused, type ForRun } from '../extensions/run-code.js';
 import { buildReattachFlags } from './agent.js';
 import { attendingLine } from './run-advance.js';
 import { scheduleGateExpiryTimer } from '../agent/gate/gate-expiry-timer.js';
@@ -1746,7 +1746,7 @@ export const runCommand = new Command('run')
           exitProcess(1);
         }
         await releaseHeldClaim();
-        if (err instanceof StepOutcomeUnknown || isCodeGone(err)) {
+        if (err instanceof StepOutcomeUnknown || isCodeRefused(err)) {
           console.error(`  ✗ ${errorWithCommand(err, writerCtx())}`);
           rl.close();
           exitProcess(1);

@@ -9,7 +9,9 @@ import { WorkflowError } from '@sensigo/realm';
 import type { StepContext } from '@sensigo/realm';
 import type { KeptCode } from './keep-project-code.js';
 import { importModuleNamespace, setJitiOptions } from './load-project-extensions.js';
-import { inCopy, inProject, inStep, place, seeCodeOf, whileLoading } from './old-code-files.js';
+import { filesToTry, tryJiti } from './jiti-check.js';
+import { copyOf, inProject, inStep, place, seeCodeOf, whileLoading } from './old-code-files.js';
+import { TYPESCRIPT } from './project-code.js';
 import type { Ask, Described, Exports, Format, Told, What } from './old-code.js';
 
 const copy = process.argv[2]!;
@@ -53,10 +55,11 @@ function find<T>(
   parent: string | undefined,
   look: (spec: string, parent?: string) => T,
 ): T {
-  if (spec.startsWith('/') && (inCopy(spec) || inCopy(parent))) {
+  const from = copyOf(spec) ?? copyOf(parent);
+  if (spec.startsWith('/') && from !== undefined) {
     const path = inProject(spec);
     try {
-      return look(copy + path);
+      return look(from + path);
     } catch {
       return look(path);
     }
@@ -64,7 +67,7 @@ function find<T>(
   try {
     return look(spec);
   } catch (err) {
-    if (!inCopy(parent)) throw err;
+    if (copyOf(parent) === undefined) throw err;
     const project = inProject(parent!);
     try {
       return spec.startsWith('.') ? look(resolve(dirname(project), spec)) : look(spec, project);
@@ -132,9 +135,14 @@ if (Number(process.versions.node.split('.')[0]) < 24) {
 // jiti finds the project's TypeScript by itself, so it is told where that is; and it keeps what it
 // compiles beside the copies, never in one.
 const major = process.versions.node.split('.')[0]!;
-const cache = join(copy, '../../code-cache', `node-${major}`);
+const caches = join(copy, '../../code-cache');
+const cache = join(caches, `node-${major}`);
 mkdirSync(cache, { recursive: true, mode: 0o700 });
-setJitiOptions({ alias: Object.fromEntries(kept.own.map((o) => [o, copy + o])), cache });
+const toTry = filesToTry(caches);
+const alias = Object.fromEntries(
+  [{ ...kept, copy }, toTry].flatMap((c) => c.own.map((o) => [o, c.copy + o])),
+);
+setJitiOptions({ alias, cache });
 
 // ─── What it answers ────────────────────────────────────────────────────────────────────────────
 
@@ -162,7 +170,11 @@ class NotLoaded {
   constructor(readonly why: unknown) {}
 }
 async function exportsOf({ path, label }: What): Promise<{ all: Thing; format: Format }> {
-  const { namespace, format } = await importModuleNamespace(path, label).catch((err: unknown) => {
+  const load = async (): ReturnType<typeof importModuleNamespace> => {
+    if (TYPESCRIPT.test(path)) await tryJiti(path, toTry);
+    return importModuleNamespace(path, label);
+  };
+  const { namespace, format } = await load().catch((err: unknown) => {
     throw new NotLoaded(err);
   });
   const inner = namespace['default'] as Thing | undefined;

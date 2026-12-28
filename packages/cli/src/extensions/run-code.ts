@@ -97,11 +97,34 @@ function codeIsGone(
   );
 }
 
-/** The refusal of a run whose code is gone: nothing is recorded for it. */
-export const isCodeGone = (err: unknown): boolean =>
-  err instanceof WorkflowError && 'project_code_gone' in (err.details as object);
+/**
+ * The code a run began with can't be run with the project's own jiti (`jiti-check.ts`): what is said to
+ * that run, and with no `run` to one that was about to start in a program that has older code.
+ */
+export const jitiDoesNotFit = (jiti: string, run: string | undefined): WorkflowError =>
+  new WorkflowError(
+    run !== undefined
+      ? `This run keeps the code it began with, and Realm can't do that with jiti ${jiti}, which this ` +
+          `project uses to load TypeScript. Ways out: realm run move ${run} (today's code), or ` +
+          `'open_runs: follow' in the workflow file.`
+      : `The project's code has changed since this program was started, and Realm can't run the ` +
+          `changed code here with jiti ${jiti}, which this project uses to load TypeScript. Start the ` +
+          `program again.`,
+    {
+      code: 'RESOURCE_NOT_ACCESSIBLE',
+      category: 'RESOURCE',
+      agentAction: 'report_to_user',
+      retryable: false,
+      details: { project_code_jiti: jiti },
+    },
+  );
+
+/** The refusal of a run whose code is gone, or can't be run: nothing is recorded for it. */
+export const isCodeRefused = (err: unknown): boolean =>
+  err instanceof WorkflowError &&
+  ('project_code_gone' in err.details || 'project_code_jiti' in err.details);
 
 /** What a command prints when a run's code could not be loaded. */
 export const notLoadedLine = (err: unknown): string =>
-  (isCodeGone(err) ? '' : 'Error loading extensions: ') +
+  (isCodeRefused(err) ? '' : 'Error loading extensions: ') +
   (err instanceof Error ? err.message : String(err));

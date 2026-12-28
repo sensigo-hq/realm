@@ -84,7 +84,7 @@ import { keepProjectCode, type KeptCode } from './keep-project-code.js';
 import { resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
 import { importOldCode } from './old-code.js';
 import { isModuleRef } from './project-code.js';
-import { codeForRun, isCodeGone, type ForRun } from './run-code.js';
+import { codeForRun, isCodeRefused, jitiDoesNotFit, type ForRun } from './run-code.js';
 import { namesSlackAccount } from '../agent/gate/slack-accounts.js';
 import {
   addDeclaredDisclosure,
@@ -464,7 +464,9 @@ export async function loadProjectExtensions(
   const { kept, said } = await codeForRun(definition, opts?.projectDir, forRun);
   if (kept !== undefined && forRun.reading === true) return namesOf(kept, definition, opts);
   const loaded = await loadFrom(kept, definition, opts).catch((err: unknown) => {
-    // What old code may not load is refused with a way out, and only here is the run known.
+    // Old code is refused with a way out, and only here is the run known, or that there is none yet.
+    const jiti = err instanceof WorkflowError && err.details['project_code_jiti'];
+    if (typeof jiti === 'string') throw jitiDoesNotFit(jiti, forRun.run?.id);
     if (err instanceof Error && kept !== undefined && forRun.run !== undefined)
       err.message = err.message.replace('realm run move <run>', `realm run move ${forRun.run.id}`);
     throw err;
@@ -1201,16 +1203,17 @@ type ImportModule = typeof importModuleNamespace;
 /**
  * Imports one module (jiti-bridged for TypeScript paths) and returns its full namespace
  * plus the load format (ts-jiti for TypeScript paths, cjs for .cjs / detected CJS-interop
- * wrappers, esm otherwise).
+ * wrappers, esm otherwise). `jitiFor`: load it with the jiti that loads that file.
  */
 export async function importModuleNamespace(
   resolvedPath: string,
   label: string,
+  jitiFor = resolvedPath,
 ): Promise<{ namespace: Record<string, unknown>; format: 'esm' | 'cjs' | 'ts-jiti' }> {
   const isTypescript = /\.(ts|mts|cts)$/.test(resolvedPath);
   let namespace: Record<string, unknown>;
   if (isTypescript) {
-    namespace = await importViaJiti(resolvedPath, label);
+    namespace = await importViaJiti(resolvedPath, label, jitiFor);
   } else {
     try {
       namespace = (await import(pathToFileURL(resolvedPath).href)) as Record<string, unknown>;
@@ -1276,8 +1279,9 @@ export function setJitiOptions(options: NonNullable<typeof jitiOptions>): void {
 async function importViaJiti(
   resolvedPath: string,
   label: string,
+  jitiFor: string,
 ): Promise<Record<string, unknown>> {
-  const requireFromModule = createRequire(resolvedPath);
+  const requireFromModule = createRequire(jitiFor);
   let jitiPath: string;
   try {
     jitiPath = requireFromModule.resolve('jiti');
@@ -1533,7 +1537,7 @@ export function makeProjectProviders(
         const registrys = left.get(definition);
         left.delete(definition);
         loaded = await (registrys?.catch((err: unknown) => {
-          if (!isCodeGone(err)) throw err;
+          if (!isCodeRefused(err)) throw err;
           return loadFor(definition); // prices are today's, whatever became of the run's code
         }) ?? loadFor(definition));
       } catch (err) {
