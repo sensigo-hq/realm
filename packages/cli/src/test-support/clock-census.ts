@@ -187,6 +187,16 @@ export const CENSUS: Record<string, Entry> = {
     'outside',
     'captured_at: minted when the project code loads, before any store (D6-67)',
   ],
+  'cli/src/extensions/keep-project-code.ts#markUsed#new Date()': [
+    1,
+    'outside',
+    "the time a copy of project code was last used, set as its file's time; no run record",
+  ],
+  'cli/src/extensions/old-copies.ts#age#Date.now()': [
+    1,
+    'outside',
+    "how old a file of a copy of project code is: its file time against the host's clock; no run record",
+  ],
   'cli/src/lib/cacheability.ts#buildCacheabilityReport#new Date()': [
     1,
     'outside',
