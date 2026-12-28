@@ -51,6 +51,7 @@ import {
   passedSnippet,
   toolErrorForModel,
 } from './agent-utils.js';
+import { openAiEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import {
   carryTexts,
   newCallTexts,
@@ -548,7 +549,9 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     // Gap 1, unit A1: each answered request's text, one per entry of `requests` (unit A2b: and the
     // last send while it has no answer).
     const texts = callTexts.answered;
-    const makeRequest = async (msgs: Message[]): Promise<string> => {
+    const makeRequest = async (
+      msgs: Message[],
+    ): Promise<{ content: string; endedEarly: EndedEarly | undefined }> => {
       const base: Record<string, unknown> = {
         model: this.model,
         messages: msgs,
@@ -584,11 +587,15 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
         texts,
         openAiAnsweredText(opts, response),
       );
-      return (response.choices[0]?.message?.content as string | undefined) ?? '';
+      const content = (response.choices[0]?.message?.content as string | undefined) ?? '';
+      return { content, endedEarly: openAiEndedEarly(response) };
     };
 
-    const content = await makeRequest(messages);
-    const parsed = extractJsonObject(content);
+    const { content, endedEarly } = await makeRequest(messages);
+    // A cut answer is not used, even when it parses: the one retry below asks for it whole. Asking a
+    // model that refused again is of no use.
+    if (endedEarly?.why === 'refused') refuseEndedEarly(endedEarly);
+    const parsed = endedEarly === undefined ? extractJsonObject(content) : null;
     if (parsed !== null) return { output: parsed, usage: requests, modelText: texts };
     // Retry once with an explicit reminder to return JSON.
     const retryMessages: Message[] = [
@@ -599,7 +606,8 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
         content: 'Your previous response was not valid JSON. Respond with a JSON object only.',
       },
     ];
-    const retry = await makeRequest(retryMessages);
+    const { content: retry, endedEarly: retryEndedEarly } = await makeRequest(retryMessages);
+    refuseEndedEarly(retryEndedEarly);
     const retryParsed = extractJsonObject(retry);
     if (retryParsed !== null) return { output: retryParsed, usage: requests, modelText: texts };
     // issue #600 PR 1a (D9): two billed, completed requests (the first generation and this
@@ -851,7 +859,8 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       };
 
       /**
-       * Reads the answer, honouring the refusal field as an L1-class escape.
+       * Reads the answer; one that ended early (a refusal included) fails the request, since this
+       * path asks only once.
        *
        * issue #600 PR 1a: the parameter type used to declare ONLY
        * `choices[].message.{content,refusal}` — usage was erased HERE, by the parameter, even
@@ -862,22 +871,8 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
         choices?: Array<{ message?: { content?: string; refusal?: string | null } }>;
         usage?: OpenAiUsage;
       }): Record<string, unknown> => {
+        refuseEndedEarly(openAiEndedEarly(response));
         const message = response.choices?.[0]?.message;
-        const refusal = message?.refusal;
-        if (typeof refusal === 'string' && refusal.length > 0) {
-          // A refusal is a well-formed API response, not a transport failure: surface it the same
-          // way a non-JSON answer surfaces, so the existing validation/reask layer handles it.
-          // Gap 2, unit (ii-b1): with Realm's code, as an answer Realm could not use.
-          throw new WorkflowError(
-            sanitizeError(`OpenAI refused the request: ${passedSnippet(refusal)}`),
-            {
-              code: 'ENGINE_STEP_FAILED',
-              category: 'ENGINE',
-              agentAction: 'stop',
-              retryable: false,
-            },
-          );
-        }
         const parsed = extractJsonObject(message?.content ?? '');
         if (parsed !== null) return parsed;
         throw new WorkflowError(
@@ -1216,6 +1211,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
         this.endpoint,
         (withCache, resend) => bounded(buildFinalCallOpts(withCache), resend),
       );
+      refuseEndedEarly(openAiEndedEarly(final));
       const text: string = (final.choices[0].message.content as string | null) ?? '';
       const parsed = extractJsonObject(text);
       // issue #224 (D4, §4 budget-exhaustion terminal): RETURN the best-effort output
@@ -1240,6 +1236,8 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
 
     while (true) {
       const response = await createMainTurn();
+      // Before any tool of this answer is called, a whole call beside the cut one included.
+      refuseEndedEarly(openAiEndedEarly(response));
       const message = response.choices[0].message as {
         content: string | null;
         tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>;

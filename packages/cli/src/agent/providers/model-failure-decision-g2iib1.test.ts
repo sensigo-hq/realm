@@ -194,7 +194,7 @@ const timeout = (): unknown => new APIConnectionTimeoutError();
 /** Anthropic's answer it could not use, as the provider throws it (anthropic-provider.ts). */
 const truncated = (): WorkflowError => {
   const err = new WorkflowError(
-    'Anthropic response was truncated (max_tokens) before a usable JSON object was produced.',
+    "Anthropic's answer was cut off at its length limit (max_tokens), so Realm did not use it. Ask the step for a shorter answer, or split the step in two.",
     { code: 'ENGINE_STEP_FAILED', category: 'ENGINE', agentAction: 'stop', retryable: false },
   );
   (err as unknown as { driveCall: unknown }).driveCall = { usage: [] };
@@ -274,7 +274,7 @@ const CASES: Case[] = [
     build: async () => requestOf(truncated(), { retry: RETRY2 }),
     want: fails('permanent', 'non_retryable', 1, {
       message:
-        'Anthropic response was truncated (max_tokens) before a usable JSON object was produced.',
+        "Anthropic's answer was cut off at its length limit (max_tokens), so Realm did not use it. Ask the step for a shorter answer, or split the step in two.",
       error_class: 'other',
       status: null,
     }),
@@ -674,7 +674,7 @@ describe('gap 2 (ii-b1), check 4 — the four unusable-answer throws carry ENGIN
           .callStepWithMeta('x', STRICT, undefined, { structuredOutputStrict: true })
           .catch((e: unknown) => e);
       },
-      message: 'OpenAI refused the request: I cannot help (fake)',
+      message: "OpenAI's model refused the request (refusal): I cannot help (fake)",
     },
     {
       name: "OpenAI's non-JSON under strict decoding",
