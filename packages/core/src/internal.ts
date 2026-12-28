@@ -572,6 +572,7 @@ export {
   driveFailuresToday,
   settledStepOf,
   stepMeantBy,
+  withStepsRenamed,
 } from './engine/step-name.js';
 // Atomic settlement (issue #279, increment 1, PR-A) — the pure transform + finalizer selection.
 // DORMANT: no engine/mcp call site constructs a SettlementDelta or calls settleStep in this

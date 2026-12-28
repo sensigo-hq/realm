@@ -188,6 +188,7 @@ realm run move <run-id> — argument 1, optional
 realm run move --dropped — option, takes a value, default computed
 realm run move --force — option, no value
 realm run move --help — option, short -h, no value
+realm run move --renamed — option, takes a value, default computed
 realm run move --workflow — option, takes a value
 realm run purge — command
 realm run purge <run-id> — argument 1, optional

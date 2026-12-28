@@ -166,6 +166,7 @@ const TABLE: ReadonlyArray<readonly [Page, string, string, string, Cell]> = [
   ['docs/guides/operate-runs.md', 'realm run resume <run-id> --from <step>', 'bash', 'run on a failed run', 'operate'],
   ['docs/guides/operate-runs.md', 'realm workflow register refund', 'bash', 'run, with a run of its earlier version open', 'operate'],
   ['docs/guides/operate-runs.md', 'realm run move <run-id>', 'bash', 'run on that run', 'operate'],
+  ['docs/guides/operate-runs.md', 'realm run move <run-id> --renamed pay=pay_refund', 'bash', 'run on a run whose finished step has a new name', 'operate'],
   ['docs/guides/operate-runs.md', 'realm run abandon <run-id> --reason "docs test"', 'bash', 'run on an open run', 'operate'],
   ['docs/guides/operate-runs.md', 'realm run cleanup --older-than 7d --dry-run', 'bash', 'run', 'operate'],
   ['docs/guides/operate-runs.md', 'realm run export <run-id> --out ./run-44df45a3.json', 'bash', 'run on a real run', 'operate'],
@@ -990,6 +991,26 @@ describe(
         'move',
         sh(line('realm run move <run-id>').replace('<run-id>', waits.runId)),
       );
+      const paying = (step: string) => ({
+        'registry.mjs': `${fence(handlers, 'handlers: {')}\n`,
+        'workflow.yaml': `${fence(handlers, 'id: price')}\n`
+          .replace('id: price', 'id: paying')
+          .replace('  total:\n', `  ${step}:\n`)
+          .replace('depends_on: [total]', `depends_on: [${step}]`)
+          .replace('resources.total.', `resources.${step}.`),
+      });
+      registered('paying', paying('pay'));
+      const { record: paid } = await runStore.create({
+        workflowId: 'paying',
+        workflowVersion: 1,
+        params: { quantity: 4 },
+      });
+      sh(`realm run advance ${paid.id}`);
+      registered('paying', paying('pay_refund'));
+      const renames = exit(
+        'renamed',
+        sh(line('realm run move <run-id> --renamed').replace('<run-id>', paid.id)),
+      );
       const open = await owed(4);
       exit('abandon', sh(line('realm run abandon <run-id>').replace('<run-id>', open)));
       exit('cleanup', sh(line('realm run cleanup')));
@@ -1015,6 +1036,7 @@ describe(
         runs,
         agentFlags,
         fits: moves.out.includes('It fits. Nothing was changed.'),
+        renamed: renames.out.includes("becomes 'pay_refund'. It will not run again."),
         exported: existsSync(join(project, 'run-44df45a3.json')),
       }).toEqual({
         ran: {
@@ -1026,6 +1048,7 @@ describe(
           resume: 0,
           register: 0,
           move: 0,
+          renamed: 0,
           abandon: 0,
           cleanup: 0,
           export: 0,
@@ -1039,6 +1062,7 @@ describe(
         },
         agentFlags: [],
         fits: true,
+        renamed: true,
         exported: true,
       });
     });

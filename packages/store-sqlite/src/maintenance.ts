@@ -1150,14 +1150,19 @@ function stepBackFailed(
 function lossOf(
   versions: StoreSchemaVersions,
   from: number,
-  lostEach: readonly number[] | undefined,
+  { lostEach, namesEach }: SchemaStepBackReport,
 ): string | undefined {
   const loses = versions.get(from)?.loses;
   if (loses === undefined || loses.length === 0) return undefined;
   return loses
     .map(({ words, none }, item) => {
       const lost = lostEach?.[item];
-      return lost === 0 && none !== undefined ? none : words.replace('{count}', String(lost));
+      if (lost === 0 && none !== undefined) return none;
+      const names = namesEach?.[item] ?? [];
+      const more = names.length > 10 ? ` and ${names.length - 10} more` : '';
+      return words
+        .replace('{count}', String(lost))
+        .replace('{names}', names.slice(0, 10).join(', ') + more);
     })
     .join(' ');
 }
@@ -1373,7 +1378,7 @@ export async function openStore(
           throw stepBackFailed(source, step, err, now, copy?.path);
         }
         stepsBack.push(report);
-        progress({ kind: 'stepBack', report, loses: lossOf(versions, step, report.lostEach) });
+        progress({ kind: 'stepBack', report, loses: lossOf(versions, step, report) });
         at = report.to;
       }
       progress(recordMigrate(home, from, at, copyPath));

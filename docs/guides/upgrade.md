@@ -104,7 +104,7 @@ To use an older Realm again and keep every run this one stored, step the store f
 
    ```text
    Backed up [REDACTED]/.realm/realm.db (schema version 4, 868352 bytes) to [REDACTED]/.realm-backups/realm-v4-to-v1-20261226T202020Z.db; the copy passes SQLite's quick check.
-   Stepped [REDACTED]/.realm/realm.db back from schema version 4 to 3: 3 statement(s) ran, the schema matches version 3's. The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.
+   Stepped [REDACTED]/.realm/realm.db back from schema version 4 to 3: 3 statement(s) ran, the schema matches version 3's. No run that can still go on was moved with a renamed step. The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.
    Stepped [REDACTED]/.realm/realm.db back from schema version 3 to 2: 6 statement(s) ran, the schema matches version 2's. The callbacks and callback_keys tables were dropped; they held no undelivered callback and no signing key. The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.
    Stepped [REDACTED]/.realm/realm.db back from schema version 2 to 1: 1 statement(s) ran, the schema matches version 1's. The outbound table was dropped; it held no record of a reminder or escalation sent.
    Recorded this migrate in [REDACTED]/.realm-backups/migrations.jsonl.
@@ -118,6 +118,8 @@ To use an older Realm again and keep every run this one stored, step the store f
 5. **Start the processes again.**
 
 A step back to version 3 or lower also lets go of the workflow versions that runs were held to: the older Realm reads the registered copy for every run, so an open run then follows the newest version from its next step. The `Stepped` line from version 4 to 3 says how many runs that is. Before you start the older Realm, register the version those runs should go on with, if it is not the one registered now.
+
+0.51.0 goes on wrongly with a run that was moved with a renamed step (`realm run move --renamed`): it looks for that step's result under the new name, does not find it and goes on without it. A refund whose `pay` had become `pay_refund` was not paid twice, but the model was sent `Receipt for {{ context.resources.pay_refund.number }}.`, with no payment number. The `Stepped` line from version 4 to 3 begins with those runs' IDs. To finish them first, run `realm db migrate`, finish them, then step back again. A run whose renamed step had not run yet is not among them.
 
 `realm rollback` finds the version for you: in step 2, run it instead of `realm db migrate --to <n>`. It reads the last migrate recorded for this home in `~/.realm-backups/migrations.jsonl` and steps the store file back to the version before it, the same way: a 0.49.0 home that one migrate took to version 4 goes back to version 1, in three steps. A home that no migrate of Realm 0.50.0 or later has touched (one created at version 2, 3 or 4, or one whose record was deleted) has no record: there, `realm db migrate --to <n>` is the way. See [`realm rollback`](../reference/cli/realm-db.md#realm-rollback).
 

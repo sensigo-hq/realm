@@ -235,6 +235,8 @@ export interface SchemaStepBackReport {
    * order (its first is {@link SchemaStepBackReport.lost}); absent when the version counts nothing.
    */
   readonly lostEach?: readonly number[];
+  /** What each item with a `names` query names, read then too. Absent when none names any. */
+  readonly namesEach?: readonly (readonly string[])[];
 }
 
 /**
@@ -266,6 +268,9 @@ export function stepBackSchema(
     const lostEach = version.loses?.map(({ count }) =>
       Number(Object.values(db.prepare(count).get() ?? {})[0]),
     );
+    const namesEach = version.loses?.map(({ names }) =>
+      (names === undefined ? [] : db.prepare(names).all()).map((row) => String(row['id'])),
+    );
     for (const statement of version.downgrade) db.exec(statement);
     const difference = storedSchemaDifference(db, before.schema);
     if (difference.missing.length + difference.extra.length + difference.changed.length > 0) {
@@ -280,6 +285,7 @@ export function stepBackSchema(
       to: from - 1,
       statements: version.downgrade.length,
       ...(lostEach === undefined || lostEach.length === 0 ? {} : { lost: lostEach[0]!, lostEach }),
+      ...(namesEach?.some((names) => names.length > 0) ? { namesEach } : {}),
     };
   } catch (err) {
     if (db.isTransaction) db.exec('ROLLBACK');

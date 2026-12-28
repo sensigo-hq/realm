@@ -8,10 +8,12 @@ import {
   WorkflowError,
   applySettlement,
   classifyInProgressClaims,
+  closestKey,
   composeWaysAt,
   definitionAbsenceOf,
   deriveRunPhase,
   describeGuardLines,
+  evidenceToday,
   heldVersionHash,
   isGateTrust,
   pendingCleanupLine,
@@ -22,15 +24,18 @@ import {
   shellWord,
   validateRunParams,
   withFullStop,
+  withStepsRenamed,
   workflowVersionOf,
   type MoveRunDelta,
   type RunRecord,
   type SettlementResult,
   type Snapshot,
+  type StepDefinition,
   type StoreSettlement,
   type WorkflowDefinition,
 } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
+import { dayWords } from '../lib/run-version.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { RUN_PHASE_WORDS, writerCtx } from '../output/writer.js';
 import { reclaimStepFlag, stopReasons } from './ways-renderer.js';
@@ -41,6 +46,8 @@ interface Judged {
   readonly kind: 'nothing' | 'refused' | 'fits';
   readonly lines: readonly string[];
   readonly gone: readonly string[];
+  /** The step names `--renamed` may give as an old one: the run's version's, and its own. */
+  readonly known: readonly string[];
   /** What moves it: on a run that fits only. */
   readonly delta?: MoveRunDelta;
 }
@@ -55,32 +62,103 @@ const goneFrom = (run: RunRecord, target: WorkflowDefinition): string[] =>
     (step) => target.steps[step] === undefined,
   );
 
-/** Every reason `run` does not fit `target`, in the words the person reads. */
+/** What was said with `--renamed`: each step's old name, then its new one. */
+type Renamed = Record<string, string>;
+const nameIn = (renamed: Renamed, step: string): string =>
+  Object.hasOwn(renamed, step) ? renamed[step]! : step;
+
+const didYouMean = (name: string, names: readonly string[]): string => {
+  const near = closestKey(name, names);
+  return near === undefined ? '' : ` Did you mean '${near}'?`;
+};
+
+/** The steps the run's own row and its history name. */
+const namedBy = (run: RunRecord): Set<string> =>
+  new Set([
+    ...run.completed_steps,
+    ...run.in_progress_steps,
+    ...run.failed_steps,
+    ...run.skipped_steps,
+    ...evidenceToday(run).map((entry) => entry.step_id),
+  ]);
+
+const kindOf = (step: StepDefinition): string =>
+  isGateTrust(step.trust)
+    ? 'a question to a person'
+    : {
+        agent: 'an agent step',
+        auto: 'a step Realm runs',
+        guard: 'a guard step',
+        finalizer: 'a cleanup step',
+      }[step.execution];
+
+/** Why a step of `run` can't take the new name given for it. `own`: the version it is held to. */
+const renameReasons = (
+  run: RunRecord,
+  own: WorkflowDefinition | undefined,
+  target: WorkflowDefinition,
+  renamed: Renamed,
+): string[] =>
+  Object.entries(renamed).flatMap(([step, to]) => {
+    if (namedBy(run).has(to) || own?.steps[to] !== undefined)
+      return [`'${to}' is already another step of this run, so '${step}' can't take its name.`];
+    const was = own?.steps[step] && kindOf(own.steps[step]);
+    const is = kindOf(target.steps[to]!);
+    return was === undefined || was === is
+      ? []
+      : [`'${step}' is ${was}, and '${to}' is ${is}: that is another step, not a new name.`];
+  });
+
+/** What a rename does to `run`, for each step it was said of. */
+function renameLines(run: RunRecord, renamed: Renamed): string[] {
+  return Object.entries(renamed).map(([step, to]) => {
+    if (run.pending_gate?.step_name === step)
+      return `  The question '${step}' becomes '${to}'. It stays open as it is.`;
+    const last = evidenceToday(run)
+      .filter((entry) => entry.step_id === step)
+      .at(-1);
+    const on = last === undefined ? '' : ` on ${dayWords(new Date(last.completed_at))}`;
+    if (run.completed_steps.includes(step))
+      return `  '${step}', finished${on}, becomes '${to}'. It will not run again.`;
+    if (run.failed_steps.includes(step))
+      return `  '${step}', which failed${on}, becomes '${to}'. It runs again only when you resume the run.`;
+    if (run.skipped_steps.includes(step)) return `  '${step}', which was skipped, becomes '${to}'.`;
+    return `  The rename of '${step}' doesn't touch this run.`;
+  });
+}
+
+/**
+ * Every reason `run` does not fit `target`, in the words the person reads. `run` and `held` have the new
+ * names already; `snap` is the run as it is stored, so what is said of a claim names the step as it is.
+ */
 function misfitReasons(
   snap: Snapshot,
+  run: RunRecord,
   held: WorkflowDefinition,
   target: WorkflowDefinition,
   dropped: ReadonlySet<string>,
 ): string[] {
-  const { record: run } = snap;
   const ctx = writerCtx();
   const reasons: string[] = [];
+  /** How to say that a step was renamed, the new name left open. */
+  const ifRenamed = (step: string): string =>
+    `If '${step}' was renamed, say so: ${ctx.cmd(`--renamed ${shellWord(step)}=<new name>`)}`;
   const asking = run.pending_gate?.step_name;
   if (asking !== undefined && !isGateTrust(target.steps[asking]?.trust)) {
     reasons.push(
       `'${asking}' is asking a question now, and ` +
         (target.steps[asking] === undefined
-          ? 'the newest version has no such step.'
+          ? `the newest version has no such step. ${ifRenamed(asking)}`
           : 'in the newest version it asks nothing.'),
     );
   }
   // Told apart as `realm run resume` does: a claim past its deadline or whose lease no program holds
   // is dead, a step with no claim can be freed; any other may be alive.
   for (const { step, state } of classifyInProgressClaims(snap)) {
-    if (step === asking) continue;
+    if (step === snap.record.pending_gate?.step_name) continue;
     const free = ctx.cmd(`realm run reclaim ${run.id} ${reclaimStepFlag(step)} --force`);
     reasons.push(
-      run.claims?.[step] === undefined
+      snap.record.claims?.[step] === undefined
         ? `'${step}' was started, and nothing shows by which program. If none works on it now, free it first: ${free}`
         : state === 'claim_stale'
           ? `'${step}' was taken by a program that is gone. Free it first: ${free}`
@@ -95,15 +173,20 @@ function misfitReasons(
       reasons.push(
         `'${step}' has already run (${how}), and the newest version doesn't have it but has new steps: ` +
           `${list(added)}. If one of them does the same work, moving would do it twice. ` +
-          `If '${step}' was really removed, say so: ${ctx.cmd(`--dropped ${shellWord(step)}`)}`,
+          `${ifRenamed(step)}. ` +
+          `If it was really removed: ${ctx.cmd(`--dropped ${shellWord(step)}`)}`,
       );
     }
   }
   // It would have no way on after the move, while today it can be resumed on its own version.
   if (run.terminal_state && resumeWay(run, target) === undefined) {
+    // The reason above has said it already of a step that was not named with --dropped.
+    const unsaid =
+      added.length > 0 ? run.failed_steps.find((step) => dropped.has(step)) : undefined;
     reasons.push(
       run.failed_steps.length > 0
-        ? `No step that failed is in the newest version, so this run could not be resumed after the move: ${list(run.failed_steps)}.`
+        ? `No step that failed is in the newest version, so this run could not be resumed after the move: ${list(run.failed_steps)}.` +
+            (unsaid === undefined ? '' : ` ${ifRenamed(unsaid)}`)
         : 'Nothing in this run can be resumed, so there is nothing to move it for.',
     );
   }
@@ -160,15 +243,15 @@ function stillToCome(
 
 /**
  * What the move changes for `run`: the lines between its first line and the verdict. `held`: the version
- * it is held to, when that can be read.
+ * it is held to, when that can be read, and `now` its steps still to come.
  */
 function changeLines(
   run: RunRecord,
   moved: Extract<SettlementResult, { applied: true }>,
   held: WorkflowDefinition | undefined,
+  now: readonly string[],
   target: WorkflowDefinition,
 ): string[] {
-  const now = held === undefined ? [] : stillToCome(held, run, run);
   const then = stillToCome(target, run, moved.run);
   // A step's text and the text of the agent profile it runs with.
   const textOf = (definition: WorkflowDefinition, step: string): string => {
@@ -234,13 +317,15 @@ async function judge(
   snap: Snapshot,
   target: WorkflowDefinition,
   dropped: ReadonlySet<string>,
+  given: Renamed,
 ): Promise<Judged> {
-  const { record: run } = snap;
-  const { id } = run;
+  const { record: stored } = snap;
+  const { id } = stored;
+  let run = stored;
   const phase = deriveRunPhase(run);
   const word = writerCtx().word(phase, RUN_PHASE_WORDS);
   const line = (kind: Judged['kind'], text: string): Judged => {
-    return { id, kind, lines: [`Run ${id} ${text}`], gone: [] };
+    return { id, kind, lines: [`Run ${id} ${text}`], gone: [], known: [] };
   };
   if (phase === 'completed' || phase === 'aborted') {
     return line('refused', `has ended (${word}), so it can't be moved. Nothing was changed.`);
@@ -268,17 +353,32 @@ async function judge(
   if (hash === workflowVersionOf(target).hash) {
     return line('nothing', 'is already on the newest version.');
   }
+  // A pair for a step this run doesn't have is no part of its move. When its version can't be read, it
+  // can't be told which steps it had, so every pair is.
+  const known = [...namedBy(stored), ...Object.keys(own?.steps ?? given)];
+  const renamed: Renamed = Object.fromEntries(
+    Object.entries(given).filter(([step]) => known.includes(step)),
+  );
+  const rename = (definition: WorkflowDefinition): WorkflowDefinition => ({
+    ...definition,
+    steps: Object.fromEntries(
+      Object.entries(definition.steps).map(([step, def]) => [nameIn(renamed, step), def]),
+    ),
+  });
+  run = withStepsRenamed(stored, renamed);
   const gone = goneFrom(run, target);
   const state =
-    run.pending_gate !== undefined
-      ? `waiting for an answer to '${run.pending_gate.step_name}'`
+    stored.pending_gate !== undefined
+      ? `waiting for an answer to '${stored.pending_gate.step_name}'`
       : word;
   const head = `Run ${id} (${run.workflow_id}, ${state}):`;
-  const reasons = misfitReasons(snap, held, target, dropped);
+  const wrong = renameReasons(stored, own, target, renamed);
+  const reasons =
+    wrong.length > 0 ? wrong : misfitReasons(snap, run, rename(held), target, dropped);
   if (reasons.length > 0) {
     const verdict = "It doesn't fit the newest version, and nothing was changed:";
     const lines = [head, verdict, ...reasons.map((reason) => `  ${reason}`)];
-    return { id, kind: 'refused', lines, gone };
+    return { id, kind: 'refused', lines, gone, known };
   }
   const said = gone.filter((step) => dropped.has(step));
   const delta: MoveRunDelta = {
@@ -286,10 +386,22 @@ async function judge(
     expected_version: run.version,
     door: 'realm_run_move',
     ...(said.length > 0 ? { dropped: said } : {}),
+    ...(Object.keys(renamed).length > 0 ? { renamed } : {}),
   };
-  const moved = applySettlement(run, delta, target, { at: snap.at, cascadeGuards: true });
+  const moved = applySettlement(stored, delta, target, { at: snap.at, cascadeGuards: true });
   if (!moved.applied) throw new Error(`move_run was refused: ${moved.reason}`);
-  return { id, kind: 'fits', lines: [head, ...changeLines(run, moved, own, target)], gone, delta };
+  const lines = [
+    head,
+    ...renameLines(stored, given),
+    ...changeLines(
+      run,
+      moved,
+      own && rename(own),
+      own ? stillToCome(own, stored, stored).map((step) => nameIn(renamed, step)) : [],
+      target,
+    ),
+  ];
+  return { id, kind: 'fits', lines, gone, known, delta };
 }
 
 /** What comes next for a run that was moved, as the other commands say it for such a run. */
@@ -324,6 +436,36 @@ interface MoveOptions {
   workflow?: string;
   force?: boolean;
   dropped: string[];
+  renamed: string[];
+}
+
+/** The pairs of `--renamed`, or the reason they are refused, whatever the runs: nothing was read yet. */
+function renamedPairs(given: readonly string[], target: WorkflowDefinition): Renamed {
+  const pairs: [string, string][] = [];
+  const refuse = (why: string): never => {
+    throw new Error(`${why} Nothing was changed.`);
+  };
+  for (const pair of given) {
+    const [step, to, more] = pair.split('=');
+    if (!step || !to || more !== undefined)
+      return refuse(`--renamed takes <old name>=<new name>, not '${pair}'.`);
+    if (target.steps[step] !== undefined)
+      return refuse(`The newest version still has a step '${step}', so it was not renamed.`);
+    if (target.steps[to] === undefined)
+      return refuse(
+        `The newest version has no step '${to}', so '${step}' can't be renamed to it.` +
+          didYouMean(to, Object.keys(target.steps)),
+      );
+    const clash = pairs.find(([one, other]) => (one === step) !== (other === to));
+    if (clash !== undefined)
+      return refuse(
+        clash[0] === step
+          ? `'${step}' is given two new names, '${clash[1]}' and '${to}'.`
+          : `'${clash[0]}' and '${step}' are both renamed to '${to}'.`,
+      );
+    pairs.push([step, to]);
+  }
+  return Object.fromEntries(pairs);
 }
 
 /** The runs to judge: the one named, or every run of the workflow that has not ended. */
@@ -354,6 +496,7 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
     );
   });
   const dropped = new Set(opts.dropped);
+  const renamed = renamedPairs(opts.renamed, target);
   const chosen = await chosenRuns(home, runId, workflow);
   if (chosen.length === 0) {
     console.log(`Workflow '${workflow}' has no open run.`);
@@ -363,11 +506,11 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
   const judged: Judged[] = [];
   for (const id of chosen) {
     try {
-      judged.push(await judge(home, await home.runStore.get(id), target, dropped));
+      judged.push(await judge(home, await home.runStore.get(id), target, dropped, renamed));
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       const lines = [`Run ${id} can't be moved, and nothing was changed: ${withFullStop(why)}`];
-      judged.push({ id, kind: 'refused', lines, gone: [] });
+      judged.push({ id, kind: 'refused', lines, gone: [], known: [] });
     }
   }
   const unknown = opts.dropped.find((step) => !judged.some((one) => one.gone.includes(step)));
@@ -377,9 +520,18 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
         `that the newest version leaves out, so --dropped can't name it. Nothing was changed.`,
     );
   }
+  const known = judged.flatMap((one) => one.known);
+  const nobodys = Object.keys(renamed).find((step) => !known.includes(step));
+  if (nobodys !== undefined && known.length > 0) {
+    const none = runId === undefined ? 'No run that can be moved has a' : 'This run has no';
+    throw new Error(
+      `${none} step '${nobodys}', so --renamed can't name it.${didYouMean(nobodys, known)} Nothing was changed.`,
+    );
+  }
   const ctx = writerCtx();
   const again = [
     `realm run move ${runId ?? `--workflow ${shellWord(workflow)}`}`,
+    ...opts.renamed.map((pair) => `--renamed ${shellWord(pair)}`),
     ...opts.dropped.map((step) => `--dropped ${shellWord(step)}`),
     '--force',
   ].join(' ');
@@ -446,6 +598,12 @@ export const runMoveCommand = new Command('move')
     '--dropped <step>',
     'A finished or failed step that the newest version removed on purpose (repeat for each)',
     (step: string, all: string[]) => [...all, step],
+    [] as string[],
+  )
+  .option(
+    '--renamed <old=new>',
+    'A step that has a new name in the newest version: its old name, then the new one (repeat for each)',
+    (pair: string, all: string[]) => [...all, pair],
     [] as string[],
   )
   .action(async (runId: string | undefined, opts: MoveOptions) => {

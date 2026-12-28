@@ -303,19 +303,20 @@ Run 729eaab3-6203-46cb-9c5c-3714070723a8 stays open (phase 'running'): for 'a', 
 ## `move`
 
 ```text
-realm run move <run-id> [--dropped <step>]... [--force]
-realm run move --workflow <id> [--dropped <step>]... [--force]
+realm run move <run-id> [--renamed <old>=<new>]... [--dropped <step>]... [--force]
+realm run move --workflow <id> [--renamed <old>=<new>]... [--dropped <step>]... [--force]
 ```
 
 An open run stays on one version of its workflow: the one it began with, or the one it was last moved to. `move` brings it to the newest registered version. Without `--force` it shows what would change and writes nothing. A failed or abandoned run can be moved too, by its ID: it stays ended, and [`resume`](#resume) goes on from there. Added after version 0.51.0.
 
-| Flag               | What it does                                                                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--workflow <id>`  | Every run of this workflow that has not ended, in place of one run. Runs that fit are moved; the others are named with the reason and left alone. |
-| `--force`          | Moves. Without it nothing is written.                                                                                                             |
-| `--dropped <step>` | A finished or failed step that the newest version removed on purpose. Repeat it for each step. It is kept on the run.                             |
+| Flag                    | What it does                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--workflow <id>`       | Every run of this workflow that has not ended, in place of one run. Runs that fit are moved; the others are named with the reason and left alone. |
+| `--force`               | Moves. Without it nothing is written.                                                                                                             |
+| `--renamed <old>=<new>` | A step that has a new name in the newest version: its old name, then the new one. Repeat it for each step. It is kept on the run.                 |
+| `--dropped <step>`      | A finished or failed step that the newest version removed on purpose. Repeat it for each step. It is kept on the run.                             |
 
-`--workflow` and `--dropped` refuse a value that starts with `-`, except a lone `-`; write `--option=value` for one.
+`--workflow`, `--renamed` and `--dropped` refuse a value that starts with `-`, except a lone `-`; write `--option=value` for one.
 
 Here a refund waits for the manager's answer, and the newest version no longer asks finance:
 
@@ -345,16 +346,42 @@ A run of a workflow with [`open_runs: follow`](../workflow/top-level-fields.md#o
 
 What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. Under `Will run now`, a step whose `when` cannot be decided yet says so: `pay_refund (only if its condition holds)`. When a step is skipped, one that comes after it can be skipped too. When the newest version has nothing left for the run to do, the run ends in the same write, and the preview says so. When a program had recorded that it could not run a step because it lacked the step's handler or adapter, and the newest version names another one, that record is removed. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
 
+**A step with a new name.** Realm never guesses that a step was renamed: you say it with `--renamed`, once for each. Here the newest version calls two steps by other names, and two refunds are open: one is paid, the other waits for the manager.
+
+```bash
+realm run move --workflow refund --renamed pay=pay_refund --renamed manager_ok=boss_ok
+```
+
+```text
+Run 38446c1c-2a12-4d51-951f-55192fc53861 (refund, waiting for an answer to 'manager_ok'):
+  The rename of 'pay' doesn't touch this run.
+  The question 'manager_ok' becomes 'boss_ok'. It stays open as it is.
+  Changed, still to come: pay_refund, receipt
+It fits.
+
+Run 45567dc2-366c-447c-8dac-c75bd36347aa (refund, running):
+  'pay', finished on 28 Dec, becomes 'pay_refund'. It will not run again.
+  'manager_ok', finished on 28 Dec, becomes 'boss_ok'. It will not run again.
+  Changed, still to come: receipt
+It fits.
+
+2 of 2 runs fit. Nothing was changed. To move those 2: realm run move --workflow refund --renamed pay=pay_refund --renamed manager_ok=boss_ok --force
+```
+
+A finished step does not run again, and the steps after it read its result under the new name. A step that failed stays failed: only `realm run resume` runs it again. The question stays the same one, so an answer in Slack after the move counts. An AI app that is working on a step when it is renamed can still send its answer under the old name. The run's history is not changed: [`realm run inspect`](realm-run-reading.md#inspect) shows an earlier attempt as `pay_refund` with `(then named pay)`. A later version can use the old name for another step, and the two are never mixed.
+
+`--renamed` is refused, and nothing is changed for any run, when the newest version has no step of the new name, when it still has a step of the old name, when no run given has a step of the old name, or when two steps are given one new name or one step two. A run is left as it was when the new name is already another of its steps, or is another kind of step there: `'answer' is an agent step, and 'ask_first' is a question to a person: that is another step, not a new name.`
+
 When the text of the version the run is on cannot be read any more, the run can still be moved. The preview says `The version it is held to can't be read, so the steps it had are not compared.`, and a finished step that the newest version does not have is then refused as below whenever that version has a step this run never ran.
 
 A run does not fit, and is left exactly as it was, when:
 
-- **its open question is gone:** the newest version has no such step, or the step asks nothing there. Answer the question first.
+- **its open question is gone:** the newest version has no such step, or the step asks nothing there. When the question was renamed, say so with `--renamed`. Otherwise answer it first.
 - **a step is being worked on:** wait until it is done. When the program that took it is gone, the line prints the [`reclaim`](#reclaim) command that frees it.
-- **a finished or failed step is gone and the version has new steps.** A new step may do the same work under another name, and moving would do it twice: a `pay` that already ran, now called `pay_refund`. When the step was really removed, name it with `--dropped`.
+- **a finished or failed step is gone and the version has new steps.** A new step may do the same work under another name, and moving would do it twice: a `pay` that already ran, now called `pay_refund`. When it was renamed, say so with `--renamed`. When it was really removed, name it with `--dropped`.
 - **the run was not given an input the newest version needs,** or an input does not pass its `params_schema`.
 - **a cleanup step it still owes is gone:** the line prints the [`drain`](#drain) command that delivers it first.
-- **it has failed or been abandoned, and nothing in it could be resumed on the newest version.** `--dropped` does not change this.
+- **it has failed or been abandoned, and nothing in it could be resumed on the newest version.** `--dropped` does not change this. `--renamed` does, when the step that failed has a new name.
 
 A completed or aborted run is never moved.
 

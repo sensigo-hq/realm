@@ -71,6 +71,8 @@ import {
   readDrivenBy,
   type ActorAbsent,
   type Attributed,
+  driveFailuresToday,
+  evidenceToday,
 } from '@sensigo/realm';
 import {
   CLI_COMMANDS,
@@ -1629,7 +1631,7 @@ export async function inspectRun(
   // been answered or has expired — the word on its claim and attempt lines changes with it. Keyed on
   // the step's `gate_response` entries, not on its answers: an `on_expiry: abort` expiry leaves an
   // entry that is not an answer, and the step still opened a question.
-  const evidenceList: readonly unknown[] = Array.isArray(run.evidence) ? run.evidence : [];
+  const evidenceList: readonly unknown[] = Array.isArray(run.evidence) ? evidenceToday(run) : [];
   const isQuestionStepId = (stepId: string): boolean =>
     run.pending_gate?.step_name === stepId ||
     evidenceList.some(
@@ -1840,7 +1842,9 @@ export async function inspectRun(
       run,
       priceSource !== undefined ? { priceSource } : undefined,
     );
-    driveFailures.entries.forEach((entry, i) => {
+    driveFailuresToday(run).forEach((entry, i) => {
+      const then = driveFailures.entries[i]!.step;
+      const step = then === entry.step ? then : `${entry.step} (then named ${then})`;
       // Each discriminator renders only when present: an operator debugging a 429 storm needs the
       // status and the Retry-After; padding every line with absent fields buries what matters.
       const status =
@@ -1868,7 +1872,7 @@ export async function inspectRun(
       const attemptNumber = failedRequestSends(entry.model_attempts) ?? entry.attempts_sdk;
       const attempts = attemptNumber !== undefined ? ` (attempt ${String(attemptNumber)})` : '';
       lines.push(
-        `  ${entry.at}  ${entry.step}  ${entry.provider}  ` +
+        `  ${entry.at}  ${step}  ${entry.provider}  ` +
           `${entry.error_class} after ${String(entry.elapsed_ms)}ms: ` +
           // Collapsed at RENDER only. `sanitizeError` preserves newlines and provider errors carry
           // them routinely; rendered raw, one entry sprawls over four lines and the block stops
@@ -1984,7 +1988,7 @@ export async function inspectRun(
   // outcome (complete/failed/aborted/still running) — via the SAME shared helper the persisted
   // RunRecord.defaulted_steps field is stamped from (issue #220 PR-2, complete-only). Omitted
   // entirely when empty (AC-3) — never a "Defaulted: (none)" line.
-  const defaultedSteps = deriveDefaultedSteps(run.evidence);
+  const defaultedSteps = deriveDefaultedSteps(evidenceToday(run));
   if (defaultedSteps.length > 0) {
     lines.push(`Defaulted (settled by default): ${defaultedSteps.join(', ')}`);
   }
@@ -2129,7 +2133,11 @@ export async function inspectRun(
   // Group evidence snapshots by step_id, preserving first-appearance order.
   const stepOrder: string[] = [];
   const stepSnapshots = new Map<string, EvidenceSnapshot[]>();
-  for (const snap of run.evidence) {
+  // A renamed step's entries keep the name they were written under, and are shown with both.
+  const thenNamed = new Map<EvidenceSnapshot, string>();
+  for (const [i, snap] of evidenceToday(run).entries()) {
+    const then = run.evidence[i]!.step_id;
+    if (then !== snap.step_id) thenNamed.set(snap, ` (then named ${then})`);
     if (!stepSnapshots.has(snap.step_id)) {
       stepOrder.push(snap.step_id);
       stepSnapshots.set(snap.step_id, []);
@@ -2138,7 +2146,7 @@ export async function inspectRun(
   }
 
   // Run-level trace aggregation — summarise across all evidence snapshots.
-  const allSnaps = run.evidence;
+  const allSnaps = evidenceToday(run);
   const snapsWithTrace = allSnaps.filter((s) => s.trace !== undefined && s.trace.length > 0);
   if (snapsWithTrace.length > 0) {
     const stepsWithTrace = snapsWithTrace.length;
@@ -2232,7 +2240,7 @@ export async function inspectRun(
 
     if (snaps.length === 0) {
       // A step whose only entries are reclaims: its heading and those lines.
-      lines.push(`  ${idx + 1}. ${stepId}`);
+      lines.push(`  ${idx + 1}. ${stepId}${thenNamed.get(stepEntries.at(-1)!) ?? ''}`);
       lines.push(...reclaimLines);
       return;
     }
@@ -2267,7 +2275,7 @@ export async function inspectRun(
           `hash: ${digestSpan(snap.evidence_hash.slice(0, 8), snap.output_summary)}`,
         );
         lines.push(
-          `     (attempt ${ai + 1}/${totalAttempts})  ${statusColored}   ${snap.duration_ms}ms   ${hashShort}${versions.ofEntry(snap)}`,
+          `     (attempt ${ai + 1}/${totalAttempts})  ${statusColored}   ${snap.duration_ms}ms   ${hashShort}${versions.ofEntry(snap)}${thenNamed.get(snap) ?? ''}`,
         );
         if (snap === failedBeforeDefault && typeof snap.error === 'string') {
           lines.push(`       ${formatFailureLine(composeFailureOfEntry(stepId, snap), true)}`);
@@ -2395,7 +2403,7 @@ export async function inspectRun(
       const profileLabel =
         snap.agent_profile !== undefined ? chalk.cyan(` [profile: ${snap.agent_profile}]`) : '';
       lines.push(
-        `  ${idx + 1}. ${stepId.padEnd(22)}${profileLabel}${kindLabel} ${statusColored}   ${snap.duration_ms}ms   ${hashShort}${versions.ofEntry(snap)}`,
+        `  ${idx + 1}. ${stepId.padEnd(22)}${profileLabel}${kindLabel} ${statusColored}   ${snap.duration_ms}ms   ${hashShort}${versions.ofEntry(snap)}${thenNamed.get(snap) ?? ''}`,
       );
       lines.push(...reclaimLines);
       if (snap.kind === 'gate_response') {

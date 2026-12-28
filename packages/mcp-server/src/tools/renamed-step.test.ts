@@ -45,6 +45,21 @@ it("an AI app's notes and answer under a step's old name are the renamed step's"
   const note = (event: string) =>
     call('append_trace', { run_id, step_id: 'write_reply', entries: [{ event }] });
   await note('before the move');
+  // An earlier `realm agent` gave up on the step: its model did not answer.
+  const { record } = await runStore.get(id);
+  const at = new Date().toISOString();
+  const failure = {
+    at,
+    step: 'write_reply',
+    provider: 'anthropic',
+    error_class: 'connection_error' as const,
+    elapsed_ms: 5,
+    message: 'Connection error.',
+  };
+  await runStore.update({
+    ...record,
+    drive_failures: { first_failed_at: at, total: 1, entries: [failure] },
+  });
   const v2 = support(2, 'answer_customer');
   await workflowStore.register(v2);
   const { version: expected_version } = (await runStore.get(id)).record;
@@ -58,8 +73,12 @@ it("an AI app's notes and answer under a step's old name are the renamed step's"
   });
   const { completed_steps, evidence } = (await runStore.get(id)).record;
   const [entry] = evidence;
-  // (a) red when either tool refuses the old name, or the notes kept before the move stay under it;
-  //     (b) prints the reply's status, what is done, the entry's step, notes and answer.
+  const state = await call('get_run_state', { run_id, include_steps: true });
+  const failures = state['drive_failures'] as { entries: Array<{ step: string }> };
+  const costs = state['drive_failure_costs'] as Array<{ step: string }>;
+  // (a) red when either tool refuses the old name, the notes kept before the move stay under it, or
+  //     get_run_state names the failed drive's step by it; (b) prints the reply's status, what is done,
+  //     the entry's step, notes and answer, and the step of the failed drive and of its cost.
   expect({
     status: answered['status'],
     completed_steps,
@@ -67,6 +86,7 @@ it("an AI app's notes and answer under a step's old name are the renamed step's"
     step: entry?.step_id,
     notes: entry?.trace?.map((one) => one.event),
     answer: entry?.output_summary,
+    failedDrive: [failures.entries[0]?.step, costs[0]?.step],
   }).toEqual({
     status: 'ok',
     completed_steps: ['answer_customer'],
@@ -74,5 +94,6 @@ it("an AI app's notes and answer under a step's old name are the renamed step's"
     step: 'answer_customer',
     notes: ['before the move', 'after the move'],
     answer: { text: 'Dear Maria, your 40 EUR are on the way.' },
+    failedDrive: ['answer_customer', 'answer_customer'],
   });
 });

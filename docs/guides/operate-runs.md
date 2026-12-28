@@ -177,10 +177,24 @@ The question the manager already has stays open. When the manager approves, the 
 ```text
 Run ccd3fc16-2051-4b90-adfc-ef536ca25d02 (refund, running):
 It doesn't fit the newest version, and nothing was changed:
-  'pay' has already run (it finished), and the newest version doesn't have it but has new steps: pay_refund. If one of them does the same work, moving would do it twice. If 'pay' was really removed, say so: --dropped pay
+  'pay' has already run (it finished), and the newest version doesn't have it but has new steps: pay_refund. If one of them does the same work, moving would do it twice. If 'pay' was renamed, say so: --renamed pay=<new name>. If it was really removed: --dropped pay
 ```
 
-Moving this run would pay the customer twice, so leave it: it ends by the version it is on. Use `--dropped pay` only when no new step does what `pay` did.
+Realm cannot know that `pay_refund` is the same step, and running it would pay the customer twice. You know it, so say it:
+
+```bash
+realm run move <run-id> --renamed pay=pay_refund
+```
+
+```text
+Run ccd3fc16-2051-4b90-adfc-ef536ca25d02 (refund, running):
+  'pay', finished on 27 Dec, becomes 'pay_refund'. It will not run again.
+  Changed, still to come: receipt
+It fits. Nothing was changed. To move it:
+  realm run move ccd3fc16-2051-4b90-adfc-ef536ca25d02 --renamed pay=pay_refund --force
+```
+
+Moved, the run goes on after the payment, and the steps that follow read its result as `pay_refund`. Give `--renamed` once for each step with a new name. It works for an open question too: the manager can still answer the one in Slack. Use `--dropped pay` only when the step was taken out and no new step does what `pay` did.
 
 **A run that cannot go on because of a mistake in the workflow** needs a move too: correct the workflow, register it again, move the run, then let it go on. Every line Realm prints for such a run gives the commands, with the run's ID filled in.
 

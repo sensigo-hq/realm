@@ -39,7 +39,8 @@ extensions: ./${code}
 steps:
 ${steps}`;
 // Version 2's finance step looks the order up with a handler only version 2's code has.
-const FINANCE = ask('finance_ok', '\n    depends_on: [manager_ok]\n    handler: look_up');
+const financeAfter = (step: string): string =>
+  ask('finance_ok', `\n    depends_on: [${step}]\n    handler: look_up`);
 const desk = (names: string[]): string =>
   `const answer = { execute: async () => ({ data: { found: true } }) };
 export default { handlers: { ${names.map((n) => `${n}: { id: '${n}', ...answer }`).join(', ')} } };
@@ -88,10 +89,15 @@ async function waitsFor(step: string, whileGoing: () => boolean): Promise<RunRec
 
 /**
  * The agent starts the refund by version 1 and waits for the manager; version 2, with finance after
- * her, is registered and the run is moved to it; `answer` settles the manager's question. What the
- * agent did next: the exit code, who was asked, and the run at its end.
+ * her, is registered and the run is moved to it, her question under the name `renamed` when given;
+ * `answer` settles that question. What the agent did next: the exit code, who was asked, and the run at its end.
  */
-async function moveWhileAsked(seconds: number | undefined, answer: () => Promise<void>) {
+async function moveWhileAsked(
+  seconds: number | undefined,
+  answer: () => Promise<void>,
+  renamed?: string,
+) {
+  const question = renamed ?? 'manager_ok';
   const dir = join(h.root, 'refund');
   mkdirSync(dir, { recursive: true });
   // Each version has its own code file: Node keeps a file it has loaded.
@@ -115,19 +121,20 @@ async function moveWhileAsked(seconds: number | undefined, answer: () => Promise
     .catch((err: Error) => (ended = err.message));
   const going = () => ended === undefined;
   const run = await waitsFor('manager_ok', going);
-  write('desk-2.mjs', ['look_up'], manager + FINANCE);
+  write('desk-2.mjs', ['look_up'], ask(question, '', seconds) + financeAfter(question));
   const v2 = loadWorkflowFromFile(join(dir, 'workflow.yaml'));
   await h.home.workflowStore.register(v2);
   const move = {
     kind: 'move_run',
     expected_version: run!.version,
     door: 'realm_run_move',
+    ...(renamed !== undefined ? { renamed: { manager_ok: renamed } } : {}),
   } as const;
   await h.home.runStore.settleStep(run!.id, move, v2);
   await answer();
   const finance = await waitsFor('finance_ok', going);
   if (finance !== undefined) {
-    const by = finance.settled?.['manager_ok'];
+    const by = finance.settled?.[question];
     await approveInSlack(2);
     await drive;
     return { asked: ['manager_ok', 'finance_ok'], by, end: (await runNow())!.run_phase, ended };
@@ -168,4 +175,24 @@ it("check 7: the question's time runs out after the move: the agent's timer sett
     ended: 'exit 0',
   });
   expect(said.filter((line) => line.includes('moved'))).toEqual([MOVED]);
+}, 60_000);
+
+it('check 2: the question itself was renamed: the manager answers in Slack, finance is asked, and the thread says who answered', async () => {
+  const after = await moveWhileAsked(undefined, () => approveInSlack(1), 'boss_ok');
+  // (1) red when a reader of the question's own step goes by the name the agent knew; (2) prints who
+  //     was asked, the answer, the end and the exit code.
+  expect(after).toEqual({
+    asked: ['manager_ok', 'finance_ok'],
+    by: { token: expect.any(String), outcome: 'gate', choice: 'approve' },
+    end: 'completed',
+    ended: 'exit 0',
+  });
+  // (1) red when the closing words say that the run stopped, or name nobody; (2) prints every text
+  //     the agent sent to Slack.
+  const texts = vi
+    .mocked(fetch)
+    .mock.calls.flatMap(([, init]) => (typeof init?.body === 'string' ? [init.body] : []));
+  const about = texts.filter((text) => text.includes('resolved') || text.includes('closed'));
+  expect(about).toHaveLength(4);
+  for (const text of about) expect(text).toMatch(/approve.*by <@U1>|approve.*by U1/);
 }, 60_000);
