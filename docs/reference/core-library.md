@@ -412,8 +412,8 @@ The 3 fenced functions of a trace buffer take a condition on the run, and must c
 
 | Store                                                            | Cases | Failed |
 | ---------------------------------------------------------------- | ----- | ------ |
-| `InMemoryStore`                                                  | 95    | 0      |
-| A copy that lists `capability_blocks` and drops it on `update`   | 95    | 1      |
+| `InMemoryStore`                                                  | 96    | 0      |
+| A copy that lists `capability_blocks` and drops it on `update`   | 96    | 1      |
 | A copy that lists no fields and does not keep the identity entry | 81    | 0      |
 
 The failure:
