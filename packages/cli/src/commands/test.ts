@@ -4,6 +4,7 @@ import chalk from 'chalk';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  entriesHandedTo,
   loadWorkflowFromFileWithDiagnostics,
   renderLoaderWarning,
   WorkflowError,
@@ -122,7 +123,9 @@ export const testCommand = new Command('test')
         loaded.manifest.modules.length > 0 ||
         loaded.manifest.adapters.length > 0 ||
         loaded.manifest.handlers.length > 0 ||
-        loaded.manifest.processors.length > 0;
+        loaded.manifest.processors.length > 0 ||
+        // The registry says how a listed file is kept, for a step that is handed its place.
+        Object.values(definition.steps).some((step) => entriesHandedTo(step, 'path').length > 0);
       const extensions: RunFixtureTestsOptions['extensions'] = hasExtensionContent
         ? { registry: loaded.registry, manifest: loaded.manifest }
         : undefined;

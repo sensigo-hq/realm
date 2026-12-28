@@ -582,6 +582,8 @@ Realm Test — flow
 
 Added after version 0.46.0, which prints the second and later lines at the start of the line, and fails this fixture with `Workflow stalled: exceeded maximum loop iterations`.
 
+A step that is handed [the place of a listed file](../workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with) gets a copy, as in a run. It is kept in [`code/`](../environment-and-files.md) in the Realm home, and goes with the others that no run needs. Added after version 0.51.0.
+
 See [Test a workflow](../../guides/test-a-workflow.md).
 
 **Exit code:** 0 if every fixture passed; 1 if one failed, or if the folder does not exist: `Error: fixtures directory does not exist: invoice-check/fixtures`.

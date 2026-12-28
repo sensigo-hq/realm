@@ -124,7 +124,7 @@ const ROWS = {
     profiles_dir: 'The folder that holds agent profiles.',
     extensions: 'Your own code to load.',
     workflow_context:
-      'Files whose text any prompt can include, and `input_map` can hand to a step.',
+      'Files whose text any prompt can include. `input_map` can hand a step the text or the place of one.',
     context_wrapper: 'How that text is marked off in a prompt.',
     open_runs: 'Whether open runs stay on their version when you register the workflow again.',
     defaults: 'What agent steps get that name nothing themselves: the model.',
@@ -255,7 +255,7 @@ const ROWS = {
     service_method: 'Which method of the adapter is called.',
     operation: 'The operation name passed to the adapter.',
     input_map:
-      'Builds the step input from run parameters, earlier outputs and the texts of `workflow_context`.',
+      'Builds the step input from run parameters, earlier outputs and the files of `workflow_context`.',
     handler: 'The name of a handler to run.',
     config: 'Fixed settings passed to the handler, or merged into the adapter settings.',
     timeout_seconds: 'The longest one attempt may take, in seconds.',

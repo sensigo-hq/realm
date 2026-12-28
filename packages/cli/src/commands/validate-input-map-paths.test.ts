@@ -70,7 +70,7 @@ steps:
 /** What validate prints for TRIAL: the finding, then the refusal. */
 const TRIAL_FINDING =
   "⚠ Step 'refund': input_map 'amount_cents' reads 'steps.propose.output.amount_cents', which can " +
-  "never be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw'. Write it as " +
+  "never be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw' (or '.path'). Write it as " +
   "'context.resources.propose.amount_cents'. (line 20)";
 const TRIAL_REFUSAL =
   "Invalid: 1 warning, 1 escalated to an error by policy: INPUT_MAP_PATH_UNRESOLVABLE 'amount_cents'";

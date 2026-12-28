@@ -234,7 +234,7 @@ Invalid workflow: 'extensions' entry '/abs/registry.mjs' is an absolute path —
 ## `workflow_context`
 
 - **Type:** map from a name to an entry with `source.path` and an optional `description`. **Optional.**
-- Files whose text a prompt can include with `{{ workflow.context.<name> }}`, and a step's `input_map` can hand to its code with `workflow.context.<name>.raw`. A run keeps the text the files held when it was started. See [Services, profiles and context](services-profiles-and-context.md).
+- Files whose text a prompt can include with `{{ workflow.context.<name> }}`, and a step's `input_map` can hand to its code with `workflow.context.<name>.raw`. A step can also be handed the place of the run's own copy of a file or a folder, with `workflow.context.<name>.path`. A run keeps what the files held when it was started. See [Services, profiles and context](services-profiles-and-context.md).
 
 ```yaml
 workflow_context:

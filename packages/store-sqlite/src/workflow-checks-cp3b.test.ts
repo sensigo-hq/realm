@@ -137,6 +137,15 @@ describe('CP-3b check 1 — the store step to version 4 and back', () => {
     await h.workflowStore.register(def('wf-a'));
     await h.workflowStore.recordCheck('wf-a', PASS);
     await h.workflowStore.recordCheck('wf-a', FAIL);
+    // Two workflows whose step 0.51.0 would hand nothing: the place of a folder, the text of a letter.
+    for (const [id, path] of [
+      ['wf-place', 'workflow.context.scripts.path'],
+      ['wf-text', 'workflow.context.letter.raw'],
+    ])
+      await h.workflowStore.register({
+        ...def(id!),
+        steps: { a: { description: 'a', execution: 'auto', input_map: { x: path! } } },
+      });
     h.close();
     const down = await openMaintenance({ home, verb: 'migrate' }, {});
     closers.push(() => down.close());
@@ -146,7 +155,7 @@ describe('CP-3b check 1 — the store step to version 4 and back', () => {
     // (1) red when version 4 is out of the map (no 3→4 step; the file stops at 3), when the
     //     triggers are missing from version 4's schema text (the migrated file then differs from
     //     it), when the check finds the new table foreign, or when version 3's range is left open
-    //     (`>=0.51.0`) or missing; (2) prints the steps, the version and difference at 4, the
+    //     (`>=0.51.0`) or missing, or when a workflow with only a `.path` is not named; (2) prints the steps, the version and difference at 4, the
     //     check's status and findings, the step back's events and the version after it.
     expect({
       steps: climbed.steps.map((s) => [s.from, s.to, s.statements]),
@@ -165,7 +174,7 @@ describe('CP-3b check 1 — the store step to version 4 and back', () => {
       atFour: { version: 4, difference: { missing: [], extra: [], changed: [] } },
       check: { status: 'ok', findings: [], schema: 4 },
       back: [
-        "back 4 to 3: No workflow hands a step the text of a file. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. The workflow_checks table was dropped: the record of 2 check(s) of registered copies against a version's rules is no longer in the file. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
+        "back 4 to 3: 2 workflow(s) hand a step a file or a folder (`workflow.context.<name>.raw` or `.path` in `input_map`): wf-place, wf-text. Version 0.51.0 hands the step nothing in its place, and the step can run without it: a letter can go out empty. Don't start or continue their runs on it. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. The workflow_checks table was dropped: the record of 2 check(s) of registered copies against a version's rules is no longer in the file. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
         'install >=0.51.0 <0.52.0 for 3',
       ],
       after: { version: 3, difference: { missing: [], extra: [], changed: [] } },

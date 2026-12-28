@@ -292,7 +292,7 @@ const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND ${HELD_TO_ONE}`;
 const HAD_ITS_OWN_CODE = `${CAN_GO_ON} AND json_extract(record, '$.project_code.kept') IS 1
   AND json_extract(record, '$.definition.follows') IS NOT 1`;
 
-/** The registered workflows whose newest version hands a step the text of a `workflow_context` file. */
+/** The registered workflows whose newest version hands a step the text or the place of a `workflow_context` file. */
 const HANDS_OVER_A_TEXT = `FROM workflows w JOIN workflow_versions v ON v.hash = w.current_hash
 WHERE json_valid(v.definition) AND EXISTS (
   SELECT 1 FROM json_each(v.definition, '$.steps') AS step, json_tree(step.value, '$.input_map') AS leaf
@@ -429,10 +429,10 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
       loses: [
         {
           words:
-            "{count} workflow(s) hand a step the text of a file (`workflow.context.<name>.raw` in `input_map`): {names}. Version 0.51.0 hands the step nothing in its place, and the step can run without it: a letter can go out empty. Don't start or continue their runs on it.",
+            "{count} workflow(s) hand a step a file or a folder (`workflow.context.<name>.raw` or `.path` in `input_map`): {names}. Version 0.51.0 hands the step nothing in its place, and the step can run without it: a letter can go out empty. Don't start or continue their runs on it.",
           count: `SELECT COUNT(*) ${HANDS_OVER_A_TEXT}`,
           names: `SELECT w.id ${HANDS_OVER_A_TEXT} ORDER BY w.id`,
-          none: 'No workflow hands a step the text of a file.',
+          none: 'No workflow hands a step a file or a folder.',
         },
         {
           words:

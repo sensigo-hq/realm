@@ -289,7 +289,7 @@
                     "type": "string"
                   },
                   "input_map": {
-                    "description": "Builds the step input from run parameters, earlier outputs and the texts of `workflow_context`.",
+                    "description": "Builds the step input from run parameters, earlier outputs and the files of `workflow_context`.",
                     "type": "object"
                   },
                   "handler": {
@@ -1590,7 +1590,7 @@
       ]
     },
     "workflow_context": {
-      "description": "Files whose text any prompt can include, and `input_map` can hand to a step.",
+      "description": "Files whose text any prompt can include. `input_map` can hand a step the text or the place of one.",
       "type": "object",
       "additionalProperties": {
         "type": "object",

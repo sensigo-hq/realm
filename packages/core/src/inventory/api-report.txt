@@ -2060,6 +2060,7 @@ KNOWN_GATE_KEYS · value · internal
 KNOWN_RETRY_KEYS · value · internal
 KNOWN_STEP_KEYS · value · internal
 KNOWN_WORKFLOW_KEYS · value · internal
+KeepListedFiles · type · internal
 KeptTry · type · internal
 KeyAnswer · type · public
   type KeyAnswer = {
@@ -2284,6 +2285,7 @@ LeaseWordsInput · type · internal
 LibraryHost · type · public
   type LibraryHost = Readonly<Record<string, never>>;
 
+ListedFiles · type · internal
 ListedRecord · type · public
   type ListedRecord = Omit<RunRecord, 'evidence'> & {
       readonly evidence: readonly Omit<EvidenceSnapshot, 'model_text'>[];
@@ -2632,6 +2634,7 @@ NewerDefinitionFacts · type · public
   }
 
 NextActionsStatus · type · internal
+NoCopy · both · internal
 NoRemedy · type · public
   type NoRemedy = {
       cause: 'operator_command_untyped';
@@ -4889,6 +4892,7 @@ WorkflowContextSnapshot · type · public
       content_hash: string;
       loaded_at: string;
       error?: string;
+      kept?: string;
       not_text?: true;
   }
 
@@ -5299,6 +5303,7 @@ endsWithCommand · value · internal
 endsWithCutSentence · value · internal
 engineReleaseLine · value · internal
 engineStepInput · value · internal
+entriesHandedTo · value · internal
 environmentEntries · value · internal
 errnoCode · value · internal
 escapeShownString · value · internal
@@ -5369,6 +5374,7 @@ getWorkflowForRun · value · public
 guardEndingOf · value · internal
 guardEndingOfRun · value · internal
 guardPassedLine · value · internal
+hashOfFile · value · internal
 hashParams · value · internal
 heldAgentWords · value · internal
 heldIsAhead · value · internal
@@ -5440,6 +5446,7 @@ judgeProgramFit · value · internal
 judgedSnapshotOf · value · public
   function judgedSnapshotOf(reply: object): Snapshot | undefined;
 
+keepCopies · value · internal
 keepNewTexts · value · internal
 keepsItsCode · value · internal
 keptCacheGaps · value · internal
@@ -5463,6 +5470,7 @@ libraryCannotRunWords · value · internal
 linkNoClobberThenUnlink · value · internal
 listWords · value · internal
 listWorkflowsDiagnosed · value · internal
+listedFilesKeeperOf · value · internal
 listedSnapshotOf · value · internal
 loadSnapshot · value · internal
 loadWorkflowFromFile · value · public
@@ -5688,6 +5696,7 @@ serializeFailedAttemptLine · value · internal
 setClockErrorSink · value · public
   function setClockErrorSink(sink: (err: unknown) => void): void;
 
+setListedFilesKeeper · value · internal
 setOldCodeWords · value · internal
 setProjectCodeKeeper · value · internal
 settledStepOf · value · internal
@@ -5734,7 +5743,6 @@ terminalAnswerRefusalMessage · value · internal
 terminalReasonHidingFailureText · value · internal
 testClockFilePath · value · internal
 testClockNoticeLine · value · internal
-textsHandedTo · value · internal
 tierFor · value · internal
 toArtifactDeleteFailedError · value · internal
 triesToDrop · value · internal

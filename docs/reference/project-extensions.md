@@ -217,6 +217,8 @@ The copy holds the code files in the project's folder, the files and packages th
 - **a program that a step starts,** such as a Python script. Started as `node`, it is today's Node; started as `process.execPath`, the one the run began with;
 - **Realm's own packages.**
 
+To keep a script or a file with the run, list it under `workflow_context` and hand the step its place: see [Run the script, and send the file, that the run began with](workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with).
+
 What works differently for a run that goes on in its older code, in a process of its own:
 
 - `opendir`, `stat` and a program such as `ls` see today's folder. Code that finds its own files with them stops when one was added or renamed since, instead of running it.

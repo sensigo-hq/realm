@@ -940,6 +940,8 @@ function resolveWorkflowContextRef(
 
   const snapshot = ctx.snapshots[name];
   if (!snapshot || snapshot.error !== undefined) return undefined;
+  // Only its place is used: it has no text.
+  if (snapshot.kept !== undefined && snapshot.content_hash === '') return undefined;
 
   return isRaw ? snapshot.content : wrapContent(name, snapshot.content, ctx.wrapper);
 }

@@ -876,7 +876,7 @@ export const runCommand = new Command('run')
         definition,
         params,
         ...(await projectCodeToStart(registry, store, definition)),
-        ...(await workflowContextToStart(store, definition)),
+        ...(await workflowContextToStart(store, definition, registry)),
         // #729 PR-3 correction 5 (J-5): the run is born with this program's identity, the manifest
         // reference included (a never-executed run still names its manifest).
         ...(startIdentityEntry(registry) !== undefined && persistsField(store, 'extension_identity')

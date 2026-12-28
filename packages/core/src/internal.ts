@@ -32,12 +32,14 @@ export { leaseFactsOf, leaseFactOf, NO_LEASE_FACTS, LeaseFactsClass } from './st
 export type { LeaseFacts, Unleased } from './store/lease-facts.js';
 export { persistsField } from './store/store-fidelity.js';
 export {
+  listedFilesKeeperOf,
   oldCodeSentence,
   projectCodeToStart,
+  setListedFilesKeeper,
   setOldCodeWords,
   setProjectCodeKeeper,
 } from './extensions/project-code.js';
-export type { OldCodeWords } from './extensions/project-code.js';
+export type { KeepListedFiles, OldCodeWords } from './extensions/project-code.js';
 export { outcomeUnknownError, StepOutcomeUnknown } from './extensions/outcome-unknown.js';
 export { JsonFileStore } from './store/json-file-store.js';
 export type {
@@ -1207,12 +1209,15 @@ export { renderStepPromptWithBoundary } from './engine/step-prompt-boundary.js';
 // The files a workflow lists: read when a run is started, and by a run whose newer version lists more.
 export {
   checkInputTexts,
+  keepCopies,
   keepNewTexts,
   missingTexts,
   readNewTexts,
   workflowContextToStart,
 } from './engine/workflow-context-loader.js';
-export { contextTextsOf, textsHandedTo, withNewTexts } from './engine/input-map.js';
+export { contextTextsOf, entriesHandedTo, withNewTexts } from './engine/input-map.js';
+export { hashOfFile, NoCopy } from './engine/listed-files.js';
+export type { ListedFiles } from './engine/listed-files.js';
 export type { StableBoundary } from './engine/render-template.js';
 // #872 (b1) correction 1 (H1): the one producer of a bounded list in words.
 export { listWords, quotedNames, NAMES_SHOWN } from './utils/list-words.js';

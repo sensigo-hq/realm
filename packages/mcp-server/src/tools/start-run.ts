@@ -330,7 +330,7 @@ export async function handleStartRun(
     definition,
     params,
     ...(await projectCodeToStart(registry, runStore, definition)),
-    ...(await workflowContextToStart(runStore, definition)),
+    ...(await workflowContextToStart(runStore, definition, registry)),
     ...(args.idempotency_key !== undefined ? { idempotencyKey: args.idempotency_key } : {}),
     ...(args.on_terminal_match !== undefined ? { onTerminalMatch: args.on_terminal_match } : {}),
     ...(args.on_live_match !== undefined ? { onLiveMatch: args.on_live_match } : {}),

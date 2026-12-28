@@ -6,12 +6,13 @@ This page covers the two ways a workflow file refers to values that exist only w
 
 ## Where values come from
 
-| Path starts with              | Holds                                                                         | Available in                      |
-| ----------------------------- | ----------------------------------------------------------------------------- | --------------------------------- |
-| `run.params.`                 | The parameters the run was started with.                                      | `input_map`, template expressions |
-| `context.resources.<step>.`   | The output of an earlier step.                                                | `input_map`, template expressions |
-| `workflow.context.<name>`     | The text of a `workflow_context` entry, marked off as `context_wrapper` says. | Template expressions              |
-| `workflow.context.<name>.raw` | The same text with nothing around it.                                         | `input_map`, template expressions |
+| Path starts with               | Holds                                                                         | Available in                      |
+| ------------------------------ | ----------------------------------------------------------------------------- | --------------------------------- |
+| `run.params.`                  | The parameters the run was started with.                                      | `input_map`, template expressions |
+| `context.resources.<step>.`    | The output of an earlier step.                                                | `input_map`, template expressions |
+| `workflow.context.<name>`      | The text of a `workflow_context` entry, marked off as `context_wrapper` says. | Template expressions              |
+| `workflow.context.<name>.raw`  | The same text with nothing around it.                                         | `input_map`, template expressions |
+| `workflow.context.<name>.path` | The place of the run's own copy of the entry, a file or a folder.             | `input_map`                       |
 
 A path goes into a value with dots. A number selects an item of a list, counting from 0. With a step `order` whose output is `{"id": "ord_7", "items": [{"sku": "A-100"}], "customer": {"name": "Ana"}}`:
 
@@ -73,7 +74,7 @@ Started with `{"sku": "A-100"}`, the handler received:
 ### Rules
 
 - **A path that finds nothing leaves its key out.** In the example, `missing` is not in what the handler received. When the step runs there is no error and no warning — unless the step's `input_schema` requires the key: then the step is refused before its claim (`'<step>' cannot run (input_schema): …`), and its way out names the `input_map` or the `input_schema`. When the file is checked, a path that can never be found is refused and one that may be absent is warned (see [What `validate` checks in `input_map`](#what-validate-checks-in-input_map)). A path without one of the roots above, such as `order.id`, finds nothing, and `validate` refuses it.
-- **The text of a file is never left out.** With `workflow.context.<name>.raw`, a step is handed the text its run keeps of a [`workflow_context`](services-profiles-and-context.md#send-the-text-that-was-approved) file, for example the letter a person approved. When the file is missing or is not text, the workflow is refused, or the run's start, or the step: see [A file that cannot be read](services-profiles-and-context.md#a-file-that-cannot-be-read). Without `.raw` the path is refused, also by `realm workflow run`, `realm agent` and `realm listen`: the wrapper is for prompts. The keys and values of [`recall` and `remember`](step-fields.md#what-a-step-remembers-for-later-runs) cannot read these texts. Added after version 0.51.0.
+- **The text or the place of a file is never left out.** With `workflow.context.<name>.raw`, a step is handed the text its run keeps of a [`workflow_context`](services-profiles-and-context.md#send-the-text-that-was-approved) file, for example the letter a person approved. When the file is missing or is not text, the workflow is refused, or the run's start, or the step: see [A file that cannot be read](services-profiles-and-context.md#a-file-that-cannot-be-read). With `workflow.context.<name>.path` it is handed [the place of the run's copy](services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with) of the file or folder, and the same rules hold. Without `.raw` or `.path` the path is refused, also by `realm workflow run`, `realm agent` and `realm listen`: the wrapper is for prompts. The keys and values of [`recall` and `remember`](step-fields.md#what-a-step-remembers-for-later-runs) can read neither. Added after version 0.51.0.
 - **A bare list, number, or true or false is refused.** Wrap it in `$literal`.
 
   ```text
@@ -95,7 +96,7 @@ Started with `{"sku": "A-100"}`, the handler received:
 `realm workflow validate`, `register` and `watch` check each `input_map` path against what the workflow declares. A path that can never be found is refused, with its line and, where one can be worked out, the right spelling:
 
 ```text
-⚠ Step 'refund': input_map 'amount_cents' reads 'steps.propose.output.amount_cents', which can never be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw'. Write it as 'context.resources.propose.amount_cents'. (line 20)
+⚠ Step 'refund': input_map 'amount_cents' reads 'steps.propose.output.amount_cents', which can never be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw' (or '.path'). Write it as 'context.resources.propose.amount_cents'. (line 20)
 Invalid: 1 warning, 1 escalated to an error by policy: INPUT_MAP_PATH_UNRESOLVABLE 'amount_cents'
 ```
 

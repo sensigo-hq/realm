@@ -154,15 +154,17 @@ describe('#729 PR-3 — the door functions', () => {
       'agent',
     );
     // (a) red when the receipt counts nothing or the record is written into; (b) prints numbers and a boolean.
-    // Correction 4 (I-9b): the three digests of content the law hid inside are shown as their
+    // Correction 4 (I-9b): the digests of content the law hid inside are shown as their
     // shapes, not counted as hides; the receipt names their paths (every planted value accounted).
     expect({ declared: receipt.hidden.declared, shaped: receipt.shaped }).toEqual({
-      declared: planted.length - 4,
+      declared: planted.length - 6,
       shaped: [
         'evidence[0].evidence_hash',
         'evidence[0].trace_digest',
         'workflow_context_snapshots.some_key.content_hash',
+        'workflow_context_snapshots.some_key.kept',
         'workflow_context_added.some_key.content_hash',
+        'workflow_context_added.some_key.kept',
       ],
     });
     expect(JSON.stringify(record) === before).toBe(true);

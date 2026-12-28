@@ -64,7 +64,7 @@ const UNRESOLVABLE = 'INPUT_MAP_PATH_UNRESOLVABLE';
 const UNCERTAIN = 'INPUT_MAP_PATH_UNCERTAIN';
 /** Row 1/2's sentence, before the fix. */
 const NEVER_START =
-  "which can never be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw'.";
+  "which can never be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw' (or '.path').";
 
 describe('fix 1, unit 1 — check 2: row 1, a path that starts with neither root', () => {
   const steps = (path: string): string =>

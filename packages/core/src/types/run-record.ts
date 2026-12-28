@@ -1619,6 +1619,12 @@ export interface WorkflowContextSnapshot {
   /** Set when the file could not be read. Content and hash will be empty strings. */
   error?: string;
   /**
+   * The name of the run's copy of the file or folder, when a step is handed its place
+   * (`workflow.context.<name>.path`). An entry with an empty `content_hash` beside it has no text: only
+   * its place is used. Added after version 0.51.0.
+   */
+  kept?: string;
+  /**
    * Set when the file is not text in UTF-8, such as a PDF. A prompt shows `content`, in which the bytes
    * that are not text were replaced; a step's `input_map` is refused it. Added after version 0.51.0.
    */

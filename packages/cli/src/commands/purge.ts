@@ -724,13 +724,16 @@ function printSavedEntries(entries: number | undefined, runs: number, dryRun: bo
   console.log(`${who} saved ${what}: see realm memory list.`);
 }
 
-/** What went with the last run that needed it: copies of project code, and kept Nodes. */
-function printRemovedCopies({ copies, bytes, nodes }: Removed): void {
+/** What went with the last run that needed it: copies of project code and listed files, and kept Nodes. */
+function printRemovedCopies({ copies, listed, bytes, nodes }: Removed): void {
   for (const node of nodes)
     console.log(`Removed Node ${node.version}, which no run needs (${formatBytes(node.bytes)}).`);
-  if (copies === 0) return;
-  const what = copies === 1 ? '1 copy' : `${copies} copies`;
-  console.log(`Removed ${what} of project code that no run needs (${formatBytes(bytes)}).`);
+  const what = [
+    { n: copies, of: 'project code' },
+    { n: listed, of: 'listed files' },
+  ].flatMap(({ n, of }) => (n > 0 ? [`${n === 1 ? '1 copy' : `${n} copies`} of ${of}`] : []));
+  if (what.length > 0)
+    console.log(`Removed ${what.join(' and ')} that no run needs (${formatBytes(bytes)}).`);
 }
 
 /** Prints the dry-run / force report shared by both single-run and batch mode. */
