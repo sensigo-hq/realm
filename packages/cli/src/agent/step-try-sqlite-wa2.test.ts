@@ -1,4 +1,4 @@
-// step-try-sqlite-wa2.test.ts: write-ahead pieces 2 and 3, the agreed checks. Maria's parcel is lost and her
+// step-try-sqlite-wa2.test.ts: write-ahead pieces 2 and 3 and their correction, the agreed checks. Maria's parcel is lost and her
 // step sends a refund; then the drive is cut before the step's result is saved. Realm has kept what the
 // step had done, and the next `realm agent` names the refund before it runs the step again. Piece 3, at
 // the end: `realm run inspect` and `realm run export` show it.
@@ -43,17 +43,27 @@ const sdk = (file: string): string =>
   );
 const SECRET = 'fake-shop-token-4471-maria';
 
-/** The shop's tools. Each writes to the shop's own log what it did; `slow` names the one that waits. */
+/**
+ * The shop's tools. Each writes to the shop's own log what it did; `slow` names the one that waits,
+ * `notFound` the one that answers with a protocol error, `ends` the one in which the server ends.
+ */
 const SHOP = `import { McpServer } from ${sdk('server/mcp.js')};
 import { StdioServerTransport } from ${sdk('server/stdio.js')};
+import { CallToolRequestSchema, McpError } from ${sdk('types.js')};
 import { appendFileSync } from 'node:fs';
-const [log, slow, answer] = process.argv.slice(2);
+const [log, slow, answer, notFound, ends] = process.argv.slice(2);
 const shop = new McpServer({ name: 'shop', version: '1.0.0' });
-for (const name of ['send_refund', 'update_ticket'])
+for (const name of ['send_refund', 'update_ticket', 'lookup_parcel'])
   shop.tool(name, name, async () => {
     appendFileSync(log, name + '\\n');
     if (name === slow) await new Promise((r) => setTimeout(r, 60000));
+    if (name === ends) process.exit(1);
     return { content: [{ type: 'text', text: name + ' done ' + answer }] };
+  });
+if (notFound)
+  shop.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    appendFileSync(log, params.name + '\\n');
+    throw new McpError(-32603, 'Not Found');
   });
 await shop.connect(new StdioServerTransport());
 `;
@@ -163,7 +173,15 @@ function answer(res: ServerResponse, turn: Turn): void {
   );
 }
 
-async function shop(over: { slow?: string; toolTimeout?: number; answer?: string } = {}) {
+async function shop(
+  over: {
+    slow?: string;
+    toolTimeout?: number;
+    answer?: string;
+    notFound?: string;
+    ends?: string;
+  } = {},
+) {
   h = await makeTempHome();
   project = realpathSync(mkdtempSync(join(tmpdir(), 'realm-wa2-')));
   mkdirSync(join(project, 'wf'));
@@ -195,9 +213,11 @@ async function shop(over: { slow?: string; toolTimeout?: number; answer?: string
           id: 'shop',
           transport: 'stdio',
           command: process.execPath,
-          args: ['shop.mjs', join(project, 'shop.log'), over.slow ?? '', over.answer ?? ''].map(
-            (a, i) => (i === 0 ? join(project, a) : a),
-          ),
+          args: [
+            join(project, 'shop.mjs'),
+            join(project, 'shop.log'),
+            ...[over.slow, over.answer, over.notFound, over.ends].map((a) => a ?? ''),
+          ],
         },
       ],
       steps: {
@@ -206,7 +226,7 @@ async function shop(over: { slow?: string; toolTimeout?: number; answer?: string
           execution: 'agent',
           input_schema: { type: 'object', properties: { done: { type: 'string' } } },
           prompt: "Maria's parcel is lost. Refund her. {{ run.params.note }}",
-          tools: ['shop:send_refund', 'shop:update_ticket'],
+          tools: ['shop:send_refund', 'shop:update_ticket', 'shop:lookup_parcel'],
           ...(over.toolTimeout !== undefined ? { tool_timeout: over.toolTimeout } : {}),
         },
         tell: {
@@ -284,6 +304,7 @@ const kill = async (d: ReturnType<typeof drive>): Promise<void> => {
   expect(record.in_progress_steps, 'the drive was stopped, not killed').toHaveLength(1);
 };
 const refund = (answered: boolean) => ({ name: 'shop:send_refund', answered });
+const lookup = (answered: boolean) => ({ name: 'shop:lookup_parcel', answered });
 const ticket = (answered: boolean) => ({ name: 'shop:update_ticket', answered });
 
 /** The next drive names the refund on the lines right before the step starts. */
@@ -673,4 +694,70 @@ describe('write-ahead 3: `realm run inspect` and `realm run export` show what a 
       await other.cleanup();
     }
   }, 60_000);
+});
+
+describe('write-ahead, correction: what an error of a tool call says', () => {
+  // (1) red if a thrown reply counts as no answer; (2) prints the row's tools.
+  it.each([
+    ['realm', []],
+    ['a provider module', ['--provider-module', './module.mjs']],
+  ])(
+    'check 1 (%s): the shop answers "Not Found" as a protocol error, then the drive is cut: answered',
+    async (_name, module) => {
+      const own = module.length === 0;
+      await shop({ notFound: 'every tool' });
+      writeFileSync(
+        join(project, 'module.mjs'),
+        MODULE.replace("('shop:send_refund', {})", "('shop:lookup_parcel', {}).catch(() => {})"),
+      );
+      turns = [use('lookup_parcel'), 'hold'];
+      const args = ['--workflow', 'wf', '--register', '--params', '{}'];
+      const one = own ? first() : drive(args, {}, module);
+      const asking = () => (own ? held === 1 : existsSync(join(project, 'asking.log')));
+      await until('the next request', asking, one);
+      await kill(one);
+      expect(toolsOf(await tries(one.runId()))).toEqual([[lookup(true)]]);
+      expect(shopDid()).toEqual(['lookup_parcel']);
+    },
+    60_000,
+  );
+
+  // (1) red if every error of the protocol counts as an answer, or one provider's loop does not say
+  // that the tool may still have run; (2) prints the row's tools, or what the model was sent.
+  it.each([
+    ['anthropic', undefined, use('send_refund')],
+    [
+      'openai',
+      ['--provider', 'openai', '--model', 'gpt-4o'],
+      {
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                { id: 'c1', type: 'function', function: { name: 'send_refund', arguments: '{}' } },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  ])(
+    "check 2 (%s): the shop's server ends during the refund: no answer, and the model reads that it may still have run",
+    async (_name, provider, asks) => {
+      await shop({ ends: 'send_refund' });
+      turns = [asks, 'hold'];
+      const url = `http://127.0.0.1:${(model.address() as AddressInfo).port}`;
+      const args = ['--workflow', 'wf', '--register', '--params', '{}'];
+      const one = drive(args, { OPENAI_API_KEY: 'fake-key', OPENAI_BASE_URL: url }, provider);
+      await until('the second request', () => held === 1, one);
+      expect(toolsOf(await tries(one.runId()))).toEqual([[refund(false)]]);
+      expect(bodies[1]).toMatch(
+        /Error: [^"]*Connection closed\. It may still have run: check before calling it again\./,
+      );
+      await kill(one);
+    },
+    60_000,
+  );
 });

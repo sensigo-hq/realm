@@ -2589,7 +2589,8 @@ async function driveRun(
 
                 const baseExecutor: ToolExecutor = async (namespacedName, args) => {
                   const [serverId, toolName] = namespacedName.split(':') as [string, string];
-                  return mcpClient!.call(serverId, toolName, args);
+                  const limitMs = (stepDef.tool_timeout ?? 30) * 1000;
+                  return mcpClient!.call(serverId, toolName, args, limitMs);
                 };
 
                 // Wrap the executor to enforce max_fan_out when set.
