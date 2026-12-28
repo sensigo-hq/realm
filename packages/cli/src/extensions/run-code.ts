@@ -11,7 +11,7 @@ import type { ProjectCode } from './project-code.js';
 
 /** What project code is loaded for. With neither `run` nor `starting`: for no run, as `realm.yaml` alone. */
 export interface ForRun {
-  run?: Pick<RunRecord, 'definition' | 'project_code'>;
+  run?: Pick<RunRecord, 'id' | 'definition' | 'project_code'>;
   /** A run about to be created: it is started with the code this load finds. */
   starting?: boolean;
   /** Only to say what the run can do: no process is started for it. */

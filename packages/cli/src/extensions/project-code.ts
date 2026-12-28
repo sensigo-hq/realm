@@ -40,6 +40,8 @@ export interface ProjectCode {
   /** Each file at its real path, with the hash of its content. */
   files: Map<string, string>;
   links: Map<string, string>;
+  /** The files that another one, or `realm.yaml`, imports by their name. */
+  imported: Set<string>;
   /** The project's folder, and each folder of its author's own that is linked in. */
   own: string[];
   /** Where Realm's own packages are found: never kept, always today's. */
@@ -233,6 +235,7 @@ export function findProjectCode(
 
   const notFollowed: Place[] = [];
   const followed = new Set<string>();
+  const imported = new Set<string>();
   const follow = (file: string): void => {
     if (followed.has(file) || !CODE.test(file)) return;
     followed.add(file);
@@ -264,6 +267,7 @@ export function findProjectCode(
       return keepPackage(folder!, packageOf(rest!));
     }
     take(real);
+    imported.add(real);
     follow(real);
     return true;
   };
@@ -316,6 +320,7 @@ export function findProjectCode(
     uses,
     files,
     links,
+    imported,
     own: ownKept,
     realm,
     notFollowed,

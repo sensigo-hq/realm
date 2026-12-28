@@ -149,7 +149,8 @@ function keepCopy(code: ProjectCode, home: string): boolean {
     for (const realm of code.realm) symlinkSync(realm, place(realm));
     const { root, uses, own, notFollowed, leftOut } = code;
     const links = [...code.links];
-    const said = { layout: 1, root, uses, files, links, own, notFollowed, leftOut };
+    const imported = [...code.imported];
+    const said = { layout: 1, root, uses, files, links, imported, own, notFollowed, leftOut };
     writeFileSync(join(making, 'code.json'), JSON.stringify(said), { mode: 0o600 });
     try {
       renameSync(making, copy);
@@ -183,6 +184,7 @@ function removeHalfMade(store: string): void {
 export type KeptCode = Pick<ProjectCode, 'root' | 'uses' | 'own'> & {
   copy: string;
   files: Array<{ path: string; sha: string }>;
+  imported?: string[];
 };
 /** The copy with that name; `undefined` when its folder or its `code.json` is gone. */
 export function keptCodeNamed(name: string): KeptCode | undefined {
