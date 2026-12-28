@@ -1385,7 +1385,7 @@ export type {
 } from './workflow/structured-output-eligibility.js';
 
 // Which model each agent step of a run gets, or why the run must not start.
-export { stepModels, STEP_MODEL_SOURCES } from './workflow/step-models.js';
+export { isO1Model, namesAModel, stepModels, STEP_MODEL_SOURCES } from './workflow/step-models.js';
 export type {
   ModelVendor,
   StepModel,

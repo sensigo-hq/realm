@@ -161,7 +161,7 @@ describe('CP-3b check 2 — version 4 and back on a home that holds memory', () 
       atFour: { rows: { ...before, unsaved_tries: [] }, apart: ['upgrade', 1] },
       back: { rows: before, apart: [undefined, 2] },
       said: [
-        "No workflow hands a step a file or a folder. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. The workflow_checks table was dropped: the record of 1 check(s) of registered copies against a version's rules is no longer in the file. 1 run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
+        "No workflow hands a step a file or a folder. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. No workflow names a model for its steps. The workflow_checks table was dropped: the record of 1 check(s) of registered copies against a version's rules is no longer in the file. 1 run(s) that can still go on are no longer held to their workflow version: they follow the newest registered one again. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
       ],
     });
   });

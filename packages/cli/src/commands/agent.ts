@@ -18,10 +18,15 @@ import {
   shellWord,
   getWorkflowForRun,
   heldVersionHash,
+  namesAModel,
+  stepModels,
   workflowVersionOf,
 } from '@sensigo/realm';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import { stillToCome } from '../lib/steps-to-come.js';
+import { priceFileOnce } from '../agent/auto-prices.js';
+import { onlySteps, type StepsOfModel } from '../agent/step-providers.js';
 import type {
   RunStore,
   RunRecord,
@@ -32,11 +37,17 @@ import type {
 } from '@sensigo/realm';
 import {
   LlmProvider,
-  checkProviderFlags,
+  checkProvider,
+  hasText,
+  missingModelMessage,
   readProviderKeys,
   resolveProvider,
 } from '../agent/providers/llm-provider.js';
-import type { AutoStepRule, ProviderName } from '../agent/providers/llm-provider.js';
+import type {
+  AutoStepRule,
+  CallCacheChoice,
+  ProviderName,
+} from '../agent/providers/llm-provider.js';
 import type { ReadRunVersion } from '../agent/gate/run-version.js';
 import { runAgent, type AgentDeps } from '../agent/run-agent.js';
 import { recordStartupFailure } from '../agent/startup-failure.js';
@@ -85,7 +96,7 @@ export function buildManifestGateHandler(
   deps: {
     store: RunStore;
     definition: WorkflowDefinition;
-    provider: LlmProvider;
+    provider?: LlmProvider | undefined;
     registry?: ExtensionRegistry;
     /** Reads the run's version again when the run was moved — forwarded to the Slack attendant. */
     reread?: ReadRunVersion;
@@ -101,7 +112,7 @@ export function buildManifestGateHandler(
   const config: SlackGateHandlerConfig = {
     store: deps.store,
     definition: deps.definition,
-    provider: deps.provider,
+    ...(deps.provider !== undefined ? { provider: deps.provider } : {}),
     ...(deps.registry !== undefined ? { registry: deps.registry } : {}),
     ...(deps.reread !== undefined ? { reread: deps.reread } : {}),
     ...(deps.driver !== undefined ? { driver: deps.driver } : {}),
@@ -275,7 +286,7 @@ export const agentCommand = new Command('agent')
   // `--provider-module` run must not be given one.
   .option(
     '--model <model>',
-    'The model, as the provider names it. Required unless --provider-module is given.',
+    "The model, as the provider names it, for every agent step that names none. Needed when a step names none and the workflow has no 'defaults.model'; not with --provider-module.",
   )
   .option(
     '--base-url <url>',
@@ -474,14 +485,23 @@ export const agentCommand = new Command('agent')
                 message,
                 recordModelText: opts.recordModelText !== false,
               });
-        let provider: LlmProvider;
-        // Caching 3-M (D-2): under `auto`, the provider's rule for each step's choice, and the
-        // requested `--model` the runner's price file is read by.
-        let autoRule: AutoStepRule | undefined;
-        let requestedModel: string | undefined;
-        // issue #898 (C.1): whether the provider applies --prompt-cache (no provider's `auto` choice
-        // is pending, caching 3-M D-3, so its capability can always be read).
-        const appliesPromptCache = (): boolean => provider.capabilities().promptCache !== undefined;
+        /** Refuses the start, with each reason on its own line, and marks a run that exists. */
+        const refuseStart = async (reasons: readonly string[]): Promise<never> => {
+          // Q1 (#592) unit c: with --run-id the closing sentence says what the mark did.
+          const closing = (await markStartup(reasons.join('\n'))) ?? tail;
+          if (reasons.length === 1) console.error(`Error: ${reasons[0]} ${closing}`);
+          else console.error([...reasons.map((why) => `Error: ${why}`), closing].join('\n'));
+          exitProcess(1);
+        };
+        /** The models of the steps a drive can still run, each with its adapter; or why it must not go on. */
+        let modelsFor: (
+          definition: WorkflowDefinition | undefined,
+          run: RunRecord | undefined,
+        ) => Promise<Pick<AgentDeps, 'provider' | 'stepModels' | 'modelRefusals'>>;
+        // Caching 3-M (D-2): under `auto`, the provider's rule for each step's choice, by model.
+        const autoRules = new Map<string, AutoStepRule>();
+        // issue #898 (C.1): whether the provider applies --prompt-cache: every built-in one does.
+        let appliesPromptCache = true;
         // issue #313: a third-party provider cannot declare a `providerId` capability (realm
         // does not know its dialect), so its identity travels separately and evidence can still
         // name it. In-repo providers declare their own and this stays undefined.
@@ -536,24 +556,19 @@ export const agentCommand = new Command('agent')
             if (closing !== undefined) console.error(closing);
             exitProcess(1);
           }
-          provider = mod.default;
+          const provider = mod.default;
+          appliesPromptCache = provider.capabilities().promptCache !== undefined;
+          modelsFor = async () => ({ provider });
           moduleProviderId = `module:${basename(modulePath)}`;
         } else {
-          // issue #676: the model flags are checked before either branch below, so a refusal
-          // happens before any run is created or attached. The message is the check's; the
-          // closing sentence says what happened to the run, which only this command knows.
-          const flags = checkProviderFlags({
-            provider: opts.provider,
-            model: opts.model,
-            baseUrl: opts.baseUrl,
-            env: readProviderKeys(),
-          });
-          if (!flags.ok) {
-            // Q1 (#592) unit c: with --run-id the closing sentence says what the mark did.
-            const closing = (await markStartup(flags.message)) ?? tail;
-            console.error(`Error: ${flags.message} ${closing}`);
-            exitProcess(1);
-          }
+          // issue #676: the vendor, its key and --base-url are checked before the workflow is read, and
+          // the models once it is: a refusal happens before any run is created or attached. The
+          // message is the check's; the closing sentence says what happened to the run, which only
+          // this command knows.
+          const flags = { provider: opts.provider, baseUrl: opts.baseUrl, env: readProviderKeys() };
+          const checked = checkProvider(flags);
+          if (!checked.ok) return refuseStart([checked.message]);
+          const vendor = checked.provider;
           // issue #313 (dead-config cell 1): the attestation only means anything for a compat
           // endpoint. Silently accepting it alone would let an author believe they had changed
           // something when nothing changed at all.
@@ -563,20 +578,12 @@ export const agentCommand = new Command('agent')
                 'COMPAT endpoint enforces strict, and native OpenAI endpoints already do.',
             );
           }
-          ({ provider, autoRule } = await resolveProvider({
-            provider: opts.provider,
-            model: opts.model,
-            baseUrl: opts.baseUrl,
-            strictBaseUrl: opts.strictBaseUrl === true,
-            promptCache,
-            cacheDiagnostics: opts.cacheDiagnostics,
-          }));
-          // Caching 3-M (B2b): the chosen provider, never `--provider`, and the address from the
-          // built provider, never the variable (the SDK treats an empty one as unset).
+          // Caching 3-M (B2b): the chosen provider, never `--provider`, and (below) the address from
+          // the built provider, never the variable (the SDK treats an empty one as unset).
           if (refusesDiagnosticsOn) {
-            if (flags.provider !== 'anthropic') {
+            if (vendor !== 'anthropic') {
               nothingToAskFor(
-                `only Anthropic answers this question, and this drive uses ${flags.provider}.`,
+                `only Anthropic answers this question, and this drive uses ${vendor}.`,
                 'Remove --cache-diagnostics, or use --provider anthropic.',
               );
             }
@@ -586,14 +593,81 @@ export const agentCommand = new Command('agent')
                 'Remove --cache-diagnostics, or choose another --prompt-cache.',
               );
             }
-            if (provider.capabilities().endpoint === 'custom') {
+          }
+          // One adapter for each model, made when a step first needs it and kept for the drive.
+          const adapters = new Map<string, LlmProvider>();
+          const adapterFor = async (model: string): Promise<LlmProvider> => {
+            const made = adapters.get(model);
+            if (made !== undefined) return made;
+            const { provider, autoRule } = await resolveProvider({
+              provider: vendor,
+              model,
+              baseUrl: opts.baseUrl,
+              strictBaseUrl: opts.strictBaseUrl === true,
+              promptCache,
+              cacheDiagnostics: opts.cacheDiagnostics,
+            });
+            if (refusesDiagnosticsOn && provider.capabilities().endpoint === 'custom') {
               nothingToAskFor(
                 "only Anthropic's own address answers this question, and ANTHROPIC_BASE_URL points elsewhere.",
                 'Remove --cache-diagnostics, or unset ANTHROPIC_BASE_URL.',
               );
             }
-          }
-          requestedModel = flags.model;
+            adapters.set(model, provider);
+            if (autoRule !== undefined) autoRules.set(model, autoRule);
+            return provider;
+          };
+          const model = hasText(opts.model) ? opts.model : undefined;
+          modelsFor = async (definition, run) => {
+            const names = definition !== undefined && namesAModel(definition);
+            // An ended run is refused as such: its steps are not judged.
+            const hasEnded = run?.terminal_state === true && !reattachable(run);
+            const all = Object.keys(definition?.steps ?? {});
+            const steps = (
+              definition === undefined || hasEnded
+                ? []
+                : run === undefined
+                  ? all
+                  : stillToCome(definition, run)
+            ).filter((step) => definition?.steps[step]?.execution === 'agent');
+            if (steps.length === 0 && names) return { stepModels: [] };
+            if (steps.length === 0 || definition === undefined) {
+              return model === undefined
+                ? { modelRefusals: [missingModelMessage(flags)] }
+                : { provider: await adapterFor(model) };
+            }
+            const got = stepModels({
+              definition,
+              vendor,
+              steps,
+              ...(model !== undefined ? { model } : {}),
+              hasOtherAddress: opts.baseUrl !== undefined,
+            });
+            if ('refusals' in got) {
+              const isOnAStep = all.some((step) => definition.steps[step]?.model !== undefined);
+              const modelRefusals = got.refusals.map((refusal) =>
+                refusal.code !== 'no_model'
+                  ? refusal.message
+                  : (isOnAStep ? `Step '${refusal.step}' names no model. ` : '') +
+                    missingModelMessage(flags) +
+                    // A run that exists keeps its version: a changed file is not its way on.
+                    (run === undefined
+                      ? " Or name one in the workflow: 'defaults:' with 'model:' under it."
+                      : ''),
+              );
+              return { modelRefusals };
+            }
+            if (!names) return { provider: await adapterFor(model!) };
+            const byModel: StepsOfModel[] = [];
+            for (const id of new Set(steps.map((step) => got.models[step]!.model))) {
+              byModel.push({
+                model: id,
+                steps: steps.filter((step) => got.models[step]!.model === id),
+                provider: await adapterFor(id),
+              });
+            }
+            return { stepModels: byModel, provider: byModel[0]!.provider };
+          };
           // caching 3-B (row 4): every built-in provider applies the setting (Anthropic asks for a
           // lifetime; OpenAI decides by it whether to send the cache key), so no stated setting is
           // refused here; `--provider-module` with `--prompt-cache` is refused above (G18).
@@ -605,7 +679,7 @@ export const agentCommand = new Command('agent')
         const reattachFlags = buildReattachFlags({
           ...opts,
           promptCacheSource: 'stated',
-          providerAppliesPromptCache: appliesPromptCache(),
+          providerAppliesPromptCache: appliesPromptCache,
         });
         // issue #600 PR 2: the setting the provider was built with, for the start line. A
         // `--provider-module` run has none: the module asks for what it asks.
@@ -620,17 +694,29 @@ export const agentCommand = new Command('agent')
           definition: WorkflowDefinition,
           earlier: { earlierRuns?: EarlierRuns },
           economicsPath: string | undefined,
-        ): Promise<{ stepCacheChoices?: StepCacheChoices }> => {
-          if (autoRule === undefined || requestedModel === undefined) return {};
-          const outcome = await chooseStepCaches({
-            definition,
-            earlierRuns: earlier.earlierRuns,
-            rule: autoRule,
-            economicsPath,
-            model: requestedModel,
-          });
-          if (outcome.warning !== undefined) console.error(outcome.warning);
-          return { stepCacheChoices: outcome.choices };
+          byModel: readonly StepsOfModel[] | undefined,
+        ): Promise<{ stepCacheChoices: StepCacheChoices | undefined }> => {
+          const readFile = priceFileOnce();
+          const choices = new Map<string, CallCacheChoice>();
+          const warnings = new Set<string>();
+          // A workflow that names no model has one for all its steps.
+          const models = byModel ?? [{ model: opts.model ?? '', steps: undefined }];
+          for (const { model, steps } of models) {
+            const rule = autoRules.get(model);
+            if (rule === undefined) continue;
+            const outcome = await chooseStepCaches({
+              definition: steps === undefined ? definition : onlySteps(definition, steps),
+              earlierRuns: earlier.earlierRuns,
+              rule,
+              economicsPath,
+              model,
+              readFile,
+            });
+            if (outcome.warning !== undefined) warnings.add(outcome.warning);
+            for (const [step, choice] of outcome.choices) choices.set(step, choice);
+          }
+          for (const warning of warnings) console.error(warning);
+          return { stepCacheChoices: autoRules.size > 0 ? choices : undefined };
         };
         // Caching 3-M (piece C2): the one read of the workflow's earlier runs, here because the
         // driver's store has no `scan`. No read when nothing can use it: a stated `off` asks for no
@@ -656,13 +742,15 @@ export const agentCommand = new Command('agent')
         const driveDeps = async (
           definition: WorkflowDefinition,
           loaded: LoadedProjectExtensions,
-          ownRunId: string | undefined,
+          run: RunRecord | undefined,
         ): Promise<AgentDeps> => {
-          const earlierRuns = await earlierRunsFor(definition, ownRunId);
+          const { provider, stepModels: byModel, modelRefusals } = await modelsFor(definition, run);
+          const earlierRuns = await earlierRunsFor(definition, run?.id);
           const { stepCacheChoices } = await chooseFromPriceFile(
             definition,
             earlierRuns,
             loaded.cacheEconomicsPath,
+            byModel,
           );
           const gateHandler = buildManifestGateHandler(loaded.notifiers, {
             store,
@@ -677,6 +765,8 @@ export const agentCommand = new Command('agent')
             store,
             workflowStore,
             provider,
+            stepModels: byModel,
+            ...(modelRefusals !== undefined ? { modelRefusals } : {}),
             ...(moduleProviderId !== undefined ? { providerId: moduleProviderId } : {}),
             registry: loaded.registry,
             reread,
@@ -696,7 +786,7 @@ export const agentCommand = new Command('agent')
             recordModelText: opts.recordModelText !== false,
             ...promptCacheFor(),
             ...earlierRuns,
-            ...(stepCacheChoices !== undefined ? { stepCacheChoices } : {}),
+            stepCacheChoices,
             ...(gateHandler ? { gateHandler } : {}),
             ...(loaded.secretValues !== undefined ? { redactionValues: loaded.secretValues } : {}),
           };
@@ -706,9 +796,12 @@ export const agentCommand = new Command('agent')
         const drive = async (
           definition: WorkflowDefinition,
           loaded: LoadedProjectExtensions,
-          runId: string | undefined,
-        ): Promise<Drive> =>
-          (last = { ...(await driveDeps(definition, loaded, runId)), definition });
+          run: RunRecord | undefined,
+        ): Promise<Drive> => (last = { ...(await driveDeps(definition, loaded, run)), definition });
+        /** Refuses a start whose models can't be worked out, before anything is written. */
+        const refuseWithoutModels = async (of: Pick<AgentDeps, 'modelRefusals'>): Promise<void> => {
+          if (of.modelRefusals !== undefined) await refuseStart(of.modelRefusals);
+        };
         // What the run goes on with after a wait: the version it was moved to meanwhile, read as
         // `--run-id` reads it, else this one; and the code it was started with, wherever that now
         // is. The same as before when neither changed.
@@ -729,33 +822,31 @@ export const agentCommand = new Command('agent')
               };
           return !isMoved && loaded.registry === last.registry
             ? last
-            : drive(definition, loaded, run.id);
+            : drive(definition, loaded, run);
         };
 
         let result: import('../agent/run-agent.js').AgentRunResult;
 
         if (opts.runId !== undefined) {
           // issue #600 PR 2 (C3e), BEFORE resolveRunAttach, which can write (it re-opens a run that
-          // ended with extensions_load_failed). Reads only, and only when the flag was stated. A read
-          // that fails leaves the judgement to resolveRunAttach, which raises its own error, so an
-          // unreadable run or definition fails exactly as it does without the flag.
-          if (
-            (opts.promptCache !== undefined && opts.spawnedByListen !== true) ||
-            refusesDiagnosticsOn
-          ) {
-            const stated = await store
-              .get(opts.runId)
-              .then(({ record: run }) =>
-                getWorkflowForRun(workflowStore, run, {
+          // ended with extensions_load_failed). Reads only. A read that fails leaves the judgement to
+          // resolveRunAttach, which raises its own error, so an unreadable run or definition fails
+          // exactly as it does without the flag; the models are then judged by `--model` alone.
+          const begun = await store.get(opts.runId).then(
+            ({ record }) => record,
+            () => undefined,
+          );
+          const itsVersion =
+            begun !== undefined
+              ? await getWorkflowForRun(workflowStore, begun, {
                   retryVerb: 're-attach',
                   verb: 're-attach',
-                }),
-              )
-              .catch(() => undefined);
-            if (stated !== undefined) {
-              refuseInertPromptCache(stated);
-              refuseInertCacheDiagnostics(stated);
-            }
+                }).catch(() => undefined)
+              : undefined;
+          await refuseWithoutModels(await modelsFor(itsVersion, begun));
+          if (itsVersion !== undefined) {
+            refuseInertPromptCache(itsVersion);
+            refuseInertCacheDiagnostics(itsVersion);
           }
           // #729 PR-3 correction 4 (I-11): an ended run is refused below with its stored values, so
           // its manifest is read first, as `attempts` reads it — the reason is masked with the run's
@@ -791,7 +882,10 @@ export const agentCommand = new Command('agent')
             { store, workflowStore, ctx: writerCtx() },
             extensionOpts,
           );
-          result = await runAgent(await drive(definition, loaded, opts.runId), {
+          const { record: run } = await store.get(opts.runId);
+          // Again: it can have been moved to another version since it was read above.
+          await refuseWithoutModels(await modelsFor(definition, run));
+          result = await runAgent(await drive(definition, loaded, run), {
             existingRunId: opts.runId,
             definition,
             params: {},
@@ -806,6 +900,7 @@ export const agentCommand = new Command('agent')
               ? inputPath
               : join(inputPath, 'workflow.yaml');
           const definition = loadWorkflowFromFile(filePath);
+          await refuseWithoutModels(await modelsFor(definition, undefined));
           // issue #600 PR 2 (C3e): before params, extensions and the run.
           refuseInertPromptCache(definition);
           refuseInertCacheDiagnostics(definition);

@@ -25,6 +25,17 @@ export function readModelValue(value: string): ModelValue {
   return /^[A-Za-z_]+$/.test(value) ? { name: value } : { id: value };
 }
 
+/**
+ * Whether OpenAI's model `id` is of the o1 family (o1, o1-mini, o1-preview): Realm sends it through an
+ * adapter of its own, which can't call tools and always talks to OpenAI's own address.
+ */
+export const isO1Model = (id: string): boolean => /^o1(-|$)/i.test(id);
+
+/** Whether the workflow names a model anywhere: on a step, or for every step that names none. */
+export const namesAModel = (definition: Pick<WorkflowDefinition, 'steps' | 'defaults'>): boolean =>
+  definition.defaults?.model !== undefined ||
+  Object.values(definition.steps).some((step) => step.model !== undefined);
+
 /** Whether the loader takes `value` for a model: text that says which one, with nothing left to fill in. */
 export function isModelValue(value: unknown): value is string {
   if (typeof value !== 'string' || value.includes('{{')) return false;
@@ -50,12 +61,14 @@ export interface StepModel {
 }
 
 /**
- * Why a run must not start. `step` is absent when the reason is the whole workflow's: `no_model`, and a
- * problem of `defaults.model`. Append-only.
+ * Why a run must not start. `no_model` is said once, of the first step that has none; `step` is absent
+ * from a problem of `defaults.model`. Append-only.
  */
 export type StepModelRefusal =
-  | { code: 'no_model' }
+  | { code: 'no_model'; step: string }
   | { code: 'unknown_name'; step?: string; value: string; message: string }
+  | { code: 'other_address'; step?: string; value: string; message: string }
+  | { code: 'no_tool_calls'; step: string; model: string; message: string }
   | {
       code: 'vendor_not_allowed';
       step?: string;
@@ -74,21 +87,34 @@ export function stepModels(run: {
   model?: string;
   /** The vendor the run sends to. */
   vendor: ModelVendor;
+  /** The run was given another address than the vendor's own (`--base-url`). */
+  hasOtherAddress?: boolean;
   /** The steps to look at: all of them when absent. */
   steps?: readonly string[];
 }): { models: Record<string, StepModel> } | { refusals: StepModelRefusal[] } {
-  const { definition, model: runModel, vendor: ours, steps } = run;
+  const { definition, model: runModel, vendor: ours, hasOtherAddress, steps } = run;
   const models: Record<string, StepModel> = {};
   const refusals: StepModelRefusal[] = [];
   /** A value of the file, as the run's vendor takes it; what refuses it is kept, once for each place. */
   const take = (value: string, step?: string): Omit<StepModel, 'source'> | undefined => {
     const read = readModelValue(value);
     const vendor = 'name' in read ? undefined : (read.vendor ?? ours);
-    if ('id' in read && vendor === ours) return { model: read.id, vendor };
+    // A value that goes to OpenAI itself whatever address the run was given.
+    const isOpenAis =
+      'id' in read && ours === 'openai' && (read.vendor === 'openai' || isO1Model(read.id));
+    const goesElsewhere = hasOtherAddress === true && isOpenAis;
+    if ('id' in read && vendor === ours && !goesElsewhere) return { model: read.id, vendor };
     const at = step === undefined ? {} : { step };
     const where = step === undefined ? `'defaults.model'` : `Step '${capText(step)}'`;
     const shown = capText(value);
-    if (vendor === undefined) {
+    if (vendor === ours) {
+      const always = 'id' in read && read.vendor === undefined ? ' always goes to OpenAI' : '';
+      const message =
+        `${where} asks for OpenAI itself (model '${shown}'${always}), but --base-url sends this run ` +
+        `to another service. Write the model as that service names it, or start the run without ` +
+        `--base-url.`;
+      refusals.push({ code: 'other_address', ...at, value, message });
+    } else if (vendor === undefined) {
       const message =
         `${where}: '${shown}' is not read as a model id, because a value of only letters and ` +
         `underscores is a name, and no such name is defined. Write the full id, for example ` +
@@ -124,7 +150,16 @@ export function stepModels(run: {
       if (theDefault !== undefined) models[name] = { ...theDefault, source: 'workflow_default' };
     } else if (!hasNoModel) {
       hasNoModel = true;
-      refusals.push({ code: 'no_model' });
+      refusals.push({ code: 'no_model', step: name });
+    }
+    const got = models[name];
+    const cannotCallTools = got?.vendor === 'openai' && isO1Model(got.model);
+    // Of a workflow that names no model, the drive says it itself, as it always has.
+    if (cannotCallTools && (stepDef.tools?.length ?? 0) > 0 && namesAModel(definition)) {
+      const message =
+        `Step '${capText(name)}' uses tools, and its model '${capText(got.model)}' can't call ` +
+        `tools. Give the step another model.`;
+      refusals.push({ code: 'no_tool_calls', step: name, model: got.model, message });
     }
   }
   return refusals.length > 0 ? { refusals } : { models };

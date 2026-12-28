@@ -13,6 +13,18 @@ import {
 /** The two file causes, with the reader's own detail (the path, the position, the reason). */
 type FileCause = { cause: 'economics_unreachable' | 'economics_unreadable'; detail: string };
 
+const readPriceFile = async (path: string) =>
+  (await import('@sensigo/realm-mcp')).readCacheEconomics(path);
+export type ReadPriceFile = typeof readPriceFile;
+/** A reader that opens a price file once, for a drive that prices the steps of several models. */
+export function priceFileOnce(): ReadPriceFile {
+  const read = new Map<string, ReturnType<ReadPriceFile>>();
+  return (path) => {
+    if (!read.has(path)) read.set(path, readPriceFile(path));
+    return read.get(path)!;
+  };
+}
+
 /**
  * What `auto`'s choice is priced from, for the requested `model` on the UTC day of `at`: `no_file`
  * when `runner.cache.economics` is not set; the reader's cause, with its detail, when the file cannot
@@ -25,10 +37,10 @@ export async function readAutoPrices(
   path: string | undefined,
   model: string,
   at: string,
+  readFile: ReadPriceFile = readPriceFile,
 ): Promise<AutoPriceInput | FileCause> {
   if (path === undefined) return { cause: 'no_file' };
-  const { readCacheEconomics } = await import('@sensigo/realm-mcp');
-  const read = await readCacheEconomics(path);
+  const read = await readFile(path);
   if ('cause' in read) return { cause: read.cause, detail: read.detail };
   const selected = selectEconomicsRates(read.economics, model, at);
   if ('not_priced' in selected) {
@@ -79,9 +91,10 @@ export async function settleAutoFromPriceFile(
   settleAuto: (prices: AutoPriceInput) => { choice: CacheChoice; prices?: CacheAutoPrices },
   path: string | undefined,
   model: string,
+  readFile?: ReadPriceFile,
 ): Promise<{ choice: CacheChoice; prices?: CacheAutoPrices; warning?: string }> {
   const at = new Date().toISOString();
-  const read = await readAutoPrices(path, model, at);
+  const read = await readAutoPrices(path, model, at, readFile);
   if ('detail' in read) {
     const outcome = settleAuto({ cause: read.cause });
     return path !== undefined ? { ...outcome, warning: priceFileWarning(path, read) } : outcome;
