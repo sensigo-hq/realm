@@ -148,6 +148,30 @@ it('check 1: once the last old refund is paid and a day has passed, a new refund
     goneWithTheOld: 1,
     paid: [['v1'], ['v2']],
   });
+  // Someone answers the old refund again, and advances it, in the app and by hand.
+  const { id, gate } = last;
+  const again = [
+    await call('submit_human_response', { run_id: id, gate_id: gate, choice: 'approve' }),
+    await call('advance_run', { run_id: id }),
+  ].map((reply) => `${String(reply['status'])}: ${String(reply['context_hint'])}`);
+  for (const args of [
+    ['respond', id, '--gate', gate, '--choice', 'approve'],
+    ['advance', id],
+  ]) {
+    const { code, said } = await realm(h, 'run', ...args);
+    again.push(`${String(code)}: ${said}`);
+  }
+  // (1) red when an ended refund is refused because its copy is gone; (2) prints the four answers, and
+  //     who paid.
+  expect({ again, paid: who('the last old one') }).toEqual({
+    again: [
+      expect.stringMatching(/^ok: Not recorded: .* already had this answer .* It completed\.$/),
+      expect.stringMatching(/^ok: .* is already terminal \(completed\); nothing ran\./),
+      expect.stringMatching(/^0: Not recorded: .* already had this answer .* It completed\./),
+      expect.stringMatching(/^0: [^]*Nothing is owed to the engine: the run has ended/),
+    ],
+    paid: ['v1'],
+  });
 }, 120_000);
 
 it('check 2: the copies of a refund that waits, one that failed, one that was abandoned and one that still owes its cleanup all stay, and each refund goes on with its old code', async () => {

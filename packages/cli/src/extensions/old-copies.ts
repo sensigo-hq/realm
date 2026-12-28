@@ -150,7 +150,7 @@ function unusedFor(copy: string): number {
 const isOld = (copy: string): boolean => unusedFor(copy) > DAY_MS;
 
 /** Whether the run can still use its copy: it can go on, or owes a cleanup step. */
-const isNeededBy = (run: RunWithKeptCode): boolean =>
+export const isNeededBy = (run: Omit<RunWithKeptCode, 'code'>): boolean =>
   !run.terminal_state ||
   run.run_phase === undefined ||
   RESUMABLE_PHASES.has(run.run_phase) ||

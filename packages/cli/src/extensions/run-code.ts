@@ -7,11 +7,15 @@ import type { RunProjectCode, RunRecord, WorkflowDefinition } from '@sensigo/rea
 import { realOrSelf } from './extension-identity.js';
 import { keptCodeNamed, projectCodeNow, type KeptCode } from './keep-project-code.js';
 import { runsOldCode } from './old-code.js';
+import { isNeededBy } from './old-copies.js';
 import type { ProjectCode } from './project-code.js';
 
 /** What project code is loaded for. With neither `run` nor `starting`: for no run, as `realm.yaml` alone. */
 export interface ForRun {
-  run?: Pick<RunRecord, 'id' | 'definition' | 'project_code'>;
+  run?: Pick<
+    RunRecord,
+    'id' | 'definition' | 'project_code' | 'terminal_state' | 'run_phase' | 'finalizer_ledger'
+  >;
   /** A run about to be created: it is started with the code this load finds. */
   starting?: boolean;
   /** Only to say what the run can do: no process is started for it. */
@@ -35,7 +39,8 @@ export async function codeForRun(
   const root = realOrSelf(resolve(definition.trust_root ?? projectDir ?? '.'));
   // A run that was moved goes on with today's code too: a move does not bring the code along yet.
   const isOnTodays = run?.definition?.follows === true || run?.definition?.origin === 'move';
-  const began = isOnTodays ? undefined : run?.project_code;
+  // One that needs its copy no longer runs nothing of it, and the copy may be gone (`old-copies.ts`).
+  const began = isOnTodays || (run && !isNeededBy(run)) ? undefined : run?.project_code;
   const isKept = began?.kept === true;
   if (!starting && !isKept && (firstLoaded.has(root) || !many)) {
     if (!firstLoaded.has(root)) firstLoaded.set(root, undefined);
