@@ -1013,7 +1013,7 @@ export function makeListenHandler(
           ...(dedupId !== undefined ? { idempotencyKey: dedupId } : {}),
           // The code the project has now, not the one it had when this program started.
           ...(await projectCodeToStart(entry.registry, deps.runStore, entry.definition)),
-          ...(await workflowContextToStart(deps.runStore, entry.definition)),
+          ...(await workflowContextToStart(deps.runStore, entry.definition, entry.registry)),
           // #729 PR-3 correction 5 (J-5): the route's start entry, written with the record.
           ...(entry.startIdentity !== undefined &&
           persistsField(deps.runStore, 'extension_identity')

@@ -36,6 +36,7 @@ import {
   type StoreSettlement,
   type WorkflowDefinition,
   contextTextsOf,
+  keepCopies,
   missingTexts,
   readNewTexts,
   withNewTexts,
@@ -44,7 +45,7 @@ import { openCliHome, type CliHome } from '../lib/home.js';
 import { dayWords } from '../lib/run-version.js';
 import { stillToCome } from '../lib/steps-to-come.js';
 import { cannotKeep, codeChanges } from '../extensions/code-change.js';
-import { keepTodays } from '../extensions/keep-project-code.js';
+import { keepListedFiles, keepTodays } from '../extensions/keep-project-code.js';
 import type { ProjectCode } from '../extensions/project-code.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { RUN_PHASE_WORDS, writerCtx } from '../output/writer.js';
@@ -583,6 +584,15 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
     }
     let settled: StoreSettlement;
     const delta: MoveRunDelta = { ...one.delta, ...(by !== undefined ? { by } : {}) };
+    const texts = delta.workflow_context ?? {};
+    const kept = await keepCopies(texts, keepListedFiles);
+    const failed = Object.keys(texts).find((name) => kept[name]!.kept !== texts[name]!.kept);
+    if (failed !== undefined) {
+      console.log(
+        `It was not moved, because of '${failed}': ${withFullStop(kept[failed]!.error!)}`,
+      );
+      continue;
+    }
     const { why, node } = (one.code && (await keepTodays(one.code))) ?? {};
     if (why !== undefined && one.keeps === true) {
       console.log(cannotKeep(why));

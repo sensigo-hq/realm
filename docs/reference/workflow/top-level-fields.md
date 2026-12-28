@@ -10,25 +10,25 @@ For the fields of a step, see [Step fields](step-fields.md).
 
 ## Summary
 
-| Field                                   | Type           | Required | What it holds                                                                 |
-| --------------------------------------- | -------------- | -------- | ----------------------------------------------------------------------------- |
-| [`id`](#id)                             | string         | Yes      | The name runs are started by.                                                 |
-| [`name`](#name)                         | string         | Yes      | The name shown to people.                                                     |
-| [`description`](#description)           | string         | No       | What the workflow is for.                                                     |
-| [`version`](#version)                   | number         | Yes      | A number you choose.                                                          |
-| [`params_schema`](#params_schema)       | JSON Schema    | No       | The shape of a run's parameters.                                              |
-| [`protocol`](#protocol)                 | map            | No       | Instructions given to an assistant.                                           |
-| [`services`](#services)                 | map            | No       | The services that `auto` steps call.                                          |
-| [`mcp_servers`](#mcp_servers)           | list           | No       | Tool servers for agent steps.                                                 |
-| [`templates`](#templates)               | map            | No       | Groups of steps to reuse.                                                     |
-| [`steps`](#steps)                       | map            | Yes      | The steps.                                                                    |
-| [`profiles_dir`](#profiles_dir)         | string         | No       | The folder that holds agent profiles.                                         |
-| [`extensions`](#extensions)             | string or list | No       | Your own code to load.                                                        |
-| [`workflow_context`](#workflow_context) | map            | No       | Files whose text any prompt can include, and `input_map` can hand to a step.  |
-| [`context_wrapper`](#context_wrapper)   | string         | No       | How that text is marked off in a prompt.                                      |
-| [`open_runs`](#open_runs)               | string         | No       | Whether open runs stay on their version when you register the workflow again. |
-| [`defaults`](#defaults)                 | map            | No       | What agent steps get that name nothing themselves: the model.                 |
-| [`trigger`](#trigger)                   | map            | No       | The webhook that starts runs.                                                 |
+| Field                                   | Type           | Required | What it holds                                                                                      |
+| --------------------------------------- | -------------- | -------- | -------------------------------------------------------------------------------------------------- |
+| [`id`](#id)                             | string         | Yes      | The name runs are started by.                                                                      |
+| [`name`](#name)                         | string         | Yes      | The name shown to people.                                                                          |
+| [`description`](#description)           | string         | No       | What the workflow is for.                                                                          |
+| [`version`](#version)                   | number         | Yes      | A number you choose.                                                                               |
+| [`params_schema`](#params_schema)       | JSON Schema    | No       | The shape of a run's parameters.                                                                   |
+| [`protocol`](#protocol)                 | map            | No       | Instructions given to an assistant.                                                                |
+| [`services`](#services)                 | map            | No       | The services that `auto` steps call.                                                               |
+| [`mcp_servers`](#mcp_servers)           | list           | No       | Tool servers for agent steps.                                                                      |
+| [`templates`](#templates)               | map            | No       | Groups of steps to reuse.                                                                          |
+| [`steps`](#steps)                       | map            | Yes      | The steps.                                                                                         |
+| [`profiles_dir`](#profiles_dir)         | string         | No       | The folder that holds agent profiles.                                                              |
+| [`extensions`](#extensions)             | string or list | No       | Your own code to load.                                                                             |
+| [`workflow_context`](#workflow_context) | map            | No       | Files whose text any prompt can include. `input_map` can hand a step the text or the place of one. |
+| [`context_wrapper`](#context_wrapper)   | string         | No       | How that text is marked off in a prompt.                                                           |
+| [`open_runs`](#open_runs)               | string         | No       | Whether open runs stay on their version when you register the workflow again.                      |
+| [`defaults`](#defaults)                 | map            | No       | What agent steps get that name nothing themselves: the model.                                      |
+| [`trigger`](#trigger)                   | map            | No       | The webhook that starts runs.                                                                      |
 
 The examples below are parts of one file, shown whole in [A file that uses every field](#a-file-that-uses-every-field).
 
@@ -234,7 +234,7 @@ Invalid workflow: 'extensions' entry '/abs/registry.mjs' is an absolute path —
 ## `workflow_context`
 
 - **Type:** map from a name to an entry with `source.path` and an optional `description`. **Optional.**
-- Files whose text a prompt can include with `{{ workflow.context.<name> }}`, and a step's `input_map` can hand to its code with `workflow.context.<name>.raw`. A run keeps the text the files held when it was started. See [Services, profiles and context](services-profiles-and-context.md).
+- Files whose text a prompt can include with `{{ workflow.context.<name> }}`, and a step's `input_map` can hand to its code with `workflow.context.<name>.raw`. A step can also be handed the place of the run's own copy of a file or a folder, with `workflow.context.<name>.path`. A run keeps what the files held when it was started. See [Services, profiles and context](services-profiles-and-context.md).
 
 ```yaml
 workflow_context:

@@ -29,7 +29,15 @@ export function beginShop(): void {
 }
 export async function endShop(): Promise<void> {
   for (const close of open.splice(0).reverse()) await close();
+  openFolders(T);
   fs.rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+
+/** The folders of a kept copy are closed to writing, and so to removing what is in them. */
+function openFolders(folder: string): void {
+  fs.chmodSync(folder, 0o700);
+  for (const e of fs.readdirSync(folder, { withFileTypes: true }))
+    if (e.isDirectory()) openFolders(join(folder, e.name));
 }
 
 export const put = (file: string, text: string): void => {

@@ -52,6 +52,7 @@ import {
   carriesFailureWords,
   noteRealmProvider,
   setOldCodeWords,
+  setListedFilesKeeper,
   setProjectCodeKeeper,
   unmetCapabilities,
 } from '@sensigo/realm';
@@ -84,7 +85,7 @@ import {
   type CodeHashLoad,
 } from '@sensigo/realm-mcp/code-hashes';
 import { oldCodeWords } from './code-change.js';
-import { keepProjectCode, type KeptCode } from './keep-project-code.js';
+import { keepListedFiles, keepProjectCode, type KeptCode } from './keep-project-code.js';
 import { resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
 import { importOldCode } from './old-code.js';
 import { isModuleRef } from './project-code.js';
@@ -558,6 +559,7 @@ async function loadFrom(
     let entry = cache.get(DEFAULT_REGISTRY_CACHE_KEY);
     if (entry === undefined) {
       entry = { result: { registry: createDefaultRegistry(), manifest: emptyManifest() } };
+      setListedFilesKeeper(entry.result.registry, keepListedFiles);
       cache.set(DEFAULT_REGISTRY_CACHE_KEY, entry);
     }
     return entry.result;
@@ -592,6 +594,7 @@ async function loadFrom(
   // the next run without restart; rate-limiter buckets reset with the new registry).
 
   const registry = createDefaultRegistry();
+  setListedFilesKeeper(registry, keepListedFiles);
   if (opts?.overrideModule === undefined) {
     setProjectCodeKeeper(registry, (started) => keepProjectCode(started, opts?.projectDir));
     setOldCodeWords(registry, oldCodeWords(opts?.projectDir));

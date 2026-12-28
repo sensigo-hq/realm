@@ -894,7 +894,7 @@ async function driveRun(
     // --run-id path: attach to existing run
     // With the files read that a newer version lists: the first prompt may use one.
     const attached = soFar?.snap ?? (await deps.store.get(options.existingRunId));
-    hold(await keepNewTexts(deps.store, definition, attached));
+    hold(await keepNewTexts(deps.store, definition, attached, deps.registry));
     if (currentRun.terminal_state) {
       // issue #279 (increment 1, PR-B), design record §6: point at the recovery verb when the
       // terminal run this attach targeted still carries an undelivered finalizer — the one mint
@@ -912,7 +912,7 @@ async function driveRun(
       definition,
       params: options.params,
       ...(await projectCodeToStart(deps.registry, deps.store, definition)),
-      ...(await workflowContextToStart(deps.store, definition)),
+      ...(await workflowContextToStart(deps.store, definition, deps.registry)),
       // #729 PR-3 correction 5 (J-5): the run is born with this program's identity, the manifest
       // reference included (a never-executed run still names its manifest).
       ...(startIdentityEntry(deps.registry) !== undefined &&

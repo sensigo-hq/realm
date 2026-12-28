@@ -1,8 +1,11 @@
-// old-copies.ts — removes the copies of project code that no run needs any more: `<home>/code/<name>/`,
+// old-copies.ts — removes the copies of project code, and of files that a workflow lists, that no run
+// needs any more: `<home>/code/<name>/`,
 // and the contents in `<home>/code/files/` that no copy links to; and the kept Nodes, `<home>/node/`. When
 // in doubt, nothing is removed: a run whose code is gone is refused.
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -12,7 +15,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { pendingCleanupWay, RESUMABLE_PHASES } from '@sensigo/realm';
 import type { RunWithKeptCode } from '@sensigo/realm-store-sqlite';
@@ -32,7 +35,9 @@ const TURN = '.last-removal';
 const FINDER = '.DS_Store';
 
 export interface Removed {
+  /** Copies of project code, and those of files that a workflow lists. */
   copies: number;
+  listed: number;
   /** What the disk gets back. */
   bytes: number;
   nodes: RemovedNode[];
@@ -68,13 +73,13 @@ export async function removeOldCopies(home: CliHome, daily = false): Promise<Rem
   going = removal(home, daily).catch((err: unknown) => {
     const why = (err instanceof Error ? err.message : String(err)).replace(/\.$/, '');
     console.warn(`[realm] Old copies of project code were not removed this time: ${why}.`);
-    return { copies: 0, bytes: 0, nodes: [] };
+    return { copies: 0, listed: 0, bytes: 0, nodes: [] };
   });
   return going.finally(() => (going = undefined));
 }
 
 async function removal(home: CliHome, daily: boolean): Promise<Removed> {
-  const removed: Removed = { copies: 0, bytes: 0, nodes: [] };
+  const removed: Removed = { copies: 0, listed: 0, bytes: 0, nodes: [] };
   const store = join(realpathSync(home.path), 'code');
   const nodes = join(realpathSync(home.path), 'node');
   if (!existsSync(store)) return removed;
@@ -108,14 +113,16 @@ async function removal(home: CliHome, daily: boolean): Promise<Removed> {
       if (isWhole && isOld(join(store, copy!))) old.push(copy!);
     }
     const runs = (await home.runsWithKeptCode()).filter(isNeededBy);
-    const needed = new Set(runs.map((run) => run.code));
+    const needed = new Set(runs.flatMap((run) => [run.code, ...(run.files ?? [])]));
     const neededNodes = new Set(runs.map((run) => run.node));
     for (const name of old) {
-      if (needed.has(name) || (await holdsAnothersFile(store, name))) continue;
+      if (needed.has(name)) continue;
+      const said = JSON.parse(await readFile(join(store, name, 'code.json'), 'utf8')) as CopySays;
+      if (await holdsAnothersFile(store, name, said)) continue;
       const away = takeAway(store, name);
       if (away === undefined) continue;
       removed.bytes += await removeCopy(away);
-      removed.copies += 1;
+      removed[said.listed === undefined ? 'copies' : 'listed'] += 1;
     }
     for (const { name, version } of oldNodes) {
       if (neededNodes.has(version)) continue;
@@ -218,13 +225,21 @@ export const isNeededBy = (run: Omit<RunWithKeptCode, 'code'>): boolean =>
 /** The copies this program has said to hold a file that is not Realm's. */
 const told = new Set<string>();
 
+/** What a copy's `code.json` says is in it. */
+interface CopySays {
+  /** For files that a workflow lists: the file's or folder's own name. */
+  listed?: string;
+  files: Array<{ path: string; sha: string; stored?: string }>;
+  links: Array<[string, string]>;
+}
+
 /** Whether a file in the copy is not one that Realm put there, as when a package writes beside itself. */
-async function holdsAnothersFile(store: string, name: string): Promise<boolean> {
+async function holdsAnothersFile(
+  store: string,
+  name: string,
+  { listed, files, links }: CopySays,
+): Promise<boolean> {
   const copy = join(store, name);
-  const { files, links } = JSON.parse(await readFile(join(copy, 'code.json'), 'utf8')) as {
-    files: Array<{ path: string; sha: string; stored?: string }>;
-    links: Array<[string, string]>;
-  };
   const kept = new Map(files.map(({ path, sha, stored }) => [path, stored ?? sha]));
   const linked = new Set(links.map(([link]) => link));
   for await (const { path, isLink, ino } of filesUnder(copy)) {
@@ -240,8 +255,9 @@ async function holdsAnothersFile(store: string, name: string): Promise<boolean> 
     if (isOurs) continue;
     if (!told.has(name))
       console.warn(
-        `[realm] The copy of project code ${name.slice(0, 12)} is no longer needed, but it was not ` +
-          `removed: '${at}' in it is not Realm's. Delete ${writerCtx().cmd(copy)} yourself if you don't need that file.`,
+        `[realm] The copy of ${listed ?? 'project code'} ${name.slice(0, 12)} is no longer needed, but it was not ` +
+          `removed: '${at}' in it is not Realm's. Delete ${writerCtx().cmd(copy)} yourself if you don't need that ` +
+          `file${listed === undefined ? '' : ' (`chmod -R u+w` first)'}.`,
       );
     told.add(name);
     return true;
@@ -294,6 +310,27 @@ async function removeCopy(away: string): Promise<number> {
   rmSync(join(away, 'code.json'), { force: true });
   let bytes = 0;
   for await (const { nlink, size } of filesUnder(away)) if (nlink === 1) bytes += size;
+  // The folder of a listed copy is closed to writing until all in it are opened.
+  for (const e of await readdir(away, { withFileTypes: true }))
+    if (e.isDirectory() && ((await lstat(join(away, e.name))).mode & 0o200) === 0)
+      await openFolders(join(away, e.name));
   await rm(away, { recursive: true, force: true });
   return bytes;
+}
+async function openFolders(folder: string): Promise<void> {
+  for (const e of await readdir(folder, { withFileTypes: true }))
+    if (e.isDirectory()) await openFolders(join(folder, e.name));
+  await chmod(folder, 0o700);
+}
+
+/** Gives `folder` and each folder in it the rights `mode`; those of a link's are left alone. */
+export function chmodFolders(folder: string, mode: number): void {
+  if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true) return;
+  for (const name of readdirSync(folder)) chmodFolders(join(folder, name), mode);
+  chmodSync(folder, mode);
+}
+/** Removes a folder that may hold ones that are closed to writing. */
+export function removeTree(folder: string): void {
+  chmodFolders(folder, 0o700);
+  rmSync(folder, { recursive: true, force: true });
 }

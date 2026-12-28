@@ -612,7 +612,7 @@ describe('correction 1 — check 7: a `uses_service` reader', () => {
     // (1) red when the walk skips `uses_service` steps; (2) prints both.
     expect(judged(yaml)).toEqual([
       "Step 'push': input_map 'amount' reads 'steps.propose.output.amount_cents', which can never " +
-        "be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw'. Write it as " +
+        "be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw' (or '.path'). Write it as " +
         `'context.resources.propose.amount_cents'. (line ${lineOf(yaml, 'amount: ')})`,
     ]);
   });

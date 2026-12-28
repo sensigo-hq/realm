@@ -2829,7 +2829,7 @@ async function executeStepBody(
   // that the check below judges the texts the step gets. One it is handed and that is not there
   // refuses it here: no claim, nothing written, and it can be tried again.
   try {
-    hold(await keepNewTexts(store, definition, snap, options.command));
+    hold(await keepNewTexts(store, definition, snap, options.registry, options.command));
   } catch (err) {
     if (!(err instanceof WorkflowError) || err.code !== 'RESOURCE_FETCH_FAILED') throw err;
     return makeErrorEnvelope(store, options, snap, err, definition, undefined, ways);
@@ -6590,7 +6590,12 @@ async function submitHumanResponseBody(
   let loaded: Snapshot;
   try {
     // With the files read that a newer version lists: the reply shows the next step's prompt.
-    loaded = await keepNewTexts(store, definition, await loadSnapshot(store, options.runId));
+    loaded = await keepNewTexts(
+      store,
+      definition,
+      await loadSnapshot(store, options.runId),
+      options.registry,
+    );
   } catch (err) {
     // decision C168: a run this answer cannot read gets the reply its siblings give it.
     return errorEnvelope('submit_gate', options.runId, 0, runReadError(err));
@@ -8690,7 +8695,14 @@ async function advanceRunBody(
     stored = next.record;
   };
   try {
-    hold(await keepNewTexts(store, definition, await loadSnapshot(store, options.runId)));
+    hold(
+      await keepNewTexts(
+        store,
+        definition,
+        await loadSnapshot(store, options.runId),
+        options.registry,
+      ),
+    );
   } catch (err) {
     // decision C156: a run this call cannot read is answered as its siblings answer it — the same
     // error reply, labelled with this call's `command` — never a throw.

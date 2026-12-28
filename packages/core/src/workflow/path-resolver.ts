@@ -66,8 +66,9 @@ export interface PathSurface {
    * the step opens a gate (a gated step remembers on its answer's entry, whose output holds `choice`).
    */
   readonly readsOwnChoice?: boolean;
-  /** A `workflow_context` entry is read as its text alone, `workflow.context.<name>.raw`. */
-  readonly readsRawOnly?: boolean;
+  /** A `workflow_context` entry is read as its text alone, `workflow.context.<name>.raw`, or as the
+   *  place of the run's copy, `.path`. */
+  readonly readsRawOrPlace?: boolean;
 }
 
 /**
@@ -81,10 +82,10 @@ export const INPUT_MAP_SURFACE: PathSurface = {
   ],
 };
 
-/** `input_map`'s surface: the same, and the text of a file the workflow lists (`resolveStepInput`). */
+/** `input_map`'s surface: the same, and a file the workflow lists (`resolveStepInput`). */
 export const STEP_INPUT_SURFACE: PathSurface = {
   roots: [...INPUT_MAP_SURFACE.roots, { prefix: ['workflow', 'context'], data: 'context_entry' }],
-  readsRawOnly: true,
+  readsRawOrPlace: true,
 };
 
 /**
@@ -193,7 +194,7 @@ export type NeverCause =
   | { readonly rule: 'own_choice'; readonly step: string }
   /** Piece 3a-ii-a: a `workflow.context.<name>` the workflow does not declare (`''`: no name). */
   | { readonly rule: 'no_context_entry'; readonly name: string; readonly didYouMean?: string }
-  /** A declared entry read without `.raw`, where only its text can be read. */
+  /** A declared entry read without `.raw` or `.path`, where only its text or its place can be read. */
   | { readonly rule: 'context_not_raw'; readonly fix: string }
   /** Text loops: an item ({@link LIST_ITEM}) of a value whose schema can never be a list or `null`. */
   | { readonly rule: 'not_a_list'; readonly types: readonly string[]; readonly lookup?: true };
@@ -778,10 +779,13 @@ class Context {
     // An entry is a text, so a loop's one item of it is the entry itself.
     const at = rest.indexOf(LIST_ITEM);
     const written = at === -1 ? rest : rest.slice(0, at);
-    const raw = written[written.length - 1] === 'raw';
+    const last = written[written.length - 1];
+    const raw =
+      last === 'raw' ||
+      (last === 'path' && this.surface.readsRawOrPlace === true && written.length > 1);
     const name = (raw ? written.slice(0, -1) : written).join('.');
     const declared = name !== '' && this.index.contextNames.includes(name);
-    if (this.surface.readsRawOnly === true && !raw && (declared || name === 'schema')) {
+    if (this.surface.readsRawOrPlace === true && !raw && (declared || name === 'schema')) {
       return never({ rule: 'context_not_raw', fix: `workflow.context.${name}.raw` });
     }
     if (declared) return FOUND;

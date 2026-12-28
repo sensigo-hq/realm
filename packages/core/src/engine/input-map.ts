@@ -15,6 +15,7 @@ import { WorkflowError } from '../types/workflow-error.js';
 import { validateInputSchema } from '../validation/input-schema.js';
 import { validationFactsOfError } from '../validation/validation-problems.js';
 import { buildEvidenceByStep } from './eligibility.js';
+import { keptPlaceOf } from './listed-files.js';
 import { resolvePath } from './render-template.js';
 
 /** Maximum nesting depth allowed in an input_map tree. */
@@ -63,9 +64,14 @@ export function templateTextsOf(run: RunRecord, { context_wrapper }: WorkflowDef
   return snapshots === undefined ? {} : { workflowContext: { snapshots, wrapper } };
 }
 
-/** The entry whose text a path reads: `workflow.context.<name>.raw`. A name may hold dots. */
-const contextEntryOf = (path: string): string | undefined =>
-  /^workflow\.context\.(.+)\.raw$/.exec(path.trim())?.[1];
+/**
+ * The entry a path reads, and what of it: its text, `workflow.context.<name>.raw`, or the place of the
+ * run's copy, `.path`. A name may hold dots.
+ */
+function contextEntryOf(path: string): { name: string; of: 'raw' | 'path' } | undefined {
+  const [, name, of] = /^workflow\.context\.(.+)\.(raw|path)$/.exec(path.trim()) ?? [];
+  return name === undefined ? undefined : { name, of: of as 'raw' | 'path' };
+}
 
 /** The paths in the `input_map` that builds `step`'s input, each with its key (`to.name`). */
 export function inputPathsOf(step: InputMapStep | undefined): Array<[key: string, path: string]> {
@@ -77,19 +83,29 @@ export function inputPathsOf(step: InputMapStep | undefined): Array<[key: string
   return step !== undefined && consumesInputMap(step) ? read(step.input_map, '') : [];
 }
 
-/** The `workflow_context` entries whose text `step`'s `input_map` hands to its code. */
-export function textsHandedTo(step: InputMapStep | undefined): string[] {
-  return [...new Set(inputPathsOf(step).flatMap(([, path]) => contextEntryOf(path) ?? []))];
+/**
+ * The `workflow_context` entries that `step`'s `input_map` hands to its code: those whose text it gets
+ * (`raw`), or whose place (`path`).
+ */
+export function entriesHandedTo(step: InputMapStep | undefined, as: 'raw' | 'path'): string[] {
+  const entries = inputPathsOf(step).flatMap(([, path]) => contextEntryOf(path) ?? []);
+  return [...new Set(entries.filter(({ of }) => of === as).map(({ name }) => name))];
 }
 
-/** Whether a text can be handed to a step's code: its file was read, and is text. */
+/** Whether an entry has a text that can be handed over: its file was read, is text, and was kept as one. */
 export const isTextThere = (text: WorkflowContextSnapshot | undefined): boolean =>
-  text !== undefined && text.error === undefined && text.not_text !== true;
+  text !== undefined &&
+  text.error === undefined &&
+  text.not_text !== true &&
+  (text.kept === undefined || text.content_hash !== '');
 
-/** Whether the run has every text `step`'s `input_map` hands over. */
+/** Whether the run has every text, and every copy, that `step`'s `input_map` hands over. */
 export function hasItsTexts(step: InputMapStep, run: RunRecord): boolean {
   const texts = contextTextsOf(run);
-  return textsHandedTo(step).every((name) => isTextThere(texts?.[name]));
+  return (
+    entriesHandedTo(step, 'raw').every((name) => isTextThere(texts?.[name])) &&
+    entriesHandedTo(step, 'path').every((name) => texts?.[name]?.kept !== undefined)
+  );
 }
 
 /** The input a step's `input_map` builds: {@link resolveInputMap}, with the texts the run keeps. */
@@ -121,7 +137,9 @@ export function resolveInputMap(
   const read = (path: string): unknown => {
     const entry = contextEntryOf(path);
     if (texts === undefined || entry === undefined) return resolvePath(path, root);
-    return isTextThere(texts[entry]) ? texts[entry]!.content : undefined;
+    const text = texts[entry.name];
+    if (entry.of === 'path') return text && keptPlaceOf(text);
+    return isTextThere(text) ? text!.content : undefined;
   };
   const result: Record<string, unknown> = {};
   for (const [key, node] of Object.entries(inputMap)) {

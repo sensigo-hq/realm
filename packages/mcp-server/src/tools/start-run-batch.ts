@@ -287,7 +287,7 @@ export async function handleStartRunBatch(
   };
   let dedupHits = 0;
   const projectCode = await projectCodeToStart(registry, runStore, definition);
-  const texts = await workflowContextToStart(runStore, definition);
+  const texts = await workflowContextToStart(runStore, definition, registry);
   for (let i = 0; i < args.items.length; i++) {
     const item = args.items[i]!;
     // #729 CW-1b part 2: the create's snapshot whole (its record and its lease facts).

@@ -3,6 +3,8 @@
 // stored once, in `<home>/code/files/`, and the copies hold hard links to it.
 import {
   chmodSync,
+  constants,
+  copyFileSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -17,10 +19,16 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { init, parse } from 'es-module-lexer';
-import { parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
-import type { RunProjectCode, WorkflowDefinition } from '@sensigo/realm';
+import { hashOfFile, noCopy, parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
+import type { ListedFiles, RunProjectCode, WorkflowDefinition } from '@sensigo/realm';
 import { keepNode } from './kept-node.js';
-import { isRunning, markUsed, removeOldCopiesDaily } from './old-copies.js';
+import {
+  chmodFolders,
+  isRunning,
+  markUsed,
+  removeOldCopiesDaily,
+  removeTree,
+} from './old-copies.js';
 import {
   CODE,
   findProjectCode,
@@ -124,15 +132,31 @@ function useLines(root: string): UseLines {
   return uses;
 }
 
-/** Makes the copy beside its place and renames it when whole. False when a file changed meanwhile. */
-function keepCopy(code: ProjectCode, home: string): boolean {
+/** A copy being made: a file or a link is put at its path in it. */
+interface Making {
+  /** Puts a file there: `write` makes it from its source, unless its content is stored already. */
+  file(at: string, sha: string, write: (to: string) => void): void;
+  link(at: string, target: string): void;
+}
+
+/**
+ * Makes a copy beside its place and renames it when whole. `fill` puts everything in it and answers with
+ * what its `code.json` says, or with nothing when a file changed meanwhile: then no copy is made, and the
+ * answer is false. `locked`: the folder in it that is closed to writing.
+ */
+function makeCopy(
+  name: string,
+  home: string,
+  fill: (making: Making) => object | undefined,
+  locked?: string,
+): boolean {
   const store = join(home, 'code');
-  const copy = join(store, code.name);
+  const copy = join(store, name);
   if (markUsed(join(copy, 'code.json'))) return true;
   const contents = join(store, 'files');
   mkdirSync(contents, { recursive: true, mode: 0o700 });
   removeHalfMade(store);
-  const making = join(store, `.${code.name}.${process.pid}`);
+  const making = join(store, `.${name}.${process.pid}`);
   /** Where `path` is in the copy being made; its folder is made too. */
   const place = (path: string): string => {
     mkdirSync(dirname(join(making, path)), { recursive: true, mode: 0o700 });
@@ -141,42 +165,30 @@ function keepCopy(code: ProjectCode, home: string): boolean {
   const added: string[] = [];
   let done = false;
   try {
-    const files: Array<{ path: string; sha: string; stored?: string }> = [];
-    for (const [path, sha] of code.files) {
-      const bytes = readFileSync(path);
-      if (sha256(bytes) !== sha) return false;
-      // An installed package stays as it is: it looks beside itself for its own parts.
-      const own = CODE.test(path) && !isInstalled(path);
-      const kept = own ? Buffer.from(addressed(bytes.toString('utf8'), path)) : bytes;
-      const stored = own ? sha256(kept) : sha;
-      const to = place(path);
-      const write = (at: string): void => {
-        writeFileSync(at, kept);
-        chmodSync(at, 0o555);
-      };
-      const content = join(contents, stored);
-      if (!existsSync(content)) {
-        write(to);
-        added.push(content);
-        renameSync(to, content);
-      }
-      try {
-        linkSync(content, to);
-      } catch {
-        write(to); // another disk, or too many links to one file
-      }
-      files.push({ path, sha, ...(stored !== sha ? { stored } : {}) });
-    }
-    for (const [link, target] of code.links) {
-      const at = place(link);
-      symlinkSync(relative(dirname(at), join(making, target)), at);
-    }
-    for (const realm of code.realm) symlinkSync(realm, place(realm));
-    const { root, uses, own, notFollowed, leftOut } = code;
-    const links = [...code.links];
-    const imported = [...code.imported];
-    const said = { layout: 1, root, uses, files, links, imported, own, notFollowed, leftOut };
+    const said = fill({
+      file(at, sha, write) {
+        const to = place(at);
+        const make = (): void => {
+          write(to);
+          chmodSync(to, 0o555);
+        };
+        const content = join(contents, sha);
+        if (!existsSync(content)) {
+          make();
+          added.push(content);
+          renameSync(to, content);
+        }
+        try {
+          linkSync(content, to);
+        } catch {
+          make(); // another disk, or too many links to one file
+        }
+      },
+      link: (at, target) => symlinkSync(target, place(at)),
+    });
+    if (said === undefined) return false;
     writeFileSync(join(making, 'code.json'), JSON.stringify(said), { mode: 0o600 });
+    if (locked !== undefined) chmodFolders(join(making, locked), 0o555);
     try {
       renameSync(making, copy);
     } catch (err) {
@@ -184,19 +196,66 @@ function keepCopy(code: ProjectCode, home: string): boolean {
     }
     return (done = markUsed(join(copy, 'code.json')));
   } finally {
-    rmSync(making, { recursive: true, force: true });
+    removeTree(making);
     if (!done)
       for (const at of added)
         if (statSync(at, { throwIfNoEntry: false })?.nlink === 1) rmSync(at, { force: true });
   }
 }
 
+/** Keeps a copy of a project's code. False when a file changed meanwhile. */
+const keepCopy = (code: ProjectCode, home: string): boolean =>
+  makeCopy(code.name, home, ({ file, link }) => {
+    const files: Array<{ path: string; sha: string; stored?: string }> = [];
+    for (const [path, sha] of code.files) {
+      const bytes = readFileSync(path);
+      if (sha256(bytes) !== sha) return undefined;
+      // An installed package stays as it is: it looks beside itself for its own parts.
+      const own = CODE.test(path) && !isInstalled(path);
+      const kept = own ? Buffer.from(addressed(bytes.toString('utf8'), path)) : bytes;
+      const stored = own ? sha256(kept) : sha;
+      file(path, stored, (to) => writeFileSync(to, kept));
+      files.push({ path, sha, ...(stored !== sha ? { stored } : {}) });
+    }
+    for (const [path, target] of code.links) link(path, relative(dirname(path), target) || '.');
+    for (const realm of code.realm) link(realm, realm);
+    const { root, uses, own, notFollowed, leftOut } = code;
+    const links = [...code.links];
+    const imported = [...code.imported];
+    return { layout: 1, root, uses, files, links, imported, own, notFollowed, leftOut };
+  });
+
+/**
+ * Keeps a copy of files that a workflow lists, beside those of project code. A step gets its path, so
+ * nothing can be written in it, and each file can be started.
+ */
+export async function keepListedFiles({ name, listed, files, links }: ListedFiles): Promise<void> {
+  const isKept = makeCopy(
+    name,
+    realHome(),
+    ({ file, link }) => {
+      let isSame = true;
+      for (const [at, content] of files)
+        file(at, content.sha, (to) => {
+          copyFileSync(content.from, to, constants.COPYFILE_FICLONE);
+          isSame &&= hashOfFile(to) === content.sha;
+        });
+      for (const [at, target] of links) link(at, target);
+      const list = [...files].map(([at, { sha }]) => ({ path: `/${at}`, sha }));
+      const linked = [...links].map(([at, target]) => [`/${at}`, target]);
+      return isSame ? { layout: 1, listed, files: list, links: linked } : undefined;
+    },
+    listed,
+  );
+  if (!isKept) throw noCopy('it was changed while it was read');
+  removeOldCopiesDaily();
+}
+
 /** Removes what a program that is gone left half made. */
 function removeHalfMade(store: string): void {
   for (const name of readdirSync(store)) {
     const pid = /^\.[0-9a-f]{64}\.(\d+)$/.exec(name)?.[1];
-    if (pid !== undefined && !isRunning(Number(pid)))
-      rmSync(join(store, name), { recursive: true, force: true });
+    if (pid !== undefined && !isRunning(Number(pid))) removeTree(join(store, name));
   }
 }
 

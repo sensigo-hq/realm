@@ -634,12 +634,14 @@ const CONTEXT_SNAPSHOT_TABLE = {
   content_hash: 'value',
   loaded_at: 'fact',
   error: 'bounded',
+  kept: 'value',
   not_text: 'fact',
 } as const satisfies Row<WorkflowContextSnapshot>;
 
-/** Correction 4 (I-9b, R43'): the context file's digest derives from its content. */
+/** Correction 4 (I-9b, R43'): the context file's digest derives from its content, its copy's name too. */
 export const CONTEXT_SNAPSHOT_DERIVED_OF = deriveOf(CONTEXT_SNAPSHOT_TABLE, {
   content_hash: 'content',
+  kept: 'content',
 });
 
 const SEALED_BY_TABLE = {

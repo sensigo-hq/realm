@@ -9,6 +9,7 @@ import { RESUMABLE_PHASES } from '../engine/lifecycle.js';
 import { keepsItsCode } from '../types/extension-identity.js';
 import type { RunProjectCode, RunRecord } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
+import type { ListedFiles } from '../engine/listed-files.js';
 import type { ExtensionRegistry } from './registry.js';
 
 /** Finds the code a workflow's project has now, keeps a copy, and says which one it is. Never throws. */
@@ -19,6 +20,21 @@ const keepers = new WeakMap<ExtensionRegistry, KeepProjectCode>();
 export function setProjectCodeKeeper(registry: ExtensionRegistry, keep: KeepProjectCode): void {
   keepers.set(registry, keep);
 }
+
+/**
+ * Keeps a copy of listed files in Realm's home, unless it is there, and marks it as used. Throws what the
+ * disk says. Core only says what the copy is made of.
+ */
+export type KeepListedFiles = (files: ListedFiles) => Promise<void>;
+const filesKeepers = new WeakMap<ExtensionRegistry, KeepListedFiles>();
+
+/** Says how the files a workflow lists are kept. A program's own registry has no keeper. */
+export function setListedFilesKeeper(registry: ExtensionRegistry, keep: KeepListedFiles): void {
+  filesKeepers.set(registry, keep);
+}
+export const listedFilesKeeperOf = (
+  registry: ExtensionRegistry | undefined,
+): KeepListedFiles | undefined => registry && filesKeepers.get(registry);
 
 /**
  * The part of a create's options that names the project code: `projectCode`, or nothing when the

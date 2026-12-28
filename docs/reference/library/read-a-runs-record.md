@@ -979,6 +979,7 @@ interface WorkflowContextSnapshot {
     content_hash: string;
     loaded_at: string;
     error?: string;
+    kept?: string;
     not_text?: true;
 }
 ```

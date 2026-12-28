@@ -55,7 +55,7 @@ export function neverWords(
         text:
           `${opening} reads '${p}', which can never be found: a path starts with 'run.params.' or ` +
           `'context.resources.<step>.'` +
-          (field === 'input_map' ? ", or is 'workflow.context.<name>.raw'." : '.') +
+          (field === 'input_map' ? ", or is 'workflow.context.<name>.raw' (or '.path')." : '.') +
           (cause.fix !== undefined ? ` Write it as '${capText(cause.fix)}'.` : ''),
       };
     case 'template':
@@ -99,7 +99,8 @@ export function neverWords(
       return {
         text:
           `${opening} reads '${p}'. Write it as '${capText(cause.fix)}': a step is handed the text ` +
-          `alone, without the wrapper that a prompt puts around it.`,
+          `alone, without the wrapper that a prompt puts around it. For the place of a file or a ` +
+          `folder that the run keeps, end it with '.path'.`,
       };
     // Piece 3a-ii-a's rows, which no `input_map` path reaches: its surface does not read the step's
     // own output (a `remember:` path words its own two).

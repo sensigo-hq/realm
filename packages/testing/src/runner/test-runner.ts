@@ -20,7 +20,9 @@ import {
   composeWaysAt,
   cannotGoOnUntilCorrected,
   libraryCannotRunWords,
+  listedFilesKeeperOf,
   persistsField,
+  setListedFilesKeeper,
   startIdentityEntry,
 } from '@sensigo/realm';
 import { join } from 'node:path';
@@ -103,6 +105,9 @@ export function buildFixtureRegistries(
   // Build per-fixture registry: start from built-in adapters, then overlay
   // mock adapters so fixture mocks take precedence over the real ones.
   const fixtureRegistry = createDefaultRegistry();
+  // A step that is handed the place of a listed file gets a copy, as in a run.
+  const keep = listedFilesKeeperOf(options.extensions?.registry ?? options.registry);
+  if (keep !== undefined) setListedFilesKeeper(fixtureRegistry, keep);
   const mockedAdapterNames = new Set<string>();
   const unmatchedMockKeys: string[] = [];
   for (const [serviceName, mockOps] of Object.entries(fixture.mocks)) {
