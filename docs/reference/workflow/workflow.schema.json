@@ -1025,6 +1025,11 @@
                     "type": "integer",
                     "minimum": 1
                   },
+                  "model": {
+                    "description": "The model that answers this step, under `realm agent`.",
+                    "type": "string",
+                    "pattern": "\\S"
+                  },
                   "on_model_failure": {
                     "description": "What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure).",
                     "$ref": "#/$defs/on_model_failure"
@@ -1619,6 +1624,20 @@
     "open_runs": {
       "description": "Whether open runs stay on their version when you register the workflow again.",
       "$ref": "#/$defs/open_runs"
+    },
+    "defaults": {
+      "description": "What agent steps get that name nothing themselves: the model.",
+      "type": "object",
+      "required": [
+        "model"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
     },
     "trigger": {
       "description": "The webhook that starts runs.",

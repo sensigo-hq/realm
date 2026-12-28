@@ -2,7 +2,7 @@
 
 <!-- description: Every field a step can have in workflow.yaml: which step kinds can use it, its type and default, what it does, and one example that uses them all. -->
 
-This page lists every field a step can have. There are 39, taken from the list the loader checks steps against. For each one it says which kinds of step can use it, its type and default, and what it does. One example file that uses all of them is at the end.
+This page lists every field a step can have. There are 40, taken from the list the loader checks steps against. For each one it says which kinds of step can use it, its type and default, and what it does. One example file that uses all of them is at the end.
 
 For the fields at the top of the file, see [Top-level fields](top-level-fields.md).
 
@@ -36,6 +36,7 @@ For the fields at the top of the file, see [Top-level fields](top-level-fields.m
 | `structured_output`     | no     | yes     | no      | no          |
 | `validation_exhaustion` | no     | yes     | no      | no          |
 | `llm_timeout_seconds`   | no     | yes     | no      | no          |
+| `model`                 | no     | yes     | no      | no          |
 | `on_model_failure`      | no     | yes     | no      | no          |
 | `tools`                 | no     | yes     | no      | no          |
 | `max_tool_calls`        | –      | yes     | –       | –           |
@@ -108,6 +109,7 @@ See [Input maps, template expressions and filters](input-map-and-templates.md) (
 | `structured_output`     | `strict`                          | None        | Asks the model provider to hold answers to the schema, under `realm agent`.                                                                     |
 | `validation_exhaustion` | map                               | threshold 6 | How many refused answers end the step, and what happens then.                                                                                   |
 | `llm_timeout_seconds`   | whole number                      | None        | The longest one model request may take, under `realm agent`.                                                                                    |
+| `model`                 | string                            | None        | The model that answers this step, under `realm agent`.                                                                                          |
 | `on_model_failure`      | `fail` or `default`               | None        | What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure). |
 | `tools`                 | list of `server:tool`             | None        | The tools the model may call, under `realm agent`.                                                                                              |
 | `max_tool_calls`        | whole number                      | 20          | The most tool calls in one run of the step.                                                                                                     |
@@ -117,6 +119,42 @@ See [Input maps, template expressions and filters](input-map-and-templates.md) (
 | `trace_validation_mode` | `warn` or `enforce`               | `warn`      | Whether a trace that does not fit is reported or refused.                                                                                       |
 
 See [Agent-step controls](agent-step-controls.md) and [JSON Schema blocks](json-schema-blocks.md).
+
+### `model`
+
+The model that answers this step's request when `realm agent` or `realm listen` drives the run. Added after version 0.51.0. A refund workflow, where one step sorts Maria's e-mail and another writes to her:
+
+```yaml
+defaults:
+  model: claude-sonnet-5-5
+
+steps:
+  sort:
+    description: Say what the customer asks for.
+    execution: agent
+    prompt: '{{ run.params.email }}'
+    model: claude-haiku-5-5
+
+  write:
+    description: Write the answer to the customer.
+    execution: agent
+    depends_on: [sort]
+    prompt: '{{ run.params.email }}'
+```
+
+`sort` runs on Haiku 5.5. `write` names no model. It runs on the model given with `--model`, or, when the run was started without one, on Sonnet 5.5, from [`defaults`](top-level-fields.md#defaults). A step's own `model` wins over both.
+
+A value is read in one of three ways:
+
+| Written                                                | Read as                                                                                                                                                    |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openai:gpt-6.2`, `anthropic:claude-haiku-5-5`         | That vendor's model. Only these two words before the first colon name a vendor. A run sends data to one vendor, so a step that names the other is refused. |
+| `claude-haiku-5-5`, `llama3.2:3b`, `ft:gpt-4.1:org::x` | A model id, for the vendor of the run.                                                                                                                     |
+| `mistral` (only letters and underscores)               | A name. No names can be defined yet, so the run is refused. Write the full id, such as `mistral:latest`.                                                   |
+
+The value must be written out: an empty one, a vendor with nothing after it, and one with a `{{ … }}` placeholder left in it are refused when the file is loaded. A parameter of a [template](top-level-fields.md#templates) is filled in first.
+
+Under MCP the assistant's own model does the step; `model` changes nothing there.
 
 ## Human gates and display
 
@@ -559,7 +597,7 @@ A `–` is accepted. Where the loader can tell that the field will do nothing, i
 
 ## A file that uses every field
 
-This file uses the 38 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates). The file was validated, registered and run to completion.
+This file uses the 39 fields that a step itself can carry; `use_template` is shown in [Top-level fields](top-level-fields.md#templates). The file was validated, registered and run to completion.
 
 ```yaml
 id: every-step-field
@@ -638,6 +676,7 @@ steps:
     max_tool_calls: 3
     max_fan_out: 1
     tool_timeout: 10
+    model: claude-haiku-5-5
     llm_timeout_seconds: 60
     on_model_failure: fail
     structured_output: strict

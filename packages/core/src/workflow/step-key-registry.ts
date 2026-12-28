@@ -1,7 +1,7 @@
 // step-key-registry.ts — issue #417 PR-2 (the map) + #517 (the drive-flip: MINTS the
 // kind-prohibitions FROM these cells).
 //
-// Every member of KNOWN_STEP_KEYS crossed with every ExecutionMode (39 × 4 = 156 cells) is
+// Every member of KNOWN_STEP_KEYS crossed with every ExecutionMode (40 × 4 = 160 cells) is
 // classified here with evidence: where the engine actually reads it, where the loader refuses it
 // — since #517, the loader's per-step walk looks every declared key up here and MINTS exactly one
 // refusal per key × kind, with the message text carried as per-cell data; companion/value rules
@@ -197,6 +197,7 @@ const ELIG = 'packages/core/src/engine/eligibility.ts';
 const SETTLE = 'packages/core/src/engine/settlement.ts';
 const CL = 'packages/core/src/engine/claim-liveness.ts';
 const YL = 'packages/core/src/workflow/yaml-loader.ts';
+const MODELS = 'packages/core/src/workflow/step-models.ts';
 const RA = 'packages/cli/src/agent/run-agent.ts';
 // #729 PR-4: the one question composer — every surface's gate preview renders `display` here.
 const QV = 'packages/core/src/engine/question-view.ts';
@@ -244,6 +245,11 @@ const MSG_ON_MODEL_FAILURE_ELSEWHERE =
   'it to the agent step whose failure it should decide, or remove it.';
 const MSG_ON_MODEL_FAILURE =
   MSG_ON_MODEL_FAILURE_ELSEWHERE + " An auto step already fails after its handler's last try.";
+const MSG_MODEL_ELSEWHERE =
+  "'model' is only valid on execution: agent steps — it chooses the model that answers the step's " +
+  'request, and no other kind makes one, so here it would choose nothing. Move it to the agent step ' +
+  'it should choose for, or remove it.';
+const MSG_MODEL = MSG_MODEL_ELSEWHERE + ' A handler that calls a model chooses it in its own code.';
 const MSG_IDEMPOTENT =
   "'idempotent' is only valid on execution: auto steps — it gates 'retry.on_timeout' and " +
   'reclaim eligibility, and both act on auto dispatch, so here it would gate nothing. Remove ' +
@@ -458,6 +464,7 @@ export const SURFACE_NAME: Record<string, string> = {
   [CL]: 'claim liveness',
   [YL]: 'the workflow loader',
   [RA]: "realm's own drive",
+  [MODELS]: "the choice of a step's model",
   [QV]: "the gate's question view",
   [RECLAIM]: 'the reclaim command',
   [GEN]: 'the protocol briefing',
@@ -1506,6 +1513,12 @@ export const STEP_KEY_REGISTRY = {
       line: 'key',
       message_data: MSG_LLM_TIMEOUT,
     },
+  },
+  model: {
+    auto: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_MODEL },
+    agent: { c: 'consumed', where: [{ file: MODELS, pattern: 'const wrote = stepDef.model;' }] },
+    guard: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_MODEL_ELSEWHERE },
+    finalizer: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_MODEL_ELSEWHERE },
   },
   // Gap 2, unit (ii-b2): read by the drive's one helper, which both provider catches call.
   on_model_failure: {

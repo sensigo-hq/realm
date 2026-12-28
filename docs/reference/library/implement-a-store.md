@@ -3525,6 +3525,7 @@ Names this job reaches whose entry is on another page.
 - [`WorkflowContextEntry`](define-and-load-a-workflow.md#workflowcontextentry): A single named entry in the workflow_context section.
 - [`WorkflowContextSnapshot`](read-a-runs-record.md#workflowcontextsnapshot): Snapshot of a single workflow context entry taken at run start.
 - [`WorkflowCopyFault`](write-a-handler.md#workflowcopyfault): What a registered copy that is a JSON object lacks to be a workflow: a numeric `schema_version`, an `id`, `steps`, or the legacy shape.
+- [`WorkflowDefaults`](define-and-load-a-workflow.md#workflowdefaults): The `defaults` of a workflow.
 - [`WorkflowDefinition`](define-and-load-a-workflow.md#workflowdefinition): A workflow as the loaders return it: its id, name and version, its params schema, its steps, and its services, protocol and trigger when it has them.
 - [`WorkflowError`](write-a-handler.md#workflowerror): The error Realm throws and records, carrying a code, a category and what the agent does next.
 - [`WorkflowErrorOptions`](write-a-handler.md#workflowerroroptions): What a `WorkflowError` is built with: its code and category, what the agent does next, whether it may be tried again, and the optional facts, step and ways on.

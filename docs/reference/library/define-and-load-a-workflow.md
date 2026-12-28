@@ -37,6 +37,7 @@ Where the docs teach it: [Workflow file: top-level fields](../workflow/top-level
 | [`TriggerFilter`](#triggerfilter) | interface | Post-normalisation form (loader converts shorthand → { all: [...] }). |
 | [`WebhookTrigger`](#webhooktrigger) | interface | A workflow's webhook trigger: the path it answers, how it checks requests, which requests it takes, how it drops repeats, and how it maps a payload to run params. |
 | [`WorkflowContextEntry`](#workflowcontextentry) | interface | A single named entry in the workflow_context section. |
+| [`WorkflowDefaults`](#workflowdefaults) | interface | The `defaults` of a workflow. |
 | [`WorkflowDefinition`](#workflowdefinition) | interface | A workflow as the loaders return it: its id, name and version, its params schema, its steps, and its services, protocol and trigger when it has them. |
 | [`ContextWrapperFormat`](#contextwrapperformat) | type | The wrapper format Realm puts around a `{{ workflow.context.<name> }}` reference in a template (`WorkflowDefinition.context_wrapper`). |
 | [`ErrorCode`](#errorcode) | type | Every code a `WorkflowError` can carry, grouped by its category; a reply's error and the error catalogue name it (`WorkflowError.code`). |
@@ -450,6 +451,7 @@ interface StepDefinition {
     preconditions?: string[];
     trust?: TrustLevel;
     llm_timeout_seconds?: number;
+    model?: string;
     on_model_failure?: 'fail' | 'default';
     remember?: RememberConfig;
     recall?: RecallConfig;
@@ -546,6 +548,18 @@ interface WorkflowContextEntry {
 }
 ```
 
+### WorkflowDefaults
+
+interface · public
+
+The `defaults` of a workflow. Added after version 0.51.0.
+
+```ts
+interface WorkflowDefaults {
+    model: string;
+}
+```
+
 ### WorkflowDefinition
 
 interface · public
@@ -577,6 +591,7 @@ interface WorkflowDefinition {
     workflow_context?: Record<string, WorkflowContextEntry>;
     context_wrapper?: ContextWrapperFormat;
     open_runs?: 'stay' | 'follow';
+    defaults?: WorkflowDefaults;
     origin?: 'human' | 'agent';
     model?: string;
     agent?: string;
