@@ -53,6 +53,7 @@ import {
 import type { PurgeReport, PurgeSelection } from '@sensigo/realm-store-sqlite';
 import { parseDuration } from '../lib/parse-duration.js';
 import { RUN_PHASE_WORDS, writerCtx } from '../output/writer.js';
+import { removeOldCopies, type Removed } from '../extensions/old-copies.js';
 import { openCliHome } from '../lib/home.js';
 import { takenPhrase } from '../lib/holder-render.js';
 // Gap 1, unit A0: the listing that reads no model call's text.
@@ -723,6 +724,13 @@ function printSavedEntries(entries: number | undefined, runs: number, dryRun: bo
   console.log(`${who} saved ${what}: see realm memory list.`);
 }
 
+/** What went with the last run that needed it: copies of project code. */
+function printRemovedCopies({ copies, bytes }: Removed): void {
+  if (copies === 0) return;
+  const what = copies === 1 ? '1 copy' : `${copies} copies`;
+  console.log(`Removed ${what} of project code that no run needs (${formatBytes(bytes)}).`);
+}
+
 /** Prints the dry-run / force report shared by both single-run and batch mode. */
 /**
  * Exported for tests (issue #189): the force line's wording carries the provenance claim
@@ -914,6 +922,7 @@ export const purgeCommand = new Command('purge')
           dryRun ? result.selected.map((c) => c.run.id) : result.purged,
         );
         printPurgeReport(result, dryRun);
+        if (!dryRun) printRemovedCopies(await removeOldCopies(home));
         if (result.failed.length > 0) process.exit(1);
       } catch (err) {
         console.error(err instanceof Error ? err.message : String(err));

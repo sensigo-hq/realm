@@ -20,7 +20,8 @@
 // The handle carries the home's run store (unit 12a), its duplicate-webhook memory (B8), its workflow
 // registry (B3), its failed-attempt store and replay store (B7), its trace buffer (B4), its purge
 // (PR-2c c9, `home-purge.ts`), its saved memory's list and purge (gap 3, `home-memory.ts`) and
-// the forgetting of one key (`home-forget.ts`), and `close()`.
+// the forgetting of one key (`home-forget.ts`), the runs with a kept copy of their code
+// (`home-code.ts`), and `close()`.
 // A caller that shares an open home checks, once the open has resolved, that the cache still holds it:
 // a `close()` while the caller waited (MA 2, #998) removed it and closed the connection, so the caller
 // looks the home up once more and opens it afresh instead of receiving a closed handle.
@@ -58,6 +59,7 @@ import {
   type MemoryForgetReport,
   type MemoryForgetRequest,
 } from './home-forget.js';
+import { runsWithKeptCode, type RunWithKeptCode } from './home-code.js';
 import { purgeHome, type PurgeReport, type PurgeSelection } from './home-purge.js';
 import type { OpenSeams } from './open-file.js';
 import { SqliteReplayStore } from './replay-store.js';
@@ -129,6 +131,11 @@ export interface RealmHome {
   listMemory(): Promise<MemorySummary[]>;
   /** How many saved entries these runs saved are still there. No key, no value. After `close()`, it rejects. */
   countMemoryOfRuns(runIds: readonly string[]): Promise<number>;
+  /**
+   * Every run that was started with a kept copy of its project's code, without its history: what tells
+   * which copies a run can still use. After `close()`, it rejects.
+   */
+  runsWithKeptCode(): Promise<RunWithKeptCode[]>;
   /** What `purgeMemory` with this rule would delete now. It writes nothing. After `close()`, it rejects. */
   previewMemoryPurge(rule: MemoryPurgeRule): Promise<MemoryPurgeCount[]>;
   /**
@@ -263,6 +270,7 @@ async function lookUp(
       },
       listMemory: () => whileOpen(() => listMemory(db)),
       countMemoryOfRuns: (runIds) => whileOpen(() => countMemoryOfRuns(db, runIds)),
+      runsWithKeptCode: () => whileOpen(() => runsWithKeptCode(db)),
       previewMemoryPurge: (rule) => whileOpen(() => previewMemoryPurge(db, rule)),
       purgeMemory: (rule) => whileOpen(() => purgeMemory(db, rule)),
       previewMemoryForget: (request) => whileOpen(() => previewMemoryForget(db, request)),

@@ -45,6 +45,7 @@ export interface CliHome {
   /** The home's saved memory: its counts, a purge of it and the forgetting of one key, each with its preview. */
   readonly listMemory: RealmHome['listMemory'];
   readonly countMemoryOfRuns: RealmHome['countMemoryOfRuns'];
+  readonly runsWithKeptCode: RealmHome['runsWithKeptCode'];
   readonly previewMemoryPurge: RealmHome['previewMemoryPurge'];
   readonly purgeMemory: RealmHome['purgeMemory'];
   readonly previewMemoryForget: RealmHome['previewMemoryForget'];
@@ -90,7 +91,7 @@ export async function openCliHome(
   const runStore = withTestClockNotice(realmHome.runStore, (line) => {
     process.stderr.write(`${line}\n`);
   });
-  return {
+  const opened: CliHome = {
     path,
     runStore,
     workflowStore: realmHome.workflowStore,
@@ -101,13 +102,22 @@ export async function openCliHome(
     purge: (selection) => realmHome.purge(selection),
     listMemory: () => realmHome.listMemory(),
     countMemoryOfRuns: (runIds) => realmHome.countMemoryOfRuns(runIds),
+    runsWithKeptCode: () => realmHome.runsWithKeptCode(),
     previewMemoryPurge: (rule) => realmHome.previewMemoryPurge(rule),
     purgeMemory: (rule) => realmHome.purgeMemory(rule),
     previewMemoryForget: (request) => realmHome.previewMemoryForget(request),
     forgetMemory: (request) => realmHome.forgetMemory(request),
     close: () => {
       realmHome.close();
+      openHomes.delete(path);
       return Promise.resolve();
     },
   };
+  openHomes.set(path, opened);
+  return opened;
 }
+
+/** The homes this program has open, by folder. */
+const openHomes = new Map<string, CliHome>();
+/** The user's home, only when this program has it open: opening it would create one. */
+export const homeAlreadyOpen = (): CliHome | undefined => openHomes.get(realmHomePath());

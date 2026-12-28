@@ -73,6 +73,7 @@ export type {
   MemoryPurgeRule,
   MemorySummary,
 } from './home-memory.js';
+export type { RunWithKeptCode } from './home-code.js';
 export type {
   MemoryForgetFound,
   MemoryForgetMatch,

@@ -13,12 +13,14 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { init, parse } from 'es-module-lexer';
 import { parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
 import type { RunProjectCode, WorkflowDefinition } from '@sensigo/realm';
+import { isRunning, removeOldCopiesDaily } from './old-copies.js';
 import {
   CODE,
   findProjectCode,
@@ -67,7 +69,9 @@ export async function projectCodeNow(
         ];
         if (entries.length === 0) return {};
         const code = findProjectCode(root, uses, entries, home);
-        if (!keep || keepCopy(code, home)) return { code, said: { hash: code.name, kept: true } };
+        if (keep && !keepCopy(code, home)) continue;
+        if (keep) removeOldCopiesDaily();
+        return { code, said: { hash: code.name, kept: true } };
       } catch (err) {
         // A file that was there a moment ago: the folder is being saved.
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
@@ -102,8 +106,7 @@ function useLines(root: string): UseLines {
 function keepCopy(code: ProjectCode, home: string): boolean {
   const store = join(home, 'code');
   const copy = join(store, code.name);
-  const isThere = (): boolean => existsSync(join(copy, 'code.json'));
-  if (isThere()) return true;
+  if (markUsed(copy)) return true;
   const contents = join(store, 'files');
   mkdirSync(contents, { recursive: true, mode: 0o700 });
   removeHalfMade(store);
@@ -155,9 +158,9 @@ function keepCopy(code: ProjectCode, home: string): boolean {
     try {
       renameSync(making, copy);
     } catch (err) {
-      if (!isThere()) throw err; // else another program was first
+      if (!existsSync(join(copy, 'code.json'))) throw err; // else another program was first
     }
-    return (done = true);
+    return (done = markUsed(copy));
   } finally {
     rmSync(making, { recursive: true, force: true });
     if (!done)
@@ -166,17 +169,27 @@ function keepCopy(code: ProjectCode, home: string): boolean {
   }
 }
 
+/**
+ * Marks the copy as used now, by the time of its `code.json`; false when it is not there. It looks again
+ * after that: a program that removes the copy may have taken it away just before the mark.
+ */
+function markUsed(copy: string): boolean {
+  const said = join(copy, 'code.json');
+  const now = new Date();
+  try {
+    utimesSync(said, now, now);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  return existsSync(said);
+}
+
 /** Removes what a program that is gone left half made. */
 function removeHalfMade(store: string): void {
   for (const name of readdirSync(store)) {
     const pid = /^\.[0-9a-f]{64}\.(\d+)$/.exec(name)?.[1];
-    if (pid === undefined) continue;
-    try {
-      process.kill(Number(pid), 0);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ESRCH')
-        rmSync(join(store, name), { recursive: true, force: true });
-    }
+    if (pid !== undefined && !isRunning(Number(pid)))
+      rmSync(join(store, name), { recursive: true, force: true });
   }
 }
 
