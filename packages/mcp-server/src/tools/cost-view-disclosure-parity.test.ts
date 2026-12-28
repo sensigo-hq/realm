@@ -671,6 +671,13 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
         folder_tree_hash: 'b'.repeat(64),
       },
     };
+    /** The model an agent step was sent to, on an entry of the same run. */
+    const recordedChoice = {
+      model: 'claude-haiku-5-5',
+      vendor: 'anthropic',
+      source: 'step',
+      wrote: 'anthropic:claude-haiku-5-5',
+    };
     const coded = await handleGetRunState(
       { run_id: 'r3', include_steps: true },
       {
@@ -689,6 +696,18 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
               evidence_hash: 'h-code',
               diagnostics: { input_token_estimate: 1, precondition_trace: [] },
               code_source: recordedCode,
+            },
+            {
+              step_id: 'model_step',
+              status: 'success',
+              started_at: '2026-01-01T00:00:00.000Z',
+              completed_at: '2026-01-01T00:00:01.000Z',
+              duration_ms: 10,
+              input_summary: {},
+              output_summary: {},
+              evidence_hash: 'h-model',
+              diagnostics: { input_token_estimate: 1, precondition_trace: [] },
+              model_choice: recordedChoice,
             },
           ],
         } as unknown as RunRecord),
@@ -1020,6 +1039,13 @@ describe('#600 PR 1b (D4) — context 3, get_run_state.steps', () => {
         probe: () =>
           expect(coded.steps!['code_step']!.attempts[0]!.code_source).toEqual({
             source: recordedCode,
+          }),
+      },
+      model_choice: {
+        surface: 'rendered',
+        probe: () =>
+          expect(coded.steps!['model_step']!.attempts[0]!.model_choice).toEqual({
+            choice: recordedChoice,
           }),
       },
     } satisfies Record<keyof AttemptView, DisclosureRoute>;
