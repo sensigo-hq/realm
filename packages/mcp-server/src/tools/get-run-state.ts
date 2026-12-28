@@ -98,6 +98,7 @@ import {
   CODE_FROM_ABSENCES,
   type CodeSource,
   type StepCodeSource,
+  driveFailuresToday,
   evidenceToday,
 } from '@sensigo/realm';
 import { mcpHostOf } from './start-run.js';
@@ -1466,7 +1467,12 @@ export async function handleGetRunState(
     hideFailureText && run.drive_failures !== undefined
       ? driveFailuresHidingText(run.drive_failures)
       : undefined;
-  const shownDriveFailures = hiddenDriveFailures ?? run.drive_failures;
+  // Each failure's step under the name it has today, as `drive_failure_costs` names it.
+  const storedDriveFailures = hiddenDriveFailures ?? run.drive_failures;
+  const shownDriveFailures = storedDriveFailures && {
+    ...storedDriveFailures,
+    entries: driveFailuresToday({ ...run, drive_failures: storedDriveFailures }),
+  };
   // Correction 1: whether the project-code load warning in `warnings` was shaped (set where it is
   // pushed).
   let loadWarningShaped = false;

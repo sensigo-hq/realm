@@ -195,7 +195,7 @@ it('check 2: runs that do not fit are refused, each for its own reason, and stay
   const moved = await move('--workflow', 'payout', '--force');
   const twice = (name: string) =>
     `  '${name}' has already run (it failed), and the newest version doesn't have it but has new steps: pay_refund. ` +
-    `If one of them does the same work, moving would do it twice. If '${name}' was really removed, say so: --dropped ${name}`;
+    `If one of them does the same work, moving would do it twice. If '${name}' was renamed, say so: --renamed ${name}=<new name>. If it was really removed: --dropped ${name}`;
   const no = "It doesn't fit the newest version, and nothing was changed:";
   const about = (id: string) => {
     const from = moved.said.findIndex((line) => line.startsWith(`Run ${id} `));
@@ -215,7 +215,7 @@ it('check 2: runs that do not fit are refused, each for its own reason, and stay
     question: [
       `Run ${ids.question} (payout, waiting for an answer to 'boss_ok'):`,
       no,
-      "  'boss_ok' is asking a question now, and the newest version has no such step.",
+      "  'boss_ok' is asking a question now, and the newest version has no such step. If 'boss_ok' was renamed, say so: --renamed boss_ok=<new name>",
     ],
     busy: [
       `Run ${ids.busy} (payout, running):`,
@@ -246,7 +246,8 @@ it('check 2: runs that do not fit are refused, each for its own reason, and stay
   expect((await move(failed, '--dropped', 'charge', '--force')).said).toEqual([
     `Run ${failed} (payout, failed):`,
     no,
-    '  No step that failed is in the newest version, so this run could not be resumed after the move: charge.',
+    '  No step that failed is in the newest version, so this run could not be resumed after the move: charge. ' +
+      "If 'charge' was renamed, say so: --renamed charge=<new name>",
   ]);
   expect(await bytes(failed)).toBe(before.at(-1));
 

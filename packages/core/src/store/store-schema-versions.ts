@@ -33,11 +33,13 @@ export interface StoreSchemaVersion {
    * #616 R2: what the step back drops, said after it (only with `downgrade`), one item per feature it
    * drops, in order (gap 3 unit 2b: a list, so each feature has its own count). `count` is a query read
    * on the file before the step whose one value is the number `words` names as `{count}`; `none` is
-   * said instead when that number is 0.
+   * said instead when that number is 0. `names`, when there is one, is a query for what `words` names
+   * as `{names}`: one id a row, up to ten said.
    */
   readonly loses?: readonly {
     readonly words: string;
     readonly count: string;
+    readonly names?: string;
     readonly none?: string;
   }[];
   /** #616 R2: why the step to this version cannot be undone, as a clause. Only without `downgrade`. */
@@ -290,6 +292,14 @@ const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND ${HELD_TO_ONE}`;
 const HAD_ITS_OWN_CODE = `${CAN_GO_ON} AND json_extract(record, '$.project_code.kept') IS 1
   AND json_extract(record, '$.definition.follows') IS NOT 1`;
 
+/** The runs that go on with a result under a name its step no longer has: an entry made before a move
+ *  that renamed its step. That Realm looks for the result under the new name. */
+const HAS_A_RENAMED_RESULT = `${CAN_GO_ON} AND EXISTS (
+  SELECT 1 FROM json_each(record, '$.moves') AS move, json_each(move.value, '$.renamed') AS pair,
+    evidence AS entry
+  WHERE entry.run_id = runs.id AND entry.seq < json_extract(move.value, '$.entries_before')
+    AND json_extract(entry.entry, '$.step_id') = pair.key)`;
+
 /** It also forgets which project code such a run was started with: that Realm goes on with today's.
  *  One write for each run that loses either. */
 const LET_OPEN_RUNS_GO = `UPDATE runs SET record = json_set(
@@ -409,6 +419,13 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
       upgrade: [...V4_STATEMENTS, HOLD_OPEN_RUNS],
       downgrade: ['DROP TABLE workflow_checks', 'DROP TABLE unsaved_tries', LET_OPEN_RUNS_GO],
       loses: [
+        {
+          words:
+            "{count} run(s) that can still go on were moved with a renamed step: {names}. Version 0.51.0 doesn't find that step's result, because it looks for it under the new name, and goes on without it: a later step's text can go out with a gap. To finish them first, run `realm db migrate`, finish them, then step back again.",
+          count: `SELECT COUNT(*) FROM runs WHERE ${HAS_A_RENAMED_RESULT}`,
+          names: `SELECT id FROM runs WHERE ${HAS_A_RENAMED_RESULT} ORDER BY id`,
+          none: 'No run that can still go on was moved with a renamed step.',
+        },
         {
           words:
             "The workflow_checks table was dropped: the record of {count} check(s) of registered copies against a version's rules is no longer in the file.",

@@ -98,7 +98,11 @@ export async function runVersionWords(
             : read.absent_cause === 'name_unreadable'
               ? `, by ${UNSHOWABLE_NAME}`
               : '';
-        return `Moved from ${name(m.from, m.at)} to ${name(m.to, m.at)}, ${time(m.at)}${by}.`;
+        const steps = Object.entries(m.renamed ?? {}).map(([was, is]) => `${was} is now ${is}`);
+        return (
+          `Moved from ${name(m.from, m.at)} to ${name(m.to, m.at)}, ${time(m.at)}${by}` +
+          `${steps.length > 0 ? `: ${steps.join(', ')}` : ''}.`
+        );
       }),
     ],
     ofEntry: (entry) => {
@@ -110,6 +114,10 @@ export async function runVersionWords(
     },
   };
 }
+
+/** A day as a person reads it: `25 Dec`. */
+export const dayWords = (when: Date): string =>
+  when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 /** The hash of the workflow's newest version; `undefined` when none can be read. */
 export async function newestVersionHash(
@@ -157,9 +165,8 @@ export async function runsLeftBehind(
       }
     }
     if (count === 0) return undefined;
-    const day = (when: Date): string =>
-      when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    const changed = day(new Date(latest)) === day(now) ? 'today' : `on ${day(new Date(latest))}`;
+    const day = dayWords(new Date(latest));
+    const changed = day === dayWords(now) ? 'today' : `on ${day}`;
     const who =
       count === 1
         ? `1 open run stays on an earlier version, changed ${changed}. See what moving it`
