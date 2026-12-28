@@ -263,6 +263,10 @@ The key takes `fail` or `default`. The key is refused on `auto`, `guard` and `fi
        [slow:slow_lookup]  1002ms  error: tool call timed out after 1000ms
 ```
 
+A value above 60 had no effect up to 0.51.0: the call ended after 60 seconds, whatever the step allowed.
+
+When a tool's server stops during the call, the model is told the same: `Error: MCP error -32000: Connection closed. It may still have run: check before calling it again.` (up to 0.51.0, the first sentence only).
+
 **`max_fan_out`.** A step with `max_fan_out: 1` whose model asked to start two runs started one. The second request was not carried out, and the model was then told to give its answer:
 
 ```text

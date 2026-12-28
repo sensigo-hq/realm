@@ -2,6 +2,7 @@
 // This is the only file in the codebase that imports @modelcontextprotocol/sdk directly.
 import { Client } from '@modelcontextprotocol/sdk/client';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { Stream } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { WorkflowError } from '@sensigo/realm';
@@ -32,6 +33,22 @@ export function forwardLines(stream: Stream | null): void {
     if (pending !== '') process.stderr.write(`${pending}\n`);
     pending = '';
   });
+}
+
+/** How much longer the SDK waits for a tool than its caller, which gives up on its own clock. */
+const LATE_ANSWER_MS = 30_000;
+
+/**
+ * What an error from {@link McpClient.call} says of the tool: `answered`, its server sent the error;
+ * `broke_off`, the connection closed or time ran out during the call, so the tool may still have run.
+ * `undefined`: not an error of the protocol. A server may use the two codes of `broke_off` itself; its
+ * answer then reads as none, the careful side.
+ */
+export function toolCallEnd(err: unknown): 'answered' | 'broke_off' | undefined {
+  if (!(err instanceof McpError)) return undefined;
+  return err.code === ErrorCode.ConnectionClosed || err.code === ErrorCode.RequestTimeout
+    ? 'broke_off'
+    : 'answered';
 }
 
 export class McpClient implements IMcpClient {
@@ -122,10 +139,18 @@ export class McpClient implements IMcpClient {
     return tools.filter((t) => allowList.includes(t.name));
   }
 
-  async call(serverId: string, toolName: string, args: Record<string, unknown>): Promise<unknown> {
+  async call(
+    serverId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+    toolTimeoutMs: number,
+  ): Promise<unknown> {
     await this.connect(serverId);
     const client = this._clients.get(serverId)!;
-    return client.callTool({ name: toolName, arguments: args });
+    // Without a limit the SDK gives up after 60 seconds, whatever the step allows.
+    return client.callTool({ name: toolName, arguments: args }, undefined, {
+      timeout: toolTimeoutMs + LATE_ANSWER_MS,
+    });
   }
 
   async disconnect(): Promise<void> {

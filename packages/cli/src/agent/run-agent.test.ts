@@ -17,7 +17,8 @@ import {
 } from '@sensigo/realm';
 import { InMemoryStore, createLeaseDouble } from '@sensigo/realm-testing';
 import { LlmProvider, ToolCapableLlmProvider } from './providers/llm-provider.js';
-import type { McpClient, McpTool } from './mcp/mcp-extensions.js';
+import { McpClient as RealMcpClient } from './mcp/mcp-client.js';
+import type { McpClient, McpTool, ToolExecutor } from './mcp/mcp-extensions.js';
 import { agentCommand } from '../commands/agent.js';
 import { AnthropicProvider } from './providers/anthropic-provider.js';
 import { startAnthropicStub } from './test-support/anthropic-stub.js';
@@ -99,6 +100,39 @@ function makeWorkflowStore(def?: WorkflowDefinition) {
 }
 
 describe('runAgent — MCP tools integration', () => {
+  // Write-ahead, correction, check 3. (1) red if the SDK is given no limit (it gives up after 60 s);
+  // (2) prints what the SDK's `callTool` was given.
+  it('tool_timeout: 90 gives the SDK 120 seconds', async () => {
+    const callTool = vi.fn().mockResolvedValue({ content: [] });
+    const tool = { name: 'get_pull_request', inputSchema: { type: 'object' } };
+    class Client extends RealMcpClient {
+      protected override _createClient(): ReturnType<RealMcpClient['_createClient']> {
+        const sdk = { listTools: async () => ({ tools: [tool] }), callTool, close: async () => {} };
+        return Promise.resolve(sdk as never);
+      }
+    }
+    const provider = new (class extends ToolCapableLlmProvider {
+      callStep = vi.fn();
+      callStepWithTools = vi.fn(async (_prompt: string, _tools: unknown, call: ToolExecutor) => {
+        await call('github:get_pull_request', { number: 7 });
+        return { output: { summary: 'done' }, toolCalls: [] };
+      });
+    })();
+    const research = { ...mcpWorkflow.steps['research']!, tool_timeout: 90 };
+    const definition: WorkflowDefinition = { ...mcpWorkflow, steps: { research } };
+    const deps: AgentDeps = {
+      store: new InMemoryStore({ leases: createLeaseDouble() }),
+      workflowStore: makeWorkflowStore(definition),
+      provider,
+      registry: createDefaultRegistry(),
+      mcpClientFactory: (servers, signal) => new Client(servers, signal),
+    };
+    await runAgent(deps, { definition, params: {} });
+    expect(callTool.mock.calls).toEqual([
+      [{ name: 'get_pull_request', arguments: { number: 7 } }, undefined, { timeout: 120_000 }],
+    ]);
+  });
+
   // issue #413: the loader's new error tells authors "each tool call is capped at tool_timeout
   // seconds (default 30)". The per-CALL cap is already pinned by execution in the provider suites
   // (openai-provider.test.ts's tool-timeout cell and its anthropic twin); what nothing pinned is
