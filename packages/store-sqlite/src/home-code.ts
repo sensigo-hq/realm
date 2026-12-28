@@ -5,10 +5,12 @@ import { runPhaseDerivationFingerprint, type RunPhase, type RunRecord } from '@s
 import type { RealmDb } from './connection.js';
 
 /** One run that was started with a kept copy of its project's code. */
-export interface RunWithKeptCode extends Pick<RunRecord, 'id' | 'finalizer_ledger'> {
+export interface RunWithKeptCode extends Pick<
+  RunRecord,
+  'id' | 'terminal_state' | 'finalizer_ledger'
+> {
   /** The copy's name: the run's `project_code.hash`. */
   readonly code: string;
-  readonly terminal_state: boolean;
   /** Absent when the phase was worked out by another version of Realm. */
   readonly run_phase?: RunPhase;
 }
