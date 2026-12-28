@@ -104,6 +104,22 @@ describe.skipIf(!isThere)('an open run keeps its Node', () => {
       ]);
       // (1) red when the doors don't say which Node the payment runs on; (2) prints what they said.
       expect(words(said, typed)).toContain(` as it was on <then>, on Node ${majorOf(first)}`);
+
+      // An app stays open while its Node is upgraded: the file it was started from is gone.
+      const installed = join(h.root!, 'node');
+      fs.copyFileSync(second, installed);
+      onNode(installed);
+      const open = await app(h);
+      const older = await waiting(open, 'refund', 'older');
+      fs.rmSync(installed);
+      saved('new', 'USD ');
+      const told = await yes(open, older);
+      // (1) red when the process for older code is started from that file: "… ENOENT", and nothing is paid;
+      //     (2) prints who paid, and what the app was told.
+      expect([by('older'), told]).toEqual([
+        [`old on ${majorOf(second)}`],
+        expect.not.stringContaining('ENOENT'),
+      ]);
     },
     240_000,
   );

@@ -3,6 +3,7 @@
 // the code remembers between two steps still holds. The loader gets stand-ins for what the code exports;
 // realm.yaml, passwords, masking and the run's record stay in this process.
 import { fork, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ import {
 } from '@sensigo/realm';
 import type { StepHandlerResult } from '@sensigo/realm';
 import { addDeclaredValues, writerSynced } from '../output/writer.js';
-import { keptNode } from './kept-node.js';
+import { keptNode, NODE_HERE } from './kept-node.js';
 
 export type Format = 'esm' | 'cjs' | 'ts-jiti';
 /** A handler, adapter or processor as its process describes it: its plain fields, and what it does. */
@@ -157,7 +158,10 @@ function holdOpen({ child, calls }: OldProcess): void {
 
 function start(on: Copy): OldProcess {
   const { copy, node } = on;
-  const execPath = node === undefined ? process.execPath : keptNode(join(copy, '../..'), node);
+  // This program's own Node can have been upgraded since it began, and its file be gone.
+  const isHere = node === undefined && existsSync(process.execPath);
+  const kept = isHere ? undefined : keptNode(join(copy, '../..'), node ?? NODE_HERE);
+  const execPath = kept ?? (node === undefined ? process.execPath : undefined);
   if (execPath === undefined)
     throw new Error(`The Node ${node} that Realm kept for this run is no longer in Realm's folder`);
   const key = keyOf(on);
