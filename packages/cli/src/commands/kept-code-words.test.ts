@@ -79,11 +79,11 @@ it('check 1: a payment fails on a bug that is corrected already: the terminal, r
 
   const failed = await realm(h, 'run', 'advance', typed.id);
   // (1) red when the sentence is taken out, or stands after `resume`; (2) prints what was said.
-  expect(words(failed.said, typed)).toMatch(
-    new RegExp(
-      `no field\n${`${SINCE} ${MOVE}`.replace(/[.`]/g, '\\$&')}\nStopped: .*realm run resume <run>`,
-    ),
-  );
+  const [before, after] = words(failed.said, typed).split(`no field\n${SINCE} ${MOVE}\nStopped: `);
+  expect({ before, after }).toEqual({
+    before: expect.not.stringContaining('realm run resume'),
+    after: expect.stringContaining('realm run resume <run>'),
+  });
   const byAgent = await realm(
     h,
     ...['agent', '--run-id', agent.id, '--model', 'm', '--provider', 'anthropic'],
