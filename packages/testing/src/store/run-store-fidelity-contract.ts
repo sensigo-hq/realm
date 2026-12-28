@@ -36,6 +36,7 @@ import {
   type ListedSnapshot,
   type MemoryRow,
   type ModelAttempt,
+  type ModelChoice,
   type PurgedItem,
   type RunStore,
   type RunRecord,
@@ -97,7 +98,8 @@ import {
  * `agent_action` and `stop_reason` read back unchanged, and an entry written without them reads back
  * without them, never with a word the store made up. Gap 2, unit (i-a), adds
  * `RECORD_KEEPS_MODEL_ATTEMPTS`: an evidence entry and a drive-failure entry written with
- * `model_attempts` (a step's failed model tries) read back with it unchanged, from `get` and from a
+ * `model_attempts` (a step's failed model tries) and `model_choice` (the model it was sent to, and why
+ * that one, since the per-step models) read back with both unchanged, from `get` and from a
  * listing, and an `update` that keeps it unchanged is accepted; entries written without it read back
  * without it (its listing case is skipped for a store with no `scanListed`). Gap 2, unit (ii-a), adds
  * `EVIDENCE_KEEPS_FAILURE_KIND`: an evidence entry written with `diagnostics.failure_kind` (why a
@@ -775,6 +777,14 @@ const TCK_MODEL_ATTEMPTS: ModelAttempt[] = [
   },
 ];
 
+/** The model those tries were sent to, every member, kept beside them on both entries. */
+const TCK_MODEL_CHOICE: ModelChoice = {
+  model: 'tck-model',
+  vendor: 'openai',
+  source: 'step',
+  wrote: 'openai:tck-model',
+};
+
 /**
  * `RECORD_KEEPS_MODEL_ATTEMPTS`'s fixture: a run of a workflow of its own whose evidence entry and
  * drive-failure entry carry `model_attempts` when `withAttempts`, written by `update`.
@@ -790,7 +800,7 @@ async function runWithAttempts(
     workflowVersion: 1,
     params: {},
   });
-  const attempts = withAttempts ? { model_attempts: structuredClone(TCK_MODEL_ATTEMPTS) } : {};
+  const attempts = withAttempts ? structuredClone(TCK_MODEL_FIELDS) : {};
   const entry: EvidenceSnapshot = {
     step_id: adapter.stepName,
     started_at: '2026-01-01T00:00:00.000Z',
@@ -814,17 +824,21 @@ async function runWithAttempts(
   return { tag, runId: run.id };
 }
 
-/** The `model_attempts` of `record`'s evidence entry and of its drive-failure entry, as JSON (`absent` where none). */
+/** What `runWithAttempts` writes on both entries. */
+const TCK_MODEL_FIELDS = { model_attempts: TCK_MODEL_ATTEMPTS, model_choice: TCK_MODEL_CHOICE };
+
+/** The two fields of `record`'s evidence entry and of its drive-failure entry, as JSON (`absent` where neither is). */
 function attemptsOf(record: RunRecord | ListedRecord | undefined): {
   evidence: string;
   failure: string;
 } {
-  const read = (entry: object | undefined): string =>
-    entry === undefined
-      ? 'no entry'
-      : Object.prototype.hasOwnProperty.call(entry, 'model_attempts')
-        ? JSON.stringify((entry as { model_attempts?: unknown }).model_attempts)
-        : 'absent';
+  const read = (entry: object | undefined): string => {
+    if (entry === undefined) return 'no entry';
+    const kept = Object.keys(TCK_MODEL_FIELDS)
+      .filter((field) => Object.prototype.hasOwnProperty.call(entry, field))
+      .map((field) => [field, (entry as Record<string, unknown>)[field]]);
+    return kept.length > 0 ? JSON.stringify(Object.fromEntries(kept)) : 'absent';
+  };
   return {
     evidence: read(record?.evidence[0]),
     failure: read(record?.drive_failures?.entries[0]),
@@ -3305,7 +3319,7 @@ export function runStoreFidelityContract(
 
   // Gap 2, unit (i-a) — RECORD_KEEPS_MODEL_ATTEMPTS. The round trips are always active: every store
   // round-trips evidence and the drive-failure ring. The listing case needs `scanListed`.
-  const wroteAttempts = JSON.stringify(TCK_MODEL_ATTEMPTS);
+  const wroteAttempts = JSON.stringify(TCK_MODEL_FIELDS);
   cases.push(
     {
       law: 'RECORD_KEEPS_MODEL_ATTEMPTS',
@@ -3316,7 +3330,7 @@ export function runStoreFidelityContract(
         const read = attemptsOf(record);
         if (read.evidence !== wroteAttempts || read.failure !== wroteAttempts) {
           throw new Error(
-            `RECORD_KEEPS_MODEL_ATTEMPTS: get must read model_attempts back as written on both entries; wrote ${wroteAttempts}, read back ${read.evidence} (evidence) and ${read.failure} (drive failure)`,
+            `RECORD_KEEPS_MODEL_ATTEMPTS: get must read model_attempts and model_choice back as written on both entries; wrote ${wroteAttempts}, read back ${read.evidence} (evidence) and ${read.failure} (drive failure)`,
           );
         }
       },
@@ -3336,7 +3350,7 @@ export function runStoreFidelityContract(
           read.failure !== wroteAttempts
         ) {
           throw new Error(
-            `RECORD_KEEPS_MODEL_ATTEMPTS: an update that keeps model_attempts unchanged must be accepted and keep it; ${refusal === undefined ? 'accepted' : `refused (${String(refusal)})`}, then read back ${read.evidence} (evidence) and ${read.failure} (drive failure), wrote ${wroteAttempts}`,
+            `RECORD_KEEPS_MODEL_ATTEMPTS: an update that keeps model_attempts and model_choice unchanged must be accepted and keep it; ${refusal === undefined ? 'accepted' : `refused (${String(refusal)})`}, then read back ${read.evidence} (evidence) and ${read.failure} (drive failure), wrote ${wroteAttempts}`,
           );
         }
       },
@@ -3350,7 +3364,7 @@ export function runStoreFidelityContract(
         const read = attemptsOf(record);
         if (read.evidence !== 'absent' || read.failure !== 'absent') {
           throw new Error(
-            `RECORD_KEEPS_MODEL_ATTEMPTS: entries written without model_attempts must read back without it; read back ${read.evidence} (evidence) and ${read.failure} (drive failure)`,
+            `RECORD_KEEPS_MODEL_ATTEMPTS: entries written without model_attempts and model_choice must read back without them; read back ${read.evidence} (evidence) and ${read.failure} (drive failure)`,
           );
         }
       },
@@ -3364,7 +3378,7 @@ export function runStoreFidelityContract(
         const read = attemptsOf(listed?.record);
         if (read.evidence !== wroteAttempts || read.failure !== wroteAttempts) {
           throw new Error(
-            `RECORD_KEEPS_MODEL_ATTEMPTS: scanListed must keep model_attempts on both entries; wrote ${wroteAttempts}, listed ${listed === undefined ? 'no such run' : `${read.evidence} (evidence) and ${read.failure} (drive failure)`}`,
+            `RECORD_KEEPS_MODEL_ATTEMPTS: scanListed must keep model_attempts and model_choice on both entries; wrote ${wroteAttempts}, listed ${listed === undefined ? 'no such run' : `${read.evidence} (evidence) and ${read.failure} (drive failure)`}`,
           );
         }
       },

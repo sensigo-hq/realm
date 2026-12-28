@@ -1,6 +1,7 @@
 // step-models.ts — how a model is written in a workflow file, and which model each agent step of a run
 // gets. Pure, no I/O: the caller says what the run was started with, and all of a run's refusals come
 // back together.
+import type { ModelChoice } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import { capText } from '../utils/redaction.js';
 
@@ -49,16 +50,11 @@ export const modelValueRefusal = (where: string, value: unknown): string =>
   `(got ${capText(JSON.stringify(value) ?? String(value))}).`;
 
 /** Where a step's model came from. Append-only. */
-export const STEP_MODEL_SOURCES = ['step', 'run', 'workflow_default'] as const;
-export type StepModelSource = (typeof STEP_MODEL_SOURCES)[number];
-
-/** The model one agent step gets. `wrote` is the step's own `model`, as it stands in the file. */
-export interface StepModel {
-  model: string;
-  vendor: ModelVendor;
-  source: StepModelSource;
-  wrote?: string;
-}
+export const STEP_MODEL_SOURCES = [
+  'step',
+  'run',
+  'workflow_default',
+] as const satisfies readonly ModelChoice['source'][];
 
 /**
  * Why a run must not start. `no_model` is said once, of the first step that has none; `step` is absent
@@ -91,12 +87,12 @@ export function stepModels(run: {
   hasOtherAddress?: boolean;
   /** The steps to look at: all of them when absent. */
   steps?: readonly string[];
-}): { models: Record<string, StepModel> } | { refusals: StepModelRefusal[] } {
+}): { models: Record<string, ModelChoice> } | { refusals: StepModelRefusal[] } {
   const { definition, model: runModel, vendor: ours, hasOtherAddress, steps } = run;
-  const models: Record<string, StepModel> = {};
+  const models: Record<string, ModelChoice> = {};
   const refusals: StepModelRefusal[] = [];
   /** A value of the file, as the run's vendor takes it; what refuses it is kept, once for each place. */
-  const take = (value: string, step?: string): Omit<StepModel, 'source'> | undefined => {
+  const take = (value: string, step?: string): Omit<ModelChoice, 'source'> | undefined => {
     const read = readModelValue(value);
     const vendor = 'name' in read ? undefined : (read.vendor ?? ours);
     // A value that goes to OpenAI itself whatever address the run was given.
@@ -108,11 +104,12 @@ export function stepModels(run: {
     const where = step === undefined ? `'defaults.model'` : `Step '${capText(step)}'`;
     const shown = capText(value);
     if (vendor === ours) {
-      const always = 'id' in read && read.vendor === undefined ? ' always goes to OpenAI' : '';
+      const isO1 = 'id' in read && isO1Model(read.id);
+      const always = isO1 ? ' always goes to OpenAI' : '';
+      const other = isO1 ? 'Name another model' : 'Write the model as that service names it';
       const message =
         `${where} asks for OpenAI itself (model '${shown}'${always}), but --base-url sends this run ` +
-        `to another service. Write the model as that service names it, or start the run without ` +
-        `--base-url.`;
+        `to another service. ${other}, or start the run without --base-url.`;
       refusals.push({ code: 'other_address', ...at, value, message });
     } else if (vendor === undefined) {
       const message =

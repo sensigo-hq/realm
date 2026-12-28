@@ -5,16 +5,20 @@
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { RunRecord } from '@sensigo/realm';
+import { createRealmMcpServer, type RealmMcpServerOptions } from '@sensigo/realm-mcp';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { makeTempHome, runIds, type TempHome } from '../test-support/temp-home.js';
 
 const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
+const RUN_OF_0_51 = new URL('../corpus/0.51.0/runs/08-pr-review.realm.json', import.meta.url);
 const [HAIKU, SONNET, SONNET_4_6, OPUS] = [
   'claude-haiku-5-5',
   'claude-sonnet-5-5',
@@ -27,16 +31,24 @@ let service: Server;
 let address: string;
 /** Every request, as `<step> <model>`: a step's prompt is its name. */
 let sent: string[];
+/** The request, as `sent` writes it, that the service refuses, and its status: no such model, or too long. */
+let failing: string | undefined;
+let refusal: 404 | 413;
 beforeEach(async () => {
   h = await makeTempHome();
   sent = [];
+  failing = undefined;
+  refusal = 404;
   service = createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk: Buffer) => (raw += String(chunk)));
     req.on('end', () => {
       const { model } = JSON.parse(raw) as { model: string };
       sent.push(`${/STEP (\w+)/.exec(raw)?.[1]} ${model}`);
-      res.writeHead(model === 'gone' ? 404 : 200, { 'content-type': 'application/json' });
+      const refused = model === 'gone' || sent.at(-1) === failing;
+      res.writeHead(refused ? refusal : 200, {
+        'content-type': 'application/json',
+      });
       const [text, usage] = ['{"done":true}', { input_tokens: 1, output_tokens: 1 }];
       const anthropics = { id: 'm', type: 'message', role: 'assistant', model, usage };
       res.end(
@@ -171,8 +183,8 @@ it('check 1: each step is sent to its own model, and its cache is priced with th
 
 const TOOLS = 'mcp_servers: [{ id: s, transport: stdio, command: node }]\n';
 const SERVICE = ['--provider', 'openai', '--base-url', 'http://127.0.0.1:9/v1'];
-const elsewhere = (what: string, model: string): string =>
-  `${what} asks for OpenAI itself (model ${model}), but --base-url sends this run to another service. Write the model as that service names it, or start the run without --base-url.`;
+const elsewhere = (what: string, model: string, other: string): string =>
+  `${what} asks for OpenAI itself (model ${model}), but --base-url sends this run to another service. ${other}, or start the run without --base-url.`;
 const LISTS =
   '--model is required: realm has no default model. Name an Anthropic model; Anthropic lists them at https://platform.claude.com/docs/en/models/overview.';
 it.each<[string, string, string[], string[], string[]]>([
@@ -200,8 +212,8 @@ it.each<[string, string, string[], string[], string[]]>([
     [step('sort', '', 'model: o1-mini'), step('decide', 'sort')],
     SERVICE,
     [
-      elsewhere("Step 'sort'", "'o1-mini' always goes to OpenAI"),
-      elsewhere("'defaults.model'", "'openai:gpt-6.2'"),
+      elsewhere("Step 'sort'", "'o1-mini' always goes to OpenAI", 'Name another model'),
+      elsewhere("'defaults.model'", "'openai:gpt-6.2'", 'Write the model as that service names it'),
     ],
   ],
   [
@@ -319,3 +331,128 @@ it('check 4: an open run keeps its models until it is moved; a drive that waited
     sent: [`sort ${SONNET_4_6}`, `decide ${HAIKU}`],
   });
 }, 120_000);
+
+/** A run's state as a server over this home's stores shows it, its steps included. */
+async function stateOf(id: string, options: Partial<RealmMcpServerOptions> = {}): Promise<State> {
+  const server = createRealmMcpServer({ ...h.home, ...options });
+  const [ours, its] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'step-model-drive', version: '0' });
+  await Promise.all([server.connect(its), client.connect(ours)]);
+  await client.listTools();
+  const asked = { name: 'get_run_state', arguments: { run_id: id, include_steps: true } };
+  const { structuredContent } = await client.callTool(asked);
+  await client.close();
+  return structuredContent as State;
+}
+type Attempts = { attempts: { status: string; model_choice?: unknown }[] };
+interface State {
+  steps: Record<string, Attempts>;
+  drive_failures?: { entries: { model_choice?: unknown }[] };
+}
+const choices = (state: State): Record<string, unknown[]> =>
+  Object.fromEntries(
+    Object.entries(state.steps).map(([name, { attempts }]) => [
+      name,
+      attempts.map((attempt) => attempt.model_choice),
+    ]),
+  );
+/** What `inspect` says of a run's models: the asked one, and the one each cost names. */
+const models = async (id: string): Promise<string[]> =>
+  (await realm(['run', 'inspect', id])).said
+    .split('\n')
+    .flatMap((line) => /^ *(Model: .*)|(model claude\S+)/.exec(line)?.slice(1) ?? [])
+    .filter((found) => found !== undefined);
+const chosen = (model: string | undefined, source: string, wrote?: string) => ({
+  model,
+  vendor: 'anthropic',
+  source,
+  ...(wrote !== undefined ? { wrote } : {}),
+});
+
+it('the record, check 1: each step says which model it was sent to and why that one, beside what it cost', async () => {
+  const sort = step('sort', '', `model: anthropic:${HAIKU}`);
+  write(defaults(SONNET!), sort, step('write', 'sort'), step('decide', 'write'));
+  // The service refuses `decide`; she goes on with another model.
+  failing = `decide ${SONNET}`;
+  await agent('--workflow', 'refund.yaml', '--register');
+  const run = await only();
+  await agent('--run-id', run, '--model', OPUS!);
+  // (1) red when the source is dropped, or one model is written for all; (2) prints the lines.
+  expect(await models(run)).toEqual([
+    `Model: ${SONNET} (the workflow's default)`,
+    `Model: ${HAIKU} (the step's own)`,
+    `model ${HAIKU}`,
+    `Model: ${SONNET} (the workflow's default)`,
+    `model ${SONNET}`,
+    `Model: ${OPUS} (given with --model)`,
+    `model ${OPUS}`,
+  ]);
+  // (1) as above; (2) prints each step's choice.
+  expect(choices(await stateOf(run))).toEqual({
+    sort: [{ choice: chosen(HAIKU, 'step', `anthropic:${HAIKU}`) }],
+    write: [{ choice: chosen(SONNET, 'workflow_default') }],
+    decide: [{ choice: chosen(OPUS, 'run') }],
+  });
+}, 60_000);
+
+it('the record, check 2: when the model fails, the failed drive names it, or the failed try does and the default answer after it does not', async () => {
+  const own = `model: ${HAIKU}`;
+  failing = `sort ${HAIKU}`;
+  write('', step('sort', '', own));
+  await agent('--workflow', 'refund.yaml', '--register');
+  const failed = await only();
+  // (1) red when only a finished step has it; (2) prints the lines and the failed drive's choice.
+  expect({
+    said: await models(failed),
+    kept: (await stateOf(failed)).drive_failures?.entries.map((entry) => entry.model_choice),
+  }).toEqual({
+    said: [`Model: ${HAIKU} (the step's own)`],
+    kept: [chosen(HAIKU, 'step', HAIKU)],
+  });
+
+  // A request the service refuses as too long fails the step, which then takes its default answer.
+  refusal = 413;
+  const answer = 'validation_exhaustion: { default_output: { kind: other } }';
+  const schema = 'output_schema: { type: object }';
+  write('', step('sort', '', own, schema, answer, 'on_model_failure: default'));
+  await agent('--workflow', 'refund.yaml', '--register');
+  const run = (await runIds(h.home.runStore)).find((id) => id !== failed)!;
+  const state = await stateOf(run);
+  // (1) red when the default answer claims a model; (2) prints the lines and each try.
+  expect({
+    said: await models(run),
+    tries: state.steps['sort']!.attempts.length,
+    ...choices(state),
+  }).toEqual({
+    said: [`Model: ${HAIKU} (the step's own)`],
+    tries: 2,
+    sort: [{ choice: chosen(HAIKU, 'step', HAIKU) }, undefined],
+  });
+}, 60_000);
+
+it('the record, check 3: an entry that does not say reads why, and a caller who may not see values reads the source and the vendor only', async () => {
+  // A run Realm 0.51.0 wrote, and two copies of its agent step's entry with the field put in.
+  const { run } = JSON.parse(readFileSync(RUN_OF_0_51, 'utf8')) as { run: RunRecord };
+  const old = run.evidence.find((entry) => entry.step_id === 'write_review')!;
+  const with_ = (model_choice: unknown) => ({ ...old, model_choice }) as typeof old;
+  const said = chosen(HAIKU, 'step', `anthropic:${HAIKU}`);
+  const evidence = [old, with_({ ...said, source: 5 }), with_(said)];
+  await (h.home.runStore as unknown as { save(r: RunRecord): Promise<void> }).save({
+    ...run,
+    evidence,
+  });
+  const watcher = { limits: { caller: 'dash', watch: true } } as const;
+  const hidden = `‹string, ${HAIKU!.length} characters›`;
+  // (1) red when the reader guesses, or a table row is missing; (2) prints what each caller reads.
+  expect({
+    shown: choices(await stateOf(run.id))['write_review'],
+    toAWatcher: choices(await stateOf(run.id, watcher))['write_review'],
+  }).toEqual({
+    shown: [{ absent_cause: 'not_recorded' }, { absent_cause: 'unreadable' }, { choice: said }],
+    toAWatcher: [
+      { absent_cause: 'not_recorded' },
+      { absent_cause: 'unreadable' },
+      { choice: { ...said, model: hidden, wrote: `‹string, ${said.wrote!.length} characters›` } },
+    ],
+  });
+}, 60_000);
