@@ -232,12 +232,13 @@ When a run is started, Realm copies the folder and the file into [`code/`](../en
 - **The copy has the name of your file or folder,** so a client sees `terms.pdf` on the attachment.
 - **It can't be written to,** and a file in it can be started. Two things follow. A script that writes beside itself fails: hand it another folder to write in. And `cp` gives its copy the same protection, so a second `cp` to the same place fails. When Realm runs as root, the system doesn't hold a write back.
 - **A folder is kept with every file in it,** except `__pycache__` and `.DS_Store`. A link to a place inside the folder stays a link; for one that leads out of it, what it leads to is copied. An empty folder is left out.
+- **A JavaScript file in it finds only the packages in that folder,** not those in your project's `node_modules`: `import 'pdf-lib'` then fails with `Cannot find package`. List the folder that has its own `node_modules`, or let the step's own code do that work: [its packages are kept](../project-extensions.md#which-code-a-run-runs) with the project's code.
 - **An entry can be used both ways:** `workflow.context.letter.raw` for a question or a step that needs the text, and `workflow.context.letter.path` for a step that sends the file. A folder has no text. In a prompt or a question `.path` is not a path Realm knows.
 - **A file that isn't listed is today's,** also when a kept script opens it.
 
 **Never list customer data.** The copies stay until the last run that needs them is gone: see [`code/`](../environment-and-files.md). Realm keeps no copy, and refuses the workflow, when an entry is or holds:
 
-- a file `.env`, or one whose name begins with `.env.`, except `.env.example`;
+- a file `.env`, or one whose name begins with `.env.`, except `.env.example`, `.env.sample`, `.env.template` and `.env.dist`;
 - a private key: the heading `-----BEGIN … PRIVATE KEY-----` with a key after it, in a file under 1 MB. Realm doesn't look for one in `node_modules` and `site-packages`, where packages have keys for their own tests;
 - a SQLite database;
 - a folder `.git`;

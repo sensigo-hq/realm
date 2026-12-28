@@ -21,7 +21,8 @@ import {
 import {
   findListed,
   keptPlaceOf,
-  NoCopy,
+  NO_COPY,
+  noCopy,
   overLimit,
   readListed,
   type FoundFiles,
@@ -85,7 +86,7 @@ function readTexts(
         if (!isUtf8(read)) text.not_text = true;
         // The text and the copy are one content: a letter is approved and sent.
         else if (copy !== undefined && copy.files.get(copy.listed)?.sha !== text.content_hash)
-          throw new NoCopy(CHANGING);
+          throw noCopy(CHANGING);
       }
     } catch (err) {
       const { source_path } = text;
@@ -116,9 +117,9 @@ async function makeCopy(
   keep: KeepListedFiles | undefined,
 ): Promise<string | undefined> {
   try {
-    if (keep === undefined) throw new NoCopy("this program can't keep files with a run");
+    if (keep === undefined) throw noCopy("this program can't keep files with a run");
     const files = readListed(findListed(entry.source_path));
-    if (files.name !== entry.kept) throw new NoCopy(CHANGING);
+    if (files.name !== entry.kept) throw noCopy(CHANGING);
     await keep(files);
     return undefined;
   } catch (err) {
@@ -186,7 +187,7 @@ function whyMissing(
     return as === 'path'
       ? `it is also used as text, in a prompt, a question or with '.raw', and it is a folder: ${source_path}`
       : `it is a folder, which has no text: ${source_path}. Hand over its place: workflow.context.${name}.path`;
-  if (error?.startsWith(NoCopy.opening)) return error;
+  if (error?.startsWith(NO_COPY)) return error;
   if (error !== undefined) return `it can't be read: ${source_path} (${error})`;
   if (as === 'path')
     return kept === undefined

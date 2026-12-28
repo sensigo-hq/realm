@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { init, parse } from 'es-module-lexer';
-import { hashOfFile, NoCopy, parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
+import { hashOfFile, noCopy, parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
 import type { ListedFiles, RunProjectCode, WorkflowDefinition } from '@sensigo/realm';
 import { keepNode } from './kept-node.js';
 import {
@@ -247,7 +247,7 @@ export async function keepListedFiles({ name, listed, files, links }: ListedFile
     },
     listed,
   );
-  if (!isKept) throw new NoCopy('it was changed while it was read');
+  if (!isKept) throw noCopy('it was changed while it was read');
   removeOldCopiesDaily();
 }
 

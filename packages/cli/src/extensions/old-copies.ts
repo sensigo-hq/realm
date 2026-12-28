@@ -15,7 +15,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { pendingCleanupWay, RESUMABLE_PHASES } from '@sensigo/realm';
 import type { RunWithKeptCode } from '@sensigo/realm-store-sqlite';
@@ -310,17 +310,24 @@ async function removeCopy(away: string): Promise<number> {
   rmSync(join(away, 'code.json'), { force: true });
   let bytes = 0;
   for await (const { nlink, size } of filesUnder(away)) if (nlink === 1) bytes += size;
-  removeTree(away);
+  // The folder of a listed copy is closed to writing until all in it are opened.
+  for (const e of await readdir(away, { withFileTypes: true }))
+    if (e.isDirectory() && ((await lstat(join(away, e.name))).mode & 0o200) === 0)
+      await openFolders(join(away, e.name));
+  await rm(away, { recursive: true, force: true });
   return bytes;
+}
+async function openFolders(folder: string): Promise<void> {
+  for (const e of await readdir(folder, { withFileTypes: true }))
+    if (e.isDirectory()) await openFolders(join(folder, e.name));
+  await chmod(folder, 0o700);
 }
 
 /** Gives `folder` and each folder in it the rights `mode`; those of a link's are left alone. */
 export function chmodFolders(folder: string, mode: number): void {
-  const s = lstatSync(folder, { throwIfNoEntry: false });
-  if (s?.isDirectory() !== true) return;
-  if (mode & 0o200) chmodSync(folder, mode);
+  if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true) return;
   for (const name of readdirSync(folder)) chmodFolders(join(folder, name), mode);
-  if (!(mode & 0o200)) chmodSync(folder, mode);
+  chmodSync(folder, mode);
 }
 /** Removes a folder that may hold ones that are closed to writing. */
 export function removeTree(folder: string): void {

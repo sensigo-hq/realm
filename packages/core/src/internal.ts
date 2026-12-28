@@ -1216,7 +1216,7 @@ export {
   workflowContextToStart,
 } from './engine/workflow-context-loader.js';
 export { contextTextsOf, entriesHandedTo, withNewTexts } from './engine/input-map.js';
-export { hashOfFile, NoCopy } from './engine/listed-files.js';
+export { hashOfFile, noCopy } from './engine/listed-files.js';
 export type { ListedFiles } from './engine/listed-files.js';
 export type { StableBoundary } from './engine/render-template.js';
 // #872 (b1) correction 1 (H1): the one producer of a bounded list in words.

@@ -2634,7 +2634,6 @@ NewerDefinitionFacts · type · public
   }
 
 NextActionsStatus · type · internal
-NoCopy · both · internal
 NoRemedy · type · public
   type NoRemedy = {
       cause: 'operator_command_untyped';
@@ -5521,6 +5520,7 @@ narrowForDoor · value · internal
 newRunCanChangeInput · value · internal
 newerCopyError · value · internal
 newerDefinitionFactsOf · value · internal
+noCopy · value · internal
 noLongerTerminalReason · value · internal
 normalizeCacheAuto · value · internal
 normalizeEntryForBuffer · value · internal
