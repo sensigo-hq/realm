@@ -24,6 +24,7 @@ import {
   assessStructuredOutputEligibility,
   renderIneligibleMessage,
   keepsItsCode,
+  missingProgramLines,
   oldCodeSentence,
   pendingCleanupLine,
   classifyStop,
@@ -188,6 +189,7 @@ import {
 } from '../lib/holder-render.js';
 import { rememberedNothingLines } from '../lib/remembered-lines.js';
 import { fileRunSharesMemoryLine, registerNamingTakeover } from '../lib/two-projects.js';
+import { programReader } from '../lib/program-lines.js';
 import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 
 export type AgentRunResult = 'completed' | 'failed';
@@ -858,8 +860,10 @@ async function driveRun(
   const rememberedNothing = rememberedNothingLines(definition);
   // #828 unit 3c: and the line for each new entry whose code replaced a built-in.
   const replacedBuiltIn = replacedBuiltInReader();
+  const programs = programReader(definition);
   const sayReplaced = (record: RunRecord): void => {
     for (const line of replacedBuiltIn(record)) console.warn(`⚠ ${line}`);
+    for (const line of programs.news(record)) console.warn(line);
   };
   const hold = (next: Snapshot): void => {
     currentSnap = next;
@@ -884,6 +888,7 @@ async function driveRun(
     // --run-id path: attach to existing run
     // With the files read that a newer version lists: the first prompt may use one.
     const attached = soFar?.snap ?? (await deps.store.get(options.existingRunId));
+    programs.news(attached.record);
     hold(await keepNewTexts(deps.store, definition, attached, deps.registry));
     if (currentRun.terminal_state) {
       // issue #279 (increment 1, PR-B), design record §6: point at the recovery verb when the
@@ -914,6 +919,8 @@ async function driveRun(
     // Gap 3, unit 1b-ii: the created record is this drive's first read.
     rememberedNothing(initialRecord);
     replacedBuiltIn(initialRecord);
+    programs.news(initialRecord);
+    for (const line of missingProgramLines(definition, initialRecord)) console.warn(`⚠ ${line}`);
     // Said once the run exists, so it never comes before a refusal the start gives.
     if (options.register !== true) {
       const shared = await fileRunSharesMemoryLine(deps.workflowStore, definition);
@@ -3556,6 +3563,8 @@ async function driveRun(
               inTerminal,
             );
             if (oldCode !== undefined) console.error(oldCode);
+            if (errorSnapshot !== undefined)
+              for (const line of programs.afterFailure(errorSnapshot.record)) console.error(line);
             // ═══ issue #401, CHOKEPOINT (4) — the disposition table, KEYED ON ERROR CODE ═══
             //
             // A validation rejection that reaches here has WEDGED the run: it settles nothing, so

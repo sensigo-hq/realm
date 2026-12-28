@@ -87,6 +87,7 @@ import {
   realmHomePath,
   getWorkflowForRun,
   heldVersionHash,
+  missingProgramLines,
 } from '@sensigo/realm';
 import { createCallbackKeySealer } from '@sensigo/realm-store-sqlite';
 import { cannotGoOnLines } from './ways-renderer.js';
@@ -1096,6 +1097,8 @@ export function makeListenHandler(
         });
         return;
       }
+      for (const line of missingProgramLines(entry.definition, run))
+        deps.logger.warn(`webhook: ${line}`, { path, run_id: run.id });
       if (registration !== undefined) {
         deps.logger.info('webhook: callback registered', {
           path,

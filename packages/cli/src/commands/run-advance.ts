@@ -26,6 +26,7 @@ import {
   resumeWay,
   offeredResumeWay,
   oldCodeSentence,
+  programSentences,
   runEndingOf,
   NEW_RUN_SENTENCE,
   saysHowItEnded,
@@ -807,6 +808,7 @@ export async function advanceRunFromShell(
     print(reason === oldCode ? reason : `Stopped: ${reason}`);
     if (reason === ready) print(attendingLine(1));
   }
+  for (const line of programSentences(registry, workflow, run, after)) print(`⚠ ${line}`);
   // decision C208: a run that ended while this call ran gets each cleanup step's outcome, read off
   // the record, before the last line — the composer `realm run respond` prints them with. Decision
   // C210: only the cleanup steps this ending ran or left pending (their status changed since the

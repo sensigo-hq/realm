@@ -11,6 +11,7 @@ import {
   inOneGo,
   keepsItsCode,
   loadWorkflowContext,
+  momentWords,
   usesOf,
   withFullStop,
   type OldCodeWords,
@@ -19,7 +20,7 @@ import {
 } from '@sensigo/realm';
 import type { WorkflowContextSnapshot, WorkflowDefinition } from '@sensigo/realm';
 import { formatBytes } from '../commands/purge.js';
-import { codeKeptWords, momentWords } from '../lib/run-version.js';
+import { codeKeptWords } from '../lib/run-version.js';
 import { writerCtx } from '../output/writer.js';
 import { isNeededBy } from './old-copies.js';
 import { environmentWords } from './python-copy.js';
@@ -313,6 +314,7 @@ export const copyOf = (names: readonly string[]): string =>
 export function keptWithRunsLines(definition: WorkflowDefinition): string[] {
   const more: string[] = [];
   const parts = Object.entries(definition.workflow_context ?? {}).flatMap(([name, { source }]) => {
+    if (source.path === undefined) return [];
     const file = basename(source.path);
     try {
       if (!statSync(source.path).isDirectory()) return [file];

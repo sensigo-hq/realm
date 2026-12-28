@@ -28,7 +28,7 @@ import { isGateTrust } from '../types/workflow-definition.js';
 import { capText } from '../utils/redaction.js';
 import { resolveSeverity, type LoaderWarning, type WarningCode } from './diagnostics.js';
 import type { LeafFindings } from './input-map-paths.js';
-import { absentWhy, noOtherFields, notSavedWords } from './path-reasons.js';
+import { absentWhy, noOtherFields, notSavedWords, programWords } from './path-reasons.js';
 import {
   DISPLAY_SURFACE,
   GATE_MESSAGE_SURFACE,
@@ -464,6 +464,8 @@ function neverReason(cause: NeverCause, field: TemplateField): Reason {
     case 'not_a_list':
     case 'context_not_raw':
       return { text: 'it is not a list' };
+    case 'is_a_program':
+      return { text: programWords(cause.name) };
     case 'no_context_entry':
       return cause.name === ''
         ? { text: `'workflow.context' must be followed by the name of a workflow_context entry` }

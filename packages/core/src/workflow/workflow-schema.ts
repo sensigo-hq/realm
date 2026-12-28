@@ -170,7 +170,12 @@ const ROWS = {
     params: 'Values for the blanks.',
   },
   workflow_context: { description: 'What the file contains. For readers of the workflow.' },
-  source: { path: 'The file, relative to the workflow file.' },
+  source: {
+    path: 'The file, relative to the workflow file.',
+    program: 'In place of a file, a program of the machine: its name, or its full path.',
+    version:
+      'With `program`, the one word that makes it say its version, such as `--version`. Without it, Realm never starts the program.',
+  },
   retry: {
     max_attempts: 'How many times the step is tried, counting the first.',
     backoff: 'How the wait between attempts grows.',
@@ -510,7 +515,20 @@ const WORKFLOW_SHAPES = {
     additionalProperties: object(
       described(
         {
-          source: object(described({ path: text }, ROWS.source), { required: ['path'] }),
+          source: object(
+            described(
+              {
+                path: text,
+                program: { type: 'string', pattern: '^(/.*|[^/]+)$' },
+                version: { type: 'string', pattern: '^\\S+$' },
+              },
+              ROWS.source,
+            ),
+            {
+              oneOf: [needs('path'), needs('program')],
+              dependentRequired: { version: ['program'] },
+            },
+          ),
           description: text,
         },
         ROWS.workflow_context,

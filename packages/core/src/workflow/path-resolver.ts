@@ -196,6 +196,8 @@ export type NeverCause =
   | { readonly rule: 'no_context_entry'; readonly name: string; readonly didYouMean?: string }
   /** A declared entry read without `.raw` or `.path`, where only its text or its place can be read. */
   | { readonly rule: 'context_not_raw'; readonly fix: string }
+  /** A declared entry that is a program of the machine. */
+  | { readonly rule: 'is_a_program'; readonly name: string }
   /** Text loops: an item ({@link LIST_ITEM}) of a value whose schema can never be a list or `null`. */
   | { readonly rule: 'not_a_list'; readonly types: readonly string[]; readonly lookup?: true };
 
@@ -498,6 +500,8 @@ export class PathIndex {
   readonly paramsSchema: unknown;
   /** The `workflow_context` entries the workflow declares (piece 3a-ii-a). */
   readonly contextNames: readonly string[];
+  /** Those of them that are programs of the machine. */
+  readonly programNames: readonly string[];
   private readonly steps: Readonly<Record<string, unknown>>;
   private readonly position = new Map<string, number>();
   private readonly depsOf: readonly (readonly number[])[];
@@ -514,6 +518,10 @@ export class PathIndex {
     this.contextNames = isObj(workflow.workflow_context)
       ? Object.keys(workflow.workflow_context)
       : [];
+    this.programNames = this.contextNames.filter((name) => {
+      const entry = (workflow.workflow_context as Record<string, unknown>)[name];
+      return isObj(entry) && isObj(entry['source']) && entry['source']['program'] !== undefined;
+    });
     this.names = Object.keys(this.steps);
     this.names.forEach((name, i) => this.position.set(name, i));
     this.words = Math.ceil(this.names.length / 32);
@@ -784,6 +792,9 @@ class Context {
       last === 'raw' ||
       (last === 'path' && this.surface.readsRawOrPlace === true && written.length > 1);
     const name = (raw ? written.slice(0, -1) : written).join('.');
+    const [, program] = /^(.+?)(?:\.(?:raw|path))?$/.exec(written.join('.')) ?? [];
+    if (program !== undefined && this.index.programNames.includes(program))
+      return never({ rule: 'is_a_program', name: program });
     const declared = name !== '' && this.index.contextNames.includes(name);
     if (this.surface.readsRawOrPlace === true && !raw && (declared || name === 'schema')) {
       return never({ rule: 'context_not_raw', fix: `workflow.context.${name}.raw` });

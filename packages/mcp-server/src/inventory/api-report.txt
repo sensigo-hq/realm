@@ -77,6 +77,7 @@ RealmMcpServerOptions · type · public (beta: limits)
           reading?: boolean;
       }) => Promise<ExtensionRegistry>;
       priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
+      lookAtProgram?: LookAtProgram;
       workflowStore: WorkflowRegistrar;
       runStore: RunStore;
       traceBufferStore: TraceBufferStore;

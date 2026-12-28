@@ -12,6 +12,7 @@ import { registerNamingTakeover } from '../lib/two-projects.js';
 import { newestVersionHash, runsLeftBehind } from '../lib/run-version.js';
 import type { WorkflowDefinition } from '@sensigo/realm';
 import { codeAtRegistering, keptWithRunsLines } from '../extensions/code-change.js';
+import { missingProgramWarnings } from '../extensions/program-look.js';
 import {
   printLoaderWarnings,
   rejectOnErrorSeverity,
@@ -120,6 +121,7 @@ export const registerCommand = new Command('register')
         const code = await codeAtRegistering(definition);
         for (const line of code.lines) console.log(line);
         for (const line of keptWithRunsLines(definition)) console.log(line);
+        for (const line of missingProgramWarnings(definition)) console.warn(line);
         const behind = await runsLeftBehind(
           runStore,
           store,

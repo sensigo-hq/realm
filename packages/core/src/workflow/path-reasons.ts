@@ -102,6 +102,8 @@ export function neverWords(
           `alone, without the wrapper that a prompt puts around it. For the place of a file or a ` +
           `folder that the run keeps, end it with '.path'.`,
       };
+    case 'is_a_program':
+      return { text: `${opening} reads '${p}', but ${programWords(cause.name)}.` };
     // Piece 3a-ii-a's rows, which no `input_map` path reaches: its surface does not read the step's
     // own output (a `remember:` path words its own two).
     case 'own_settlement':
@@ -110,6 +112,9 @@ export function neverWords(
       return { text: `${opening} reads '${p}', which can never be found.` };
   }
 }
+
+export const programWords = (name: string): string =>
+  `'${capText(name)}' is a program of the machine, which has no text and no copy: a step starts it by its name`;
 
 function withDidYouMean(
   text: string,

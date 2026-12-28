@@ -1302,8 +1302,14 @@ export const KNOWN_DEFAULTS_KEYS = ['model'] as const satisfies readonly (keyof 
  * @public
  */
 export interface WorkflowContextEntry {
-  /** Absolute file path — resolved from the YAML-relative path at registration time. */
-  source: { path: string };
+  /**
+   * A file or a folder, by its absolute path — resolved from the YAML-relative path at registration
+   * time. Or a program of the machine, by its name in `PATH` or its full path, with the one word that
+   * makes it say its version (`--version`), if Realm may start it for that (added after 0.51.0).
+   */
+  source:
+    | { path: string; program?: undefined; version?: undefined }
+    | { path?: undefined; program: string; version?: string };
   /** Optional human-readable description of what this context contains. */
   description?: string;
 }

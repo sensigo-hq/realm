@@ -73,6 +73,7 @@ import {
   type Attributed,
   driveFailuresToday,
   evidenceToday,
+  programLinesNow,
 } from '@sensigo/realm';
 import {
   CLI_COMMANDS,
@@ -132,6 +133,7 @@ import {
 } from '../extensions/extension-identity.js';
 import { runVersionWords } from '../lib/run-version.js';
 import { runCodeLine } from '../extensions/code-change.js';
+import { lookAtProgram } from '../extensions/program-look.js';
 import { modelTextLines } from './model-text-lines.js';
 import { unsavedTriesLines } from './unsaved-tries-lines.js';
 import { autoEvidence, autoPricesText, lifetimeText } from '../agent/prompt-cache.js';
@@ -1760,6 +1762,9 @@ export async function inspectRun(
           : ''),
     );
   }
+  if (definition !== undefined)
+    for (const line of await programLinesNow(definition, run, lookAtProgram, runAt))
+      lines.push(`⚠ ${line}`);
   // decision C211 (walk c14 W3-4's class): cleanup steps the ending left pending — the command that
   // runs them.
   const cleanup = pendingCleanupLine(run, runAt);

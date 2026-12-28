@@ -1,9 +1,11 @@
 // run-version.ts: which version of its workflow a run is on, in the words a person reads. The number of
 // a copy is its place in the workflow's list of registrations, never the file's own `version`.
 import {
+  dayWords,
   deriveRunPhase,
   formatInstantWords,
   heldVersionHash,
+  momentWords,
   readAttributed,
   scanListedRuns,
   shellWord,
@@ -131,20 +133,10 @@ export async function runVersionWords(
   };
 }
 
-/** A day as a person reads it: `25 Dec`. */
-export const dayWords = (when: Date): string =>
-  when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-
 /** When the code a run keeps was the project's: at its start, or its last move that brought code. */
 export function codeKeptWords(run: Pick<RunRecord, 'moves' | 'created_at'>): string {
   const brought = run.moves?.filter((move) => move.project_code !== undefined).at(-1);
   return momentWords(brought?.at ?? run.created_at);
-}
-/** A moment as a person reads it: `25 Dec, 14:03`. */
-export function momentWords(stamp: string): string {
-  const at = new Date(stamp);
-  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return `${dayWords(at)}, ${time}`;
 }
 
 /** What a move brought when it brought only another Node: `Node 24`. */

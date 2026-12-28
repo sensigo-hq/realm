@@ -204,7 +204,7 @@ const NONE_3 =
   'The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.';
 /** Version 4's step back (three statements) on a file with no recorded check, no run to let go, no copy of its code and no try. */
 const NONE_4 =
-  'No workflow hands a step a file or a folder. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. No workflow names a model for its steps. ' +
+  'No workflow hands a step a file or a folder. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. No workflow names a model for its steps. No workflow names a program of the machine. ' +
   'The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. ' +
   "No run that can still go on had its own copy of the project's code. " +
   'The unsaved_tries table was dropped; it held no cut try.';

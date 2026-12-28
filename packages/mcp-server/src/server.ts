@@ -20,7 +20,7 @@ import {
   isFailureWordsThrow,
   noteFailureWords,
 } from '@sensigo/realm';
-import type { PriceSource, WorkflowDefinition } from '@sensigo/realm';
+import type { LookAtProgram, PriceSource, WorkflowDefinition } from '@sensigo/realm';
 import { discloseByTable, type DisclosureClass, type DisclosureSet } from '@sensigo/realm';
 import { loadPriceSource, withSourceNote } from './price-source.js';
 import { VERSION } from './version.js';
@@ -89,6 +89,11 @@ export interface RealmMcpServerOptions {
    * only, and every figure says no economics file is configured on this server.
    */
   priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
+  /**
+   * Looks at a program of this machine that a workflow lists, for `get_run_state`'s warnings: the
+   * `realm` program's own look. Absent ⇒ nothing is said of programs there.
+   */
+  lookAtProgram?: LookAtProgram;
   /**
    * #616 PR-2a (ii-b): the four stores are required — the library has no default store. A
    * JavaScript caller that omits one is refused at construction, before anything is opened

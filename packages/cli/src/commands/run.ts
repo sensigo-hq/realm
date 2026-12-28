@@ -43,6 +43,7 @@ import {
   StepOutcomeUnknown,
   evidenceToday,
   settledStepOf,
+  missingProgramLines,
 } from '@sensigo/realm';
 import { renderOutcome } from '@sensigo/realm-mcp';
 import {
@@ -69,6 +70,7 @@ import { IN_FLIGHT_WATCH_MS } from '../agent/run-agent.js';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { rememberedNothingLines } from '../lib/remembered-lines.js';
 import { fileRunSharesMemoryLine } from '../lib/two-projects.js';
+import { programReader } from '../lib/program-lines.js';
 import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { beforeResume, cutLines, registerFirstLine } from '../lib/stop-lines.js';
@@ -894,6 +896,7 @@ export const runCommand = new Command('run')
       for (const req of unmetCapabilities(definition, registry)) {
         console.warn(`⚠ ${capabilityWarning(req, initialRecord)}`);
       }
+      for (const line of missingProgramLines(definition, initialRecord)) console.warn(`⚠ ${line}`);
       const shared = await fileRunSharesMemoryLine(workflowStore, definition);
       if (shared !== undefined) console.warn(shared);
 
@@ -981,8 +984,10 @@ export const runCommand = new Command('run')
       // #828 unit 3c: and, at the same places, the line for each new entry whose code replaced a
       // built-in.
       const replacedBuiltIn = replacedBuiltInReader(run);
+      const programs = programReader(definition, initialRecord);
       const sayReplaced = (): void => {
         for (const line of replacedBuiltIn(run)) console.warn(`⚠ ${line}`);
+        for (const line of programs.news(run)) console.warn(line);
       };
       // #625 A1b-2 (the owner's one-note rule): "have I already printed how this run ended?" — set by
       // every line this command prints that says it (the `✗` line of the step that ended the run, an
@@ -1650,6 +1655,7 @@ export const runCommand = new Command('run')
             );
           } else {
             console.error(`${renderStepFailureLine(result, stepName)}\n`);
+            for (const line of programs.afterFailure(judged.record)) console.error(line);
             // #625 A1b-2: the `✗` line of the step whose failure ended the run says how it ended.
             if (judged.record.terminal_state) endingSaid = true;
             // issue #468 — a FRESH read, not a break: below the validation-exhaustion threshold

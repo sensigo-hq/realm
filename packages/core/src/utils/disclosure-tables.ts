@@ -31,6 +31,7 @@ import type {
   CacheControlsRejected,
   CacheDiagnostics,
   CacheReference,
+  ProgramSeen,
   WorkflowContextSnapshot,
 } from '../types/run-record.js';
 import type { OutboundEntryView } from '../store/outbound-ledger.js';
@@ -615,6 +616,13 @@ const DRIVE_FAILURES_TABLE = {
 
 /** A context file's snapshot: its content is a value; its path is configuration. Correction 4 (I-9):
  *  the content's digest is a value with it. */
+const PROGRAM_SEEN_TABLE = {
+  at: 'fact',
+  path: 'fact',
+  sha: 'fact',
+  since: 'fact',
+  version: 'value',
+} as const satisfies Row<ProgramSeen>;
 const CONTEXT_SNAPSHOT_TABLE = {
   source_path: 'fact',
   content: 'value',
@@ -623,6 +631,7 @@ const CONTEXT_SNAPSHOT_TABLE = {
   error: 'bounded',
   kept: 'value',
   not_text: 'fact',
+  program: { nested: { name: 'fact', seen: { nested: PROGRAM_SEEN_TABLE } } },
 } as const satisfies Row<WorkflowContextSnapshot>;
 
 /** Correction 4 (I-9b, R43'): the context file's digest derives from its content, its copy's name too. */

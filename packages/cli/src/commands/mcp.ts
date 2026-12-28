@@ -8,6 +8,7 @@ import { GATE_ANSWERS_VALUES } from '@sensigo/realm';
 import { createRealmMcpServer } from '@sensigo/realm-mcp';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { makeProjectProviders } from '../extensions/load-project-extensions.js';
+import { lookAtProgram } from '../extensions/program-look.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { hostRefusalLine } from '../lib/host-refusal-line.js';
 import { openCliHome } from '../lib/home.js';
@@ -132,6 +133,7 @@ export const mcpCommand = new Command('mcp')
           failedAttemptStore: home.failedAttemptStore,
           registryProvider,
           priceSourceProvider,
+          lookAtProgram,
           ...(driver !== undefined ? { driver } : {}),
           // #729 PR-0 (P-6): the CLI's renderer as the operator route — an operator's command reaches
           // only the block addressed to the person.

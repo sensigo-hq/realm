@@ -328,6 +328,7 @@ interface RealmMcpServerOptions {
         reading?: boolean;
     }) => Promise<ExtensionRegistry>;
     priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
+    lookAtProgram?: LookAtProgram;
     workflowStore: WorkflowRegistrar;
     runStore: RunStore;
     traceBufferStore: TraceBufferStore;
@@ -1151,6 +1152,7 @@ Names this job reaches whose entry is on another page.
 - [`Processor`](write-a-handler.md#processor): A program's step that changes content, registered under its `id` and run in order by `runPipeline`.
 - [`ProcessorInput`](write-a-handler.md#processorinput): The text and metadata a processor is given (`Processor.process`).
 - [`ProcessorOutput`](write-a-handler.md#processoroutput): The text and metadata a processor returns; the next processor in the pipeline is given it.
+- [`ProgramSeen`](read-a-runs-record.md#programseen): What Realm found when it looked for a program that a workflow lists.
 - [`ProjectSource`](run-and-drive-a-run.md#projectsource): Where a project's module came from: how it was declared, and the hashes of its file and its folder, or a typed absence when they could not be read.
 - [`ProtocolConfig`](define-and-load-a-workflow.md#protocolconfig): A workflow's own words for the agent protocol: a quick-start paragraph that replaces the generated one, and rules added as they are written (`WorkflowDefinition.protocol`).
 - [`PurgedItem`](implement-a-store.md#purgeditem): A deleted run's tombstone, as a scan with `include_purged` gives it.

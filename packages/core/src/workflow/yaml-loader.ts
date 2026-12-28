@@ -926,7 +926,8 @@ function loadWorkflowFromFileCore(
     // the TRANSFORM needs `workflowDir`, so only the transform is here.
     if (definition.workflow_context !== undefined) {
       for (const entry of Object.values(definition.workflow_context)) {
-        entry.source.path = resolve(workflowDir, entry.source.path);
+        if (entry.source.path !== undefined)
+          entry.source.path = resolve(workflowDir, entry.source.path);
       }
     }
 
@@ -1259,6 +1260,23 @@ function strictAdvisoryRemedy(line: string, block: unknown): string {
     return `add type: ${missing[1]!} beside ${missing[2]!}, or remove ${missing[2]!}`;
   }
   return 'see the Ajv strict-mode message above';
+}
+
+/** What is wrong with a `workflow_context` entry's `source` as a program of the machine, and what is right. */
+function programFaultOf({ path, program, version }: Record<string, unknown>): string | undefined {
+  if (program === undefined)
+    return version === undefined
+      ? undefined
+      : `version is the word that asks a program for its version, so 'program' is needed beside it`;
+  if (path !== undefined)
+    return `path and source.program are both there: an entry is a file or a program, so keep one`;
+  if (typeof program !== 'string' || program.trim() === '')
+    return `program must be a program's name, such as wkhtmltopdf, or its full path`;
+  if (program.includes('/') && !program.startsWith('/'))
+    return `program is '${program}', which is neither a name nor a full path. List a script of the project as a file, with 'path: ${program}'`;
+  if (version !== undefined && (typeof version !== 'string' || !/^\S+$/.test(version)))
+    return `version must be the one word that makes the program say its version, such as --version`;
+  return undefined;
 }
 
 function parseWorkflowString(
@@ -4111,15 +4129,17 @@ function parseWorkflowString(
         }
         const rawEntry = entry as Record<string, unknown> | null;
         const rawSource = rawEntry?.['source'] as Record<string, unknown> | undefined;
-        if (rawSource === undefined || typeof rawSource['path'] !== 'string') {
+        const listed = `workflow_context.${name}.source`;
+        const programFault = rawSource && programFaultOf(rawSource);
+        if (programFault) {
+          errors.push(withTopLevelLine(['workflow_context', name], `${listed}.${programFault}`));
+        } else if (
+          rawSource === undefined ||
+          (rawSource['program'] === undefined && typeof rawSource['path'] !== 'string')
+        ) {
           // The ENTRY's line: the missing key has no line, and a cite must never name an absent
           // key.
-          errors.push(
-            withTopLevelLine(
-              ['workflow_context', name],
-              `workflow_context.${name}.source.path is required`,
-            ),
-          );
+          errors.push(withTopLevelLine(['workflow_context', name], `${listed}.path is required`));
         }
       }
     }

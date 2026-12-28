@@ -12,6 +12,7 @@ import {
   readSync,
   realpathSync,
   statSync,
+  type BigIntStats,
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { WorkflowContextSnapshot } from '../types/run-record.js';
@@ -88,7 +89,7 @@ export function* findListed(path: string, isPython = false): InParts<FoundFiles>
     if (!isPython) checkName(from, false);
     const s = lstatSync(from, { bigint: true });
     if (!s.isFile()) return;
-    found.files.set(at, { from, stamp: `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}` });
+    found.files.set(at, { from, stamp: stampOf(s) });
     found.bytes += Number(s.size);
   };
   const enter = function* (folder: string, at: string, inside: readonly string[]): InParts<void> {
@@ -151,6 +152,12 @@ export function* findListed(path: string, isPython = false): InParts<FoundFiles>
   else add(root, listed);
   if (!isFolder && found.files.size === 0) throw noCopy(`${path} is not a file or a folder`);
   return found;
+}
+
+const stampOf = (s: BigIntStats): string => `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}`;
+/** The hash of the file that `path` leads to; an unchanged one is not read again. */
+export function* hashOnce(path: string): InParts<string> {
+  return (yield* read(realpathSync(path), stampOf(statSync(path, { bigint: true })))).sha;
 }
 
 /** A file as this process last read it; an unchanged one is not read again. */

@@ -6584,6 +6584,8 @@ async function submitHumanResponseBody(
       definition,
       await loadSnapshot(store, options.runId),
       options.registry,
+      undefined,
+      false,
     );
   } catch (err) {
     // decision C168: a run this answer cannot read gets the reply its siblings give it.

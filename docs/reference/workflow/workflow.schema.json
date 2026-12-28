@@ -1600,13 +1600,43 @@
         "properties": {
           "source": {
             "type": "object",
-            "required": [
-              "path"
+            "oneOf": [
+              {
+                "properties": {
+                  "path": true
+                },
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "properties": {
+                  "program": true
+                },
+                "required": [
+                  "program"
+                ]
+              }
             ],
+            "dependentRequired": {
+              "version": [
+                "program"
+              ]
+            },
             "properties": {
               "path": {
                 "description": "The file, relative to the workflow file.",
                 "type": "string"
+              },
+              "program": {
+                "description": "In place of a file, a program of the machine: its name, or its full path.",
+                "type": "string",
+                "pattern": "^(/.*|[^/]+)$"
+              },
+              "version": {
+                "description": "With `program`, the one word that makes it say its version, such as `--version`. Without it, Realm never starts the program.",
+                "type": "string",
+                "pattern": "^\\S+$"
               }
             }
           },
