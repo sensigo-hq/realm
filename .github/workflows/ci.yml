@@ -179,7 +179,8 @@ jobs:
   # macOS: the store package's tests, on a real runner (its mount table, `fullfsync`, the filesystem
   # gate), and the four test files that keep a copy of a project's code, choose it for a run and run
   # it (hard links, real paths, a second process and what stops it, what it sees of the project's
-  # folders), on Node 24.15.0, the Node the owner's Mac runs. The wider suite has never run on macOS; this job does not take it on.
+  # folders), on Node 24.15.0, the Node the owner's Mac runs. The wider suite has never run on macOS;
+  # this job does not take it on.
   store-sqlite-macos:
     runs-on: macos-latest
     env:
