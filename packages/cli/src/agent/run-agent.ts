@@ -23,6 +23,8 @@ import {
   DEFAULT_VALIDATION_EXHAUSTION_THRESHOLD,
   assessStructuredOutputEligibility,
   renderIneligibleMessage,
+  keepsItsCode,
+  oldCodeSentence,
   pendingCleanupLine,
   classifyStop,
   isRaceStop,
@@ -120,6 +122,7 @@ import type { McpClient, ToolDefinition, ToolExecutor } from './mcp/mcp-extensio
 import { McpClient as McpClientImpl } from './mcp/mcp-client.js';
 import { scheduleGateExpiryTimer } from './gate/gate-expiry-timer.js';
 import type { ReadRunVersion } from './gate/run-version.js';
+import { inTerminal } from '../lib/run-version.js';
 import { cutLines, registerFirstLine } from '../lib/stop-lines.js';
 import { anotherListens } from '../lib/stop-fallback.js';
 import {
@@ -3464,7 +3467,11 @@ async function driveRun(
                   : 'the missing adapter';
             console.error(
               `\n⚠ Step '${stoppedStep}'${ranAfter} is blocked: ${need} is not registered in this runner. ` +
-                `The run is NOT ${writerCtx().word('failed', RUN_PHASE_WORDS)} — add ${need} and re-attach (\`${writerCtx().cmd(`realm agent --run-id ${runId} ${deps.reattachFlags ?? '--provider <provider> --model <model>'}`)}\`).`,
+                `The run is NOT ${writerCtx().word('failed', RUN_PHASE_WORDS)}` +
+                // For a run that keeps its code, the lines below say what brings it the handler.
+                (keepsItsCode(currentRun)
+                  ? '.'
+                  : ` — add ${need} and re-attach (\`${writerCtx().cmd(`realm agent --run-id ${runId} ${deps.reattachFlags ?? '--provider <provider> --model <model>'}`)}\`).`),
             );
             // A reply held since an earlier step is older than what the drive has done after it.
             const now = latest.record.version > currentRun.version ? latest : currentSnap;
@@ -3483,6 +3490,14 @@ async function driveRun(
             );
             // #625 A1b-2: the `✗` line of the step whose failure ended the run says how it ended.
             if (errorSnapshot?.record.terminal_state === true) endingSaid = true;
+            const oldCode = await oldCodeSentence(
+              deps.registry,
+              definition,
+              currentRun,
+              errorSnapshot?.record,
+              inTerminal,
+            );
+            if (oldCode !== undefined) console.error(oldCode);
             // ═══ issue #401, CHOKEPOINT (4) — the disposition table, KEYED ON ERROR CODE ═══
             //
             // A validation rejection that reaches here has WEDGED the run: it settles nothing, so

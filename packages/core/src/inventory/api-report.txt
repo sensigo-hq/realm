@@ -1709,6 +1709,7 @@ FactsByCode · type · public
               name: string;
           };
           basis: 'registry' | 'marker';
+          keeps_code?: true;
       };
       step_engine_decided: {
           step: string;
@@ -2693,6 +2694,7 @@ OUTPUT_SOURCE_ABSENT_CAUSES · value · public
       "predates_output_source"
   ];
 
+OldCodeWords · type · internal
 OpenGateDelta · type · public
   interface OpenGateDelta {
       kind: 'open_gate';
@@ -4984,6 +4986,7 @@ abandonRun · value · public
   }): Promise<RunRecord>;
 
 abortMessageHidingFailureText · value · internal
+addMissingCodeWords · value · internal
 admitWay · value · internal
 adoptsLine · value · internal
 advanceRun · value · public
@@ -5416,6 +5419,7 @@ judgeProgramFit · value · internal
 judgedSnapshotOf · value · public
   function judgedSnapshotOf(reply: object): Snapshot | undefined;
 
+keepsItsCode · value · internal
 keptCacheGaps · value · internal
 keyPartOf · value · internal
 knownSchemaKeywords · value · internal
@@ -5498,6 +5502,7 @@ noteFailureWords · value · internal
 noteHidingFailureWords · value · internal
 noteRealmProvider · value · internal
 offeredResumeWay · value · internal
+oldCodeSentence · value · internal
 omitClaim · value · internal
 oneOf · value · internal
 openQuestionOf · value · internal
@@ -5659,6 +5664,7 @@ serializeFailedAttemptLine · value · internal
 setClockErrorSink · value · public
   function setClockErrorSink(sink: (err: unknown) => void): void;
 
+setOldCodeWords · value · internal
 setProjectCodeKeeper · value · internal
 settledStepOf · value · internal
 shapeOf · value · internal

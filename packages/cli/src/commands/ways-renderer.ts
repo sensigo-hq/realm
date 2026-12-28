@@ -21,6 +21,7 @@ import {
   heldStateOf,
   heldWordsStateOf,
   libraryCannotRunWords,
+  addMissingCodeWords,
   missingCodeKind,
   listWords,
   oneOf,
@@ -194,9 +195,15 @@ export function cannotRunClause(entry: Unavailable, ctx: RenderCtx = PLAIN): str
 
 /**
  * The way out of a capability judged from the run's marker (C53): run the step from a program that
- * has the extension — ` — from a program that has it: realm run advance <id>`.
+ * has the extension — ` — from a program that has it: realm run advance <id>`. None for a run that keeps
+ * its code: every program runs it with that code.
  */
-export function capabilityMarkerWayOut(runId: string, ctx: RenderCtx = PLAIN): string {
+export function capabilityMarkerWayOut(
+  entry: Unavailable,
+  runId: string,
+  ctx: RenderCtx = PLAIN,
+): string {
+  if (entry.code === 'capability_missing' && entry.facts.keeps_code === true) return '';
   return ` — from a program that has it: ${CLI_COMMANDS.advance({ verb: 'advance', conditions: [], run_id: runId, owed: [] }, undefined, hostOf(ctx))}`;
 }
 
@@ -287,8 +294,9 @@ export function cannotRunWayOut(
 }
 
 /**
- * The way on when a run stops on a step whose code is not here, and it is the workflow that names the
- * code wrongly: a line, or none in every other state.
+ * The ways on when a run stops on a step whose code is not here: for a run that keeps its code, adding
+ * it and the move; then the correction of a workflow that names the code wrongly. None in every other
+ * state.
  */
 export function wrongNameLines(
   composed: Pick<ComposedWays, 'ways' | 'unavailable'>,
@@ -297,7 +305,12 @@ export function wrongNameLines(
 ): string[] {
   if (!cannotGoOnHere(composed) || cannotGoOnWithRefusal(composed)) return [];
   const blocked = cannotRunEntries(composed);
+  const add = addMissingCodeWords(blocked);
+  const move = ctx.cmd(`realm run move ${runId} --force`);
   return [
+    ...(add !== undefined
+      ? [`${add}, then ${move} and ${ctx.cmd(`realm run advance ${runId}`)}`]
+      : []),
     `If the workflow names the wrong ${missingCodeKind(blocked)}: correct it, register it again, then ${thenGoOn(blocked[0], runId, ctx)}`,
   ];
 }
@@ -322,7 +335,7 @@ export function cannotGoOnLines(
   for (const entry of cannotRunEntries(composed)) {
     const marker =
       entry.code === 'capability_missing' && entry.facts.basis === 'marker'
-        ? capabilityMarkerWayOut(runId, ctx)
+        ? capabilityMarkerWayOut(entry, runId, ctx)
         : '';
     // C212: a line that ends with a command ends without a full stop.
     lines.push(sentenceEnd(cannotRunClause(entry, ctx) + marker));

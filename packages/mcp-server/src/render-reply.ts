@@ -20,6 +20,7 @@ import {
   doorWithholdsAnswers,
   generateSchemaSkeleton,
   libraryCannotRunWords,
+  addMissingCodeWords,
   missingCodeKind,
   listWords,
   narrowForDoor,
@@ -92,6 +93,8 @@ import {
   type ClassTable,
   type DisclosureClass,
   type DisclosureSet,
+  oldCodeSentence,
+  type ExtensionRegistry,
   type RunRecord,
   type RunStore,
   type WorkflowDefinition,
@@ -1012,15 +1015,17 @@ function capabilityHintWords(entries: readonly Unavailable[]): string {
 }
 
 /**
- * The way on when the run stops on a step whose code is not here, and it is the workflow that names
- * the code wrongly; empty in every other state.
+ * The ways on when the run stops on a step whose code is not here: for a run that keeps its code, adding
+ * it and the move; then the correction of a workflow that names the code wrongly. Empty in every other
+ * state.
  */
 function wrongNameWords(narrowed: Narrowed | undefined, ended: boolean): string {
   if (ended || narrowed === undefined) return '';
   if (!cannotGoOnFrom(narrowed) || cannotGoOnUntilCorrected(narrowed)) return '';
   const caps = cannotRunEntries(narrowed);
   const next = thenAdvance(caps[0]);
-  return ` If the workflow names the wrong ${missingCodeKind(caps)}: correct it and register it again, ${next.startsWith('call') ? 'then ' : ''}${next}.`;
+  const add = addMissingCodeWords(caps);
+  return `${add !== undefined ? ` ${add}, ${next}.` : ''} If the workflow names the wrong ${missingCodeKind(caps)}: correct it and register it again, ${next.startsWith('call') ? 'then ' : ''}${next}.`;
 }
 
 /** A run_step entry for a step that cannot run (C82): refused before its claim, or a capability. */
@@ -1129,6 +1134,21 @@ function thenAdvance(entry: Unavailable | undefined, on = ''): string {
   return move?.verb === 'move'
     ? `have someone run \`realm run move ${move.run_id} --force\`, then call advance_run${on}`
     : `call advance_run${on}`;
+}
+
+/**
+ * What a reply says when a step failed in the older code its run keeps, before the ways back
+ * ({@link oldCodeSentence}); empty in every other case.
+ */
+export async function oldCodeTail(
+  registry: ExtensionRegistry | undefined,
+  definition: WorkflowDefinition,
+  before: RunRecord,
+  after: RunRecord | undefined,
+): Promise<string> {
+  const inDoor = (command: string): string => `, have someone run \`${command}\`.`;
+  const said = await oldCodeSentence(registry, definition, before, after, inDoor);
+  return said === undefined ? '' : ` ${said}`;
 }
 
 /**

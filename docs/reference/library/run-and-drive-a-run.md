@@ -1314,6 +1314,7 @@ interface FactsByCode {
             name: string;
         };
         basis: 'registry' | 'marker';
+        keeps_code?: true;
     };
     step_engine_decided: {
         step: string;

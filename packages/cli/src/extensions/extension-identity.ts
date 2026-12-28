@@ -25,6 +25,11 @@ import {
 
 export { DIR_TREE_V1_RULES };
 
+/** What the rules of an entry begin with that a run's own copy of the code left. */
+export const COPY_RULES = "Realm's copy of the project's code, ";
+export const isOfCopy = (entry: ExtensionIdentityEntry): boolean =>
+  entry.tree.rules.startsWith(COPY_RULES);
+
 /** Compares two identity entries — tree_hash + per-module entry hashes + override flag. */
 export { extensionIdentityDiffers as identityDiffers };
 
@@ -196,7 +201,8 @@ export interface RecomputeResult {
   comparable: true;
   /** Per recorded module: current entry hash (undefined = file unreadable/missing). */
   modules: Array<{ resolved: string; recorded_hash: string; current_hash?: string }>;
-  tree: { recorded_hash: string; current_hash: string; current_truncated: boolean };
+  /** Absent for a run that goes by its own copy of the code ({@link isOfCopy}). */
+  tree?: { recorded_hash: string; current_hash: string; current_truncated: boolean };
   /**
    * Deployment-manifest bytes-hash recompute (pure fs read of entry.manifest.path — no
    * YAML parsing, no secret resolution). Absent when the entry recorded no manifest
@@ -227,7 +233,7 @@ export function recomputeIdentity(
   entry: ExtensionIdentityEntry,
   opts: { trustRoot?: string } = {},
 ): RecomputeResult | RecomputeNotComparable {
-  if (entry.tree.rules !== DIR_TREE_V1_RULES) {
+  if (entry.tree.rules !== DIR_TREE_V1_RULES && !isOfCopy(entry)) {
     return {
       comparable: false,
       reason: `cannot compare (unknown rules '${entry.tree.rules}')`,
@@ -248,7 +254,7 @@ export function recomputeIdentity(
     };
   });
 
-  const tree = sweepTree(entry.tree.roots);
+  const tree = isOfCopy(entry) ? undefined : sweepTree(entry.tree.roots);
 
   let manifestResult: RecomputeResult['manifest'];
   if (entry.manifest !== undefined) {
@@ -277,11 +283,15 @@ export function recomputeIdentity(
   return {
     comparable: true,
     modules,
-    tree: {
-      recorded_hash: entry.tree.tree_hash,
-      current_hash: tree.tree_hash,
-      current_truncated: tree.truncated,
-    },
+    ...(tree !== undefined
+      ? {
+          tree: {
+            recorded_hash: entry.tree.tree_hash,
+            current_hash: tree.tree_hash,
+            current_truncated: tree.truncated,
+          },
+        }
+      : {}),
     ...(manifestResult !== undefined ? { manifest: manifestResult } : {}),
     ...(signals !== undefined ? { signals } : {}),
     ...(lockfileResult !== undefined ? { lockfile: lockfileResult } : {}),

@@ -228,7 +228,7 @@ describe('#828 correction 2 — a failed import never changes a folder’s sweep
       w2,
       ...recorded(w1),
       runs: await runs(w1, `ha-${tag}`),
-      treeSame: drift.comparable && drift.tree.current_hash === drift.tree.recorded_hash,
+      treeSame: drift.comparable && drift.tree!.current_hash === drift.tree!.recorded_hash,
     }).toEqual({
       w0: undefined,
       w2: 'failed',

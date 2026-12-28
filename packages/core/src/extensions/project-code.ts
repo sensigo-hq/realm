@@ -1,9 +1,12 @@
-// project-code.ts — which project code a run is started with, asked once for each run that is created.
+// project-code.ts — which project code a run is started with, asked once for each run that is created, and
+// what is said when that code is older than the project's.
 // Core opens no project files: the `realm` program says how, for each registry it builds from a
 // project.
 import type { CreateRunOptions, RunStore } from '../store/store-interface.js';
 import { persistsField } from '../store/store-fidelity.js';
-import type { RunProjectCode } from '../types/run-record.js';
+import { deriveRunPhase } from '../engine/eligibility.js';
+import { RESUMABLE_PHASES } from '../engine/lifecycle.js';
+import type { RunProjectCode, RunRecord } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import type { ExtensionRegistry } from './registry.js';
 
@@ -29,4 +32,48 @@ export async function projectCodeToStart(
   if (registry === undefined || !persistsField(store, 'project_code')) return {};
   const projectCode = await keepers.get(registry)?.(definition);
   return projectCode === undefined ? {} : { projectCode };
+}
+
+/** Whether the run goes by the code it keeps, so that only a move brings it other code. */
+export const keepsItsCode = (run: Pick<RunRecord, 'project_code' | 'definition'>): boolean =>
+  run.project_code?.kept === true && run.definition?.follows !== true;
+
+/**
+ * Says that the code `run` keeps is older than the project's, and names the move; `undefined` when it is
+ * not. `inDoor` gives the command in the door's own way, after `To use today's`.
+ */
+export type OldCodeWords = (
+  run: RunRecord,
+  definition: WorkflowDefinition,
+  inDoor: (command: string) => string,
+) => Promise<string | undefined>;
+const oldCodeWords = new WeakMap<ExtensionRegistry, OldCodeWords>();
+
+export function setOldCodeWords(registry: ExtensionRegistry, say: OldCodeWords): void {
+  oldCodeWords.set(registry, say);
+}
+
+/**
+ * What a reply says between a step that failed and the ways back: the step ran the older code its run
+ * keeps, and would run it again. `before` is the run as the call found it, `after` as it left it. Nothing
+ * when no step failed in the project's code, when the run can't go on, or when the failure itself names
+ * the move.
+ */
+export async function oldCodeSentence(
+  registry: ExtensionRegistry | undefined,
+  definition: WorkflowDefinition,
+  before: Pick<RunRecord, 'evidence'>,
+  after: RunRecord | undefined,
+  inDoor: (command: string) => string,
+): Promise<string | undefined> {
+  if (registry === undefined || after === undefined || !keepsItsCode(after)) return undefined;
+  if (after.terminal_state && !RESUMABLE_PHASES.has(deriveRunPhase(after))) return undefined;
+  const failed = after.evidence
+    .slice(before.evidence.length)
+    .some(({ status, code_source, error }) => {
+      const from =
+        code_source !== undefined && 'from' in code_source ? code_source.from.source : '';
+      return status === 'error' && from === 'project' && !error?.includes('realm run move ');
+    });
+  return failed ? oldCodeWords.get(registry)?.(after, definition, inDoor) : undefined;
 }

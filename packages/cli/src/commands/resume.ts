@@ -178,9 +178,10 @@ export async function resumeRun(
     if (entry.status !== 'pending') continue;
     if (entry.lease_token === undefined || entry.lease_deadline === undefined) continue;
     if ((parseStamp(entry.lease_deadline) ?? NaN) <= now.getTime()) continue; // expired — not held
+    const { TAKEN_UP } = await import('../lib/holder-render.js');
     throw new WorkflowError(
       `Run ${runId} has an active drain lease on finalizer '${name}' (expires ` +
-        `${entry.lease_deadline}) — a drainer is executing NOW. Wait for the lease to expire ` +
+        `${entry.lease_deadline}) — ${TAKEN_UP}. Wait for the lease to expire ` +
         `(bounded — leases are clamped to ${DRAIN_LEASE_MAX}s) and retry. Not force-bypassable.`,
       {
         code: 'STATE_TRANSITION_DENIED',
@@ -262,6 +263,23 @@ export async function resumeRun(
   const { run: resumedRun, voided, disclosures } = applyResume(run, stepName, workflow);
   const resumed = await runStore.update(resumedRun);
   return { voided, disclosures, resumed };
+}
+
+/** Said when the run goes on with code that its project has changed since: the move first. */
+async function olderCodeLine(
+  run: RunRecord,
+  workflowStore: WorkflowRegistrar,
+): Promise<string | undefined> {
+  const { getWorkflowForRun, keepsItsCode } = await import('@sensigo/realm');
+  if (!keepsItsCode(run)) return undefined;
+  const { oldCodeWords } = await import('../extensions/code-change.js');
+  const { inTerminal } = await import('../lib/run-version.js');
+  try {
+    const own = await getWorkflowForRun(workflowStore, run, { retryVerb: '', verb: 'resume' });
+    return await oldCodeWords()(run, own, inTerminal);
+  } catch {
+    return undefined; // the resume itself succeeded; the line is advice
+  }
 }
 
 /** Said when the run goes on by an earlier version than the one registered now: the move first. */
@@ -367,7 +385,9 @@ export const resumeCommand = new Command('resume')
       // cannot-run exit — the steps and the way out (below) take the drive line's place. Decision
       // C205 (round 27 finding 5): the drive only when an agent step is ready — engine work alone is
       // the owed call's (below), which needs no model. With no view, the drive as before.
-      const earlier = await earlierVersionLine(written.record, workflowStore);
+      const earlier =
+        (await earlierVersionLine(written.record, workflowStore)) ??
+        (await olderCodeLine(written.record, workflowStore));
       const noDrive = view !== undefined && (view.stuck || !view.agentReady);
       console.log(
         `Resumed run '${runId}': step '${opts.from}' re-enabled and run reset to '${writerCtx().word('running', RUN_PHASE_WORDS)}'.` +

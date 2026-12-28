@@ -31,7 +31,14 @@ export { workflowSchemaFile, workflowSchemaText } from './workflow/workflow-sche
 export { leaseFactsOf, leaseFactOf, NO_LEASE_FACTS, LeaseFactsClass } from './store/lease-facts.js';
 export type { LeaseFacts, Unleased } from './store/lease-facts.js';
 export { persistsField } from './store/store-fidelity.js';
-export { projectCodeToStart, setProjectCodeKeeper } from './extensions/project-code.js';
+export {
+  keepsItsCode,
+  oldCodeSentence,
+  projectCodeToStart,
+  setOldCodeWords,
+  setProjectCodeKeeper,
+} from './extensions/project-code.js';
+export type { OldCodeWords } from './extensions/project-code.js';
 export { outcomeUnknownError, StepOutcomeUnknown } from './extensions/outcome-unknown.js';
 export { JsonFileStore } from './store/json-file-store.js';
 export type {
@@ -327,6 +334,7 @@ export {
   // #872 (a): the one bounded renderer of a cannot-run entry's parts, and the hand-back hint's
   // grouped summary (door-neutral: the MCP door adds its pointer).
   cannotRunParts,
+  addMissingCodeWords,
   missingCodeKind,
   cannotRunSummary,
   // #627 W: the door's gate answers, the condition its fallback carries, `present`.

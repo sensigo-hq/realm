@@ -66,6 +66,9 @@ import {
   type HeldEntry,
 } from '../commands/ways-renderer.js';
 
+/** Of a cleanup step whose lease is held: its program may be at it still, or have died. */
+export const TAKEN_UP = 'a program took it and may still be running it';
+
 /** The one phrase for a recorded name that cannot be printed; defined in core (#729 PR-6a c1). */
 export { UNSHOWABLE_NAME };
 

@@ -25,6 +25,7 @@ import {
   finalizerOutcomeLines,
   resumeWay,
   offeredResumeWay,
+  oldCodeSentence,
   runEndingOf,
   NEW_RUN_SENTENCE,
   saysHowItEnded,
@@ -81,7 +82,7 @@ import {
 } from '../output/writer.js';
 import { relayIfLogged } from '../output/relay.js';
 import { openCliHome } from '../lib/home.js';
-import { codeKeptWords } from '../lib/run-version.js';
+import { codeKeptWords, inTerminal } from '../lib/run-version.js';
 
 /** How the project code of this program compares with the run's last record, in words. */
 export const FIT_WORDS: Record<ProgramFit, string> = {
@@ -765,6 +766,8 @@ export async function advanceRunFromShell(
   // #625 A1b-2: said once — how the run ended only when another program ended it during the call
   // (core's `saysHowItEnded`); a run this call ended said it in its own lines above.
   const sayEnding = saysHowItEnded(result, after);
+  const oldCode = await oldCodeSentence(registry, workflow, run, after, inTerminal);
+  if (oldCode !== undefined) reasons.push(oldCode);
   const takesBack = stepsTakenBack(after, workflow, heldEntriesOf(afterWays));
   reasons.push(
     ...withResumeWay(
@@ -797,7 +800,7 @@ export async function advanceRunFromShell(
   // after its commands.
   const ready = agentReadyReason(runId, afterView.agent_steps);
   for (const reason of reasons.filter((r) => r !== completedEnding)) {
-    print(`Stopped: ${reason}`);
+    print(reason === oldCode ? reason : `Stopped: ${reason}`);
     if (reason === ready) print(attendingLine(1));
   }
   // decision C208: a run that ended while this call ran gets each cleanup step's outcome, read off

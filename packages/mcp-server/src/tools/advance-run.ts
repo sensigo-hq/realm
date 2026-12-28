@@ -20,6 +20,7 @@ import { toolMeta } from '../tool-annotations.js';
 import {
   disclosureOfTool,
   mcpReplyOf,
+  oldCodeTail,
   withHintTail,
   renderReply,
   toolContentOf,
@@ -126,12 +127,13 @@ export async function handleAdvanceRun(
   // them too — any ending.
   // #715 (b) (D6-17, Amendment 4): the snapshot the engine judged its reply on — no second load;
   // after a form's wait (a new reply) the wait's own read, as a deliberate wait prints from its own.
+  const left =
+    reply === result
+      ? judgedSnapshotOf(result)
+      : await runStore.get(args.run_id).catch(() => undefined);
   const ended =
-    reply.run_phase !== undefined && TERMINAL_PHASES.has(reply.run_phase)
-      ? reply === result
-        ? judgedSnapshotOf(result)
-        : await runStore.get(args.run_id).catch(() => undefined)
-      : undefined;
+    reply.run_phase !== undefined && TERMINAL_PHASES.has(reply.run_phase) ? left : undefined;
+  const oldCode = await oldCodeTail(registry, definition, run, left?.record);
   // #729 PR-0: the MCP door's one renderer (next_actions, agent_action, the way sentence); the ended
   // run's ways back in follow the door's next sentence, as before — judged at the snapshot's reading
   // (#715 (b)).
@@ -150,7 +152,7 @@ export async function handleAdvanceRun(
             (reply.gate_claim?.carried_on === true && saysHowItEnded(reply, ended.record)),
         );
   return {
-    ...mcpReplyOf(withHintTail(renderReply(reply, mcpHostOf(stores)), tail)),
+    ...mcpReplyOf(withHintTail(renderReply(reply, mcpHostOf(stores)), oldCode + tail)),
     continued_by:
       stores?.driver !== undefined
         ? stores.driver

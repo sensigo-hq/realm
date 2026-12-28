@@ -54,6 +54,7 @@ import { capText, tierFor, type DisclosureSet } from '../utils/redaction.js';
 import { NAMES_SHOWN, quotedNames } from '../utils/list-words.js';
 import { isPastDeadline, parseStamp } from './instants.js';
 import { heldVersionHash, moveCommandOf } from '../workflow/workflow-version.js';
+import { keepsItsCode } from '../extensions/project-code.js';
 import { consumesInputMap, newRunCanChangeInput, refusedInputField } from './input-map.js';
 
 // ─── Parties and slots ──────────────────────────────────────────────────────────────────────────
@@ -562,6 +563,11 @@ export interface FactsByCode {
     step: string;
     requirement: { kind: 'handler' | 'adapter'; name: string };
     basis: 'registry' | 'marker';
+    /**
+     * The run keeps the code it was started with: code added to the project reaches it by a move.
+     * Added after version 0.51.0.
+     */
+    keeps_code?: true;
   };
   step_engine_decided: { step: string; execution: 'guard' | 'finalizer' | 'auto' };
   /** Amendment 16 (Q19): the loader's code, or `uncoded` for a throw that carries none. */
@@ -1967,6 +1973,9 @@ function refusedEntry(
         step: entry.step,
         requirement: { kind: req.kind, name: req.name },
         basis: entry.basis === 'marker' ? 'marker' : 'registry',
+        ...(keepsItsCode(run) && moveCommandOf(run, definition) !== undefined
+          ? { keeps_code: true }
+          : {}),
       },
       // The workflow may name it wrongly.
       remedy: correctedWays(run, definition),
@@ -3679,7 +3688,11 @@ export function libraryCannotRunWords(entry: Unavailable): string | undefined {
   }
   return parts.marker
     ? `'${parts.step}' could not run (capability): ${parts.refusal}`
-    : `'${parts.step}' cannot run here (capability): ${parts.refusal} — load the missing extension, or run the step on a runner that has it`;
+    : `'${parts.step}' cannot run here (capability): ${parts.refusal}` +
+        // For a run that keeps its code, the door says what does bring the code.
+        (entry.facts.keeps_code === true
+          ? ''
+          : ' — load the missing extension, or run the step on a runner that has it');
 }
 
 /**
@@ -3720,6 +3733,22 @@ export function missingCodeKind(entries: readonly Unavailable[]): string {
     e.code === 'capability_missing' ? [e.facts.requirement.kind] : [],
   );
   return [...new Set(kinds)].join(' or ');
+}
+
+/**
+ * What a door says first of steps whose code is not in the copy their run keeps: `If realm.yaml doesn't
+ * have 'bank' yet: add it`; then come the move and the call that runs the step, in the door's words.
+ * `undefined` for a run that keeps no code.
+ */
+export function addMissingCodeWords(entries: readonly Unavailable[]): string | undefined {
+  const names = entries.flatMap((e) =>
+    e.code === 'capability_missing' && e.facts.keeps_code === true
+      ? [e.facts.requirement.name]
+      : [],
+  );
+  const missing = [...new Set(names)];
+  if (missing.length === 0) return undefined;
+  return `If realm.yaml doesn't have ${quotedNames(missing, NAMES_SHOWN)} yet: add ${missing.length === 1 ? 'it' : 'them'}`;
 }
 
 /** #872 (a): a summary names at most this many missing requirements, then counts the rest. */
@@ -3772,10 +3801,12 @@ export function cannotRunSummary(entries: readonly Unavailable[]): string {
   if (capability.every((entry) => entry.facts.basis === 'marker')) {
     return `${capability.length} steps could not run (capability): ${list}`;
   }
+  const all = `${capability.length} steps cannot run here (capability): ${list}`;
+  if (capability[0]!.facts.keeps_code === true) return all;
   // correction 1 (C4): the way out follows the number of what is missing.
   const wayOut =
     groups.size === 1
       ? 'load the missing extension, or run these steps on a runner that has it'
       : 'load the missing extensions, or run these steps on a runner that has them';
-  return `${capability.length} steps cannot run here (capability): ${list} — ${wayOut}`;
+  return `${all} — ${wayOut}`;
 }

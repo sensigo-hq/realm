@@ -197,7 +197,33 @@ A step may have a `config` block only if its adapter has a `config_schema`, a JS
 
 With a code file that throws when loaded, `realm run inspect`, `list`, `replay` and `diff` gave their usual output.
 
-`realm mcp` and `realm serve` keep the code they loaded until the process ends. After a code file changes, restart the process. `realm listen` loads again in each `realm agent` it starts.
+`realm listen` loads again in each `realm agent` it starts. `realm mcp` and `realm serve` load a project's code once: when it has changed since, a run that has its own copy of other code runs that copy in a process of its own, so neither needs a restart after a code file changes (added after version 0.51.0). For a run that has no copy, or that follows the newest version, they keep the code they loaded: restart them.
+
+### Which code a run runs
+
+Added after version 0.51.0. When a run starts, Realm keeps a copy of the project's code as it is at that moment, under [`code/`](environment-and-files.md) in its home folder, and the run's later steps run from that copy. You can save `pay.ts` while refunds are waiting for the manager: those refunds are paid by the code they began with, and new ones by the new code. `realm run move <run-id> --force` brings a run today's code, together with the newest version of its workflow; [`realm run inspect`](cli/realm-run-reading.md#code) says which code a run has.
+
+| The run                                                                                                           | Runs                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Was started by this version, in a project with code                                                               | The code it was started with, or was last moved to.                                            |
+| Is of a workflow with [`open_runs: follow`](workflow/top-level-fields.md#open_runs)                               | The code in the folder on the day each step runs.                                              |
+| Was started by 0.51.0 or earlier; or its code is over the limit of 50,000 files or 500 MB, or could not be copied | The code in the folder on the day each step runs.                                              |
+| Is continued with `--extensions-module`                                                                           | That module in place of the files that the workflow names, and the folder's code for the rest. |
+
+The copy holds the code files in the project's folder, the files and packages they import, and the lines of `realm.yaml` that say which function a step runs. Not kept, so today's is used:
+
+- **what the code reads:** a letter, a prompt, a `.env`, the settings in `realm.yaml`;
+- **a code file outside the project's folder whose name is only known while the code runs,** such as `import(name)`; [`realm workflow register`](cli/realm-workflow.md#register) names the line;
+- **a program that a step starts,** such as a Python script;
+- **Realm's own packages.**
+
+What works differently for a run that goes on in its older code, in a process of its own:
+
+- `opendir`, `stat` and a program such as `ls` see today's folder. Code that finds its own files with them stops when one was added or renamed since, instead of running it.
+- A package that looks for the project from its own place, such as `app-root-path`, finds the copy.
+- A code file that a run writes into the project can't be loaded by a later command of that run. The step is refused, and the message gives the ways out.
+- What a module keeps in its memory, a rate limit included, is kept once for each version of the code.
+- An app that stayed open, in a project of ES modules, may need a new start after such a refusal, also when the file that caused it is gone.
 
 ### `realm agent --run-id` and code that does not load
 
@@ -270,6 +296,8 @@ For a project with a `realm.yaml`, the record also holds that file's path and ha
 
 ### When the code changes during a run
 
+A run that [keeps its code](#which-code-a-run-runs) goes on with that code when a file changes, and the warning below is not printed. The rest of this section is about a run without a copy.
+
 Realm adds an entry when a step runs and the loaded code differs from the last entry. A changed lockfile counts as changed code. When an answer is given over MCP with its `claim_token`, Realm runs the steps after it in the same call only when the server's code, lockfile included, is the code the run last ran with. Otherwise the reply's `next_actions` holds `advance_run`, and the owed steps run with the code of whichever program advances the run. A run whose last entry was recorded by version 0.50.0 or earlier does not compare lockfiles until its code changes. A run was paused at a gate, a code file was edited, and a new `realm agent --run-id` continued the run:
 
 ```text
@@ -304,6 +332,16 @@ A file that differs is shown with both hashes:
 ```
 
 The check compares files on disk with what the run recorded. A running `realm mcp` or `realm serve` may still hold older code than the disk.
+
+For steps that ran from [the run's own copy of the code](#which-code-a-run-runs), only the files are compared (added after version 0.51.0):
+
+```text
+Drift check (pure recompute of the last execution entry under its recorded rules):
+  module /srv/shop/pay.ts: DIFFERS (recorded ccacabd0db3a…, current f7bc164b04f4…)
+  manifest /srv/shop/realm.yaml: same
+  tree: not compared (this run goes by its own copy of the code)
+  lockfile: not compared (this run goes by its own copy of the code)
+```
 
 ## Workflows made by an assistant
 

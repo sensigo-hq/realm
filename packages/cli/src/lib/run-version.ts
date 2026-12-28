@@ -27,11 +27,15 @@ export interface RunVersionWords {
 
 const NONE: RunVersionWords = { lines: [], ofEntry: () => '' };
 
-/** The words for `run`, read at `at`; none on a registrar that keeps no list of registrations. */
+/**
+ * The words for `run`, read at `at`; none on a registrar that keeps no list of registrations. `codeLine`
+ * stands under its version.
+ */
 export async function runVersionWords(
   run: RunRecord,
   at: Date,
   registry: Pick<WorkflowRegistrar, 'describeVersion'>,
+  codeLine?: string,
 ): Promise<RunVersionWords> {
   if (registry.describeVersion === undefined) return NONE;
   const moves = run.moves ?? [];
@@ -90,6 +94,7 @@ export async function runVersionWords(
   return {
     lines: [
       `Version: ${line()}`,
+      ...(codeLine !== undefined ? [codeLine] : []),
       ...moves.map((m) => {
         const read = readAttributed(m.by);
         const by =
@@ -99,9 +104,14 @@ export async function runVersionWords(
               ? `, by ${UNSHOWABLE_NAME}`
               : '';
         const steps = Object.entries(m.renamed ?? {}).map(([was, is]) => `${was} is now ${is}`);
+        const code = "the project's code of that day";
+        const to =
+          m.from === m.to
+            ? `to ${code}`
+            : `from ${name(m.from, m.at)} to ${name(m.to, m.at)}` +
+              (m.project_code !== undefined ? `, with ${code}` : '');
         return (
-          `Moved from ${name(m.from, m.at)} to ${name(m.to, m.at)}, ${time(m.at)}${by}` +
-          `${steps.length > 0 ? `: ${steps.join(', ')}` : ''}.`
+          `Moved ${to}, ${time(m.at)}${by}` + `${steps.length > 0 ? `: ${steps.join(', ')}` : ''}.`
         );
       }),
     ],
@@ -126,6 +136,9 @@ export function codeKeptWords(run: Pick<RunRecord, 'moves' | 'created_at'>): str
   const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return `${dayWords(at)}, ${time}`;
 }
+
+/** The command that brings a run today's code, as the terminal's lines give it (`oldCodeSentence`). */
+export const inTerminal = (command: string): string => `: ${writerCtx().cmd(command)}`;
 
 /** The hash of the workflow's newest version; `undefined` when none can be read. */
 export async function newestVersionHash(

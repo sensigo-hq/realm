@@ -65,11 +65,13 @@ To see which version a run is on, look at the `Version` line of `realm run inspe
 Version: copy 1 of refund, registered 5s ago (2026-12-27T12:20:06Z). The newest is copy 2: realm run move c41a0c79-7d79-4f3b-a714-ff73e1402cb1 shows what it would change.
 ```
 
-If the open runs of a workflow should always take the newest version, write [`open_runs: follow`](../reference/workflow/top-level-fields.md#open_runs) in its file.
+**An open run keeps its code too.** A step can run code of your project: a handler or an adapter in `pay.ts`, say. A run goes on with the code as it was when the run started, so you can save a change to `pay.ts` while refunds are waiting: those refunds are paid by the code they began with, and new ones by the new code. The move brings the newest version and today's code together. See [Which code a run runs](../reference/project-extensions.md#which-code-a-run-runs).
+
+If the open runs of a workflow should always take the newest version and today's code, write [`open_runs: follow`](../reference/workflow/top-level-fields.md#open_runs) in its file.
 
 The `version` field in the file does not decide any of this. It is a label you set for people to read. Realm tells versions apart by their text, and keeps every text that was registered.
 
-This was added after version 0.51.0. Up to 0.51.0, a run read the registered copy each time it moved, so registering a change also changed the runs that were open.
+This was added after version 0.51.0. Up to 0.51.0, a run read the registered copy, and the project's code, each time it moved, so registering a change or saving a code file also changed the runs that were open.
 
 ## Runs
 

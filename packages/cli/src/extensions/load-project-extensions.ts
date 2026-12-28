@@ -51,6 +51,7 @@ import {
   noteFailureWords,
   carriesFailureWords,
   noteRealmProvider,
+  setOldCodeWords,
   setProjectCodeKeeper,
   unmetCapabilities,
 } from '@sensigo/realm';
@@ -69,6 +70,7 @@ import type {
   WorkflowDefinition,
 } from '@sensigo/realm';
 import {
+  COPY_RULES,
   collectSignals,
   computeExtensionIdentity,
   realOrSelf,
@@ -81,6 +83,7 @@ import {
   clearCodeHashes,
   type CodeHashLoad,
 } from '@sensigo/realm-mcp/code-hashes';
+import { oldCodeWords } from './code-change.js';
 import { keepProjectCode, type KeptCode } from './keep-project-code.js';
 import { resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
 import { importOldCode } from './old-code.js';
@@ -463,7 +466,7 @@ function identityOfCopy(
     tree: {
       ...tree,
       roots: tree.roots.map((root) => inProject(kept, root)),
-      rules: `Realm's copy of the project's code, ${tree.rules}`,
+      rules: `${COPY_RULES}${tree.rules}`,
     },
   };
 }
@@ -588,8 +591,10 @@ async function loadFrom(
   // the next run without restart; rate-limiter buckets reset with the new registry).
 
   const registry = createDefaultRegistry();
-  if (opts?.overrideModule === undefined)
+  if (opts?.overrideModule === undefined) {
     setProjectCodeKeeper(registry, (started) => keepProjectCode(started, opts?.projectDir));
+    setOldCodeWords(registry, oldCodeWords(opts?.projectDir));
+  }
   const builtinNames = {
     adapter: new Set(registry.names('adapter')),
     handler: new Set(registry.names('handler')),

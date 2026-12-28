@@ -257,7 +257,7 @@ describe('recomputeIdentity — strictly under the RECORDED rules', () => {
     const result = recomputeIdentity(entry);
     expect(result.comparable).toBe(true);
     if (result.comparable) {
-      expect(result.tree.current_hash).toBe(entry.tree.tree_hash);
+      expect(result.tree!.current_hash).toBe(entry.tree.tree_hash);
       expect(result.modules[0]!.current_hash).toBe(entry.modules[0]!.entry_hash);
     }
   });
@@ -267,7 +267,9 @@ describe('recomputeIdentity — strictly under the RECORDED rules', () => {
     const entry = computeExtensionIdentity([dist.module]);
     writeFileSync(join(dist.dir, 'handlers.js'), 'export const h = 99;', 'utf8');
     const treeDrift = recomputeIdentity(entry);
-    expect(treeDrift.comparable && treeDrift.tree.current_hash !== entry.tree.tree_hash).toBe(true);
+    expect(treeDrift.comparable && treeDrift.tree!.current_hash !== entry.tree.tree_hash).toBe(
+      true,
+    );
 
     writeFileSync(dist.entry, 'export default { changed: true };', 'utf8');
     const entryDrift = recomputeIdentity(entry);

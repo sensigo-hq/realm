@@ -266,7 +266,7 @@ Any other value is refused: `Invalid workflow: 'context_wrapper' must be 'xml', 
 ## `open_runs`
 
 - **Type:** one of `stay`, `follow`. **Optional.** Default: `stay`.
-- What happens to an open run when you register the workflow again. With `stay`, the run ends by the version it began with, and [`realm run move`](../cli/realm-run-acting.md#move) brings it to the newest one when you want that. With `follow`, the run takes the newest version at its next step.
+- What happens to an open run when you register the workflow again. With `stay`, the run ends by the version it began with, and [`realm run move`](../cli/realm-run-acting.md#move) brings it to the newest one when you want that. The same holds for [the project's code](../project-extensions.md#which-code-a-run-runs). With `follow`, the run takes the newest version, and today's code, at its next step.
 
 ```yaml
 open_runs: stay

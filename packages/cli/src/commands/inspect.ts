@@ -127,9 +127,11 @@ import type {
 import {
   lockfileDiffers,
   lockfileWords,
+  isOfCopy,
   recomputeIdentity,
 } from '../extensions/extension-identity.js';
 import { runVersionWords } from '../lib/run-version.js';
+import { runCodeLine } from '../extensions/code-change.js';
 import { modelTextLines } from './model-text-lines.js';
 import { unsavedTriesLines } from './unsaved-tries-lines.js';
 import { autoEvidence, autoPricesText, lifetimeText } from '../agent/prompt-cache.js';
@@ -380,7 +382,7 @@ function renderExtensionIdentity(
       lines.push(`     signals: ${sig.join(', ')}`);
     }
     // #828 PR B: the lockfile, one line in one of four forms; an entry with `error` prints none.
-    if (entry.error === undefined) lines.push(`     lockfile: ${lockfileLine(entry.lockfile)}`);
+    if (entry.error === undefined) lines.push(`     lockfile: ${lockfileLine(entry)}`);
     lines.push(
       chalk.dim(
         `     coverage (${entry.coverage}): covers files under ${entry.tree.roots.join(', ') || '(none)'} matching ${entry.tree.rules}; imports outside these roots, node_modules, and runtime dynamic imports are NOT covered.`,
@@ -443,7 +445,12 @@ function renderExtensionIdentity(
         );
       }
     }
-    if (result.tree.current_hash === result.tree.recorded_hash) {
+    if (result.tree === undefined) {
+      lines.push(
+        `  tree: not compared (${BY_ITS_COPY})`,
+        `  lockfile: not compared (${BY_ITS_COPY})`,
+      );
+    } else if (result.tree.current_hash === result.tree.recorded_hash) {
       lines.push(chalk.green('  tree: same'));
     } else {
       lines.push(
@@ -479,8 +486,12 @@ function renderExtensionIdentity(
   return lines;
 }
 
+const BY_ITS_COPY = 'this run goes by its own copy of the code';
+
 /** #828 PR B: an identity entry's lockfile line, after `lockfile: ` (inspect only). */
-function lockfileLine(lockfile: ExtensionIdentityEntry['lockfile']): string {
+function lockfileLine(entry: ExtensionIdentityEntry): string {
+  const { lockfile } = entry;
+  if (lockfile === undefined && isOfCopy(entry)) return `not recorded (${BY_ITS_COPY})`;
   if (lockfile === undefined) return 'not recorded (added after version 0.50.0)';
   if ('sha256' in lockfile)
     return `${lockfile.files.join(', ')} (sha256 over these files: ${lockfile.sha256})`;
@@ -1661,7 +1672,8 @@ export async function inspectRun(
   const lines: string[] = [];
   lines.push(`Run: ${run.id}`);
   lines.push(`Workflow: ${workflowLabel}`);
-  const versions = await runVersionWords(run, runAt, workflowStore);
+  const codeLine = await runCodeLine(run, definition);
+  const versions = await runVersionWords(run, runAt, workflowStore, codeLine);
   lines.push(...versions.lines);
   lines.push(`Phase: ${phaseLabel}`);
   // issue #600 caching PR P: what the run cost, priced at read.
@@ -1796,7 +1808,7 @@ export async function inspectRun(
       const verb = e.marker ? 'Could not run' : 'Cannot run';
       // decision C53: the marker line ends with its way out — a program that has the extension
       // runs the step.
-      const wayOut = e.marker ? capabilityMarkerWayOut(run.id, writerCtx()) : '';
+      const wayOut = e.marker ? capabilityMarkerWayOut(entry, run.id, writerCtx()) : '';
       lines.push(`${verb} '${e.step}' (${e.check}): ${e.refusal}${wayOut}`);
       // PR0-CONTRACT Amendment 14 (T-17's lever): an operator may supply this step's input — a fact.
       const lever = operatorInputLine(entry);

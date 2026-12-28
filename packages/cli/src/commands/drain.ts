@@ -26,7 +26,7 @@ import {
   heldWithoutDefinitionLine,
   writerHost,
 } from './ways-renderer.js';
-import { stepsTakenBack } from '../lib/holder-render.js';
+import { TAKEN_UP, stepsTakenBack } from '../lib/holder-render.js';
 import {
   parseStamp,
   describePending,
@@ -485,7 +485,7 @@ function renderDryRun(
             ? `NOT declared by the workflow definition — --force would leave it pending; to void it: realm run drain ${runId} --void ${shellWord(e.name)} --force`
             : 'actionable — would lease and run on --force, if its handler resolves on this surface'
         : e.class === 'lease_held'
-          ? `lease held (expires ${e.lease_deadline}) — a drainer is executing NOW`
+          ? `lease held until ${e.lease_deadline} — ${TAKEN_UP}`
           : 'rank-blocked — a lower rank holds an active lease, withholding this one';
     console.log(`  • [${e.rank}] ${e.name}: ${label}`);
   }
@@ -640,7 +640,7 @@ export async function runDrainAction(
       if (isHeld) {
         console.error(
           `Finalizer '${opts.void}' has an active drain lease (expires ` +
-            `${entry.lease_deadline}) — a drainer is executing NOW. Wait for the lease to ` +
+            `${entry.lease_deadline}) — ${TAKEN_UP}. Wait for the lease to ` +
             `expire (bounded — leases are clamped to ${deps.drainLeaseMax}s) and retry. Not ` +
             `force-bypassable.`,
         );
@@ -1024,6 +1024,9 @@ export async function runDrainAction(
     }
     const outcome = await deps.drainFinalizers(runStore, workflow, registry, runId, deps.driver);
     for (const w of drainLines(outcome)) console.log(`  ⚠ ${w}`);
+    // A step that this pass took up and that is still pending did not run to its end.
+    const ledger = outcome.run.finalizer_ledger;
+    const done = outcome.attempted.some((n) => ledger?.[n]?.status === 'pending') ? 'tried' : 'ran';
     // issue #558 PR-C: a pass that left a finalizer pending is not a completed drain. Saying
     // `Drained run` and exiting 0 made `realm run list --stuck` re-offer this very command
     // forever — a closed loop with no printed exit. Name the escape per finalizer (each command
@@ -1036,7 +1039,7 @@ export async function runDrainAction(
       console.log(
         outcome.attempted.length === 0
           ? `Run '${runId}' — nothing drained; ${outcome.leftPending.length} finalizer(s) left pending: ${names}. To void:`
-          : `Drained run '${runId}' (${outcome.attempted.length} ran) — ${outcome.leftPending.length} finalizer(s) left pending: ${names}. To void:`,
+          : `Drained run '${runId}' (${outcome.attempted.length} ${done}) — ${outcome.leftPending.length} finalizer(s) left pending: ${names}. To void:`,
       );
       for (const name of outcome.leftPending)
         console.log(`  realm run drain ${runId} --void ${shellWord(name)} --force`);
@@ -1050,7 +1053,7 @@ export async function runDrainAction(
     const afterPass = outcome.at;
     if (pendingCleanupWay(outcome.run, afterPass)?.held_until !== undefined) {
       if (outcome.attempted.length > 0) {
-        console.log(`Drained run '${runId}' (${outcome.attempted.length} ran).`);
+        console.log(`Drained run '${runId}' (${outcome.attempted.length} ${done}).`);
       }
       console.log(pendingCleanupLine(outcome.run, afterPass)!);
       exitProcess(1);

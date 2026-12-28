@@ -376,7 +376,7 @@ describe(
     it('step-handlers.md: realm agent on a handler that is not registered prints the guide’s ⚠ line', async () => {
       claim(
         'docs/guides/step-handlers.md',
-        "`realm agent` prints `⚠ Step 'total' is blocked: handler 'order_totl' is not registered in this runner. The run is NOT failed — add handler 'order_totl' and re-attach (…)`).",
+        "`realm agent` prints `⚠ Step 'total' is blocked: handler 'order_totl' is not registered in this runner. The run is NOT failed.` and under it the commands that bring the run a handler you add or a corrected name).",
       );
       guideProject(project, 'order_totl');
       const provider = join(project, 'provider.mjs');
@@ -399,15 +399,15 @@ describe(
         '{"quantity":4}',
       ]);
       const page = flat(readFileSync(join(ROOT, 'docs/guides/step-handlers.md'), 'utf8'));
-      const shown = /`realm agent` prints `(⚠ [^`]*) \(…\)`/.exec(page)![1]!;
+      const shown = /`realm agent` prints `(⚠ [^`]*)`/.exec(page)![1]!;
       // The pre-flight warning (`⚠ Step 'total' needs handler …`) comes first; the block line follows.
       const line = r.err.find((l) => l.startsWith("⚠ Step 'total' is blocked: "));
       const runs = (await runsOf(runStore))
         .map((s) => s.record)
         .map((x) => [x.run_phase, x.failed_steps]);
-      // (a) red when the line is not the guide's (up to its `(…)`), or the run is failed;
+      // (a) red when the line is not the guide's, or the run is failed;
       //     (b) prints stderr and the run.
-      expect([line?.startsWith(`${shown} (`), runs]).toEqual([true, [['running', []]]]);
+      expect([line === shown, runs]).toEqual([true, [['running', []]]]);
     });
   },
 );

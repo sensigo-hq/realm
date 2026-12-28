@@ -1,10 +1,19 @@
-// code-change.ts — what `realm run move` does with a run's project code: which code the run gets, which
-// files differ from the copy it keeps, and why it can't have today's. Nothing is written here.
+// code-change.ts — a run's project code beside today's: which files differ, what Realm says of it, and
+// what `realm run move` does: which code the run gets, or why it can't have today's. Nothing is written
+// here.
 import { relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { withFullStop, type RunProjectCode, type RunRecord } from '@sensigo/realm';
+import {
+  deriveRunPhase,
+  withFullStop,
+  type OldCodeWords,
+  type RunProjectCode,
+  type RunRecord,
+} from '@sensigo/realm';
 import type { WorkflowDefinition } from '@sensigo/realm';
 import { codeKeptWords } from '../lib/run-version.js';
+import { writerCtx } from '../output/writer.js';
+import { isNeededBy } from './old-copies.js';
 import { keptCodeNamed, projectCodeNow, type KeptCode } from './keep-project-code.js';
 import { packageOf, type ProjectCode } from './project-code.js';
 
@@ -59,8 +68,16 @@ export function codeChanges(
   };
 }
 
-/** Which files of today's code differ from the copy's, by their paths from the project's folder. */
-function differences(run: RunRecord, kept: KeptCode, now: ProjectCode | undefined): string[] {
+interface Differences {
+  /** Files, by their paths from the project's folder. */
+  changed: string[];
+  new: string[];
+  gone: string[];
+  packages: string[];
+}
+
+/** What of today's code differs from the copy's. */
+function whatDiffers(kept: KeptCode, now: ProjectCode | undefined): Differences {
   const parts = (
     root: string,
     files: Iterable<readonly [string, string]>,
@@ -86,26 +103,98 @@ function differences(run: RunRecord, kept: KeptCode, now: ProjectCode | undefine
   const packages = differ
     .filter((path) => path.includes('node_modules/'))
     .map((path) => packageOf(path.slice(path.lastIndexOf('node_modules/') + 13)));
-  const line = (title: string, names: string[]): string[] => {
-    const more = names.length > 10 ? ` and ${names.length - 10} more` : '';
-    return names.length > 0 ? [`    ${title}: ${names.slice(0, 10).join(', ')}${more}`] : [];
+  return {
+    changed: own.filter((path) => before.has(path) && after.has(path)),
+    new: own.filter((path) => !before.has(path)),
+    gone: own.filter((path) => !after.has(path)),
+    packages: [...new Set(packages)].sort(),
   };
-  const opening = `  Its code was kept on ${codeKeptWords(run)}. Today's is`;
-  if (differ.length === 0) return [`${opening} the same, in ${now?.root ?? kept.root}.`];
-  return [
-    `${opening} different:`,
-    ...line(
-      'changed',
-      own.filter((path) => before.has(path) && after.has(path)),
-    ),
-    ...line(
-      'new',
-      own.filter((path) => !before.has(path)),
-    ),
-    ...line(
-      'gone',
-      own.filter((path) => !after.has(path)),
-    ),
-    ...line('packages', [...new Set(packages)].sort()),
-  ];
 }
+
+/** The differences as the preview of a move lists them. */
+function differences(run: RunRecord, kept: KeptCode, now: ProjectCode | undefined): string[] {
+  const lines = Object.entries(whatDiffers(kept, now)).flatMap(
+    ([title, names]: [string, string[]]) => {
+      const more = names.length > 10 ? ` and ${names.length - 10} more` : '';
+      return names.length > 0 ? [`    ${title}: ${names.slice(0, 10).join(', ')}${more}`] : [];
+    },
+  );
+  const opening = `  Its code was kept on ${codeKeptWords(run)}. Today's is`;
+  return lines.length === 0
+    ? [`${opening} the same, in ${now?.root ?? kept.root}.`]
+    : [`${opening} different:`, ...lines];
+}
+
+/**
+ * The code a run keeps, beside its project's of today: `files`, what differs, empty when that is not
+ * known (the copy is gone, or today's code is over the limit); absent when nothing does. `undefined` when
+ * today's can't be read, or no folder is known.
+ */
+export async function keptBesideTodays(
+  run: Pick<RunRecord, 'project_code'>,
+  definition: WorkflowDefinition,
+  projectDir?: string,
+): Promise<{ isGone: boolean; files?: string[] } | undefined> {
+  const began = run.project_code;
+  const kept = began?.kept === true ? keptCodeNamed(began.hash) : undefined;
+  const { code, said, why } = await projectCodeNow(definition, projectDir ?? kept?.root, false);
+  if (why !== undefined || said === undefined) return undefined;
+  const isGone = kept === undefined;
+  if (isDeepStrictEqual(said, began)) return { isGone };
+  if (kept === undefined || code === undefined) return { isGone, files: [] };
+  const files = Object.values(whatDiffers(kept, code)).flat();
+  return { isGone, ...(files.length > 0 ? { files } : {}) };
+}
+
+/** The `Code:` line of `realm run inspect`; `undefined` for a run that names no code of its own. */
+export async function runCodeLine(
+  run: RunRecord,
+  definition: WorkflowDefinition | undefined,
+): Promise<string | undefined> {
+  const began = run.project_code;
+  if (began === undefined || run.definition?.follows === true) return undefined;
+  const canGoOn = isNeededBy({ ...run, run_phase: deriveRunPhase(run) });
+  if (!began.kept) {
+    const why =
+      began.why === 'too_big'
+        ? 'over the limit of 50,000 files or 500 MB'
+        : 'it could not be copied';
+    return `Code: not kept (${why}): it ${canGoOn ? 'uses' : 'used'} the project's code of the day.`;
+  }
+  const when = codeKeptWords(run);
+  if (!canGoOn) return `Code: the project's code of ${when}.`;
+  const beside = definition && (await keptBesideTodays(run, definition));
+  const isGone = keptCodeNamed(began.hash) === undefined;
+  const now =
+    beside === undefined || (isGone && beside.files === undefined)
+      ? ''
+      : beside.files === undefined
+        ? " The project's code is still the same."
+        : (isGone ? '' : ` The project's code has changed since${filesWords(beside.files)}.`) +
+          ` ${writerCtx().cmd(`realm run move ${run.id}`)} shows what it would change.`;
+  return `Code: kept on ${when}${isGone ? ", and no longer in Realm's folder" : ''}.${now}`;
+}
+
+/** Up to three of the files that differ: `: pay.ts, bank.ts, tax.ts and 4 more`. */
+export const filesWords = (files: string[], quote = ''): string =>
+  files.length === 0
+    ? ''
+    : `: ${files
+        .slice(0, 3)
+        .map((f) => quote + f + quote)
+        .join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+
+/** The one maker of what is said when a run goes on with code that the project has changed since. */
+export const oldCodeWords =
+  (projectDir?: string): OldCodeWords =>
+  async (run, definition, inDoor) => {
+    const beside = await keptBesideTodays(run, definition, projectDir);
+    if (beside?.files === undefined) return undefined;
+    const kept = `kept on ${codeKeptWords(run)}`;
+    return (
+      (beside.isGone
+        ? `The code this run ${kept} is no longer in Realm's folder.`
+        : `This run uses the code ${kept}. The project's code has changed since${filesWords(beside.files, '`')}.`) +
+      ` To use today's${inDoor(`realm run move ${run.id} --force`)}`
+    );
+  };

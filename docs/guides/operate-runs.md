@@ -130,11 +130,21 @@ It goes on with an earlier version of refund. To use the newest: realm run move 
 
 Run that command before the next one, or the step runs as it was and fails again. Added after version 0.51.0.
 
+**When you fixed the cause in your code,** the run needs the same move. A run keeps the project code it was started with: Maria's refund failed because of a bug in `pay.ts`, you corrected and saved `pay.ts`, and the refund still has the file with the bug. The lines printed when the step fails say so, and give the commands in the order to type them:
+
+```text
+Stopped: 'pay' failed: Handler 'pay' threw: the bank wants the amount in cents
+This run uses the code kept on 28 Dec, 09:24. The project's code has changed since: `pay.ts`. To use today's: realm run move 727df288-3c5b-4837-ae05-3e5dc7880d03 --force
+Stopped: the run has ended (failed) — to make 'pay' runnable again: realm run resume 727df288-3c5b-4837-ae05-3e5dc7880d03 --from pay
+```
+
+First `move`, then `resume`, then the command that `resume` prints: the refund is paid once, by the corrected code. When you correct the file only after the step has failed, `resume` prints the sentence. An assistant connected over MCP reads it too, and asks you to run the `move`. Nothing is said when the code has not changed. Added after version 0.51.0.
+
 A run that was `aborted` cannot be resumed. Start a new run.
 
 ## Move an open run to a new version
 
-A run ends by the version of the workflow it began with. Registering a new version changes nothing for the runs that are open. When one of them should take the new version, move it. Added after version 0.51.0.
+A run ends by the version of the workflow it began with. Registering a new version changes nothing for the runs that are open. When one of them should take the new version, move it. The same holds for your project's code: a run goes on with the handlers and adapters it was started with, and the move brings today's. Added after version 0.51.0.
 
 Here Maria's refund waits for the manager. After the manager, finance has to approve it too. You take the finance approval out of the workflow and register it again:
 
@@ -172,6 +182,19 @@ The question the manager already has stays open. When the manager approves, the 
 
 `realm run move --workflow refund` shows every open run of the workflow at once, and with `--force` moves the ones that fit.
 
+**When only the code changed,** the preview names the files that differ:
+
+```text
+Run 6cc50588-3d95-4ae3-a42e-b6f7ccec8d8f (refund, waiting for an answer to 'ask'):
+  The steps still to come are the same.
+  Its code was kept on 28 Dec, 09:38. Today's is different:
+    changed: pay.ts
+It fits. Nothing was changed. To move it:
+  realm run move 6cc50588-3d95-4ae3-a42e-b6f7ccec8d8f --force
+```
+
+What a run keeps of your code, and what it does not, is in [Project extensions](../reference/project-extensions.md#which-code-a-run-runs).
+
 **A run that does not fit** is left exactly as it was, and the command says why. Here `pay` had already run when the workflow was changed to call that step `pay_refund`:
 
 ```text
@@ -197,6 +220,13 @@ It fits. Nothing was changed. To move it:
 Moved, the run goes on after the payment, and the steps that follow read its result as `pay_refund`. Give `--renamed` once for each step with a new name. It works for an open question too: the manager can still answer the one in Slack. Use `--dropped pay` only when the step was taken out and no new step does what `pay` did.
 
 **A run that cannot go on because of a mistake in the workflow** needs a move too: correct the workflow, register it again, move the run, then let it go on. Every line Realm prints for such a run gives the commands, with the run's ID filled in.
+
+**A run that is stuck because a handler or an adapter is missing** needs one too when you add it to `realm.yaml` after the run began. The first line is for that, the second for a name written wrongly in the workflow:
+
+```text
+If realm.yaml doesn't have 'bank' yet: add it, then realm run move b18c94e5-ecb6-485d-a869-f55fc9069dd4 --force and realm run advance b18c94e5-ecb6-485d-a869-f55fc9069dd4
+If the workflow names the wrong handler: correct it, register it again, then realm run move b18c94e5-ecb6-485d-a869-f55fc9069dd4 --force and realm run advance b18c94e5-ecb6-485d-a869-f55fc9069dd4
+```
 
 For every option and every reason a run does not fit, see [`realm run move`](../reference/cli/realm-run-acting.md#move).
 

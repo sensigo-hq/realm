@@ -81,6 +81,14 @@ Run 77772f0c-a80d-49d3-b665-4ac186186fd1 stays open (phase 'running'): for 'comp
 
 A step that needs a handler or adapter this program lacks ends with its own way out (`— load the missing extension, or run the step on a runner that has it.`), and when no step is refused before its claim the last line is `To end the run instead: realm run abandon <id>`
 
+A run that keeps [its own copy of the project's code](../project-extensions.md#which-code-a-run-runs) gets the handler only by a move. For it, `respond` and `advance` say (added after version 0.51.0):
+
+```text
+'pay' cannot run here (capability): handler 'bank' is not registered here.
+If realm.yaml doesn't have 'bank' yet: add it, then realm run move b18c94e5-ecb6-485d-a869-f55fc9069dd4 --force and realm run advance b18c94e5-ecb6-485d-a869-f55fc9069dd4
+If the workflow names the wrong handler: correct it, register it again, then realm run move b18c94e5-ecb6-485d-a869-f55fc9069dd4 --force and realm run advance b18c94e5-ecb6-485d-a869-f55fc9069dd4
+```
+
 When the answer leaves nothing to name but a step in flight in another program, the line is that step's held line, in the words `realm run advance` uses (see [`advance`](#advance)). Added after version 0.46.0; the held line by its claim's state after version 0.50.0:
 
 ```text
@@ -171,6 +179,14 @@ Run <id>: phase 'running'
 Each guard it decides prints `Guard step '<guard>' passed.`, also when a later step completes the run, in the order the steps ran: a guard decided before a later step is printed before that step's line. The guard that ended the run prints its sentence (`Guard step '<guard>' aborted the run.`) and `Reason:` when it has one. A guard that failed — its path found nothing — is a step that failed: a `Stopped: '<guard>' failed: <reason>` line follows, and the exit code is 1, as for an `auto` step that failed.
 
 The first line names the folder the project code is loaded from, or says `with no project code (nothing to load under <folder>)` when that folder holds none (no `realm.yaml`, no extension module); a `--project` the workflow's own project folder overrides is said on the next line, `--project <dir> was not used: workflow '<id>' has its own project, <folder>, and its code is loaded from there.`, or `… <folder> (no project code there).` when it holds none (both added after version 0.46.0). With `--extensions-module`, the first line names that module, `with the module <path> (--extensions-module)`, followed by `and the realm.yaml of <folder>` only when that folder has a `realm.yaml`, which the command then reads; the folder's extension modules are not loaded, so the `--project` line ends `…, and its realm.yaml is loaded from there.`, or `… <folder> (no realm.yaml there).` when it has none. `--project` is used only for a workflow registered without a project folder (`realm run advance --help` says so). The expiry line is printed when the call carries the expiry out, before the steps it led to; every other line in the reply's `warnings` is printed as `⚠ <line>` after the steps that ran (added after version 0.46.0, which printed only the expiry line, on stderr, after the steps). At an open question the command runs nothing, and its `Nothing is owed to the engine: a question is open — realm run respond …` line is composed from the run's record as the command read it: when another program answers the question meanwhile, the steps that answer made ready are left for the next `realm run advance`. That command, here and in the `Stopped:` line of a question the call opened, gives the choices as `--choice <one of: approve, reject>`, a placeholder to replace, or the choice itself when the question has only one.
+
+For a run that goes on with [its own copy of the project's code](../project-extensions.md#which-code-a-run-runs), because the project's code has changed since, the first line says so: `… with the project code of <folder> as it was on 28 Dec, 09:24, in this shell's environment.` The `Owed to the engine:` line of `respond` has the same words. When a step fails in that older code, a line follows its `Stopped:` line, before the way back. Added after version 0.51.0:
+
+```text
+Stopped: 'pay' failed: Handler 'pay' threw: the bank wants the amount in cents
+This run uses the code kept on 28 Dec, 09:24. The project's code has changed since: `pay.ts`. To use today's: realm run move 727df288-3c5b-4837-ae05-3e5dc7880d03 --force
+Stopped: the run has ended (failed) — to make 'pay' runnable again: realm run resume 727df288-3c5b-4837-ae05-3e5dc7880d03 --from pay
+```
 
 The preview's `project code` words compare the code this program loaded with what the run last recorded:
 
@@ -275,6 +291,14 @@ It goes on with an earlier version of refund. To use the newest: realm run move 
 To run the step the engine owes ('pay') without a model, from a program that has handler 'picky': realm run advance f9b2993d-8b47-4614-b0ed-91efe6241a77
 ```
 
+A run also keeps [the project code it was started with](../project-extensions.md#which-code-a-run-runs). When the project's code has changed since, a line under the first names up to three of the files that differ, and the same command. When the workflow has a newer version too, only the line above is printed: the move brings both. Added after version 0.51.0:
+
+```text
+Resumed run '727df288-3c5b-4837-ae05-3e5dc7880d03': step 'pay' re-enabled and run reset to 'running'.
+This run uses the code kept on 28 Dec, 09:24. The project's code has changed since: `pay.ts`. To use today's: realm run move 727df288-3c5b-4837-ae05-3e5dc7880d03 --force
+To run the step the engine owes ('pay') without a model, from a program that has handler 'pay': realm run advance 727df288-3c5b-4837-ae05-3e5dc7880d03
+```
+
 When the step that is ready again cannot run — the run was moved to a version with a check the step fails — and nothing else can run, driving the run would only stop on that step: the step and the way out take the place of the `Drive it with:` lines. Added after version 0.46.0, which prints the `Drive it with:` lines in this case too:
 
 ```text
@@ -298,7 +322,7 @@ Run 729eaab3-6203-46cb-9c5c-3714070723a8 stays open (phase 'running'): for 'a', 
 | A step is in progress, for an unknown time                                                                                 | `Step '<step>' has an unknown-age claim (no reliable deadline) — its liveness cannot be verified. Re-run with --force to override (only after confirming the runner is actually dead).` |
 | A step is in progress under a lease whose state cannot be checked, also with `--force` (added after version 0.50.0)        | `Step '<step>' was taken by <program> at <time>; <what the lease check found>. Resume does not release it, with or without --force.`                                                    |
 | A step is in progress under a lease its program held when it was checked, also with `--force` (added after version 0.50.0) | `Step '<step>' was taken by <program> at <time>; its program held the claim's lease when it was checked, so resume does not release it, with or without --force.`                       |
-| A cleanup step is being run now                                                                                            | `Run <id> has an active drain lease on finalizer '<name>' (expires <time>) — a drainer is executing NOW. …`                                                                             |
+| A cleanup step is being run now                                                                                            | `Run <id> has an active drain lease on finalizer '<name>' (expires <time>) — a program took it and may still be running it. …`                                                          |
 
 ## `move`
 
@@ -307,7 +331,7 @@ realm run move <run-id> [--renamed <old>=<new>]... [--dropped <step>]... [--forc
 realm run move --workflow <id> [--renamed <old>=<new>]... [--dropped <step>]... [--force]
 ```
 
-An open run stays on one version of its workflow: the one it began with, or the one it was last moved to. `move` brings it to the newest registered version. Without `--force` it shows what would change and writes nothing. A failed or abandoned run can be moved too, by its ID: it stays ended, and [`resume`](#resume) goes on from there. Added after version 0.51.0.
+An open run stays on one version of its workflow, and on the project code of that time: the one it began with, or the one it was last moved to. `move` brings it to the newest registered version and to today's code. Without `--force` it shows what would change and writes nothing. A failed or abandoned run can be moved too, by its ID: it stays ended, and [`resume`](#resume) goes on from there. Added after version 0.51.0.
 
 | Flag                    | What it does                                                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -343,6 +367,19 @@ A question is open — realm run respond ed60b977-444e-4456-8d45-7b9d566480f1 --
 ```
 
 A run of a workflow with [`open_runs: follow`](../workflow/top-level-fields.md#open_runs) has nothing to move, and the command says so: `Run <id> follows the newest version by itself (open_runs: follow).`
+
+**Its code.** When the project's code is no longer [the code the run keeps](../project-extensions.md#which-code-a-run-runs), the preview lists the files that differ, up to 10 of each kind (`changed`, `new`, `gone`, `packages`):
+
+```text
+Run 6cc50588-3d95-4ae3-a42e-b6f7ccec8d8f (refund, waiting for an answer to 'ask'):
+  The steps still to come are the same.
+  Its code was kept on 28 Dec, 09:38. Today's is different:
+    changed: pay.ts
+It fits. Nothing was changed. To move it:
+  realm run move 6cc50588-3d95-4ae3-a42e-b6f7ccec8d8f --force
+```
+
+The copy is made at the move. A run that has the newest version and today's code already has nothing to move: `Run <id> is already on the newest version, with today's code.` When the old copy is gone, the files can't be compared and the preview says so. When today's code is over the limit of 50,000 files or 500 MB, the run is moved without a copy: from then on it uses the code in the folder on that day. When today's code cannot be read or copied, the run is left as it was: `Today's code of the project can't be kept: <why> The run keeps the code it has, and nothing was changed.`
 
 What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. Under `Will run now`, a step whose `when` cannot be decided yet says so: `pay_refund (only if its condition holds)`. When a step is skipped, one that comes after it can be skipped too. When the newest version has nothing left for the run to do, the run ends in the same write, and the preview says so. When a program had recorded that it could not run a step because it lacked the step's handler or adapter, and the newest version names another one, that record is removed. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
 
@@ -627,10 +664,10 @@ Run '64e1c3a6-5882-4955-a796-a03355fe97f4' (completed) — pending finalizers, r
 Re-run with --force to actually drain. Use --void <finalizer> to void one instead.
 ```
 
-A cleanup step that another process took less than its lease time ago is reported as held. The lease here was 30 seconds:
+A cleanup step that another process took less than its lease time ago is reported as held: that process may still be at it, or it has died, and Realm cannot tell which. The lease here was 30 seconds:
 
 ```text
-  • [0] release: lease held (expires 2026-10-01T23:01:37.538Z) — a drainer is executing NOW
+  • [0] release: lease held until 2026-10-01T23:01:37.538Z — a program took it and may still be running it
 ```
 
 With `--force` while that lease has not passed, the pass stops at that step and runs nothing more: it prints `⚠ finalizer '<name>' left pending — held by another drainer's lease until <time> (realm cannot tell whether it is still running)`, then `Cleanup step left pending: '<name>' — held by another drainer's lease until <time> (realm cannot tell whether it is still running) — after <time>: realm run drain <id> --force`, and exits 1 — never `has no pending finalizers`. After that time the command runs it. Added after version 0.46.0.
@@ -764,7 +801,7 @@ In the `To run … the engine owes` line of a run still going, `, from a program
 Provide a <run-id>, or use --all for batch mode.
 Finalizer 'release' is 'voided', not 'pending' — nothing to void.
 No finalizer ledger entry named 'nope' on run '41a348b2-e48e-48ee-8622-21df7135688e'.
-Finalizer 'release' has an active drain lease (expires 2026-10-01T23:02:59.535Z) — a drainer is executing NOW. Wait for the lease to expire (bounded — leases are clamped to 300s) and retry. Not force-bypassable.
+Finalizer 'release' has an active drain lease (expires 2026-10-01T23:02:59.535Z) — a program took it and may still be running it. Wait for the lease to expire (bounded — leases are clamped to 300s) and retry. Not force-bypassable.
 ```
 
 When its output goes to a file or a pipe, `realm run drain` runs its work in a second process and keeps the first to mask what reaches the file or pipe, as `realm agent` does; `kill` on the first process stops both.
@@ -817,6 +854,8 @@ Copies of the deleted runs in backups made before this purge are not touched.
 | `already gone` | Runs that something else deleted first.                                                    |
 | `blocked`      | Runs kept. `drain_pending` means the run still owes a cleanup step; see [`drain`](#drain). |
 | `failed`       | Runs that could not be deleted because of an error.                                        |
+
+When a copy of project code was kept only for runs that are gone, `purge --force` removes it (see [`code/`](../environment-and-files.md)) and prints one more line, such as `Removed 2 copies of project code that no run needs (4.1 MB).` Added after version 0.51.0.
 
 The bytes freed are what the store reports for the deleted runs; `realm.db shrank by` is what the file gave back on disk — a floor: SQLite gives back whole pages, and only once nothing is left on them — a page that still holds other rows stays, and so does each table's first page, so a few small runs often give back nothing — and pages still in the write-ahead log do not show in it yet. When another process was using the log, one more line says `realm.db's log was not reset: another process was using it. The space is returned at a later checkpoint; the deleted text may stay readable in realm.db-wal until a later purge resets the log.`
 

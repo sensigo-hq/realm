@@ -34,6 +34,7 @@ import { ArgsNumbersRefusal, argsNumbersEnvelope, checkArgsNumbersJoined } from 
 import {
   disclosureOfTool,
   mcpReplyOf,
+  oldCodeTail,
   withHintTail,
   renderReply,
   safeTool,
@@ -379,14 +380,14 @@ export async function handleExecuteStep(
   // #729 PR-0 (Part B): a by-name refusal's way out is the renderer's (`withWayOutOnOwnRefusal`
   // is gone): the reply carries the refusal and the ways, and `renderReply` words them.
   // The ended run's ways back in follow the door's next sentence, as before.
-  let tail = '';
+  // #715 (b) (D6-17, Amendment 4): the snapshot the engine judged its reply on — no second load;
+  // after a form's wait (a new reply) the wait's own read, as a deliberate wait prints from its own.
+  const ended =
+    reply === result
+      ? judgedSnapshotOf(result)
+      : await runStore.get(args.run_id).catch(() => undefined);
+  let tail = await oldCodeTail(registry, definition, run, ended?.record);
   if (reply.run_phase !== undefined && TERMINAL_PHASES.has(reply.run_phase)) {
-    // #715 (b) (D6-17, Amendment 4): the snapshot the engine judged its reply on — no second load;
-    // after a form's wait (a new reply) the wait's own read, as a deliberate wait prints from its own.
-    const ended =
-      reply === result
-        ? judgedSnapshotOf(result)
-        : await runStore.get(args.run_id).catch(() => undefined);
     // #625 A1b-1: how the run ended comes first when someone other than this call ended it (the
     // one "said once" rule, on the engine's own reply; a form's reply decides for itself).
     if (ended !== undefined) {
@@ -395,7 +396,7 @@ export async function handleExecuteStep(
       const saysEnding =
         (reply === result && saysHowItEnded(result, ended.record)) ||
         (reply.gate_claim?.carried_on === true && saysHowItEnded(reply, ended.record));
-      tail = endedRunWaysSentence(ended.record, definition, ended.at, saysEnding);
+      tail += endedRunWaysSentence(ended.record, definition, ended.at, saysEnding);
     }
   }
   return mcpReplyOf(withHintTail(renderReply(reply, mcpHostOf(stores)), tail));

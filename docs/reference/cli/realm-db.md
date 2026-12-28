@@ -38,6 +38,8 @@ The quick check judges the copy. A copy that passes was rebuilt from the pages S
 
 The copy holds the store and nothing else. It does not hold the master key that seals the callback keys in it: not the file `encryption.key` in the Realm home, and not a key given in the environment. Without that key the callback keys in the copy cannot be read, so keep a copy of the master key apart from your backups. See [`realm callback`](realm-callback.md#keeping-the-master-key). Added after version 0.50.0.
 
+It does not hold the copies of project code that runs were started with either: they are in the folder [`code/`](../environment-and-files.md) of the Realm home. Back up both. When a restored store has an open run whose copy is not there and the project's code has changed since, the run is refused and nothing of it runs; the refusal names the way out, `realm run move <run-id>`, which goes on with today's code. When the project's code is still the same, the run goes on. Added after version 0.51.0.
+
 ### Restoring a copy
 
 [`realm db restore <backup>`](#restore) puts the copy back: over the store file, over a store file that cannot be read as a store, and into a home with no store file, on a new machine for one. It refuses a store file that a newer Realm wrote, and one that Realm cannot open for another reason (a folder or a link where the file should be, a home on a network filesystem); its message says which.

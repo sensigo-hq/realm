@@ -25,6 +25,7 @@ import { toolMeta } from '../tool-annotations.js';
 import {
   disclosureOfTool,
   mcpReplyOf,
+  oldCodeTail,
   renderReply,
   toolContentOf,
   withHintTail,
@@ -224,12 +225,13 @@ export async function handleSubmitHumanResponse(
   // decision C211 (walk c14 W3-4's class): an answer that ended the run with cleanup steps left
   // pending says the command that runs them (the reply carries the resume offer already).
   const host = mcpHostOf(stores);
-  if (reply.run_phase === undefined || !TERMINAL_PHASES.has(reply.run_phase)) {
-    return mcpReplyOf(renderReply(reply, host));
-  }
   // #715 (b) (D6-17, Amendment 4): the snapshot the engine judged its reply on — never a second load;
   // a reply that carries none gets no sentence about the ended run.
   const endedSnap = judgedSnapshotOf(reply);
+  const oldCode = await oldCodeTail(registry, definition, run, endedSnap?.record);
+  if (reply.run_phase === undefined || !TERMINAL_PHASES.has(reply.run_phase)) {
+    return mcpReplyOf(withHintTail(renderReply(reply, host), oldCode));
+  }
   // #625 A1b-1 (correction 1): an answer refused or repeated because an earlier answer settled the
   // question carries that answer's outcome — who answered, not how the run ended; on a run that has
   // ended, how it ended comes first, once. Its reply is a copy the outcome words made, so the record
@@ -248,7 +250,8 @@ export async function handleSubmitHumanResponse(
     return mcpReplyOf(
       withHintTail(
         renderReply(reply, host),
-        endedRunWaysSentence(ended, definition, endedSnap.at, saysHowItEnded(engineReply, ended)),
+        oldCode +
+          endedRunWaysSentence(ended, definition, endedSnap.at, saysHowItEnded(engineReply, ended)),
       ),
     );
   }

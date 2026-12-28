@@ -616,7 +616,7 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
 
 export const runMoveCommand = new Command('move')
   .description(
-    'Bring an open or failed run to the newest registered version of its workflow (shows what would change; --force moves it)',
+    "Bring an open or failed run to the newest registered version of its workflow, and to its project's code of today (shows what would change; --force moves it)",
   )
   .argument('[run-id]', 'ID of the run to move')
   .option(
