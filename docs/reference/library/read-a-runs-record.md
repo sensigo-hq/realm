@@ -28,6 +28,7 @@ Where the docs teach it: [Run record and export bundle format](../run-record-and
 | [`DriveFailuresField`](#drivefailuresfield) | interface | A run's recent drive failures: the last few, plus the total and the time of the first, which do not reset when the oldest is dropped (`RunRecord.drive_failures`). |
 | [`EvidenceSnapshot`](#evidencesnapshot) | interface | One evidence entry of a run's record (`RunRecord.evidence`): what one step run or one answered question recorded, with its times, its input and output, its status and its hash. |
 | [`ModelAttempt`](#modelattempt) | interface | One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry and on a drive-failure entry. |
+| [`ModelChoice`](#modelchoice) | interface | The model a step was sent to, and why that one, as `model_choice` keeps it on an evidence entry and on a drive-failure entry. |
 | [`ModelFailureFacts`](#modelfailurefacts) | interface | The values `classifyModelFailure` reads from one failed model request. |
 | [`NotRemembered`](#notremembered) | interface | A step with `remember:` that remembered nothing, and why (`EvidenceSnapshot.remembered`). |
 | [`PendingGate`](#pendinggate) | interface | The question a run waits on (`RunRecord.pending_gate`): its gate id, its step, the preview and choices shown to the person, when it opened, and its owner and time limit when set. |
@@ -423,6 +424,7 @@ interface DriveFailureRecord {
     usage?: UsageRecord[];
     model_text?: DriveFailureModelText;
     model_attempts?: ModelAttempt[];
+    model_choice?: ModelChoice;
 }
 ```
 
@@ -483,6 +485,7 @@ interface EvidenceSnapshot {
     tool_calls?: ToolCallRecord[];
     model_text?: ModelText;
     model_attempts?: ModelAttempt[];
+    model_choice?: ModelChoice;
     resolved_params?: Record<string, unknown>;
     warn?: string;
     debug_output?: unknown;
@@ -520,6 +523,22 @@ interface ModelAttempt {
     retry_after_ms: number | null;
     exhausted_by?: 'attempts' | 'total_timeout';
     then?: 'gateway' | 'cache_probe' | 'strict_ladder';
+}
+```
+
+### ModelChoice
+
+interface · public
+
+The model a step was sent to, and why that one, as `model_choice` keeps it on an evidence entry and
+on a drive-failure entry. The model that answered is on each request of the step's usage.
+
+```ts
+interface ModelChoice {
+    model: string;
+    vendor: 'anthropic' | 'openai' | (string & {});
+    source: 'step' | 'run' | 'workflow_default';
+    wrote?: string;
 }
 ```
 

@@ -14,6 +14,7 @@ import type {
   DriveFailuresField,
   EvidenceSnapshot,
   ModelAttempt,
+  ModelChoice,
   NotRemembered,
   PendingGate,
   RememberedItem,
@@ -34,6 +35,7 @@ import type {
   ProgramSeen,
   WorkflowContextSnapshot,
 } from '../types/run-record.js';
+import { STEP_MODEL_SOURCES } from '../workflow/step-models.js';
 import type { OutboundEntryView } from '../store/outbound-ledger.js';
 import type { UnsavedTry } from '../store/unsaved-tries.js';
 import type { CallbackView } from '../store/callback-store.js';
@@ -310,6 +312,15 @@ const MODEL_ATTEMPT_TABLE = {
   then: 'fact',
 } as const satisfies Row<ModelAttempt>;
 
+/** Which model a try was sent to, and why. The model and what the step wrote are words an author or an
+ *  operator typed, as a request's `model` is; the vendor is a fact, as a request's `provider` is. */
+export const MODEL_CHOICE_TABLE = {
+  model: 'value',
+  vendor: 'fact',
+  source: ownWordsRow(STEP_MODEL_SOURCES),
+  wrote: 'value',
+} as const satisfies Row<ModelChoice>;
+
 /** Gap 3, unit 1a: a step's `remembered` stamp, flat over its two arms. The key's texts and the
  *  value are values, masked as an output's are; the memory's name, the key part's name and the choice
  *  are names the author wrote; why nothing was remembered and when it expires are facts. */
@@ -443,6 +454,7 @@ export const EVIDENCE_TABLE = {
   model_text: 'value',
   // Gap 2, unit (i-a): the failed model tries, no text: facts on every surface.
   model_attempts: { nested: MODEL_ATTEMPT_TABLE },
+  model_choice: { nested: MODEL_CHOICE_TABLE },
   resolved_params: 'value',
   warn: 'bounded',
   debug_output: 'value',
@@ -606,6 +618,7 @@ const DRIVE_FAILURE_TABLE = {
   model_text: 'value',
   // Gap 2, unit (i-a): the failed model tries this failure covers, no text: facts on every surface.
   model_attempts: { nested: MODEL_ATTEMPT_TABLE },
+  model_choice: { nested: MODEL_CHOICE_TABLE },
 } as const satisfies Row<DriveFailureRecord>;
 
 const DRIVE_FAILURES_TABLE = {

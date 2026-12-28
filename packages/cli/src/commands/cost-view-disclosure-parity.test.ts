@@ -515,9 +515,21 @@ beforeAll(async () => {
       },
     },
   };
+  // And an agent step's, with the model it was sent to.
+  const { code_source: _handler, ...plain } = codeStep;
+  const modelStep = {
+    ...plain,
+    step_id: 'model_step',
+    model_choice: {
+      model: 'claude-haiku-5-5',
+      vendor: 'anthropic',
+      source: 'step',
+      wrote: 'anthropic:claude-haiku-5-5',
+    },
+  };
   const run = {
     ...contextOneRun,
-    evidence: [...contextOneRun.evidence, codeStep],
+    evidence: [...contextOneRun.evidence, codeStep, modelStep],
   } as unknown as RunRecord;
   CODED.out = await inspectRun('run_ctx1', makeStore(run), workflowStore);
 });
@@ -746,6 +758,13 @@ const STEP_LINE_ATTEMPT_VIEW = {
     probe: () =>
       expect(stepBlock(CODED.out, 'code_step')).toContain(
         "     Code: the project's ./ext/mod.mjs (entry file sha256 aaaaaaaaaaaa)",
+      ),
+  },
+  model_choice: {
+    surface: 'rendered',
+    probe: () =>
+      expect(stepBlock(CODED.out, 'model_step')).toContain(
+        "     Model: claude-haiku-5-5 (the step's own)",
       ),
   },
 } satisfies Record<keyof AttemptView, DisclosureRoute>;

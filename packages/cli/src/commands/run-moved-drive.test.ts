@@ -230,7 +230,7 @@ it('step models, check 4: the version asks for the other vendor: her answer is o
     open: true,
     marks: [['', why]],
     moved: [
-      `\n✗ The drive stops: this run was moved to a version whose models it can't use.\n  ${why}\n  The run stays open. Go on with: realm agent --run-id ${run.id} --provider anthropic --model m --project ${h.root}`,
+      `\n✗ The drive stops: this run was moved to a version whose models it can't use.\n  ${why}\n  The run stays open. Change what is named above, then go on with: realm agent --run-id ${run.id} --provider anthropic --model m --project ${h.root}`,
     ],
   });
 }, 60_000);

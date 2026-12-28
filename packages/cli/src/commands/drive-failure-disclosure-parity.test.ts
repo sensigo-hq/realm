@@ -45,6 +45,12 @@ const ENTRY: DriveFailureRecord = {
   derived_ceiling_ms: 1860000,
   last_observed_status: 429,
   retry_after_observed_ms: 30000,
+  model_choice: {
+    model: 'claude-haiku-5-5',
+    vendor: 'anthropic',
+    source: 'step',
+    wrote: 'anthropic:claude-haiku-5-5',
+  },
   usage: USAGE,
   // Gap 1, unit B: the one request the failure covers, which got no answer.
   model_text: {
@@ -150,6 +156,10 @@ const DRIVE_FAILURE_DISCLOSURE = {
       expect(out).toContain('overloaded upstream (status 503) (attempt 2)');
     },
   },
+  model_choice: {
+    surface: 'rendered',
+    probe: (out) => expect(out).toContain("    Model: claude-haiku-5-5 (the step's own)"),
+  },
   usage: {
     surface: 'rendered',
     probe: (out) => {
@@ -221,6 +231,7 @@ describe('#401 — every DriveFailureRecord field reaches an inspect reader', ()
         'last_observed_status',
         'message',
         'model_attempts',
+        'model_choice',
         'model_text',
         'provider',
         'retry_after_observed_ms',

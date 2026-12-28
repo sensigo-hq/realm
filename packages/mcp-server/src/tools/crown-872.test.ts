@@ -53,7 +53,7 @@ const wf = (id: string, stepsOf: Record<string, unknown>): WorkflowDefinition =>
   }) as WorkflowDefinition;
 
 describe('#872 (b1) correction 1 AC1 (C1) — the crown: the asked steps are cut last', () => {
-  it('fan300 with 150 settled: every settled step read with include_steps and the cursor in at most 2 calls; every reply at or under the ceiling; the first page has one next action and next_actions_more', async () => {
+  it('fan300 with 150 settled: every settled step read with include_steps and the cursor in at most 3 calls; every reply at or under the ceiling; the first page has one next action and next_actions_more', async () => {
     const ids = Array.from({ length: 300 }, (_, i) => `f${String(i).padStart(3, '0')}`);
     const { call } = await door(
       wf(
@@ -87,7 +87,8 @@ describe('#872 (b1) correction 1 AC1 (C1) — the crown: the asked steps are cut
     //     page, 42 calls at 1,000 steps), a page passes the ceiling, or a settled step is missed;
     //     (b) prints the calls, the sizes and the first page's counts.
     expect({
-      calls: pages.length <= 2,
+      // 2 before each attempt said which model it was sent to, or that its entry does not.
+      calls: pages.length <= 3,
       seen: seen.length === 150 && new Set(seen).size === 150,
       fit: pages.map((p) => p.size <= REPLY_CEILING_CHARS),
       firstActions: (first['next_actions'] as unknown[]).length,

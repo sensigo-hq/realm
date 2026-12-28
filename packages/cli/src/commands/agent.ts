@@ -497,7 +497,7 @@ export const agentCommand = new Command('agent')
         let modelsFor: (
           definition: WorkflowDefinition | undefined,
           run: RunRecord | undefined,
-        ) => Promise<Pick<AgentDeps, 'provider' | 'stepModels' | 'modelRefusals'>>;
+        ) => Promise<Pick<AgentDeps, 'provider' | 'stepModels' | 'modelChoices' | 'modelRefusals'>>;
         // Caching 3-M (D-2): under `auto`, the provider's rule for each step's choice, by model.
         const autoRules = new Map<string, AutoStepRule>();
         // issue #898 (C.1): whether the provider applies --prompt-cache: every built-in one does.
@@ -657,7 +657,8 @@ export const agentCommand = new Command('agent')
               );
               return { modelRefusals };
             }
-            if (!names) return { provider: await adapterFor(model!) };
+            const modelChoices = got.models;
+            if (!names) return { provider: await adapterFor(model!), modelChoices };
             const byModel: StepsOfModel[] = [];
             for (const id of new Set(steps.map((step) => got.models[step]!.model))) {
               byModel.push({
@@ -666,7 +667,7 @@ export const agentCommand = new Command('agent')
                 provider: await adapterFor(id),
               });
             }
-            return { stepModels: byModel, provider: byModel[0]!.provider };
+            return { stepModels: byModel, provider: byModel[0]!.provider, modelChoices };
           };
           // caching 3-B (row 4): every built-in provider applies the setting (Anthropic asks for a
           // lifetime; OpenAI decides by it whether to send the cache key), so no stated setting is
@@ -744,7 +745,8 @@ export const agentCommand = new Command('agent')
           loaded: LoadedProjectExtensions,
           run: RunRecord | undefined,
         ): Promise<AgentDeps> => {
-          const { provider, stepModels: byModel, modelRefusals } = await modelsFor(definition, run);
+          const models = await modelsFor(definition, run);
+          const { provider, stepModels: byModel, modelChoices, modelRefusals } = models;
           const earlierRuns = await earlierRunsFor(definition, run?.id);
           const { stepCacheChoices } = await chooseFromPriceFile(
             definition,
@@ -765,7 +767,9 @@ export const agentCommand = new Command('agent')
             store,
             workflowStore,
             provider,
+            // Said also when there are none: a drive that goes on with a moved run drops its old ones.
             stepModels: byModel,
+            modelChoices,
             ...(modelRefusals !== undefined ? { modelRefusals } : {}),
             ...(moduleProviderId !== undefined ? { providerId: moduleProviderId } : {}),
             registry: loaded.registry,

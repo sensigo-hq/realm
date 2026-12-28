@@ -99,6 +99,8 @@ import {
   CODE_FROM_ABSENCES,
   type CodeSource,
   type StepCodeSource,
+  MODEL_CHOICE_TABLE,
+  type ModelChoiceView,
   driveFailuresToday,
   evidenceToday,
   readNewTexts,
@@ -679,6 +681,12 @@ export const CODE_SOURCE_VIEW_TABLE = {
   absent_cause: ownWordsRow(CODE_SOURCE_ABSENT_CAUSES),
 } as const satisfies Record<KeysOfUnion<AttemptView['code_source']>, DisclosureClass>;
 
+/** Which model an attempt was sent to and why that one, or why its entry does not say. */
+export const MODEL_CHOICE_VIEW_TABLE = {
+  choice: { nested: MODEL_CHOICE_TABLE },
+  absent_cause: 'fact',
+} as const satisfies Record<KeysOfUnion<ModelChoiceView>, DisclosureClass>;
+
 /** Watcher W2: an attempt's `status` words — the record's, and the view's own fallback. */
 const ATTEMPT_STATUS_WORDS: readonly string[] = [...EVIDENCE_STATUSES, 'unknown'];
 
@@ -696,6 +704,7 @@ export const STEP_ATTEMPT_TABLE = {
   remembered: { nested: STEP_REMEMBERED_TABLE },
   remembered_absent: 'fact',
   code_source: { nested: CODE_SOURCE_VIEW_TABLE },
+  model_choice: { nested: MODEL_CHOICE_VIEW_TABLE },
 } as const satisfies Record<keyof AttemptView, DisclosureClass>;
 
 /** Watcher W2: one answer to a step's question. The account its channel reported is text. */

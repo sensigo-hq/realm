@@ -53,6 +53,7 @@ import {
   isAnswerEntry,
   outputSourceOf,
   codeSourceOf,
+  modelChoiceOf,
   codeSourcePhrase,
   codeDefinitionFor,
   readSupplier,
@@ -543,6 +544,25 @@ function codePhraseOf(
   definition: WorkflowDefinition | undefined,
 ): string | undefined {
   return codeSourcePhrase(codeSourceOf(entry as EvidenceSnapshot, definition));
+}
+
+/** Why a step was sent to the model it was sent to, as `inspect` words it. */
+const MODEL_SOURCE_WORDS: Readonly<Record<string, string>> = {
+  step: "the step's own",
+  run: 'given with --model',
+  workflow_default: "the workflow's default",
+};
+
+/**
+ * Which model an entry's try was sent to, and why that one, through core's reader; `undefined` when the
+ * entry does not say. A source a newer Realm added has no words here, so the model stands alone.
+ */
+function modelLineOf(entry: Pick<EvidenceSnapshot, 'model_choice'>): string | undefined {
+  const view = modelChoiceOf(entry);
+  if (!('choice' in view)) return undefined;
+  const { model, source } = view.choice;
+  const why = Object.hasOwn(MODEL_SOURCE_WORDS, source) ? ` (${MODEL_SOURCE_WORDS[source]})` : '';
+  return `Model: ${writerCtx().value(model)}${why}`;
 }
 
 /**
@@ -1898,6 +1918,8 @@ export async function inspectRun(
           `${writerCtx().value(entry.message.replace(/\s+/g, ' '))}` +
           `${status}${retryAfter}${declared}${ceiling}${attempts}`,
       );
+      const model = modelLineOf(entry);
+      if (model !== undefined) lines.push(`    ${model}`);
       // issue #600 PR 1a (D9) / #611: what THIS attempt already cost, so a stuck run's screen
       // discloses spent money, not only the error.
       const cost = driveFailureCosts[i]?.cost;
@@ -2300,6 +2322,8 @@ export async function inspectRun(
         // #828 unit 3a-i: which code ran this attempt.
         const code = codePhraseOf(snap, codeDefinition);
         if (code !== undefined) lines.push(`       Code: ${code}`);
+        const model = modelLineOf(snap);
+        if (model !== undefined) lines.push(`       ${model}`);
         // Only the last attempt opened the step's question; an earlier attempt that failed opened
         // nothing and reads "Taken by".
         const programLine = attemptProgramLine(
@@ -2443,6 +2467,8 @@ export async function inspectRun(
         // #828 unit 3a-i: which code ran the attempt.
         const code = codePhraseOf(snap, codeDefinition);
         if (code !== undefined) lines.push(`     Code: ${code}`);
+        const model = modelLineOf(snap);
+        if (model !== undefined) lines.push(`     ${model}`);
         const source = outputSourceLine(snap, definition);
         if (source !== undefined) lines.push(`     ${source}`);
         // issue #760: a handler's warning, whole — a sentence the operator reads in full, never cut.

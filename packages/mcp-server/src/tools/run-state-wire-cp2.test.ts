@@ -498,8 +498,8 @@ describe('CP-2 — get_run_state on the MCP wire', () => {
       lined: {
         size: true,
         // #828 unit 3a-ii: the uncut reply grew past 80,000 characters with each attempt's
-        // `code_source`, re-measured.
-        first: 'This reply was 8',
+        // `code_source`, re-measured; past 100,000 since each says which model it was sent to.
+        first: 'This reply was 1',
         isError: undefined,
         texts: 1,
         twinIsText: true,

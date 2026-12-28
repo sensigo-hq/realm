@@ -67,6 +67,7 @@ import {
 import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  MODEL_CHOICE_TABLE,
   buildDisclosureSet,
   disclose,
   discloseLeaf,
@@ -121,6 +122,8 @@ import type {
   RememberedView,
   RunHealthFinding,
   StepCodeSource,
+  ModelChoice,
+  ModelChoiceView,
   WorkflowCheckEntry,
 } from '@sensigo/realm';
 import type { WorkflowProtocol } from './protocol/generator.js';
@@ -140,6 +143,7 @@ import type {
   STEP_ANSWERER_TABLE,
   STEP_ATTEMPT_TABLE,
   STEP_CODE_SOURCE_TABLE,
+  MODEL_CHOICE_VIEW_TABLE,
   STEP_DRIVER_TABLE,
   STEP_REMEMBERED_TABLE,
   PRECONDITION_FACTS_TABLE,
@@ -3290,6 +3294,11 @@ export const DOOR_FACTS = {
   step_code_source: { name: 'author_literal', service: 'author_literal' } satisfies FactProducers<
     typeof STEP_CODE_SOURCE_TABLE,
     Merged<StepCodeSource>
+  >,
+  model_choice: { vendor: 'enum' } satisfies FactProducers<typeof MODEL_CHOICE_TABLE, ModelChoice>,
+  model_choice_view: { absent_cause: 'enum' } satisfies FactProducers<
+    typeof MODEL_CHOICE_VIEW_TABLE,
+    Merged<ModelChoiceView>
   >,
   code_source_from: {
     entry_hash: 'hash',
