@@ -378,7 +378,7 @@ A question to a person that needs the text stops its step, with `GATE_MESSAGE_UN
 - A name may contain letters, digits, underscores and dots: `workflow_context entry 'my-notes' must match [\w.]+ (underscores and dots only — no hyphens)`.
 - A name may not end in `.raw`: `workflow_context entry 'notes.raw' must not end with '.raw'`.
 - `source.path` is required: `workflow_context.notes.source.path is required`. For a [program](#programs-on-your-machine), `source.program` stands in its place, and both together are refused.
-- A `source.program` with a `/` in it must be a full path: `workflow_context.tool.source.program is 'bin/tool', which is neither a name nor a full path. List a script of the project as a file, with 'path: bin/tool'`.
+- A `source.program` with a `/` in it must be a full path: `workflow_context.tool.source.program is 'bin/tool', which is neither a name nor a full path. List a script of the project as a file, with 'path: bin/tool'`. Beside `program`, any key but `version` is refused: `workflow_context.tool.source: unknown key 'versoin' — beside 'program' only 'version' is read. Did you mean 'version'?`
 - A program has no text and no copy, so `workflow.context.<name>`, `.raw` and `.path` of its entry are refused in a prompt, a question and an `input_map`.
 - A file named `schema.json` beside the workflow file is added as `workflow.context.schema`, unless you declare an entry of that name.
 - When more than half of the agent steps' prompts include the same entry, `realm workflow validate` prints a note:

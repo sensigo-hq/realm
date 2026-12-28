@@ -1263,20 +1263,28 @@ function strictAdvisoryRemedy(line: string, block: unknown): string {
 }
 
 /** What is wrong with a `workflow_context` entry's `source` as a program of the machine, and what is right. */
-function programFaultOf({ path, program, version }: Record<string, unknown>): string | undefined {
+function programFaultOf(source: Record<string, unknown>): string | undefined {
+  const { path, program, version } = source;
   if (program === undefined)
     return version === undefined
       ? undefined
-      : `version is the word that asks a program for its version, so 'program' is needed beside it`;
+      : `.version is the word that asks a program for its version, so 'program' is needed beside it`;
   if (path !== undefined)
-    return `path and source.program are both there: an entry is a file or a program, so keep one`;
+    return `.path and source.program are both there: an entry is a file or a program, so keep one`;
   if (typeof program !== 'string' || program.trim() === '')
-    return `program must be a program's name, such as wkhtmltopdf, or its full path`;
+    return `.program must be a program's name, such as wkhtmltopdf, or its full path`;
   if (program.includes('/') && !program.startsWith('/'))
-    return `program is '${program}', which is neither a name nor a full path. List a script of the project as a file, with 'path: ${program}'`;
+    return `.program is '${program}', which is neither a name nor a full path. List a script of the project as a file, with 'path: ${program}'`;
   if (version !== undefined && (typeof version !== 'string' || !/^\S+$/.test(version)))
-    return `version must be the one word that makes the program say its version, such as --version`;
-  return undefined;
+    return `.version must be the one word that makes the program say its version, such as --version`;
+  const keys = ['program', 'version'];
+  const other = Object.keys(source).find((key) => !keys.includes(key));
+  if (other === undefined) return undefined;
+  const closest = closestKey(other, keys);
+  return (
+    `: unknown key '${other}' — beside 'program' only 'version' is read.` +
+    (closest === undefined ? '' : ` Did you mean '${closest}'?`)
+  );
 }
 
 function parseWorkflowString(
@@ -4132,7 +4140,7 @@ function parseWorkflowString(
         const listed = `workflow_context.${name}.source`;
         const programFault = rawSource && programFaultOf(rawSource);
         if (programFault) {
-          errors.push(withTopLevelLine(['workflow_context', name], `${listed}.${programFault}`));
+          errors.push(withTopLevelLine(['workflow_context', name], `${listed}${programFault}`));
         } else if (
           rawSource === undefined ||
           (rawSource['program'] === undefined && typeof rawSource['path'] !== 'string')

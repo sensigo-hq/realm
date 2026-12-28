@@ -136,7 +136,7 @@ it('check 1: the program is replaced while the question waits, by a file with th
   expect(await seen(h, typed.id)).toEqual([at('bin', 'pdftool 1.2')]);
   const typedYes = ['--gate', typed.gate, '--choice', 'approve'];
   const responded = await realm(h, 'run', 'respond', typed.id, ...typedYes);
-  // (1) red when \`respond\`, which runs no step, writes; (2) prints what the record holds.
+  // (1) red when `respond`, which runs no step, writes; (2) prints what the record holds.
   expect(await seen(h, typed.id)).toHaveLength(1);
   const advanced = await realm(h, 'run', 'advance', typed.id);
   const answered = await yes(call, inApp);
@@ -248,10 +248,18 @@ it('check 5: a program is started only with the word of the workflow: without `v
   expect([starts(), /replaced at \d\d:\d\d\./.test(said)]).toEqual([['invoice'], true]);
 
   fs.rmSync(join(T, 'starts.txt'));
+  put('shop/refund.yaml', workflow(', versoin: --version'));
+  // (1) red when a misspelt word is taken in silence; (2) prints what `validate` said.
+  expect(await realm(h, 'workflow', 'validate', 'refund.yaml')).toEqual({
+    code: 1,
+    said: expect.stringContaining(
+      "workflow_context.pdftool.source: unknown key 'versoin' — beside 'program' only 'version' is read. Did you mean 'version'?",
+    ),
+  });
   put('shop/refund.yaml', workflow(ASKS));
   await realm(h, 'workflow', 'validate', 'refund.yaml');
   await realm(h, 'workflow', 'register', 'refund.yaml');
-  // (1) red when \`register\` or \`validate\` starts it; (2) prints each start.
+  // (1) red when `register` or `validate` starts it; (2) prints each start.
   expect(starts()).toEqual([]);
   const again = await app(h);
   const [one, two] = [await asked(again), await asked(again)];
