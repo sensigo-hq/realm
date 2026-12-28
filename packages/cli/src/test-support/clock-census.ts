@@ -322,6 +322,8 @@ export const CENSUS: Record<string, Entry> = {
     "a step's evidence instants (started, completed, settled, the abort, the model failure's, the compensating unclaim), written with them, and the instant a step asks again for the memory key it reserved, just before its call",
   ],
   'core/src/engine/execution-loop.ts#executeStepBody#performance.now()': [1, 'duration', MONOTONIC],
+  // Reading in turns: how long this one has read, so that the others wait 20 ms at most.
+  'core/src/engine/in-turns.ts#inTurns#performance.now()': [3, 'duration', MONOTONIC],
   'core/src/engine/workflow-context-loader.ts#keepNewTexts#clock.now()': [
     1,
     'event',
