@@ -56,6 +56,8 @@ import {
   validationListOf,
   persistsField,
   projectCodeToStart,
+  workflowContextToStart,
+  keepNewTexts,
   startIdentityEntry,
   workflowVersionOf,
   takeBackStep,
@@ -853,7 +855,9 @@ async function driveRun(
 
   if (options.existingRunId !== undefined) {
     // --run-id path: attach to existing run
-    hold(soFar?.snap ?? (await deps.store.get(options.existingRunId)));
+    // With the files read that a newer version lists: the first prompt may use one.
+    const attached = soFar?.snap ?? (await deps.store.get(options.existingRunId));
+    hold(await keepNewTexts(deps.store, definition, attached));
     if (currentRun.terminal_state) {
       // issue #279 (increment 1, PR-B), design record §6: point at the recovery verb when the
       // terminal run this attach targeted still carries an undelivered finalizer — the one mint
@@ -871,6 +875,7 @@ async function driveRun(
       definition,
       params: options.params,
       ...(await projectCodeToStart(deps.registry, deps.store, definition)),
+      ...(await workflowContextToStart(deps.store, definition)),
       // #729 PR-3 correction 5 (J-5): the run is born with this program's identity, the manifest
       // reference included (a never-executed run still names its manifest).
       ...(startIdentityEntry(deps.registry) !== undefined &&
@@ -3725,7 +3730,7 @@ async function driveRun(
     // step's billed calls with it. Once the repair loop has ended (`stepUsageSaved`), `executeChain`
     // has returned, so nothing it ran can throw here. But while it runs it CAN throw after the
     // driven step saved: a step it ran afterwards, on a store that does not persist
-    // `workflow_context_snapshots`, re-takes the snapshot, and that write is unguarded. So a throw
+    // `workflow_context_snapshots`, reads the files again, and that write is unguarded. So a throw
     // inside the loop does not prove "nothing was saved": attach the calls only when they are not
     // already on the step's record.
     // Gap 1, unit A2b: the guard is asked once; its one answer decides the usage and the texts. The

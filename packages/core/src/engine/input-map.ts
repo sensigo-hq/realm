@@ -3,8 +3,14 @@
 // One leaf module: the dispatch (`execution-loop.ts`) and the check before a claim (`pending.ts`) both
 // read it, and it imports neither. A step with a `handler` or a `uses_service` receives exactly what
 // its map builds, so its `input_schema` is checked against that, by the one rule `consumesInputMap`.
-import type { InputMapNode, LiteralNode, StepDefinition } from '../types/workflow-definition.js';
-import type { RunRecord } from '../types/run-record.js';
+import type {
+  ContextWrapperFormat,
+  InputMapNode,
+  LiteralNode,
+  StepDefinition,
+  WorkflowDefinition,
+} from '../types/workflow-definition.js';
+import type { RunRecord, WorkflowContextSnapshot } from '../types/run-record.js';
 import { WorkflowError } from '../types/workflow-error.js';
 import { validateInputSchema } from '../validation/input-schema.js';
 import { validationFactsOfError } from '../validation/validation-problems.js';
@@ -29,6 +35,68 @@ export type InputMapStep = {
 };
 
 /**
+ * The texts of `workflow_context` files a run keeps, by entry name: those it was started with, and those
+ * read later, which win.
+ */
+export function contextTextsOf(
+  run: Pick<RunRecord, 'workflow_context_snapshots' | 'workflow_context_added'>,
+): Record<string, WorkflowContextSnapshot> | undefined {
+  const { workflow_context_snapshots: began, workflow_context_added: added } = run;
+  return added === undefined ? began : { ...began, ...added };
+}
+
+/** `run` with the texts `read` for it: in `workflow_context_snapshots`, which is written once, or beside it. */
+export function withNewTexts(
+  run: RunRecord,
+  read: Record<string, WorkflowContextSnapshot>,
+): RunRecord {
+  if (Object.keys(read).length === 0) return run;
+  return run.workflow_context_snapshots === undefined
+    ? { ...run, workflow_context_snapshots: read }
+    : { ...run, workflow_context_added: { ...run.workflow_context_added, ...read } };
+}
+
+/** The run's texts, as a template's render takes them. */
+export function templateTextsOf(run: RunRecord, { context_wrapper }: WorkflowDefinition) {
+  const snapshots = contextTextsOf(run);
+  const wrapper = (context_wrapper ?? 'xml') as ContextWrapperFormat;
+  return snapshots === undefined ? {} : { workflowContext: { snapshots, wrapper } };
+}
+
+/** The entry whose text a path reads: `workflow.context.<name>.raw`. A name may hold dots. */
+const contextEntryOf = (path: string): string | undefined =>
+  /^workflow\.context\.(.+)\.raw$/.exec(path.trim())?.[1];
+
+/** The `workflow_context` entries whose text `step`'s `input_map` hands to its code. */
+export function textsHandedTo(step: InputMapStep | undefined): string[] {
+  const read = (node: unknown): string[] => {
+    if (typeof node === 'string') return [contextEntryOf(node) ?? []].flat();
+    if (typeof node !== 'object' || node === null || '$literal' in node) return [];
+    return Object.values(node).flatMap(read);
+  };
+  return step !== undefined && consumesInputMap(step) ? [...new Set(read(step.input_map))] : [];
+}
+
+/** Whether a text can be handed to a step's code: its file was read, and is text. */
+export const isTextThere = (text: WorkflowContextSnapshot | undefined): boolean =>
+  text !== undefined && text.error === undefined && text.not_text !== true;
+
+/** Whether the run has every text `step`'s `input_map` hands over. */
+export function hasItsTexts(step: InputMapStep, run: RunRecord): boolean {
+  const texts = contextTextsOf(run);
+  return textsHandedTo(step).every((name) => isTextThere(texts?.[name]));
+}
+
+/** The input a step's `input_map` builds: {@link resolveInputMap}, with the texts the run keeps. */
+export function resolveStepInput(
+  inputMap: Record<string, InputMapNode> | undefined,
+  fallbackInput: Record<string, unknown>,
+  run: RunRecord,
+): Record<string, unknown> {
+  return resolveInputMap(inputMap, fallbackInput, run, contextTextsOf(run));
+}
+
+/**
  * Resolves an input_map declaration into a concrete params object, against the run's params and the
  * outputs its steps recorded. Falls back to `fallbackInput` when input_map is absent. Throws the
  * map's own defect (`INPUT_MAP_DEPTH_EXCEEDED`, `INPUT_MAP_UNKNOWN_DIRECTIVE`).
@@ -37,6 +105,7 @@ export function resolveInputMap(
   inputMap: Record<string, InputMapNode> | undefined,
   fallbackInput: Record<string, unknown>,
   run: RunRecord,
+  texts?: Record<string, WorkflowContextSnapshot>,
 ): Record<string, unknown> {
   if (inputMap === undefined) return fallbackInput;
   const evidenceByStep = buildEvidenceByStep(run);
@@ -44,9 +113,14 @@ export function resolveInputMap(
     run: { params: run.params },
     context: { resources: evidenceByStep },
   };
+  const read = (path: string): unknown => {
+    const entry = contextEntryOf(path);
+    if (texts === undefined || entry === undefined) return resolvePath(path, root);
+    return isTextThere(texts[entry]) ? texts[entry]!.content : undefined;
+  };
   const result: Record<string, unknown> = {};
   for (const [key, node] of Object.entries(inputMap)) {
-    result[key] = resolveInputMapNode(node, root, key, 0);
+    result[key] = resolveInputMapNode(node, read, key, 0);
   }
   return result;
 }
@@ -57,7 +131,7 @@ export function resolveInputMap(
  */
 function resolveInputMapNode(
   node: InputMapNode,
-  root: Record<string, unknown>,
+  read: (path: string) => unknown,
   keyChain: string,
   depth: number,
 ): unknown {
@@ -73,7 +147,7 @@ function resolveInputMapNode(
     );
   }
   if (typeof node === 'string') {
-    return resolvePath(node, root);
+    return read(node);
   }
 
   // Literal node — return the value directly without path resolution.
@@ -128,7 +202,7 @@ function resolveInputMapNode(
   // Nested object — recurse.
   const result: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(node)) {
-    result[key] = resolveInputMapNode(child as InputMapNode, root, `${keyChain}.${key}`, depth + 1);
+    result[key] = resolveInputMapNode(child as InputMapNode, read, `${keyChain}.${key}`, depth + 1);
   }
   return result;
 }
@@ -159,7 +233,7 @@ export function refusedInputField(step: InputMapStep, run: RunRecord): string | 
   if (!consumesInputMap(step) || step.input_schema === undefined) return undefined;
   let built: Record<string, unknown>;
   try {
-    built = resolveInputMap(step.input_map, {}, run);
+    built = resolveStepInput(step.input_map, {}, run);
   } catch {
     return undefined;
   }

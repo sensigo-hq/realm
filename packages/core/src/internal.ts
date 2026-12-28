@@ -1204,6 +1204,15 @@ export {
 // Caching 3-B (A5, D4.6-12): the describer's one narrow way to a step's rendered prompt and its
 // stable boundary; `renderTemplate` and `loadWorkflowContext` stay off this index.
 export { renderStepPromptWithBoundary } from './engine/step-prompt-boundary.js';
+// The files a workflow lists: read when a run is started, and by a run whose newer version lists more.
+export {
+  checkInputTexts,
+  keepNewTexts,
+  missingTexts,
+  readNewTexts,
+  workflowContextToStart,
+} from './engine/workflow-context-loader.js';
+export { contextTextsOf, textsHandedTo, withNewTexts } from './engine/input-map.js';
 export type { StableBoundary } from './engine/render-template.js';
 // #872 (b1) correction 1 (H1): the one producer of a bounded list in words.
 export { listWords, quotedNames, NAMES_SHOWN } from './utils/list-words.js';

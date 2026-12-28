@@ -1618,6 +1618,11 @@ export interface WorkflowContextSnapshot {
   loaded_at: string;
   /** Set when the file could not be read. Content and hash will be empty strings. */
   error?: string;
+  /**
+   * Set when the file is not text in UTF-8, such as a PDF. A prompt shows `content`, in which the bytes
+   * that are not text were replaced; a step's `input_map` is refused it. Added after version 0.51.0.
+   */
+  not_text?: true;
 }
 
 /**
@@ -2366,6 +2371,13 @@ export interface RunRecord {
    * Keyed by entry name. Separate from step evidence — not in evidence[].
    */
   workflow_context_snapshots?: Record<string, WorkflowContextSnapshot>;
+  /**
+   * The same for files read later: a newer version of the workflow, which the run was moved to or
+   * follows, lists a file that the version it began with did not. An entry here is the one the run goes
+   * by, also when `workflow_context_snapshots` has one of that name (a file that could not be read then, and
+   * that a step needed later). Added after version 0.51.0.
+   */
+  workflow_context_added?: Record<string, WorkflowContextSnapshot>;
   /**
    * Append-on-change history of the project-extension code identity that executed this run
    * (issue #119). Each entry is captured at module-LOAD time by the CLI and appended lazily

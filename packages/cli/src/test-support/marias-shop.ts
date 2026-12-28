@@ -228,9 +228,15 @@ export async function app(h: TempHome, ask?: () => Promise<string>): Promise<App
   };
   return Object.assign(call, { pid: server.pid!, log: () => log, close: () => client.close() });
 }
-/** `realm listen`, serving the quick refund: sends it an event and answers with the run's id. */
-export async function listen(h: TempHome): Promise<(id: string) => Promise<string>> {
-  const args = [CLI, 'listen', 'quick.yaml', '--model', 'm', '--provider', 'anthropic'];
+/** `realm listen`: sends it an event and answers with the run's id. */
+export interface Listener {
+  (id: string): Promise<string>;
+  /** The same, answering with the whole reply. */
+  reply: (id: string) => Promise<{ status: number; body: Json }>;
+  log: () => string;
+}
+export async function listen(h: TempHome, file = 'quick.yaml'): Promise<Listener> {
+  const args = [CLI, 'listen', file, '--model', 'm', '--provider', 'anthropic'];
   const child = spawn(node, [...args, '--port', '0'], {
     cwd: shop,
     env: envOf(h),
@@ -247,14 +253,18 @@ export async function listen(h: TempHome): Promise<(id: string) => Promise<strin
       });
     void gone.then(() => fail(new Error(`realm listen ended: ${said}`)));
   });
-  return async (id) => {
-    const reply = await fetch(`http://127.0.0.1:${port}/refunds`, {
+  const reply: Listener['reply'] = async (id) => {
+    const answer = await fetch(`http://127.0.0.1:${port}/refunds`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-token': envOf(h)['WH_SECRET']! },
       body: JSON.stringify({ id }),
     });
-    return String(((await reply.json()) as Json)['run_id']);
+    return { status: answer.status, body: (await answer.json()) as Json };
   };
+  return Object.assign(async (id: string) => String((await reply(id)).body['run_id']), {
+    reply,
+    log: () => said,
+  });
 }
 
 export const stored = async (h: TempHome, id: string): Promise<RunRecord> =>

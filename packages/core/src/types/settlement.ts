@@ -19,6 +19,7 @@ import type {
   RunProjectCode,
   SealArm,
   SealDoor,
+  WorkflowContextSnapshot,
 } from './run-record.js';
 import type { ExtensionIdentityEntry } from './extension-identity.js';
 import type { Attributed, GateClaimVerdict } from '../engine/holder.js';
@@ -288,6 +289,8 @@ export interface SealRunDelta {
  * - `project_code` gives the run other project code: `to` replaces `RunRecord.project_code`, or removes
  *   it when absent. The version may then be the one the run is held to already. Without it, the run's
  *   code stays.
+ * - `workflow_context` holds the texts of files the new version lists and the run has not read yet, by
+ *   entry name. The run keeps them, beside the texts it has.
  * - `RunRecord.capability_blocks` loses each step whose handler or adapter is another one in the new
  *   version, and all steps when `project_code` is given.
  *
@@ -298,6 +301,7 @@ export interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 
   kind: 'move_run';
   expected_version: number;
   project_code?: { to?: RunProjectCode };
+  workflow_context?: Record<string, WorkflowContextSnapshot>;
 }
 
 /**

@@ -292,6 +292,13 @@ const HELD_AND_CAN_GO_ON = `${CAN_GO_ON} AND ${HELD_TO_ONE}`;
 const HAD_ITS_OWN_CODE = `${CAN_GO_ON} AND json_extract(record, '$.project_code.kept') IS 1
   AND json_extract(record, '$.definition.follows') IS NOT 1`;
 
+/** The registered workflows whose newest version hands a step the text of a `workflow_context` file. */
+const HANDS_OVER_A_TEXT = `FROM workflows w JOIN workflow_versions v ON v.hash = w.current_hash
+WHERE json_valid(v.definition) AND EXISTS (
+  SELECT 1 FROM json_each(v.definition, '$.steps') AS step, json_tree(step.value, '$.input_map') AS leaf
+  WHERE leaf.type = 'text' AND trim(leaf.atom) GLOB 'workflow.context.*'
+    AND instr(leaf.fullkey, '$literal') = 0)`;
+const READ_A_FILE_LATER = `${CAN_GO_ON} AND json_type(record, '$.workflow_context_added') IS NOT NULL`;
 /** The runs that go on with a result under a name its step no longer has: an entry made before a move
  *  that renamed its step. That Realm looks for the result under the new name. */
 const HAS_A_RENAMED_RESULT = `${CAN_GO_ON} AND EXISTS (
@@ -419,6 +426,20 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
       upgrade: [...V4_STATEMENTS, HOLD_OPEN_RUNS],
       downgrade: ['DROP TABLE workflow_checks', 'DROP TABLE unsaved_tries', LET_OPEN_RUNS_GO],
       loses: [
+        {
+          words:
+            "{count} workflow(s) hand a step the text of a file (`workflow.context.<name>.raw` in `input_map`): {names}. Version 0.51.0 hands the step nothing in its place, and the step can run without it: a letter can go out empty. Don't start or continue their runs on it.",
+          count: `SELECT COUNT(*) ${HANDS_OVER_A_TEXT}`,
+          names: `SELECT w.id ${HANDS_OVER_A_TEXT} ORDER BY w.id`,
+          none: 'No workflow hands a step the text of a file.',
+        },
+        {
+          words:
+            "{count} run(s) that can still go on read a file after they had started: {names}. Version 0.51.0 doesn't look at that text: a prompt that uses it goes out with `{{ workflow.context.<name>.raw }}` in it.",
+          count: `SELECT COUNT(*) FROM runs WHERE ${READ_A_FILE_LATER}`,
+          names: `SELECT id FROM runs WHERE ${READ_A_FILE_LATER} ORDER BY id`,
+          none: 'No run that can still go on read a file after it had started.',
+        },
         {
           words:
             "{count} run(s) that can still go on were moved with a renamed step: {names}. Version 0.51.0 doesn't find that step's result, because it looks for it under the new name, and goes on without it: a later step's text can go out with a gap. To finish them first, run `realm db migrate`, finish them, then step back again.",

@@ -121,7 +121,8 @@ const ROWS = {
     steps: 'The steps.',
     profiles_dir: 'The folder that holds agent profiles.',
     extensions: 'Your own code to load.',
-    workflow_context: 'Files whose text any prompt can include.',
+    workflow_context:
+      'Files whose text any prompt can include, and `input_map` can hand to a step.',
     context_wrapper: 'How that text is marked off in a prompt.',
     open_runs: 'Whether open runs stay on their version when you register the workflow again.',
     trigger: 'The webhook that starts runs.',
@@ -250,7 +251,8 @@ const ROWS = {
     uses_service: 'The name of a service from the top-level `services` block to call.',
     service_method: 'Which method of the adapter is called.',
     operation: 'The operation name passed to the adapter.',
-    input_map: 'Builds the step input from run parameters and earlier outputs.',
+    input_map:
+      'Builds the step input from run parameters, earlier outputs and the texts of `workflow_context`.',
     handler: 'The name of a handler to run.',
     config: 'Fixed settings passed to the handler, or merged into the adapter settings.',
     timeout_seconds: 'The longest one attempt may take, in seconds.',

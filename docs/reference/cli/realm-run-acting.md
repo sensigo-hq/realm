@@ -383,6 +383,8 @@ A run that began on another major version of Node moves to the one this command 
 
 The copy is made at the move. A run that has the newest version, today's code and this Node already has nothing to move: `Run <id> is already on the newest version, with today's code.` When the old copy is gone, the files can't be compared and the preview says so. When today's code is over the limit of 50,000 files or 500 MB, the run is moved without a copy: from then on it uses the code in the folder on that day. When today's code cannot be read or copied, the run is left as it was: `Today's code of the project can't be kept: <why> The run keeps the code it has, and nothing was changed.`
 
+**Its texts.** A run keeps the text of each [`workflow_context`](../workflow/services-profiles-and-context.md#when-the-files-are-read) file it has read. At the move it reads the files that only the newest version lists. The others stay as they were: a letter that was approved is not changed by a move, also when the file was edited since.
+
 What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. Under `Will run now`, a step whose `when` cannot be decided yet says so: `pay_refund (only if its condition holds)`. When a step is skipped, one that comes after it can be skipped too. When the newest version has nothing left for the run to do, the run ends in the same write, and the preview says so. When a program had recorded that it could not run a step because it lacked the step's handler or adapter, and the newest version names another one, that record is removed. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
 
 **A step with a new name.** Realm never guesses that a step was renamed: you say it with `--renamed`, once for each. Here the newest version calls two steps by other names, and two refunds are open: one is paid, the other waits for the manager.
@@ -419,6 +421,7 @@ A run does not fit, and is left exactly as it was, when:
 - **a step is being worked on:** wait until it is done. When the program that took it is gone, the line prints the [`reclaim`](#reclaim) command that frees it.
 - **a finished or failed step is gone and the version has new steps.** A new step may do the same work under another name, and moving would do it twice: a `pay` that already ran, now called `pay_refund`. When it was renamed, say so with `--renamed`. When it was really removed, name it with `--dropped`.
 - **the run was not given an input the newest version needs,** or an input does not pass its `params_schema`.
+- **a step still to come is handed the text of a file that is not there** (`workflow.context.<name>.raw` in its `input_map`), or that is not text in UTF-8. The line names the step and the file: put the file there, then move the run.
 - **a cleanup step it still owes is gone:** the line prints the [`drain`](#drain) command that delivers it first.
 - **it has failed or been abandoned, and nothing in it could be resumed on the newest version.** `--dropped` does not change this. `--renamed` does, when the step that failed has a new name.
 

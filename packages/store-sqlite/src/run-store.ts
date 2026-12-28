@@ -65,7 +65,6 @@ import {
   writtenSnapshot,
   type ArtifactDeletionReport,
   type Attributed,
-  type CallbackRegistration,
   type CallbackRow,
   type Clock,
   type CreateResult,
@@ -162,8 +161,8 @@ const PROVISIONAL_STAMP = '0000-00-00T00:00:00.000Z';
  * A new run's record, in the shape and key order of the JSON store's (`json-file-store.ts`,
  * `writeFreshRun`): `parent_run_id` only when given, then `idempotency_key` when the create has one
  * and `rerun_of` when it supersedes a run, `definition` when created from one (`from`),
- * `project_code` and `extension_identity` only when given and not empty; `params` by reference. Pure: the id, the stamp
- * and the run superseded are the caller's.
+ * `project_code`, `workflow_context_snapshots` and `extension_identity` only when given and not empty;
+ * `params` by reference. Pure: the id, the stamp and the run superseded are the caller's.
  */
 function freshRecord(
   options: CreateRunOptions,
@@ -181,6 +180,9 @@ function freshRecord(
     ...(rerunOf !== undefined ? { rerun_of: rerunOf } : {}),
     ...runDefinitionOf(from),
     ...(options.projectCode !== undefined ? { project_code: options.projectCode } : {}),
+    ...(options.workflowContext !== undefined
+      ? { workflow_context_snapshots: options.workflowContext }
+      : {}),
     ...(options.extensionIdentity !== undefined && options.extensionIdentity.length > 0
       ? { extension_identity: options.extensionIdentity }
       : {}),
@@ -221,15 +223,17 @@ function verifyCreated(db: DatabaseLike, record: RunRecord, row?: CallbackRow): 
 /**
  * Callback B1b: a create's writes, in its transaction: the run, and its callback row when it is
  * registered with one (checked before either is written), stamped `at`, the run's own `created_at`;
- * and the workflow text it is created from (`from`), when it is not stored yet. Returns the row written, for the COMMIT-outcome check.
+ * and the workflow text it is created from (`from`), when it is not stored yet. Returns the row written,
+ * for the COMMIT-outcome check. Throws the create's `refuseNew` before anything is written.
  */
 function insertCreated(
   db: DatabaseLike,
   record: RunRecord,
   from: WorkflowVersion | undefined,
-  callback: CallbackRegistration | undefined,
+  { callback, refuseNew }: CreateRunOptions,
   at: Date,
 ): CallbackRow | undefined {
+  if (refuseNew !== undefined) throw refuseNew;
   const row = callbackRowFor(db, record, callback, at);
   if (from !== undefined) keepVersion(db, record.workflow_id, from, at.toISOString());
   insertRunRecord(db, record);
@@ -620,6 +624,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
     // The run's, and each history entry's `definition_hash`: the same document.
     'definition',
     'project_code',
+    'workflow_context_added',
   ]);
 
   /** The home's clock: every reading the store takes is the primitive's, of this clock. */
@@ -736,7 +741,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
     const written = await this.#db.immediate(
       (db, reading) => {
         const record = freshRecord(options, from, randomUUID(), reading.toISOString());
-        row = insertCreated(db, record, from, options.callback, reading);
+        row = insertCreated(db, record, from, options, reading);
         return writtenSnapshot(record, reading);
       },
       (db, snapshot) => verifyCreated(db, snapshot.record, row),
@@ -1220,7 +1225,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         const holder = findKeyHolder(db, options.workflowId, key);
         if (holder === undefined) {
           const record = freshRecord(options, from, randomUUID(), reading.toISOString());
-          row = insertCreated(db, record, from, options.callback, reading);
+          row = insertCreated(db, record, from, options, reading);
           return { ...writtenSnapshot(record, reading), created: true };
         }
         const held = readRunInTransaction(db, holder.id);
@@ -1234,7 +1239,7 @@ export class SqliteRunStore implements RunStore, PerRunArtifactStore {
         const at = floorAtHolder(reading, held.created_at);
         const record = freshRecord(options, from, randomUUID(), at.toISOString(), held.id);
         // The row is stamped with the run's own floored `created_at`, never the raw reading.
-        row = insertCreated(db, record, from, options.callback, at);
+        row = insertCreated(db, record, from, options, at);
         return { ...writtenSnapshot(record, at), created: true };
       },
       (db, result) => (result.created ? verifyCreated(db, result.record, row) : true),

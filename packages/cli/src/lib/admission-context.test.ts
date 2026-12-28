@@ -81,9 +81,9 @@ describe('admission-context witness (issue #553)', () => {
     expect(head).toContain('profileErrors');
   });
 
-  it('exactly one member carries a witness, and it is the profile resolver', () => {
+  it('two members carry a witness: the profile resolver, and the texts a step is handed', () => {
     const witnessed = CONTEXT_DEPENDENT_CHECKS.filter((c) => c.witness !== undefined);
-    expect(witnessed.map((c) => c.id)).toEqual(['agent_profile_resolution']);
+    expect(witnessed.map((c) => c.id)).toEqual(['agent_profile_resolution', 'input_texts']);
   });
 });
 

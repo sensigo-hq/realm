@@ -24,8 +24,8 @@
 /**
  * The run record's fields written once per run and stored in `run_blobs`, one row per field, each left
  * in the stored run document as a `{"$realm_blob": "<field>"}` placeholder at its own position (design
- * §3). A member is admitted only after a writer census confirms it is written once; today the one
- * writer of `workflow_context_snapshots` is the execution loop, which writes it only while it is absent.
+ * §3). A member is admitted only after a writer census confirms it is written once:
+ * `workflow_context_snapshots` is written with the run, or by `keepNewTexts` only while it is absent.
  */
 export const WRITE_ONCE_RUN_FIELDS = ['workflow_context_snapshots'] as const;
 export type WriteOnceRunField = (typeof WRITE_ONCE_RUN_FIELDS)[number];

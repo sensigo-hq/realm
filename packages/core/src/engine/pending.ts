@@ -36,7 +36,7 @@ import {
   renderProblemsSentence,
   validationFactsOfError,
 } from '../validation/validation-problems.js';
-import { consumesInputMap, resolveInputMap } from './input-map.js';
+import { consumesInputMap, hasItsTexts, resolveStepInput } from './input-map.js';
 import { capabilityRefusalWords, requirementForStep } from './capability.js';
 import { parseStamp, isPastDeadline } from './instants.js';
 import { moveCommandOf } from '../workflow/workflow-version.js';
@@ -218,12 +218,15 @@ export function checkPreClaim(args: {
     stage = 'input_schema';
     if (asked('input_schema') && stepDef?.input_schema !== undefined) {
       // issue #688: a step that consumes its map receives what the map builds — that is checked. A
-      // map that cannot be resolved skips the check; the dispatch then fails the step naming it.
+      // map that cannot be resolved skips the check; the dispatch then fails the step naming it. So
+      // does a file's text the run has not read yet: `executeStep` reads it first, then asks here.
       const mapped = consumesInputMap(stepDef);
-      let checked: Record<string, unknown> | undefined = input;
-      if (mapped) {
+      let checked: Record<string, unknown> | undefined = hasItsTexts(stepDef, run)
+        ? input
+        : undefined;
+      if (mapped && checked !== undefined) {
         try {
-          checked = resolveInputMap(stepDef.input_map, input, run);
+          checked = resolveStepInput(stepDef.input_map, input, run);
         } catch {
           checked = undefined;
         }

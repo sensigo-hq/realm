@@ -54,7 +54,8 @@ export function neverWords(
       return {
         text:
           `${opening} reads '${p}', which can never be found: a path starts with 'run.params.' or ` +
-          `'context.resources.<step>.'.` +
+          `'context.resources.<step>.'` +
+          (field === 'input_map' ? ", or is 'workflow.context.<name>.raw'." : '.') +
           (cause.fix !== undefined ? ` Write it as '${capText(cause.fix)}'.` : ''),
       };
     case 'template':
@@ -87,11 +88,23 @@ export function neverWords(
           `and allows no others.`,
         cause.didYouMean,
       );
-    // Piece 3a-ii-a's rows, which no `input_map` path reaches: its surface has no context root and
-    // does not read the step's own output (a `remember:` path words its own two).
+    case 'no_context_entry':
+      return cause.name === ''
+        ? { text: `${opening} reads '${p}', but it must name a workflow_context entry.` }
+        : withDidYouMean(
+            `${opening} reads '${p}', but workflow_context declares no entry '${capText(cause.name)}'.`,
+            cause.didYouMean,
+          );
+    case 'context_not_raw':
+      return {
+        text:
+          `${opening} reads '${p}'. Write it as '${capText(cause.fix)}': a step is handed the text ` +
+          `alone, without the wrapper that a prompt puts around it.`,
+      };
+    // Piece 3a-ii-a's rows, which no `input_map` path reaches: its surface does not read the step's
+    // own output (a `remember:` path words its own two).
     case 'own_settlement':
     case 'own_choice':
-    case 'no_context_entry':
     case 'not_a_list':
       return { text: `${opening} reads '${p}', which can never be found.` };
   }

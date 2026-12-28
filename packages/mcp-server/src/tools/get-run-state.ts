@@ -100,6 +100,9 @@ import {
   type StepCodeSource,
   driveFailuresToday,
   evidenceToday,
+  readNewTexts,
+  withNewTexts,
+  type Snapshot,
 } from '@sensigo/realm';
 import { mcpHostOf } from './start-run.js';
 import type { McpDoor } from '../door.js';
@@ -1525,7 +1528,7 @@ export async function handleGetRunState(
   let loadFailed: LoadErrorCode | undefined;
   const waysNow = (): ReturnType<typeof renderWaysOf> => {
     rendered ??= renderWaysOf(
-      composeWaysOn(snap, {
+      composeWaysOn(waysSnap, {
         definition: waysDefinition,
         enactor:
           loadFailed !== undefined
@@ -1550,8 +1553,13 @@ export async function handleGetRunState(
   // The filter-mask fix (B2): the door's set for the run's ways — asked once the definition is read
   // (no store read: a `run_step` way's prompt exists only with a definition).
   let waysSet: DisclosureSet | undefined;
+  // A read keeps nothing: a file the run has not read yet is shown as it is now.
+  let waysSnap: Snapshot = snap;
   const waysOn = async (read: WorkflowDefinition): Promise<void> => {
     waysDefinition = { ok: read };
+    if (!run.terminal_state) {
+      waysSnap = { ...snap, record: withNewTexts(run, await readNewTexts(read, run, [], now)) };
+    }
     waysSet ??= await disclosureOfTool(stores).setFor(read, run);
   };
   // issue #558 PR-T — the failure the definition read produced, when it produced one.

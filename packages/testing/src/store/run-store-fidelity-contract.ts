@@ -137,6 +137,10 @@ import {
  * the create, a claim, a settle and an update. Only a `move_run` settle that brings `project_code`
  * changes it, and its entry in `moves` says from what to what. Skipped for a store that does not
  * declare `project_code`.
+ * `RECORD_KEEPS_WORKFLOW_CONTEXT`: a run created with `workflowContext` names those texts as
+ * `workflow_context_snapshots`; a create with `refuseNew` throws it and writes no run, and one whose
+ * idempotency key finds a run returns that run instead, unchanged. Skipped for a store that does not
+ * declare `workflow_context_added`.
  * Gap 3, unit 2c, adds three laws for a store that keeps memory (`RunStore.memory`):
  * `MEMORY_ROW_PER_STAMP`, `MEMORY_OUTLIVES_PURGE` and `MEMORY_IMPORT_SKIPS_EXPIRED`. Their cases are
  * skipped for a store with no `memory`.
@@ -182,6 +186,7 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'RECORD_KEEPS_WORKFLOW_VERSION',
   'MOVE_RENAMES_STEPS',
   'RECORD_KEEPS_PROJECT_CODE',
+  'RECORD_KEEPS_WORKFLOW_CONTEXT',
   'MEMORY_ROW_PER_STAMP',
   'MEMORY_OUTLIVES_PURGE',
   'MEMORY_IMPORT_SKIPS_EXPIRED',
@@ -1716,6 +1721,15 @@ const SAMPLE_VALUES: {
       content: 'hello',
       content_hash: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
       loaded_at: '2026-01-01T00:00:00.000Z',
+    },
+  },
+  workflow_context_added: {
+    'tck-later': {
+      source_path: '/tck/later.pdf',
+      content: '%PDF',
+      content_hash: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+      loaded_at: '2026-01-01T00:00:01.000Z',
+      not_text: true,
     },
   },
   extension_identity: [
@@ -3696,6 +3710,66 @@ export function runStoreFidelityContract(
       },
     });
   }
+
+  // RECORD_KEEPS_WORKFLOW_CONTEXT. Active only for a store that declares `workflow_context_added`.
+  const keepsTexts = declaredFields.has('workflow_context_added');
+  const textsCase =
+    'a create writes the texts of its files, and refuseNew stops a new run but not a match';
+  cases.push({
+    law: 'RECORD_KEEPS_WORKFLOW_CONTEXT',
+    name: keepsTexts
+      ? textsCase
+      : `SKIPPED — store does not declare 'workflow_context_added' in persistedRunRecordFields: ${textsCase}`,
+    ...(keepsTexts ? {} : { skipped: true }),
+    run: async () => {
+      if (!keepsTexts) return;
+      const { store, definition } = adapter;
+      const texts = SAMPLE_VALUES.workflow_context_snapshots;
+      const started = {
+        workflowId: definition.id,
+        workflowVersion: definition.version,
+        params: {},
+        definition,
+        idempotencyKey: 'tck-texts',
+        workflowContext: texts,
+      };
+      const { record: run } = await store.create(started);
+      const { record } = await store.get(run.id);
+      if (!isDeepStrictEqual(record.workflow_context_snapshots, texts)) {
+        throw new Error(
+          `RECORD_KEEPS_WORKFLOW_CONTEXT: after the create, workflow_context_snapshots must be ` +
+            `${JSON.stringify(texts)}; read back ${JSON.stringify(record.workflow_context_snapshots)}`,
+        );
+      }
+      const refuseNew = new WorkflowError('tck: no new run', {
+        code: 'RESOURCE_FETCH_FAILED',
+        category: 'RESOURCE',
+        agentAction: 'report_to_user',
+        retryable: false,
+      });
+      const matched = await store.create({ ...started, workflowContext: {}, refuseNew });
+      const now = (await store.get(run.id)).record;
+      if (matched.created || matched.record.id !== run.id || !isDeepStrictEqual(now, record)) {
+        throw new Error(
+          'RECORD_KEEPS_WORKFLOW_CONTEXT: a create with refuseNew whose key finds a run must return ' +
+            'that run, unchanged',
+        );
+      }
+      const answer: unknown = await store
+        .create({ ...started, idempotencyKey: 'tck-texts-other', refuseNew })
+        .catch((err: unknown) => err);
+      if (answer !== refuseNew) {
+        throw new Error(
+          'RECORD_KEEPS_WORKFLOW_CONTEXT: a create with refuseNew that would make a new run must ' +
+            `throw it; it answered ${JSON.stringify(answer)}`,
+        );
+      }
+      const key = await store.resolveKey(definition.id, 'tck-texts-other');
+      if (key.state === 'held') {
+        throw new Error('RECORD_KEEPS_WORKFLOW_CONTEXT: a refused create must write no run');
+      }
+    },
+  });
 
   if (declaredFields.has('definition')) {
     const { store, definition, stepName } = adapter;

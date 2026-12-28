@@ -8,6 +8,7 @@
 import { declared } from '../test-support/declared.js';
 import { it, expect, vi } from 'vitest';
 import type {
+  CreateRunOptions,
   RunRecord,
   RunStore,
   Snapshot,
@@ -280,6 +281,10 @@ function snapshotFailingStore(
   return new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop === 'update') return update;
+      // Nor does it keep the texts a run is created with.
+      if (prop === 'create')
+        return ({ workflowContext: _dropped, ...options }: CreateRunOptions) =>
+          target.create(options);
       if (prop === 'get') return get;
       const value = Reflect.get(target, prop, receiver) as unknown;
       return typeof value === 'function'
@@ -317,9 +322,9 @@ async function driveContext(store: RunStore) {
 
 it('a throw from a step run AFTER the agent step saved does not re-attach its calls (chokepoint 3)', async () => {
   quiet();
-  // Write 1 (draft's snapshot, after its claim) succeeds and is dropped; write 2 (the chained
-  // `finish`'s snapshot) throws.
-  const run = await driveContext(snapshotFailingStore(2));
+  // Write 1 (the texts, read as the drive advances the run) and write 2 (the same, before draft is
+  // saved) succeed and are dropped; write 3 (the chained `finish`'s) throws.
+  const run = await driveContext(snapshotFailingStore(3));
   expect(run.completed_steps).toEqual(['draft']);
   expect(
     run.evidence.find((e) => e.step_id === 'draft')!.diagnostics?.cache?.requests,
@@ -330,9 +335,9 @@ it('a throw from a step run AFTER the agent step saved does not re-attach its ca
 
 it('CONTROL: the DRIVEN step claimed but did not save — its calls ARE attached (chokepoint 3)', async () => {
   quiet();
-  // Write 1 is draft's own snapshot, after its claim landed: the claim moves the run's version, yet
+  // Write 2 is draft's own, after the drive claimed it: the claim moves the run's version, yet
   // the calls were never saved. A version test would drop them here; the content test keeps them.
-  const run = await driveContext(snapshotFailingStore(1));
+  const run = await driveContext(snapshotFailingStore(2));
   expect(run.completed_steps).toEqual([]);
   // #729 CW-5a (class (a)): after the throw the drive gives back the claim it took before its model
   // call (item 3), after chokepoint 3's entry, so the step is no longer in progress.
@@ -349,7 +354,7 @@ it('an entry for the driven step that carries none of its calls does not suppres
   // As the CONTROL, plus an entry for `draft` landing before the throw with no usage on it — the
   // shape of a reclaim's audit line. A count of the step's entries would read "saved" and drop the
   // calls; they are not on the record, so they must be attached.
-  const run = await driveContext(snapshotFailingStore(1, { strayDraftEntry: true }));
+  const run = await driveContext(snapshotFailingStore(2, { strayDraftEntry: true }));
   expect(run.evidence.filter((e) => e.step_id === 'draft')).toHaveLength(1);
   const entry = run.drive_failures!.entries[0]!;
   expect(entry.usage?.map((r) => r.prompt_tokens)).toEqual([1234]);
@@ -360,7 +365,7 @@ it('when the driver cannot re-read the record, it attaches the calls (the docume
   // As the chokepoint-3 cell above (draft saved, then the chained step threw), but the driver's
   // re-read fails, so it cannot tell whether the calls were saved. It attaches them: the store is
   // failing, and the entry usually will not land (here it does, because only one read fails).
-  const run = await driveContext(snapshotFailingStore(2, { failNextGet: true }));
+  const run = await driveContext(snapshotFailingStore(3, { failNextGet: true }));
   expect(run.completed_steps).toEqual(['draft']);
   const entry = run.drive_failures!.entries[0]!;
   expect(entry.usage?.map((r) => r.prompt_tokens)).toEqual([1234]);
@@ -378,7 +383,7 @@ it('R5b: a stored request with the SAME start time and token counts but a DIFFER
   // read "already recorded" and dropped the call). (a) red when the comparison is by content;
   // (b) prints the prompt tokens attached and whether their ids are UUIDs.
   const run = await driveContext(
-    snapshotFailingStore(1, {
+    snapshotFailingStore(2, {
       strayDraftEntry: true,
       strayRequestId: '715b0000-0000-4000-8000-00000000715b',
     }),
@@ -395,7 +400,7 @@ it('R5c: a stored request WITHOUT request_id (an earlier process wrote it) is ne
   quiet();
   // (a) red when a fallback to the content rule is left in; (b) prints the prompt tokens attached.
   const run = await driveContext(
-    snapshotFailingStore(1, { strayDraftEntry: true, strayRequestId: null }),
+    snapshotFailingStore(2, { strayDraftEntry: true, strayRequestId: null }),
   );
   const entry = run.drive_failures!.entries[0]!;
   expect(entry.usage?.map((r) => r.prompt_tokens)).toEqual([1234]);
@@ -420,7 +425,7 @@ it('R3c (the last-resort catch): an error carrying driveCall.usage is minted in 
   let run: RunRecord;
   try {
     run = await driveContext(
-      snapshotFailingStore(1, {
+      snapshotFailingStore(2, {
         throwUsage: [
           { request_index: 0, request_start: '2026-09-27T00:00:05.000Z', prompt_tokens: 77 },
         ],

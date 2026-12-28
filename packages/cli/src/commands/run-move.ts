@@ -35,6 +35,10 @@ import {
   type StepDefinition,
   type StoreSettlement,
   type WorkflowDefinition,
+  contextTextsOf,
+  missingTexts,
+  readNewTexts,
+  withNewTexts,
 } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
 import { dayWords } from '../lib/run-version.js';
@@ -387,8 +391,17 @@ async function judge(
       : word;
   const head = `Run ${id} (${run.workflow_id}, ${state}):`;
   const wrong = renameReasons(stored, own, target, renamed);
+  // The files the newest version lists and this run has not read. What it has stays as it is.
+  const coming = stillToCome(target, run, run);
+  const texts = await readNewTexts(target, run, coming, snap.at);
+  const missing = missingTexts(target, contextTextsOf(withNewTexts(run, texts)) ?? {}, coming);
   const reasons =
-    wrong.length > 0 ? wrong : misfitReasons(snap, run, rename(held), target, dropped);
+    wrong.length > 0
+      ? wrong
+      : [
+          ...misfitReasons(snap, run, rename(held), target, dropped),
+          ...missing.map((reason) => `${reason}.`),
+        ];
   if (reasons.length > 0) {
     const verdict = "It doesn't fit the newest version, and nothing was changed:";
     const lines = [head, verdict, ...reasons.map((reason) => `  ${reason}`)];
@@ -404,6 +417,7 @@ async function judge(
     ...(said.length > 0 ? { dropped: said } : {}),
     ...(Object.keys(renamed).length > 0 ? { renamed } : {}),
     ...(code.brings !== undefined ? { project_code: code.brings } : {}),
+    ...(Object.keys(texts).length > 0 ? { workflow_context: texts } : {}),
   };
   const moved = applySettlement(stored, delta, target, { at: snap.at, cascadeGuards: true });
   if (!moved.applied) throw new Error(`move_run was refused: ${moved.reason}`);

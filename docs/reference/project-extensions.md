@@ -212,7 +212,7 @@ Added after version 0.51.0. When a run starts, Realm keeps a copy of the project
 
 The copy holds the code files in the project's folder, the files and packages they import, and the lines of `realm.yaml` that say which function a step runs. Not kept, so today's is used:
 
-- **what the code reads:** a letter, a prompt, a `.env`, the settings in `realm.yaml`;
+- **what the code reads by itself:** a letter, a prompt, a `.env`, the settings in `realm.yaml`;
 - **a code file outside the project's folder whose name is only known while the code runs,** such as `import(name)`; [`realm workflow register`](cli/realm-workflow.md#register) names the line;
 - **a program that a step starts,** such as a Python script. Started as `node`, it is today's Node; started as `process.execPath`, the one the run began with;
 - **Realm's own packages.**

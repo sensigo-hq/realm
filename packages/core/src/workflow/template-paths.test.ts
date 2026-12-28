@@ -731,7 +731,7 @@ steps:
         .warnings.filter((w) => w.code === 'INPUT_MAP_PATH_UNRESOLVABLE')
         .map((w) => w.message),
     ).toEqual([
-      "Step 'b': input_map 'failed' reads '$settlement.a.failed', which can never be found: a path starts with 'run.params.' or 'context.resources.<step>.'. Write it as 'context.resources.$settlement.a.failed'. (line 14)",
+      "Step 'b': input_map 'failed' reads '$settlement.a.failed', which can never be found: a path starts with 'run.params.' or 'context.resources.<step>.', or is 'workflow.context.<name>.raw'. Write it as 'context.resources.$settlement.a.failed'. (line 14)",
     ]);
   });
 });

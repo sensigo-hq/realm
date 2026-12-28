@@ -66,14 +66,25 @@ export interface PathSurface {
    * the step opens a gate (a gated step remembers on its answer's entry, whose output holds `choice`).
    */
   readonly readsOwnChoice?: boolean;
+  /** A `workflow_context` entry is read as its text alone, `workflow.context.<name>.raw`. */
+  readonly readsRawOnly?: boolean;
 }
 
-/** `input_map`'s surface: the root `resolveInputMap` builds (`{ run: { params }, context: { resources } }`). */
+/**
+ * The surface of the paths `resolveInputMap` reads: `recall:`'s and `remember:`'s keys (the root is
+ * `{ run: { params }, context: { resources } }`).
+ */
 export const INPUT_MAP_SURFACE: PathSurface = {
   roots: [
     { prefix: ['run', 'params'], data: 'params' },
     { prefix: ['context', 'resources'], data: 'step' },
   ],
+};
+
+/** `input_map`'s surface: the same, and the text of a file the workflow lists (`resolveStepInput`). */
+export const STEP_INPUT_SURFACE: PathSurface = {
+  roots: [...INPUT_MAP_SURFACE.roots, { prefix: ['workflow', 'context'], data: 'context_entry' }],
+  readsRawOnly: true,
 };
 
 /**
@@ -182,6 +193,8 @@ export type NeverCause =
   | { readonly rule: 'own_choice'; readonly step: string }
   /** Piece 3a-ii-a: a `workflow.context.<name>` the workflow does not declare (`''`: no name). */
   | { readonly rule: 'no_context_entry'; readonly name: string; readonly didYouMean?: string }
+  /** A declared entry read without `.raw`, where only its text can be read. */
+  | { readonly rule: 'context_not_raw'; readonly fix: string }
   /** Text loops: an item ({@link LIST_ITEM}) of a value whose schema can never be a list or `null`. */
   | { readonly rule: 'not_a_list'; readonly types: readonly string[]; readonly lookup?: true };
 
@@ -765,8 +778,13 @@ class Context {
     // An entry is a text, so a loop's one item of it is the entry itself.
     const at = rest.indexOf(LIST_ITEM);
     const written = at === -1 ? rest : rest.slice(0, at);
-    const name = (written[written.length - 1] === 'raw' ? written.slice(0, -1) : written).join('.');
-    if (name !== '' && this.index.contextNames.includes(name)) return FOUND;
+    const raw = written[written.length - 1] === 'raw';
+    const name = (raw ? written.slice(0, -1) : written).join('.');
+    const declared = name !== '' && this.index.contextNames.includes(name);
+    if (this.surface.readsRawOnly === true && !raw && (declared || name === 'schema')) {
+      return never({ rule: 'context_not_raw', fix: `workflow.context.${name}.raw` });
+    }
+    if (declared) return FOUND;
     if (name === 'schema') return { verdict: 'not_checked', why: 'added_from_file' };
     const didYouMean = name !== '' ? closestKey(name, this.index.contextNames) : undefined;
     return never({

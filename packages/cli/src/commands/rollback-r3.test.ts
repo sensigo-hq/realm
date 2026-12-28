@@ -251,7 +251,7 @@ describe('#616 R3 — realm rollback, on the built CLI', { timeout: 120_000 }, (
           `${shown(copy)}; the copy passes SQLite's quick check.`,
         // CP-3b: version 4's step back first (its one statement).
         `Stepped ${shown(file)} back from schema version 4 to 3: 3 statement(s) ran, the schema ` +
-          "matches version 3's. No run that can still go on was moved with a renamed step. The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
+          "matches version 3's. No workflow hands a step the text of a file. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
         // Callback B1a and gap 3 unit 2b: version 3's step back first (its six statements), then
         // version 2's.
         `Stepped ${shown(file)} back from schema version 3 to 2: 6 statement(s) ran, the schema ` +

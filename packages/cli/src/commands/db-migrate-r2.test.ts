@@ -204,7 +204,7 @@ const NONE_3 =
   'The memory tables were dropped; they held no remembered value. They held no record of what was forgotten. The memory_reservations table was dropped; no run held a reservation.';
 /** Version 4's step back (three statements) on a file with no recorded check, no run to let go, no copy of its code and no try. */
 const NONE_4 =
-  'No run that can still go on was moved with a renamed step. ' +
+  'No workflow hands a step the text of a file. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. ' +
   'The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. ' +
   "No run that can still go on had its own copy of the project's code. " +
   'The unsaved_tries table was dropped; it held no cut try.';
@@ -402,7 +402,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
     for (const [version, letters] of [
       [2, 'k'],
       [3, 'knmr'],
-      [4, 'jknmr'],
+      [4, 'wfjknmr'],
     ] as const) {
       // (1) red when a word of a step's `loses` and its paragraph differ; (2) prints the sentence.
       for (const [i, { words, none }] of REALM_STORE_VERSIONS.get(version)!.loses!.entries()) {

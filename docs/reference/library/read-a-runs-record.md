@@ -688,6 +688,7 @@ interface RunRecord {
     params: Record<string, unknown>;
     evidence: EvidenceSnapshot[];
     workflow_context_snapshots?: Record<string, WorkflowContextSnapshot>;
+    workflow_context_added?: Record<string, WorkflowContextSnapshot>;
     extension_identity?: ExtensionIdentityEntry[];
     agent_pid?: number;
     agent_started_at?: string;
@@ -959,6 +960,7 @@ interface WorkflowContextSnapshot {
     content_hash: string;
     loaded_at: string;
     error?: string;
+    not_text?: true;
 }
 ```
 

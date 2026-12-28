@@ -459,8 +459,10 @@ function neverReason(cause: NeverCause, field: TemplateField): Reason {
       return {
         text: `'choice' is the answer to this question, so it is not there when the gate opens`,
       };
-    // Asked of a loop's list only, which words it itself.
+    // Asked of a loop's list only, which words it itself; a template reads an entry with or without
+    // `.raw`.
     case 'not_a_list':
+    case 'context_not_raw':
       return { text: 'it is not a list' };
     case 'no_context_entry':
       return cause.name === ''

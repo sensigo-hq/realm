@@ -18,6 +18,7 @@ import {
   CURRENT_WORKFLOW_SCHEMA_VERSION,
   type ExtensionRegistry,
   type PendingGate,
+  type CreateRunOptions,
   type RunRecord,
   type RunStore,
   type WorkflowDefinition,
@@ -214,8 +215,9 @@ describe('#625 A1a, check 9 — realm agent: the agent step’s ✓ and the chai
   });
 
   it('a throw mid-chain: the agent step’s billed calls are recorded once, on the agent step', async () => {
-    // A store that keeps no workflow-context snapshot (each step re-takes it) and whose second
-    // snapshot write — the chained `compute`'s — throws: unguarded in the engine, the throw escapes
+    // A store that keeps no workflow-context snapshot (each step reads the files again) and whose third
+    // write of them — the chained `compute`'s, after the loop's top and the agent step's — throws:
+    // unguarded in the engine, the throw escapes
     // `executeChain` and reaches the drive's last-resort catch.
     const def = {
       ...wf('a1a-agent-throw', {}),
@@ -230,11 +232,15 @@ describe('#625 A1a, check 9 — realm agent: the agent step’s ✓ and the chai
               return async (record: RunRecord) => {
                 if (record.workflow_context_snapshots === undefined) return target.update(record);
                 writes += 1;
-                if (writes >= 2) throw new Error('snapshot write failed');
+                if (writes >= 3) throw new Error('snapshot write failed');
                 const { workflow_context_snapshots: _dropped, ...rest } = record;
                 return target.update(rest as RunRecord);
               };
             }
+            // Nor does it keep the texts a run is created with.
+            if (prop === 'create')
+              return ({ workflowContext: _dropped, ...options }: CreateRunOptions) =>
+                target.create(options);
             const v = Reflect.get(target, prop, target) as unknown;
             return typeof v === 'function' ? (v as (...x: unknown[]) => unknown).bind(target) : v;
           },

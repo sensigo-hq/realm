@@ -36,7 +36,7 @@ import {
   type MemoryLeafFindings,
 } from './remember-paths.js';
 import {
-  INPUT_MAP_SURFACE,
+  STEP_INPUT_SURFACE,
   PathIndex,
   resolveReference,
   type AbsentCause,
@@ -357,7 +357,7 @@ function judgeLeaf(
   { stepName, keys, rawPath }: Leaf,
   positionOf: (segments: readonly string[]) => SourcePosition | undefined,
 ): LeafFindings {
-  const judgement = resolveReference(rawPath, INPUT_MAP_SURFACE, stepName, index);
+  const judgement = resolveReference(rawPath, STEP_INPUT_SURFACE, stepName, index);
   const key = keys.join('.');
   const path = rawPath.trim();
   const findings: LeafFindings = {};
