@@ -86,6 +86,12 @@ const ENTRY: DriveFailureRecord = {
   gate_id: 'gate-parity',
   usage: USAGE,
   model_attempts: ATTEMPTS,
+  model_choice: {
+    model: 'claude-haiku-5-5',
+    vendor: 'anthropic',
+    source: 'step',
+    wrote: 'anthropic:claude-haiku-5-5',
+  },
 };
 
 /** Gap 1, unit A2a: why get_run_state does not show a drive failure's `model_text`. */
@@ -127,6 +133,10 @@ const DRIVE_FAILURE_DISCLOSURE = {
   model_attempts: {
     surface: 'rendered',
     probe: (e) => expect(e.model_attempts).toEqual(ATTEMPTS),
+  },
+  model_choice: {
+    surface: 'rendered',
+    probe: (e) => expect(e.model_choice).toEqual(ENTRY.model_choice),
   },
 } satisfies Record<keyof DriveFailureRecord, DisclosureRoute>;
 
@@ -187,8 +197,8 @@ describe('#401 — every DriveFailureRecord field reaches a get_run_state consum
 
   it('the registry covers every field, and waives only model_text, for its written reason', () => {
     // #715 (b) (02 §D.2): + evidence_count and gate_id, passed as stored like the rest. Gap 1, unit
-    // A2a: + model_text, waived. Gap 2, unit (i-a): + model_attempts, passed as stored.
-    expect(Object.keys(DRIVE_FAILURE_DISCLOSURE)).toHaveLength(16);
+    // A2a: + model_text, waived. Gap 2, unit (i-a): + model_attempts, passed as stored, and so is model_choice.
+    expect(Object.keys(DRIVE_FAILURE_DISCLOSURE)).toHaveLength(17);
     expect(
       Object.entries(DRIVE_FAILURE_DISCLOSURE as Record<string, DisclosureRoute>)
         .filter(([, r]) => r.surface === 'waived')

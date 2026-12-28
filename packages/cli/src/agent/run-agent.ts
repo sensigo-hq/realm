@@ -50,6 +50,7 @@ import {
   type McpServerConfig,
   type ToolCallRecord,
   type TraceBufferStore,
+  type ModelChoice,
   type StructuredOutputMeta,
   moreOf,
   renderProblemsLines,
@@ -339,6 +340,11 @@ export interface AgentDeps {
    * each with its own adapter. Empty when no such step is left; `provider` is then absent too.
    */
   stepModels?: readonly StepsOfModel[] | undefined;
+  /**
+   * Which model each agent step still to come is sent to, and why that one, for the step's entries on
+   * the record. Absent with a provider module, whose model Realm does not know.
+   */
+  modelChoices?: Readonly<Record<string, ModelChoice>> | undefined;
   /**
    * Why the version the run was moved to can't be driven: its models can't be worked out for what this
    * drive was started with. The hosts of an open question go on (an answer needs no model); the drive
@@ -794,9 +800,13 @@ async function driveRun(
   // per instance) and derive the three facts every dimension needs from them.
   // A run whose workflow names models has an adapter for each: `sentBy` answers for a step's.
   const capsOf = new Map<LlmProvider, ProviderCapabilities>();
+  // An agent step that is in no model's list has none: it is never sent to another step's model.
   const sentBy = (step?: string) => {
-    const own = deps.stepModels?.find((of) => step !== undefined && of.steps.includes(step));
-    const provider = own?.provider ?? deps.provider;
+    const isAgents = step !== undefined && definition.steps[step]?.execution === 'agent';
+    const provider =
+      deps.stepModels !== undefined && isAgents
+        ? deps.stepModels.find((of) => of.steps.includes(step))?.provider
+        : deps.provider;
     if (provider !== undefined && !capsOf.has(provider))
       capsOf.set(provider, provider.capabilities());
     const caps: ProviderCapabilities =
@@ -1130,7 +1140,9 @@ async function driveRun(
     entry: Parameters<typeof recordDriveFailure>[2],
   ): Promise<unknown> => {
     if (stopCause !== undefined) return undefined;
-    const wrote = await recordDriveFailure(deps.store, runId, entry);
+    const choice = deps.modelChoices?.[entry.step];
+    const kept = { ...entry, ...(choice !== undefined ? { model_choice: choice } : {}) };
+    const wrote = await recordDriveFailure(deps.store, runId, kept);
     if (wrote === 'written') await stepTry?.onFailureEntry();
     return wrote;
   };
@@ -1521,7 +1533,7 @@ async function driveRun(
         console.error(
           "\n✗ The drive stops: this run was moved to a version whose models it can't use.\n" +
             refusals.map((refusal) => `  ${refusal}\n`).join('') +
-            `  The run stays open. Go on with: ${writerCtx().cmd(
+            `  The run stays open. Change what is named above, then go on with: ${writerCtx().cmd(
               `realm agent --run-id ${runId} ${deps.reattachFlags ?? '--provider <provider> --model <model>'}`,
             )}`,
         );
@@ -3152,9 +3164,13 @@ async function driveRun(
               structuredOutputMetaForStep !== undefined ||
               usageForStep !== undefined ||
               textsForStep !== undefined ||
+              deps.modelChoices?.[stepName] !== undefined ||
               triesOf(retryForStep) !== undefined
                 ? {
                     stepMeta: {
+                      ...((modelChoice) => (modelChoice !== undefined ? { modelChoice } : {}))(
+                        deps.modelChoices?.[stepName],
+                      ),
                       // Gap 2, unit (i-b): the step's failed model tries, when a try failed.
                       ...((modelAttempts) =>
                         modelAttempts !== undefined ? { modelAttempts } : {})(

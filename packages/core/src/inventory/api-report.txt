@@ -1161,6 +1161,7 @@ DriveFailureRecord · type · public
       usage?: UsageRecord[];
       model_text?: DriveFailureModelText;
       model_attempts?: ModelAttempt[];
+      model_choice?: ModelChoice;
   }
 
 DriveFailureTextLoss · type · internal
@@ -1411,6 +1412,7 @@ EvidenceSnapshot · type · public (beta: code_source)
       tool_calls?: ToolCallRecord[];
       model_text?: ModelText;
       model_attempts?: ModelAttempt[];
+      model_choice?: ModelChoice;
       resolved_params?: Record<string, unknown>;
       warn?: string;
       debug_output?: unknown;
@@ -2376,6 +2378,8 @@ MODEL_ATTEMPT_THEN_WORDS · value · public
       "strict_ladder"
   ];
 
+MODEL_CHOICE_ABSENT_CAUSES · value · internal
+MODEL_CHOICE_TABLE · value · internal
 MODEL_FAILURE_KINDS · value · public
   const MODEL_FAILURE_KINDS: readonly [
       "transient",
@@ -2383,6 +2387,7 @@ MODEL_FAILURE_KINDS · value · public
       "permanent"
   ];
 
+MODEL_VENDORS · value · internal
 ManifestEntry · type · internal
 ManifestSecretsConfig · type · internal
 MapClass · type · internal
@@ -2513,6 +2518,16 @@ ModelAttempt · type · public
       then?: 'gateway' | 'cache_probe' | 'strict_ladder';
   }
 
+ModelChoice · type · public
+  interface ModelChoice {
+      model: string;
+      vendor: 'anthropic' | 'openai' | (string & {});
+      source: 'step' | 'run' | 'workflow_default';
+      wrote?: string;
+  }
+
+ModelChoiceAbsentCause · type · internal
+ModelChoiceView · type · internal
 ModelFailureFacts · type · public
   interface ModelFailureFacts {
       error_class: DriveFailureRecord['error_class'];
@@ -4164,11 +4179,10 @@ StepMeta · type · public
       usage?: UsageRecord[];
       modelText?: ModelText;
       modelAttempts?: ModelAttempt[];
+      modelChoice?: ModelChoice;
   }
 
-StepModel · type · internal
 StepModelRefusal · type · internal
-StepModelSource · type · internal
 StepOutcomeUnknown · both · internal
 StepScopedFencePredicate · type · public
   type StepScopedFencePredicate = Extract<FencePredicate, {
@@ -5516,6 +5530,7 @@ minCacheableTokensFor · value · internal
 mintQuestionView · value · internal
 missingCodeKind · value · internal
 missingTexts · value · internal
+modelChoiceOf · value · internal
 modelRetryScheduleMs · value · internal
 modelRetryWaitMs · value · internal
 moreOf · value · internal

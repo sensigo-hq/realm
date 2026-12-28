@@ -91,7 +91,9 @@ describe('gap 2, unit (i-a) — RECORD_KEEPS_MODEL_ATTEMPTS', () => {
                 ...record,
                 drive_failures: {
                   ...ring,
-                  entries: ring.entries.map(({ model_attempts: _gone, ...rest }) => rest),
+                  entries: ring.entries.map(
+                    ({ model_attempts: _gone, model_choice: _gone2, ...rest }) => rest,
+                  ),
                 },
               },
         );

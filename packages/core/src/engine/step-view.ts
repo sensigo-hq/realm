@@ -67,6 +67,7 @@ import { answerAccountOf } from './answer-facts.js';
 import { codeDefinitionFor, codeSourceOf, type CodeSourceAbsentCause } from './code-source.js';
 import type { StepCodeSource } from '../types/code-source.js';
 import { isModelFailureDefault } from './defaulted-steps.js';
+import { modelChoiceOf, type ModelChoiceView } from './model-choice.js';
 import { parseStamp } from './instants.js';
 import { normalizeRequestStart } from './request-facts.js';
 import { driveFailuresToday, evidenceToday } from './step-name.js';
@@ -457,6 +458,11 @@ export interface AttemptView {
    * the view's definition only when it is the run's own version (`codeDefinitionFor`).
    */
   code_source: { source: StepCodeSource } | { absent_cause: CodeSourceAbsentCause };
+  /**
+   * On a try of an agent step: which model it was sent to and why that one, or why its entry does not
+   * say. The default answer of a step whose model failed has none; the try before it does.
+   */
+  model_choice?: ModelChoiceView;
 }
 
 /**
@@ -1064,6 +1070,25 @@ function definitionSaysAgent(
 }
 
 /**
+ * Whether an entry is a try of an agent step, which has a model to tell of: what the definition says,
+ * and without one, whether a model's work left a trace on the entry. The entry's own `model_choice`
+ * is always told; a default answer that no model was asked for never has one.
+ */
+function isTryOfAgentStep(
+  entry: Record<string, unknown>,
+  stepId: string,
+  definition: WorkflowDefinition | undefined,
+): boolean {
+  if (isModelFailureDefault(entry)) return false;
+  if (entry['model_choice'] !== undefined) return true;
+  const { cache } = (entry['diagnostics'] ?? {}) as { cache?: unknown };
+  return (
+    definitionSaysAgent(stepId, definition) ??
+    [entry['agent_profile'], entry['tool_calls'], cache].some((trace) => trace !== undefined)
+  );
+}
+
+/**
  * Watcher W1: the step kinds whose work Realm does itself, so an entry's own `started_at` is the
  * work's start (an `auto` step's or a finalizer's handler call, a guard's check). Compile-forced
  * complete: a new kind needs a decision here.
@@ -1377,6 +1402,8 @@ export function composeStepViews(
         // Otherwise: a handler step. Nothing was ever going to be recorded — no annotation at all.
       }
     }
+    if (isTryOfAgentStep(entry, stepId, deps?.definition))
+      attempt.model_choice = modelChoiceOf(entry);
     // Gap 3, unit 1b-ii: what the attempt remembered, or why not, through the one reader.
     Object.assign(attempt, rememberedFactsOf(entry, deps?.definition));
     // #828 unit 3a-ii: which code the attempt chose, or why its entry does not say.

@@ -138,6 +138,11 @@
       "drive_failures.entries[].model_attempts[].retry_after_ms": "0.50.0",
       "drive_failures.entries[].model_attempts[].exhausted_by": "0.50.0",
       "drive_failures.entries[].model_attempts[].then": "0.50.0",
+      "drive_failures.entries[].model_choice": "0.51.0",
+      "drive_failures.entries[].model_choice.model": "0.51.0",
+      "drive_failures.entries[].model_choice.vendor": "0.51.0",
+      "drive_failures.entries[].model_choice.source": "0.51.0",
+      "drive_failures.entries[].model_choice.wrote": "0.51.0",
       "drive_failures.entries[].usage_more": "0.50.0",
       "drive_failures.entries[].attempt": "0.50.0",
       "completed_steps": "0.50.0",
@@ -460,6 +465,13 @@
       "steps.*.attempts[].code_source.source.replaces_built_in": "0.50.0",
       "steps.*.attempts[].code_source.source.absent": "0.50.0",
       "steps.*.attempts[].code_source.absent_cause": "0.50.0",
+      "steps.*.attempts[].model_choice": "0.51.0",
+      "steps.*.attempts[].model_choice.choice": "0.51.0",
+      "steps.*.attempts[].model_choice.choice.model": "0.51.0",
+      "steps.*.attempts[].model_choice.choice.vendor": "0.51.0",
+      "steps.*.attempts[].model_choice.choice.source": "0.51.0",
+      "steps.*.attempts[].model_choice.choice.wrote": "0.51.0",
+      "steps.*.attempts[].model_choice.absent_cause": "0.51.0",
       "steps.*.answers": "0.50.0",
       "steps.*.answers[].choice": "0.50.0",
       "steps.*.answers[].answered_by": "0.50.0",
@@ -929,6 +941,15 @@
         "gateway": "0.50.0",
         "cache_probe": "0.50.0",
         "strict_ladder": "0.50.0"
+      },
+      "drive_failures.entries[].model_choice.vendor": {
+        "anthropic": "0.51.0",
+        "openai": "0.51.0"
+      },
+      "drive_failures.entries[].model_choice.source": {
+        "step": "0.51.0",
+        "run": "0.51.0",
+        "workflow_default": "0.51.0"
       },
       "failures[].unknown[]": {
         "code": "0.50.0",
@@ -1400,6 +1421,19 @@
         "definition_unavailable": "0.50.0",
         "not_a_code_step": "0.50.0",
         "predates_code_source": "0.50.0"
+      },
+      "steps.*.attempts[].model_choice.choice.vendor": {
+        "anthropic": "0.51.0",
+        "openai": "0.51.0"
+      },
+      "steps.*.attempts[].model_choice.choice.source": {
+        "step": "0.51.0",
+        "run": "0.51.0",
+        "workflow_default": "0.51.0"
+      },
+      "steps.*.attempts[].model_choice.absent_cause": {
+        "not_recorded": "0.51.0",
+        "unreadable": "0.51.0"
       },
       "steps.*.answers[].answered_by.absent_cause": {
         "holder_not_recorded": "0.50.0",

@@ -1117,6 +1117,7 @@ Names this job reaches whose entry is on another page.
 - [`MemoryStore`](implement-a-store.md#memorystore): A store's memory: the rows it derived from its runs' `remembered` stamps.
 - [`MODEL_FAILURE_KINDS`](read-a-runs-record.md#model_failure_kinds): What a failed model request can need before it succeeds: another try (`transient`), an operator's fix first (`setup`), or nothing, because it will fail the same way again (`permanent`).
 - [`ModelAttempt`](read-a-runs-record.md#modelattempt): One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry and on a drive-failure entry.
+- [`ModelChoice`](read-a-runs-record.md#modelchoice): The model a step was sent to, and why that one, as `model_choice` keeps it on an evidence entry and on a drive-failure entry.
 - [`ModelFailureKind`](read-a-runs-record.md#modelfailurekind): What a failed model request needs before it can succeed: one of `MODEL_FAILURE_KINDS`.
 - [`ModelText`](read-a-runs-record.md#modeltext): The text of each model call made for a step, on its evidence entry (`EvidenceSnapshot.model_text`).
 - [`MoveRunDelta`](implement-a-store.md#moverundelta): Moves a run to another version of its workflow: the definition given with it.
