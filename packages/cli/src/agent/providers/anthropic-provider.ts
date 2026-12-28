@@ -59,6 +59,7 @@ import {
   toolErrorForModel,
 } from './agent-utils.js';
 import { SUBMIT_TOOL_NAME, buildSubmitTool } from './request-layout.js';
+import { anthropicEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import {
   anthropicAnsweredText,
   anthropicSentText,
@@ -1084,7 +1085,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     interface CallResult {
       toolInput?: Record<string, unknown>;
       text: string;
-      stopReason?: string;
+      endedEarly?: EndedEarly;
       /** issue #600 PR 1a — what THIS wire request cost, as the provider reported it. */
       usage?: AnthropicUsage;
     }
@@ -1189,10 +1190,11 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
         texts,
         anthropicAnsweredText(sent, response),
       );
+      const endedEarly = anthropicEndedEarly(response);
       return {
         ...(toolUse !== undefined ? { toolInput: toolUse.input as Record<string, unknown> } : {}),
         text: textBlock?.text ?? '',
-        ...(typeof response.stop_reason === 'string' ? { stopReason: response.stop_reason } : {}),
+        ...(endedEarly !== undefined ? { endedEarly } : {}),
         ...(usage !== undefined ? { usage } : {}),
       };
     };
@@ -1220,43 +1222,32 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     };
 
     const first = await makeRequest(prompt);
-    const firstParsed = extract(first);
+    // A cut answer is not used, even when it parses: the one retry below asks for it whole. Asking a
+    // model that refused again is of no use.
+    if (first.endedEarly?.why === 'refused') refuseEndedEarly(first.endedEarly);
+    const firstParsed = first.endedEarly === undefined ? extract(first) : null;
     if (firstParsed !== null) return withChannel(firstParsed, first.toolInput !== undefined);
 
     // Retry once with an explicit reminder to return JSON (preserves today's retry shape).
     const retryPrompt = `${prompt}\n\nYour previous response was not valid JSON. Respond with a JSON object only.`;
     const retry = await makeRequest(retryPrompt);
+    refuseEndedEarly(retry.endedEarly);
     const retryParsed = extract(retry);
     if (retryParsed !== null) return withChannel(retryParsed, retry.toolInput !== undefined);
 
-    // issue #600 PR 1a (D9) — both throws below happen AFTER two billed, completed requests (the
+    // issue #600 PR 1a (D9) — the throw below happens AFTER two billed, completed requests (the
     // first generation and this retry); attaching the accumulated `requests[]` here is the only
     // way that money is ever recorded — a drive that throws was, until this PR, indistinguishable
     // from a drive that spent nothing at all.
-    // Guard: a response cut short by the token budget must never silently return a partial object —
-    // give a clear, distinct error rather than the generic "non-JSON content" message.
-    if (retry.stopReason === 'max_tokens') {
-      const err = new WorkflowError(
-        sanitizeError(
-          'Anthropic response was truncated (max_tokens) before a usable JSON object was produced.',
-        ),
-        { code: 'ENGINE_STEP_FAILED', category: 'ENGINE', agentAction: 'stop', retryable: false },
-      );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (err as any).driveCall = { usage: requests };
-      throw err;
-    }
-    {
-      const err = new WorkflowError(
-        sanitizeError(
-          `Anthropic returned non-JSON content after retry: ${passedSnippet(retry.text)}`,
-        ),
-        { code: 'ENGINE_STEP_FAILED', category: 'ENGINE', agentAction: 'stop', retryable: false },
-      );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (err as any).driveCall = { usage: requests };
-      throw err;
-    }
+    const err = new WorkflowError(
+      sanitizeError(
+        `Anthropic returned non-JSON content after retry: ${passedSnippet(retry.text)}`,
+      ),
+      { code: 'ENGINE_STEP_FAILED', category: 'ENGINE', agentAction: 'stop', retryable: false },
+    );
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (err as any).driveCall = { usage: requests };
+    throw err;
   }
 
   async callStep(
@@ -1818,6 +1809,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       }
       // Issue #899: no cache marker and no ask — nothing after this request could read its write.
       const final = await bounded(finalOpts, this.toolsRequestFacts);
+      refuseEndedEarly(anthropicEndedEarly(final));
       const blocks = final.content as Array<{
         type: string;
         text?: string;
@@ -1866,6 +1858,8 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     while (true) {
       // `turnKey` is the key of the request that produced this response (issue #677).
       const { response, key: turnKey } = await createMainTurn();
+      // Before any tool of this answer is called, a whole call beside the cut one included.
+      refuseEndedEarly(anthropicEndedEarly(response));
       const toolUseBlocks = (
         response.content as Array<{ type: string; id?: string; name?: string; input?: unknown }>
       ).filter((b) => b.type === 'tool_use');
