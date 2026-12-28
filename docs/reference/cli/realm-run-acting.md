@@ -379,7 +379,7 @@ It fits. Nothing was changed. To move it:
   realm run move 6cc50588-3d95-4ae3-a42e-b6f7ccec8d8f --force
 ```
 
-A run that began on another major version of Node moves to the one this command runs on, also when its code is today's. The preview has a line for it: `It began on Node 22. This is Node 24.` When this Node [can't be kept](../project-extensions.md#which-code-a-run-runs), the line ends: `This is Node 24, which can't be kept as it is installed here: from now on this run uses the Node of that day.`
+A run that began on another major version of Node moves to the one this command runs on, also when its code is today's. The preview has a line for it: `It began on Node 22. This is Node 24.` The move also takes the project's packages as they are installed today, so type it in a terminal with the Node they were installed for: a database driver installed under Node 22 doesn't load on Node 24. When this Node [can't be kept](../project-extensions.md#which-code-a-run-runs), the line ends: `This is Node 24, which can't be kept as it is installed here: from now on this run uses the Node of that day.`
 
 The copy is made at the move. A run that has the newest version, today's code and this Node already has nothing to move: `Run <id> is already on the newest version, with today's code.` When the old copy is gone, the files can't be compared and the preview says so. When today's code is over the limit of 50,000 files or 500 MB, the run is moved without a copy: from then on it uses the code in the folder on that day. When today's code cannot be read or copied, the run is left as it was: `Today's code of the project can't be kept: <why> The run keeps the code it has, and nothing was changed.`
 

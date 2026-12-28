@@ -20,8 +20,11 @@ import { promisify } from 'node:util';
 import { keepsItsCode, type RunRecord } from '@sensigo/realm';
 import { compareNames, markUsed } from './old-copies.js';
 
-const run = (file: string, args: string[], options = {}): Promise<{ stdout: string }> =>
-  promisify(execFile)(file, args, { ...options, encoding: 'utf8' });
+/** Asks a Node something. A file that the person preloads could print a line of its own into the answer. */
+const ask = async (node: string, ...args: string[]): Promise<string> => {
+  const { NODE_OPTIONS: _, ...env } = process.env;
+  return (await promisify(execFile)(node, args, { env, timeout: 30_000 })).stdout;
+};
 const VERSION = process.versions.node;
 const PLACE = `${process.platform}-${process.arch}`;
 const majorOf = (version: string): string => version.split('.')[0]!;
@@ -106,10 +109,8 @@ async function make(store: string): Promise<boolean> {
     const program = join(beside, isOfParts ? 'node.bin' : 'node');
     await copyFile(process.execPath, program, constants.COPYFILE_FICLONE);
     await chmod(program, 0o500);
-    const { NODE_OPTIONS: _, ...env } = process.env;
-    const { stdout } = await run(join(beside, 'node'), ['--version'], { env, timeout: 30_000 });
     // Another one was installed there since this program began.
-    if (stdout.trim() !== process.version) return false;
+    if ((await ask(join(beside, 'node'), '--version')).trim() !== process.version) return false;
     // Another program that was first has made the same.
     await rename(beside, place).catch(() => {});
     return markUsed(join(place, 'node'));
@@ -134,12 +135,13 @@ const isSystems = (library: string): boolean =>
  */
 async function copyParts(to: string): Promise<void> {
   // A Node of its own says so: this one has loaded the project's packages too.
-  const { stdout } = await run(process.execPath, [
+  const parts = await ask(
+    process.execPath,
     '-p',
     'process.report.excludeNetwork = true; JSON.stringify(process.report.getReport().sharedObjects)',
-  ]);
+  );
   const itself = realpathSync(process.execPath);
-  for (const library of JSON.parse(stdout) as string[]) {
+  for (const library of JSON.parse(parts) as string[]) {
     if (!library.startsWith('/') || isSystems(library)) continue;
     const file = await realpath(library);
     if (file === itself) continue;
