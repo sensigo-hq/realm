@@ -11,6 +11,8 @@ export interface RunWithKeptCode extends Pick<
 > {
   /** The copy's name: the run's `project_code.hash`. */
   readonly code: string;
+  /** The major version of Node the run goes on with: its `project_code.node`. */
+  readonly node?: string;
   /** Absent when the phase was worked out by another version of Realm. */
   readonly run_phase?: RunPhase;
 }
@@ -20,6 +22,7 @@ export interface RunWithKeptCode extends Pick<
 const RUNS_WITH_KEPT_CODE = `SELECT json_patch('{}', json_object(
   'id', id,
   'code', json_extract(record, '$.project_code.hash'),
+  'node', json_extract(record, '$.project_code.node'),
   'terminal_state', json(iif(terminal_state IS 1, 'true', 'false')),
   'run_phase', iif(phase_version = ?, run_phase, NULL),
   'finalizer_ledger', json_extract(record, '$.finalizer_ledger'))) AS run

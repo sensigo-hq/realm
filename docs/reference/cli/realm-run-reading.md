@@ -292,19 +292,20 @@ Version: copy 2 of refund, registered 4s ago (2026-12-27T12:20:10Z).
 Moved from copy 1 to copy 2, 1s ago (2026-12-27T12:20:13Z), by ops@server-1 (from the OS user, via move).
 ```
 
-When the move brought today's code too, the line reads `Moved from copy 3 to copy 4, with the project's code of that day, …`; when it brought only the code, `Moved to the project's code of that day, …`.
+When the move brought today's code too, the line reads `Moved from copy 3 to copy 4, with the project's code of that day, …`; when it brought only the code, `Moved to the project's code of that day, …`. When only its Node changed, it reads `Moved to Node 24, …`.
 
 #### `Code`
 
 [Which code of the project the run has](../project-extensions.md#which-code-a-run-runs), under its `Version:` line. `inspect` reads the files to compare them, and runs none of them. A run started by 0.51.0 or earlier, one of a project with no code of its own, and one that follows the newest version have no such line. Added after version 0.51.0.
 
-| The run                                           | `Code:`                                                                                                                                                                           |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keeps the code that the project has today         | `kept on 28 Dec, 09:41. The project's code is still the same.`                                                                                                                    |
-| Keeps older code                                  | `kept on 28 Dec, 09:37. The project's code has changed since: part1.ts, part2.ts, part3.ts and 4 more. realm run move <id> shows what it would change.`                           |
-| Kept a copy that is gone from Realm's home folder | `kept on 28 Dec, 09:37, and no longer in Realm's folder.`, then the same command when the project's code is different today                                                       |
-| Has ended, with nothing left to run               | `the project's code of 28 Dec, 09:41.`                                                                                                                                            |
-| Has no copy                                       | `not kept (over the limit of 50,000 files or 500 MB): it uses the project's code of the day.`, or `not kept (it could not be copied): …`. A run that has ended reads `it used …`. |
+| The run                                                        | `Code:`                                                                                                                                                                                   |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keeps the code that the project has today                      | `kept on 28 Dec, 09:41. The project's code is still the same.`                                                                                                                            |
+| Keeps older code                                               | `kept on 28 Dec, 09:37. The project's code has changed since: part1.ts, part2.ts, part3.ts and 4 more. realm run move <id> shows what it would change.`                                   |
+| Kept a copy that is gone from Realm's home folder              | `kept on 28 Dec, 09:37, and no longer in Realm's folder.`, then the same command when the project's code is different today                                                               |
+| Goes on with another major version of Node than this command's | `kept on 28 Dec, 09:37, with Node 22. This is Node 24. realm run move <id> shows what it would change.` When its code is older too, the files that changed come before `This is Node 24.` |
+| Has ended, with nothing left to run                            | `the project's code of 28 Dec, 09:41.`                                                                                                                                                    |
+| Has no copy                                                    | `not kept (over the limit of 50,000 files or 500 MB): it uses the project's code of the day.`, or `not kept (it could not be copied): …`. A run that has ended reads `it used …`.         |
 
 When the project's code can't be read, the line ends after the time.
 

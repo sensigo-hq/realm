@@ -1,6 +1,6 @@
 // old-copies.ts — removes the copies of project code that no run needs any more: `<home>/code/<name>/`,
-// and the contents in `<home>/code/files/` that no copy links to. When in doubt, nothing is removed: a
-// run whose code is gone is refused.
+// and the contents in `<home>/code/files/` that no copy links to; and the kept Nodes, `<home>/node/`. When
+// in doubt, nothing is removed: a run whose code is gone is refused.
 import {
   existsSync,
   readFileSync,
@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -33,6 +34,12 @@ const FINDER = '.DS_Store';
 export interface Removed {
   copies: number;
   /** What the disk gets back. */
+  bytes: number;
+  nodes: RemovedNode[];
+}
+export interface RemovedNode {
+  /** Its major version, or the whole one when a newer one of that major stays. */
+  version: string;
   bytes: number;
 }
 
@@ -61,14 +68,15 @@ export async function removeOldCopies(home: CliHome, daily = false): Promise<Rem
   going = removal(home, daily).catch((err: unknown) => {
     const why = (err instanceof Error ? err.message : String(err)).replace(/\.$/, '');
     console.warn(`[realm] Old copies of project code were not removed this time: ${why}.`);
-    return { copies: 0, bytes: 0 };
+    return { copies: 0, bytes: 0, nodes: [] };
   });
   return going.finally(() => (going = undefined));
 }
 
 async function removal(home: CliHome, daily: boolean): Promise<Removed> {
-  const removed = { copies: 0, bytes: 0 };
+  const removed: Removed = { copies: 0, bytes: 0, nodes: [] };
   const store = join(realpathSync(home.path), 'code');
+  const nodes = join(realpathSync(home.path), 'node');
   if (!existsSync(store)) return removed;
   const turn = join(store, TURN);
   if (daily && !isDue(turn)) return removed;
@@ -79,7 +87,8 @@ async function removal(home: CliHome, daily: boolean): Promise<Removed> {
   });
   const copies = names.filter((name) => COPY.test(name));
   const old = copies.filter((name) => isOld(join(store, name)));
-  if (old.length === 0 && taken.length === 0) return removed;
+  const oldNodes = await removableNodes(nodes);
+  if (old.length === 0 && taken.length === 0 && oldNodes.length === 0) return removed;
   writeFileSync(turn, String(process.pid), { mode: 0o600 });
   try {
     const known = (name: string): boolean =>
@@ -98,14 +107,22 @@ async function removal(home: CliHome, daily: boolean): Promise<Removed> {
       else removed.bytes += await removeCopy(join(store, name));
       if (isWhole && isOld(join(store, copy!))) old.push(copy!);
     }
-    const runs = await home.runsWithKeptCode();
-    const needed = new Set(runs.filter(isNeededBy).map((run) => run.code));
+    const runs = (await home.runsWithKeptCode()).filter(isNeededBy);
+    const needed = new Set(runs.map((run) => run.code));
+    const neededNodes = new Set(runs.map((run) => run.node));
     for (const name of old) {
       if (needed.has(name) || (await holdsAnothersFile(store, name))) continue;
       const away = takeAway(store, name);
       if (away === undefined) continue;
       removed.bytes += await removeCopy(away);
       removed.copies += 1;
+    }
+    for (const { name, version } of oldNodes) {
+      if (neededNodes.has(version)) continue;
+      const away = takeAway(nodes, name, 'node');
+      if (away === undefined) continue;
+      const bytes = await removeCopy(away);
+      removed.nodes.push({ version, bytes });
     }
     for (const name of await readdir(join(store, 'files'))) {
       const content = join(store, 'files', name);
@@ -120,6 +137,33 @@ async function removal(home: CliHome, daily: boolean): Promise<Removed> {
     writeFileSync(turn, '');
   }
 }
+
+/**
+ * The kept Nodes that no run was started with for a day, and that no other program can want: a newer
+ * patch of the same major is used in the place of an older one. What a stopped program left is removed.
+ */
+async function removableNodes(store: string): Promise<Array<{ name: string; version: string }>> {
+  const names = existsSync(store) ? readdirSync(store) : [];
+  for (const name of names) {
+    const pid = Number(/^\.\d.*?\.(\d+)(\.taken)?$/.exec(name)?.[1]);
+    if (pid > 0 && !isRunning(pid)) await rm(join(store, name), { recursive: true, force: true });
+  }
+  const kinds = names.flatMap((name) => {
+    const [, version, major, place] = /^((\d+)[\d.]+)-(.+)$/.exec(name) ?? [];
+    return version === undefined
+      ? []
+      : [{ name, version, kind: `${major}-${place}`, major: major! }];
+  });
+  return kinds
+    .filter(({ name }) => isOld(join(store, name), 'node'))
+    .map(({ name, version, kind, major }) => {
+      const isNewest = kinds.every((k) => k.kind !== kind || compareNames(k.name, name) <= 0);
+      return { name, version: isNewest ? major : version };
+    });
+}
+/** Names that begin with a version, the lower one first. */
+export const compareNames = (a: string, b: string): number =>
+  a.localeCompare(b, 'en', { numeric: true });
 
 /** Whether a day has passed since the last removal; one whose program was stopped does not count. */
 function isDue(turn: string): boolean {
@@ -141,13 +185,27 @@ export function isRunning(pid: number): boolean {
 /** How long ago a file was written, by this machine's clock, which gave the file its time. */
 const age = (writtenMs: number): number => Date.now() - Math.floor(writtenMs);
 
-/** How long ago a run was last started with the copy, by its mark: the time of `code.json`. A copy
- *  without one is not judged. */
-function unusedFor(copy: string): number {
-  const mark = statSync(join(copy, 'code.json'), { throwIfNoEntry: false })?.mtimeMs;
-  return mark === undefined ? 0 : age(mark);
+/** How long ago a run was last started with a copy, by its mark: the time of `code.json`; a kept Node's
+ *  is that of `node`. One without a mark is not judged. */
+function unusedFor(copy: string, mark = 'code.json'): number {
+  const used = statSync(join(copy, mark), { throwIfNoEntry: false })?.mtimeMs;
+  return used === undefined ? 0 : age(used);
 }
-const isOld = (copy: string): boolean => unusedFor(copy) > DAY_MS;
+const isOld = (copy: string, mark?: string): boolean => unusedFor(copy, mark) > DAY_MS;
+
+/**
+ * Marks a copy or a kept Node as used now, by the time of the file `mark`; false when it is not there. It looks
+ * again after that: a program that removes it may have taken it away just before the mark.
+ */
+export function markUsed(mark: string): boolean {
+  const now = new Date();
+  try {
+    utimesSync(mark, now, now);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  return existsSync(mark);
+}
 
 /** Whether the run can still use its copy: it can go on, or owes a cleanup step. */
 export const isNeededBy = (run: Omit<RunWithKeptCode, 'code'>): boolean =>
@@ -215,12 +273,12 @@ async function* filesUnder(folder: string): AsyncGenerator<Found> {
  * starts a run marks the copy and then looks again that it is in its place (`keepCopy`): so its mark is
  * seen here, or it finds the copy gone and makes it again. `undefined`: there is nothing to remove.
  */
-function takeAway(store: string, name: string): string | undefined {
+function takeAway(store: string, name: string, mark?: string): string | undefined {
   const place = join(store, name);
   const away = join(store, `.${name}.${process.pid}.taken`);
   if (!existsSync(place)) return undefined; // another program was first
   renameSync(place, away);
-  if (isOld(away)) return away;
+  if (isOld(away, mark)) return away;
   try {
     renameSync(away, place);
   } catch (err) {

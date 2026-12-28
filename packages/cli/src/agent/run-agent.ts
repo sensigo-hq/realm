@@ -122,7 +122,7 @@ import type { McpClient, ToolDefinition, ToolExecutor } from './mcp/mcp-extensio
 import { McpClient as McpClientImpl } from './mcp/mcp-client.js';
 import { scheduleGateExpiryTimer } from './gate/gate-expiry-timer.js';
 import type { ReadRunVersion } from './gate/run-version.js';
-import { inTerminal } from '../lib/run-version.js';
+import { inTerminal, onlyNodeMoved } from '../lib/run-version.js';
 import { cutLines, registerFirstLine } from '../lib/stop-lines.js';
 import { anotherListens } from '../lib/stop-fallback.js';
 import {
@@ -1470,7 +1470,7 @@ async function driveRun(
       const own = workflowVersionOf(definition).hash;
       let unread: string | undefined;
       // The project code it goes by.
-      let code = JSON.stringify(currentRun.project_code);
+      let code = currentRun.project_code;
       const moved = (): boolean => {
         const hash = heldVersionHash(currentRun);
         return deps.reread !== undefined && hash !== undefined && hash !== own && hash !== unread;
@@ -1499,13 +1499,14 @@ async function driveRun(
           }
           unread = hash;
         }
-        const itsCode = JSON.stringify(currentRun.project_code);
-        if ((waited || itsCode !== code) && deps.reread !== undefined) {
+        const itsCode = currentRun.project_code;
+        const isMoved = JSON.stringify(itsCode) !== JSON.stringify(code);
+        if ((waited || isMoved) && deps.reread !== undefined) {
           currentStepName = undefined; // as above
           const next = await deps.reread(currentRun);
           if (next.registry !== deps.registry) {
-            if (itsCode !== code)
-              console.log("This run was moved to today's code of its project. Going on with that.");
+            const to = onlyNodeMoved(code, itsCode) ?? "today's code of its project";
+            if (isMoved) console.log(`This run was moved to ${to}. Going on with that.`);
             return goOnWith(next);
           }
           code = itsCode;

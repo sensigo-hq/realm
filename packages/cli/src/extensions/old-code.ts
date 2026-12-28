@@ -1,10 +1,11 @@
-// old-code.ts — a kept copy of a project's code runs in a process of its own: one for each copy, from
-// the first step that needs it until this program ends, shared by every run of that code, so what the
-// code remembers between two steps still holds. The loader gets stand-ins for what the code exports;
+// old-code.ts — a kept copy of a project's code runs in a process of its own: one for each copy and Node,
+// from the first step that needs it until this program ends, shared by every run of that code, so what
+// the code remembers between two steps still holds. The loader gets stand-ins for what the code exports;
 // realm.yaml, passwords, masking and the run's record stay in this process.
 import { fork, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import type { Socket } from 'node:net';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   environmentEntries,
@@ -14,6 +15,7 @@ import {
 } from '@sensigo/realm';
 import type { StepHandlerResult } from '@sensigo/realm';
 import { addDeclaredValues, writerSynced } from '../output/writer.js';
+import { keptNode } from './kept-node.js';
 
 export type Format = 'esm' | 'cjs' | 'ts-jiti';
 /** A handler, adapter or processor as its process describes it: its plain fields, and what it does. */
@@ -59,6 +61,13 @@ export interface Told {
   };
 }
 
+/** A copy, and the major version of the kept Node it runs on; without one, this program's. */
+export interface Copy {
+  copy: string;
+  node?: string;
+}
+const keyOf = ({ copy, node = '' }: Copy): string => `${copy} ${node}`;
+
 interface Call {
   /** What it runs of a step's code; absent when it only loads it. */
   op: string | undefined;
@@ -81,12 +90,12 @@ const startedWith = { ...process.env };
 delete startedWith['NODE_OPTIONS'];
 const live = new Map<string, OldProcess>();
 /** Whether the process of that copy is there. */
-export const runsOldCode = (copy: string): boolean => live.has(copy);
+export const runsOldCode = (copy: Copy): boolean => live.has(keyOf(copy));
 let last = 0;
 
 /** The kept module at `path`: a stand-in for each thing it exports. */
 export async function importOldCode(
-  copy: string,
+  copy: Copy,
   path: string,
   label: string,
 ): Promise<{ namespace: Record<string, unknown>; format: Format }> {
@@ -109,7 +118,7 @@ export async function importOldCode(
   return { namespace, format };
 }
 
-function standIn(copy: string, one: What, { does, ...fields }: Described): object {
+function standIn(copy: Copy, one: What, { does, ...fields }: Described): object {
   const call =
     (op: string) =>
     (...given: unknown[]): Promise<unknown> => {
@@ -119,8 +128,8 @@ function standIn(copy: string, one: What, { does, ...fields }: Described): objec
   return { ...fields, ...Object.fromEntries(does.map((op) => [op, call(op)])) };
 }
 
-function ask(copy: string, what: What, signal?: AbortSignal): Promise<unknown> {
-  const p = live.get(copy) ?? start(copy);
+function ask(copy: Copy, what: What, signal?: AbortSignal): Promise<unknown> {
+  const p = live.get(keyOf(copy)) ?? start(copy);
   const id = ++last;
   // Nothing hears a send that fails: the process is gone then, and its end answers the call.
   const send = (message: Ask): void => void p.child.send(message, () => {});
@@ -146,16 +155,22 @@ function holdOpen({ child, calls }: OldProcess): void {
   child.channel?.[way]();
 }
 
-function start(copy: string): OldProcess {
+function start(on: Copy): OldProcess {
+  const { copy, node } = on;
+  const execPath = node === undefined ? process.execPath : keptNode(join(copy, '../..'), node);
+  if (execPath === undefined)
+    throw new Error(`The Node ${node} that Realm kept for this run is no longer in Realm's folder`);
+  const key = keyOf(on);
   const child = fork(fileURLToPath(new URL('./old-code-process.js', import.meta.url)), [copy], {
+    execPath,
     env: startedWith,
     execArgv: [],
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   const p: OldProcess = { child, calls: new Map(), said: Promise.resolve() };
-  live.set(copy, p);
+  live.set(key, p);
   const forget = (): void => {
-    if (live.get(copy) === p) live.delete(copy);
+    if (live.get(key) === p) live.delete(key);
   };
   const settle = (id: number): Call | undefined => {
     const call = p.calls.get(id);
@@ -175,7 +190,7 @@ function start(copy: string): OldProcess {
     warnings = [],
   }: Told): Promise<void> => {
     if (env !== undefined) {
-      hide(copy, env);
+      hide(key, env);
       await writerSynced();
     }
     if (out !== undefined) process[out].write(text!);
@@ -188,7 +203,7 @@ function start(copy: string): OldProcess {
     const more = warnings.filter((w) => !error.message.includes(/^'[^']*'/.exec(w)![0]));
     if (more.length > 0) error.message += ` (${more.join(' ')})`;
     call?.reject(call.op !== undefined ? asThrown(error) : noteFailureWords(asThrown(error)));
-    if (live.get(copy) !== p && p.calls.size === 0) child.kill('SIGKILL');
+    if (live.get(key) !== p && p.calls.size === 0) child.kill('SIGKILL');
   };
   child.on('message', (told: Told) => {
     p.said = p.said.then(() => take(told));
@@ -224,10 +239,10 @@ function start(copy: string): OldProcess {
 }
 
 /** For the masking only, by the environment's own rule: never into this program's environment. */
-function hide(copy: string, env: Record<string, string>): void {
+function hide(key: string, env: Record<string, string>): void {
   const secret = environmentEntries(env, { audience: 'log' });
   addDeclaredValues(
-    Object.fromEntries(secret.map(({ source, value }) => [`${copy} ${source}`, value])),
+    Object.fromEntries(secret.map(({ source, value }) => [`${key} ${source}`, value])),
   );
 }
 

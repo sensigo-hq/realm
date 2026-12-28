@@ -13,14 +13,14 @@ import {
   rmSync,
   statSync,
   symlinkSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { init, parse } from 'es-module-lexer';
 import { parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
 import type { RunProjectCode, WorkflowDefinition } from '@sensigo/realm';
-import { isRunning, removeOldCopiesDaily } from './old-copies.js';
+import { keepNode } from './kept-node.js';
+import { isRunning, markUsed, removeOldCopiesDaily } from './old-copies.js';
 import {
   CODE,
   findProjectCode,
@@ -73,8 +73,10 @@ export async function projectCodeNow(
         if (entries.length === 0) return {};
         const code = findProjectCode(root, uses, entries, home, countOn);
         if (keep && !keepCopy(code, home)) continue;
+        // A run that follows the newest version uses today's Node, as it does today's code.
+        const node = keep && definition.open_runs !== 'follow' ? await keepNode(home) : undefined;
         if (keep) removeOldCopiesDaily();
-        return { code, said: { hash: code.name, kept: true } };
+        return { code, said: { hash: code.name, kept: true, ...(node !== undefined && { node }) } };
       } catch (err) {
         // A file that was there a moment ago: the folder is being saved.
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
@@ -88,17 +90,23 @@ export async function projectCodeNow(
 }
 const CHANGING = 'its files changed while they were read';
 
-/** Keeps a copy of `code`, as it was found, unless there is one. Answers why that was not possible. */
-export function whyNotKept(code: ProjectCode): string | undefined {
+/**
+ * Keeps a copy of `code`, as it was found, unless there is one, and this program's Node with it: `why`
+ * the copy was not possible, or the `node` that a run can name.
+ */
+export async function keepTodays(code: ProjectCode): Promise<{ why?: string; node?: string }> {
   try {
-    return keepCopy(code, realHome()) ? undefined : CHANGING;
+    const home = realHome();
+    if (!keepCopy(code, home)) return { why: CHANGING };
+    const node = await keepNode(home);
+    return node !== undefined ? { node } : {};
   } catch (err) {
-    return err instanceof Error ? err.message : String(err);
+    return { why: err instanceof Error ? err.message : String(err) };
   }
 }
 
 /** Realm's home at its real path: the copies are found by it, also when the home is behind a link. */
-function realHome(): string {
+export function realHome(): string {
   const home = realmHomePath();
   mkdirSync(home, { recursive: true, mode: 0o700 });
   return realpathSync(home);
@@ -120,7 +128,7 @@ function useLines(root: string): UseLines {
 function keepCopy(code: ProjectCode, home: string): boolean {
   const store = join(home, 'code');
   const copy = join(store, code.name);
-  if (markUsed(copy)) return true;
+  if (markUsed(join(copy, 'code.json'))) return true;
   const contents = join(store, 'files');
   mkdirSync(contents, { recursive: true, mode: 0o700 });
   removeHalfMade(store);
@@ -174,28 +182,13 @@ function keepCopy(code: ProjectCode, home: string): boolean {
     } catch (err) {
       if (!existsSync(join(copy, 'code.json'))) throw err; // else another program was first
     }
-    return (done = markUsed(copy));
+    return (done = markUsed(join(copy, 'code.json')));
   } finally {
     rmSync(making, { recursive: true, force: true });
     if (!done)
       for (const at of added)
         if (statSync(at, { throwIfNoEntry: false })?.nlink === 1) rmSync(at, { force: true });
   }
-}
-
-/**
- * Marks the copy as used now, by the time of its `code.json`; false when it is not there. It looks again
- * after that: a program that removes the copy may have taken it away just before the mark.
- */
-function markUsed(copy: string): boolean {
-  const said = join(copy, 'code.json');
-  const now = new Date();
-  try {
-    utimesSync(said, now, now);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-  return existsSync(said);
 }
 
 /** Removes what a program that is gone left half made. */
@@ -210,6 +203,8 @@ function removeHalfMade(store: string): void {
 /** What a copy's `code.json` says that loading from it needs, and where the copy is. */
 export type KeptCode = Pick<ProjectCode, 'root' | 'uses' | 'own'> & {
   copy: string;
+  /** The Node it is to run on, when that is not this program's (`old-code.ts`). */
+  node?: string;
   files: Array<{ path: string; sha: string }>;
   links: Array<[string, string]>;
   imported?: string[];

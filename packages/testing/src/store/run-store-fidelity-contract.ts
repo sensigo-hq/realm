@@ -1702,7 +1702,7 @@ const SAMPLE_VALUES: {
   // deliberately skips this field — see SEALED_BY_ROUNDTRIP for why writing it the generic way
   // would violate the boundary it shares a package with.
   sealed_by: { arm: 'complete' },
-  project_code: { hash: 'c0de'.repeat(16), kept: true },
+  project_code: { hash: 'c0de'.repeat(16), kept: true, node: '22' },
   capability_blocks: {
     'tck-step': {
       requirement: { kind: 'handler', name: 'tck-handler' },
