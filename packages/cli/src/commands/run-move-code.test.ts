@@ -98,6 +98,12 @@ it('check 2: the workflow and the code changed while the question was open, and 
   const call = await app(h);
   const typed = await waiting(call, 'refund', 'typed');
   const inApp = await waiting(call, 'refund', 'in-app');
+  // Its workflow names the new handler already: the yes finds no `euros`, and the step is blocked.
+  const early = read('refund.yaml').replace('handler: pay\n', 'handler: euros\n');
+  put('shop/early.yaml', early.replace('id: refund\n', 'id: early\n'));
+  await realm(h, 'workflow', 'register', 'early.yaml');
+  const blocked = await waiting(call, 'early', 'blocked');
+  await yes(call, blocked);
   const old = read('pay.ts');
   put('shop/repay.ts', old.replaceAll("code: 'old'", "code: 'euros'"));
   realmYaml(
@@ -118,6 +124,14 @@ it('check 2: the workflow and the code changed while the question was open, and 
     ['euros'],
     expect.any(String),
   ]);
+  const { capability_blocks } = await stored(h, blocked.id);
+  expect(capability_blocks).toHaveProperty('pay'); // fixture: it was blocked
+  const moved = await realm(h, 'run', 'move', blocked.id, '--force');
+  // (1) red when the move leaves "handler 'euros' was not registered"; (2) prints what it said.
+  expect(moved.said).toContain(`to run it: realm run advance ${blocked.id}`);
+  expect((await stored(h, blocked.id)).capability_blocks).toBeUndefined();
+  await realm(h, ...printed(moved.said)!);
+  expect(who('blocked')).toEqual(['euros']);
 }, 120_000);
 
 it('check 3: --workflow judges four refunds: old code moves, today’s code and one that follows have nothing to move, one being paid is refused; the preview writes nothing', async () => {

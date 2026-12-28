@@ -1337,6 +1337,8 @@ Moves a run to another version of its workflow: the definition given with it. Th
 - `project_code` gives the run other project code: `to` replaces `RunRecord.project_code`, or removes
   it when absent. The version may then be the one the run is held to already. Without it, the run's
   code stays.
+- `RunRecord.capability_blocks` loses each step whose handler or adapter is another one in the new
+  version, and all steps when `project_code` is given.
 
 Added after version 0.51.0.
 

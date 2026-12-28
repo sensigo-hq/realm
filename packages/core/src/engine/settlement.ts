@@ -1778,10 +1778,12 @@ function applyMoveRun(
       `applySettlement contract violation: move_run needs a run held to another version of the workflow given, or other project code`,
     );
   }
-  // What a program lacked for a step says nothing of the code the new version names for it.
+  // What a program lacked for a step says nothing of the code the new version names for it, nor of
+  // other project code: a handler that was missing may be there now.
   const { capability_blocks, ...rest } =
     renamed === undefined ? fresh : withStepsRenamed(fresh, renamed);
   const blocks = Object.entries(capability_blocks ?? {}).filter(([step, { requirement }]) => {
+    if (project_code !== undefined) return false;
     const def = given.steps[step];
     const needs = def && requirementForStep(step, def, given);
     return needs?.kind === requirement.kind && needs.name === requirement.name;
