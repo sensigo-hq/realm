@@ -890,7 +890,7 @@ export const runCommand = new Command('run')
       // before a step blocks recoverably. `registry` here is always a real registry (loadProjectExtensions
       // returns one or the CLI has already exited), so the `?? createDefaultRegistry()` invariant holds.
       for (const req of unmetCapabilities(definition, registry)) {
-        console.warn(`⚠ ${capabilityWarning(req)}`);
+        console.warn(`⚠ ${capabilityWarning(req, initialRecord)}`);
       }
       const shared = await fileRunSharesMemoryLine(workflowStore, definition);
       if (shared !== undefined) console.warn(shared);

@@ -363,7 +363,7 @@ export async function handleStartRun(
   // shown as one bounded list — ten named, then the count — at every site that composes the reply
   // (the ran path, the block path after its blocked step is dropped, the rest).
   const shownUnmet = (requirements: readonly Requirement[]): string[] =>
-    boundedLines(requirements, capabilityWarning, moreUnmetSteps);
+    boundedLines(requirements, (req) => capabilityWarning(req, run), moreUnmetSteps);
   const otherWarnings: string[] = [...numberWarnings];
   if (deduped) {
     // Observational only — a legitimate same-caller retry also hits an active run. Keyed on

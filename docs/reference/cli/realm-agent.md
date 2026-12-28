@@ -216,9 +216,11 @@ If the workflow names the wrong handler: correct it, register it again, then rea
 
 The last line is for a name written wrongly in the workflow, which no extension can mend: the run keeps the version it began with, so it has to be moved to the corrected one. Added after version 0.51.0.
 
-A run that keeps [its own copy of the project's code](../project-extensions.md#which-code-a-run-runs) gets no re-attach command: a handler you add to `realm.yaml` reaches it only by a move. The lines then are (added after version 0.51.0):
+A run that keeps [its own copy of the project's code](../project-extensions.md#which-code-a-run-runs) gets no re-attach command: a handler you add to `realm.yaml` reaches it only by a move. The lines then are, the first of them when the run starts (added after version 0.51.0):
 
 ```text
+⚠ Step 'pay' needs handler 'bank', which is not registered in this runner. If reached it will block recoverably (not fail). A handler added to realm.yaml now reaches this run only by a move.
+
 ⚠ Step 'pay' is blocked: handler 'bank' is not registered in this runner. The run is NOT failed.
 If realm.yaml doesn't have 'bank' yet: add it, then realm run move b18c94e5-ecb6-485d-a869-f55fc9069dd4 --force and realm run advance b18c94e5-ecb6-485d-a869-f55fc9069dd4
 If the workflow names the wrong handler: correct it, register it again, then realm run move b18c94e5-ecb6-485d-a869-f55fc9069dd4 --force and realm run advance b18c94e5-ecb6-485d-a869-f55fc9069dd4

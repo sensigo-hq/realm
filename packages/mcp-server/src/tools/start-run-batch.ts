@@ -9,6 +9,7 @@ import {
   hashParams,
   unmetCapabilities,
   capabilityWarning,
+  keepsItsCode,
   createDefaultRegistry,
   deriveRunPhase,
   type RunPhase,
@@ -206,17 +207,22 @@ export async function handleStartRunBatch(
   );
 
   // #134 pre-flight (WARN-only, never refuse): capability gaps are workflow-invariant, so compute ONCE
-  // and attach to every item. Caveated — a batch item may ultimately be driven by a DIFFERENT runner
+  // and attach to every item, in the words for its run (one that keeps its code needs a move). Caveated — a batch item may ultimately be driven by a DIFFERENT runner
   // than the one whose registry we see at creation time. The `?? createDefaultRegistry()` fallback is the
   // HARD invariant that stops a filesystem-only workflow from false-warning when no registry is supplied.
   // The zod 4 unit's reply bounds (M5): the list bounded once — ten named, then the count (no
   // parenthetical on the count line) — then copied to every item.
-  const capabilityWarnings = boundedLines(
-    unmetCapabilities(definition, registry ?? createDefaultRegistry()),
-    (req) =>
-      `${capabilityWarning(req)} (Based on the creation-time registry; the driving runner may differ.)`,
-    moreUnmetSteps,
-  );
+  const unmet = unmetCapabilities(definition, registry ?? createDefaultRegistry());
+  const capabilityWarnings = (run: RunRecord): string[] =>
+    boundedLines(
+      unmet,
+      (req) =>
+        capabilityWarning(req, run) +
+        (keepsItsCode(run)
+          ? ''
+          : ' (Based on the creation-time registry; the driving runner may differ.)'),
+      moreUnmetSteps,
+    );
 
   if (definition.params_schema !== undefined) {
     const failures: Array<{ index: number; reason: string }> = [];
@@ -323,7 +329,7 @@ export async function handleStartRunBatch(
     const deduped = !created;
     if (deduped) dedupHits++;
 
-    const warnings: string[] = [...capabilityWarnings, ...itemNumberWarnings[i]!];
+    const warnings: string[] = [...capabilityWarnings(run), ...itemNumberWarnings[i]!];
     // issue #279 (increment 2, PR-C — D-3 leg vi): the start_run_batch REUSE surface — a deduped
     // match can hit a GRANDFATHERED terminal-with-stale-gate record (the #282 class).
     const derivedPhase = deriveRunPhase(run);

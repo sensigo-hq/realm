@@ -1304,7 +1304,7 @@ async function driveRun(
       // already handle a capability block. `deps.registry` is always a real registry, so the
       // `?? createDefaultRegistry()` invariant holds structurally.
       for (const req of unmetCapabilities(definition, deps.registry)) {
-        console.warn(`⚠ ${capabilityWarning(req)}`);
+        console.warn(`⚠ ${capabilityWarning(req, currentRun)}`);
       }
     }
 

@@ -10,7 +10,8 @@
 // Keeping this logic pure and centralized guarantees the pre-flight warning and the mid-run settle
 // reason about capability the SAME way the dispatcher does, so a warning and a block can never disagree.
 import type { WorkflowDefinition, StepDefinition } from '../types/workflow-definition.js';
-import type { ListedRecord } from '../types/run-record.js';
+import type { ListedRecord, RunRecord } from '../types/run-record.js';
+import { keepsItsCode } from '../extensions/project-code.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import type { CapabilityBasis } from './pending.js';
 
@@ -106,12 +107,19 @@ export function unmetCapabilities(
  * Advisory warning line for one unmet capability — shared by every run-creating path (#134) so the
  * pre-flight warning phrasing can never drift between start_run, start_run_batch, CLI run, and the
  * run-agent create path. Advisory ONLY: names the gap and its recoverable consequence; never a refusal.
+ * `run` is the run that was created: one that keeps its code gets the extension only by a move.
  */
-export function capabilityWarning(requirement: Requirement): string {
+export function capabilityWarning(
+  requirement: Requirement,
+  run?: Pick<RunRecord, 'project_code' | 'definition'>,
+): string {
+  const { step, kind, name } = requirement;
   return (
-    `Step '${requirement.step}' needs ${requirement.kind} '${requirement.name}', which is not ` +
-    `registered in this runner. If reached it will block recoverably (not fail) until a runner that ` +
-    `provides this ${requirement.kind} executes it — load the missing extension or run on a capable runner.`
+    `Step '${step}' needs ${kind} '${name}', which is not registered in this runner. ` +
+    `If reached it will block recoverably (not fail)` +
+    (run !== undefined && keepsItsCode(run)
+      ? `. ${kind === 'adapter' ? 'An' : 'A'} ${kind} added to realm.yaml now reaches this run only by a move.`
+      : ` until a runner that provides this ${kind} executes it — load the missing extension or run on a capable runner.`)
   );
 }
 
