@@ -24,6 +24,8 @@ const CLOSED_PORT = 'http://127.0.0.1:9';
 const ONLY_ANTHROPIC =
   '--model is required: realm has no default model. ANTHROPIC_API_KEY is set, so the provider is Anthropic; ' +
   `name one of its models (Anthropic lists them at ${ANTHROPIC_LIST}).`;
+// A start from a file with an agent step also says that the file can name the model.
+const IN_THE_FILE = "Or name one in the workflow: 'defaults:' with 'model:' under it.";
 const ANTHROPIC_KEY_MISSING =
   '--provider anthropic was given, but ANTHROPIC_API_KEY is not set or is empty (only OPENAI_API_KEY is set). ' +
   'Set ANTHROPIC_API_KEY, or use --provider openai with an OpenAI model.';
@@ -241,7 +243,7 @@ describe('realm agent refuses without --model, before any run (issue #676)', () 
       env({ ANTHROPIC_API_KEY: 'k-676', ANTHROPIC_BASE_URL: CLOSED_PORT }),
     );
     expect(r.code).toBe(1);
-    expect(r.stderr.trim()).toBe(`Error: ${ONLY_ANTHROPIC} Nothing was started.`);
+    expect(r.stderr.trim()).toBe(`Error: ${ONLY_ANTHROPIC} ${IN_THE_FILE} Nothing was started.`);
     expect(await runFiles()).toEqual([]);
   }, 30_000);
 
@@ -288,7 +290,7 @@ describe('realm agent refuses without --model, before any run (issue #676)', () 
       env({ ANTHROPIC_API_KEY: 'k-676', ANTHROPIC_BASE_URL: CLOSED_PORT }),
     );
     expect(r.code).toBe(1);
-    expect(r.stderr.trim()).toBe(`Error: ${ONLY_ANTHROPIC} Nothing was started.`);
+    expect(r.stderr.trim()).toBe(`Error: ${ONLY_ANTHROPIC} ${IN_THE_FILE} Nothing was started.`);
     expect(await runFiles()).toEqual([]);
   }, 30_000);
 
@@ -298,7 +300,7 @@ describe('realm agent refuses without --model, before any run (issue #676)', () 
       env({ ANTHROPIC_API_KEY: 'k-676', ANTHROPIC_BASE_URL: CLOSED_PORT }),
     );
     expect(r.code).toBe(1);
-    expect(r.stderr.trim()).toBe(`Error: ${ONLY_ANTHROPIC} Nothing was started.`);
+    expect(r.stderr.trim()).toBe(`Error: ${ONLY_ANTHROPIC} ${IN_THE_FILE} Nothing was started.`);
     expect(await runFiles()).toEqual([]);
   }, 30_000);
 
@@ -330,7 +332,7 @@ describe('the model-not-found sentence, against a local stand-in (issue #676)', 
       const at = lines.findIndex((l) => l.startsWith("✗ Step 'ask' LLM call failed: 404 "));
       expect(at, r.stderr).toBeGreaterThanOrEqual(0);
       expect(lines[at + 1]).toBe(
-        '  Anthropic offers no model named claude-does-not-exist to this API key. Check the name given to --model; ' +
+        '  Anthropic offers no model named claude-does-not-exist to this API key. Check the name, given with --model or in the workflow; ' +
           `current models are listed at ${ANTHROPIC_LIST} and retired ones at ` +
           'https://platform.claude.com/docs/en/about-claude/model-deprecations.',
       );

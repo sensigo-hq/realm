@@ -1,0 +1,321 @@
+// step-model-drive.test.ts — `realm agent` sends each step to its own model. The owner's case: most of a
+// refund runs on Sonnet 5.5, the step that sorts the e-mail on Haiku, one on Sonnet 4.6. A run whose
+// models can't be worked out is refused before anything is written or sent, and an open run keeps its
+// models until it is moved. The BUILT `realm` on a real home, with a stand-in for both model services.
+//
+// Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { RunRecord } from '@sensigo/realm';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { makeTempHome, runIds, type TempHome } from '../test-support/temp-home.js';
+
+const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
+const [HAIKU, SONNET, SONNET_4_6, OPUS] = [
+  'claude-haiku-5-5',
+  'claude-sonnet-5-5',
+  'claude-sonnet-4-6',
+  'claude-opus-5-5',
+];
+
+let h: TempHome & { readonly root: string };
+let service: Server;
+let address: string;
+/** Every request, as `<step> <model>`: a step's prompt is its name. */
+let sent: string[];
+beforeEach(async () => {
+  h = await makeTempHome();
+  sent = [];
+  service = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk: Buffer) => (raw += String(chunk)));
+    req.on('end', () => {
+      const { model } = JSON.parse(raw) as { model: string };
+      sent.push(`${/STEP (\w+)/.exec(raw)?.[1]} ${model}`);
+      res.writeHead(model === 'gone' ? 404 : 200, { 'content-type': 'application/json' });
+      const [text, usage] = ['{"done":true}', { input_tokens: 1, output_tokens: 1 }];
+      const anthropics = { id: 'm', type: 'message', role: 'assistant', model, usage };
+      res.end(
+        JSON.stringify(
+          req.url?.includes('chat/completions') === true
+            ? { model, choices: [{ message: { content: text }, finish_reason: 'stop' }] }
+            : { ...anthropics, content: [{ type: 'text', text }], stop_reason: 'end_turn' },
+        ),
+      );
+    });
+  });
+  await new Promise<void>((ready) => service.listen(0, '127.0.0.1', ready));
+  address = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+});
+afterEach(async () => {
+  await new Promise((closed) => service.close(closed));
+  await h.cleanup();
+});
+
+/** Runs the built `realm` to its end, or until `until` answers yes to what it has said. */
+async function realm(args: string[], until?: (said: string) => Promise<void> | undefined) {
+  const child = spawn(process.execPath, [CLI, ...args], {
+    cwd: h.root,
+    env: {
+      PATH: process.env['PATH'] ?? '',
+      HOME: h.root,
+      NO_COLOR: '1',
+      REALM_OPERATOR: 'dana',
+      ANTHROPIC_API_KEY: 'fake-anthropic-0000',
+      ANTHROPIC_BASE_URL: address,
+      OPENAI_API_KEY: 'fake-openai-0000',
+      OPENAI_BASE_URL: `${address}/v1`,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let said = '';
+  let meanwhile: Promise<void> | undefined;
+  for (const stream of [child.stdout, child.stderr])
+    stream.on('data', (chunk: Buffer) => {
+      said += String(chunk);
+      meanwhile ??= until?.(said)?.finally(() => setTimeout(() => child.kill(), 30_000).unref());
+    });
+  const code = await new Promise((done) => child.on('close', done));
+  await meanwhile;
+  return { code, said };
+}
+const agent = (...args: string[]) =>
+  realm(['agent', '--provider', 'anthropic', ...args, '--llm-timeout', '20']);
+
+/** An agent step whose prompt names it, after the one before it. */
+const step = (name: string, after: string, ...more: string[]): string =>
+  [
+    `  ${name}:\n    description: ${name}.\n    execution: agent\n    prompt: STEP ${name}`,
+    ...(after === '' ? [] : [`    depends_on: [${after}]`]),
+    ...more.map((line) => `    ${line}`),
+  ].join('\n') + '\n';
+const MANAGER = `  manager_ok:
+    description: The manager decides.
+    execution: auto
+    depends_on: [sort]
+    trust: human_confirmed
+    gate: { choices: [approve, refuse], message: 'Refund?' }
+`;
+const defaults = (model: string): string => `defaults:\n  model: ${model}\n`;
+/** Writes the workflow file \`refund.yaml\`. */
+const write = (top: string, ...steps: string[]): void =>
+  writeFileSync(
+    join(h.root, 'refund.yaml'),
+    `id: refund\nname: Refund\nversion: 1\n${top}steps:\n${steps.join('')}`,
+  );
+const register = async (): Promise<void> => {
+  const { code, said } = await realm(['workflow', 'register', 'refund.yaml']);
+  if (code !== 0) throw new Error(said);
+};
+/** Registers the file and begins a run of it, without a drive; the run's id. */
+const begin = async (): Promise<string> => {
+  await register();
+  const definition = await h.home.workflowStore.get('refund');
+  const made = { workflowId: 'refund', workflowVersion: 1, params: {}, definition };
+  return (await h.home.runStore.create(made)).record.id;
+};
+const read = async (id: string): Promise<RunRecord> => (await h.home.runStore.get(id)).record;
+const only = async (): Promise<string> => (await runIds(h.home.runStore))[0]!;
+/** The lines of `said` that hold one of `words`. */
+const lines = (said: string, ...words: string[]): string[] =>
+  said.split('\n').filter((line) => words.some((word) => line.includes(word)));
+
+it('check 1: each step is sent to its own model, and its cache is priced with that model; `--model` changes only the step that names none', async () => {
+  const [sort, last] = [step('sort', '', `model: ${HAIKU}`), `model: ${SONNET_4_6}`];
+  write(defaults(SONNET), sort, step('decide', 'sort'), step('write', 'decide', last));
+  // Haiku is priced whole, Sonnet 5.5 without the hour, Sonnet 4.6 not at all.
+  writeFileSync(
+    join(h.root, 'realm.yaml'),
+    'version: 1\nrunner:\n  cache:\n    economics: prices.json\n',
+  );
+  const rates = { input: 3, output: 15, cache_read: 0.3, cache_write_5m: 3.75 };
+  const priced = (more: object) => ({ prices: [{ per_million_tokens: { ...rates, ...more } }] });
+  const models = { [HAIKU!]: priced({ cache_write_1h: 6 }), [SONNET!]: priced({}) };
+  writeFileSync(
+    join(h.root, 'prices.json'),
+    JSON.stringify({ version: 1, currency: 'USD', models }),
+  );
+
+  const first = await agent('--workflow', 'refund.yaml');
+  // (1) red when one adapter serves all; (2) prints the requests and the line.
+  expect({ sent, said: lines(first.said, 'Models:', 'Error') }).toEqual({
+    sent: [`sort ${HAIKU}`, `decide ${SONNET}`, `write ${SONNET_4_6}`],
+    said: [`Models: ${HAIKU} (sort), ${SONNET} (decide), ${SONNET_4_6} (write)`],
+  });
+  const run = (await runIds(h.home.runStore))[0]!;
+  sent = [];
+  // Now each step has an earlier request, so its choice reads a price.
+  await agent('--workflow', 'refund.yaml');
+  const second = (await runIds(h.home.runStore)).find((id) => id !== run)!;
+  const pricedFrom = Object.fromEntries(
+    (await read(second)).evidence.map((entry) => {
+      const auto = entry.diagnostics?.cache?.requests?.[0]?.cache_auto;
+      return [entry.step_id, auto !== undefined && 'prices' in auto ? auto.prices : auto];
+    }),
+  );
+  // (1) red when one model prices all; (2) prints where each step's prices came from.
+  expect(pricedFrom).toEqual({
+    sort: { from: 'economics' },
+    decide: { from: 'economics', excluded: ['long'], missing: ['cache_write_1h'] },
+    write: { from: 'none', cause: 'model_unknown' },
+  });
+  sent = [];
+  await agent('--workflow', 'refund.yaml', '--model', OPUS!);
+  // (1) red when `--model` changes a step that names its own; (2) prints the requests.
+  expect(sent).toEqual([`sort ${HAIKU}`, `decide ${OPUS}`, `write ${SONNET_4_6}`]);
+}, 120_000);
+
+const TOOLS = 'mcp_servers: [{ id: s, transport: stdio, command: node }]\n';
+const SERVICE = ['--provider', 'openai', '--base-url', 'http://127.0.0.1:9/v1'];
+const elsewhere = (what: string, model: string): string =>
+  `${what} asks for OpenAI itself (model ${model}), but --base-url sends this run to another service. Write the model as that service names it, or start the run without --base-url.`;
+const LISTS =
+  '--model is required: realm has no default model. Name an Anthropic model; Anthropic lists them at https://platform.claude.com/docs/en/models/overview.';
+it.each<[string, string, string[], string[], string[]]>([
+  [
+    'a step without any model',
+    '',
+    [step('sort', '', `model: ${HAIKU}`), step('decide', 'sort')],
+    [],
+    [
+      `Step 'decide' names no model. ${LISTS} Or name one in the workflow: 'defaults:' with 'model:' under it.`,
+    ],
+  ],
+  [
+    'the other vendor',
+    defaults(SONNET!),
+    [step('sort', '', 'model: openai:gpt-6.2')],
+    [],
+    [
+      "Step 'sort' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends data only to Anthropic. Start the run with --provider openai, or give the step a model of Anthropic.",
+    ],
+  ],
+  [
+    'two models that go to OpenAI itself, on a run sent to another service',
+    defaults('openai:gpt-6.2'),
+    [step('sort', '', 'model: o1-mini'), step('decide', 'sort')],
+    SERVICE,
+    [
+      elsewhere("Step 'sort'", "'o1-mini' always goes to OpenAI"),
+      elsewhere("'defaults.model'", "'openai:gpt-6.2'"),
+    ],
+  ],
+  [
+    'tools on a model that can call none',
+    TOOLS,
+    [
+      step('sort', '', 'model: o1'),
+      step('decide', 'sort', 'model: o1', "tools: ['s:look_up']", 'input_schema: { type: object }'),
+    ],
+    ['--provider', 'openai'],
+    ["Step 'decide' uses tools, and its model 'o1' can't call tools. Give the step another model."],
+  ],
+])(
+  'check 2: refused before anything is written: %s',
+  async (_, top, steps, flags, why) => {
+    write(top, ...steps);
+    const start = await agent('--workflow', 'refund.yaml', '--register', ...flags);
+    const closing = 'Nothing was started.';
+    // (1) red when the refusal is left out, or comes after the run or the copy is made; (2) prints what
+    //     was said, sent and written.
+    expect({
+      code: start.code,
+      said: start.said.trim().split('\n'),
+      sent,
+      runs: await runIds(h.home.runStore),
+      registered: await h.home.workflowStore.get('refund').catch(() => 'no copy'),
+    }).toEqual({
+      code: 1,
+      said:
+        why.length === 1
+          ? [`Error: ${why[0]} ${closing}`]
+          : [...why.map((w) => `Error: ${w}`), closing],
+      sent: [],
+      runs: [],
+      registered: 'no copy',
+    });
+
+    const id = await begin();
+    const before = await read(id);
+    await agent('--run-id', id, ...flags);
+    const { drive_failures: marks, version, updated_at: _at, ...after } = await read(id);
+    const { version: was, updated_at: _was, ...as } = before;
+    // (1) red when the refusal writes more than its mark, or no mark; (2) prints the run and the mark.
+    expect({
+      after,
+      version,
+      marks: marks?.entries.map((mark) => [mark.error_class, mark.message]),
+    }).toEqual({
+      after: as,
+      version: was + 1,
+      // An existing run keeps its version, so the workflow file is no way on for it.
+      marks: [['startup_failure', why.join('\n').replace(/ Or name one in the workflow.*/, '')]],
+    });
+
+    // One that ended because its code didn't load: attaching to it opens it again.
+    const ended = { terminal_state: true, sealed_by: { arm: 'extensions_load_failure' } } as const;
+    await h.home.runStore.update({ ...(await read(id)), ...ended });
+    const closed = await read(id);
+    await agent('--run-id', id, ...flags);
+    // (1) red when the check comes after the attach; (2) prints what changed on the run.
+    expect(await read(id)).toEqual(closed);
+  },
+  120_000,
+);
+
+it('check 3: a finished step whose model would be refused now does not stop the run', async () => {
+  write('', step('sort', '', 'model: openai:gpt-6.2'), step('decide', 'sort'));
+  // The drive is cut after `sort`: the service has no such model for `decide`.
+  await agent('--workflow', 'refund.yaml', '--register', '--provider', 'openai', '--model', 'gone');
+  const run = await only();
+  const { code, said } = await agent('--run-id', run, '--model', SONNET!);
+  // (1) red when every step is looked at; (2) prints the code, the requests and the lines.
+  expect({ code, sent, said: lines(said, 'Models:', 'Error') }).toEqual({
+    code: 0,
+    sent: ['sort gpt-6.2', 'decide gone', `decide ${SONNET}`],
+    said: [`Models: ${SONNET} (decide)`],
+  });
+}, 60_000);
+
+it('check 4: an open run keeps its models until it is moved; a drive that waited all along goes on with the new ones', async () => {
+  const sort = step('sort', '', `model: ${SONNET_4_6}`);
+  write(defaults(SONNET!), sort, step('decide', 'sort'));
+  const open = await begin();
+  write(defaults(HAIKU!), sort, step('decide', 'sort'));
+  await register();
+  await agent('--run-id', open);
+  // (1) red when the run takes the newest version's default; (2) prints the requests.
+  expect(sent).toEqual([`sort ${SONNET_4_6}`, `decide ${SONNET}`]);
+
+  // Another run waits for the manager, its drive with it, and is moved meanwhile.
+  sent = [];
+  const steps = [sort, MANAGER, step('decide', 'manager_ok')];
+  write(defaults(SONNET!), ...steps);
+  /** What the move of Maria's run says of its models. */
+  let moved: string[] = [];
+  const moveAndApprove = async (id: string): Promise<void> => {
+    write(defaults(HAIKU!), ...steps);
+    await register();
+    moved = lines((await realm(['run', 'move', id, '--force'])).said, 'another model', 'the same');
+    const gate = (await read(id)).pending_gate!.gate_id;
+    await realm(['run', 'respond', id, '--gate', gate, '--choice', 'approve']);
+  };
+  const waited = await realm(
+    ['agent', '--provider', 'anthropic', '--workflow', 'refund.yaml', '--register'],
+    (said) =>
+      said.includes('Waiting for approval')
+        ? runIds(h.home.runStore).then((ids) => moveAndApprove(ids.find((id) => id !== open)!))
+        : undefined,
+  );
+  // (1) red when `defaults` is not compared, or the waiting drive keeps its adapters; (2) prints the
+  //     move's line, the requests and the code.
+  expect({ code: waited.code, moved, sent }).toEqual({
+    code: 0,
+    moved: [`  Asks for another model: decide (${SONNET} → ${HAIKU})`],
+    sent: [`sort ${SONNET_4_6}`, `decide ${HAIKU}`],
+  });
+}, 120_000);

@@ -1,5 +1,5 @@
 // llm-provider.ts — LLM provider interface and factory function for realm agent.
-import { brandClass } from '@sensigo/realm';
+import { brandClass, isO1Model } from '@sensigo/realm';
 import type {
   AutoPriceInput,
   CacheAuto,
@@ -391,7 +391,7 @@ const NO_DEFAULT_MODEL = '--model is required: realm has no default model.';
  */
 export function chooseAdapter(provider: ProviderName, model: string): RequestAdapter {
   if (provider === 'anthropic') return 'anthropic';
-  return /^o1(-|$)/i.test(model) ? 'openai-reasoning' : 'openai';
+  return isO1Model(model) ? 'openai-reasoning' : 'openai';
 }
 
 /**
@@ -409,6 +409,16 @@ export function chooseAdapter(provider: ProviderName, model: string): RequestAda
  * key → `--base-url` with Anthropic → the model.
  */
 export function checkProviderFlags(flags: ProviderFlags): ProviderFlagsCheck {
+  const checked = checkProvider(flags);
+  if (!checked.ok) return checked;
+  if (!hasText(flags.model)) return { ok: false, message: missingModelMessage(flags) };
+  return { ...checked, model: flags.model };
+}
+
+/** {@link checkProviderFlags} without the model, which a workflow can name for its steps. */
+export function checkProvider(
+  flags: Omit<ProviderFlags, 'model'>,
+): { ok: true; provider: ProviderName } | { ok: false; message: string } {
   const hasOpenAI = hasText(flags.env.OPENAI_API_KEY);
   const hasAnthropic = hasText(flags.env.ANTHROPIC_API_KEY);
 
@@ -459,21 +469,13 @@ export function checkProviderFlags(flags: ProviderFlags): ProviderFlagsCheck {
     };
   }
 
-  const model = flags.model;
-  if (!hasText(model)) {
-    return { ok: false, message: missingModelMessage(flags, provider, hasOpenAI, hasAnthropic) };
-  }
-
-  return { ok: true, provider, model };
+  return { ok: true, provider };
 }
 
 /** The `--model is required` sentence for the case at hand; see `checkProviderFlags`. */
-function missingModelMessage(
-  flags: ProviderFlags,
-  provider: ProviderName,
-  hasOpenAI: boolean,
-  hasAnthropic: boolean,
-): string {
+export function missingModelMessage(flags: Omit<ProviderFlags, 'model'>): string {
+  const hasOpenAI = hasText(flags.env.OPENAI_API_KEY);
+  const hasAnthropic = hasText(flags.env.ANTHROPIC_API_KEY);
   if (flags.baseUrl !== undefined) {
     return `${NO_DEFAULT_MODEL} Name the model the service at --base-url offers.`;
   }
@@ -489,7 +491,7 @@ function missingModelMessage(
       `name one of its models (OpenAI lists them at ${OPENAI_MODELS_URL}), or choose Anthropic with --provider anthropic.`
     );
   }
-  if (provider === 'anthropic') {
+  if (!hasOpenAI) {
     return (
       `${NO_DEFAULT_MODEL} ANTHROPIC_API_KEY is set, so the provider is Anthropic; ` +
       `name one of its models (Anthropic lists them at ${ANTHROPIC_MODELS_URL}).`

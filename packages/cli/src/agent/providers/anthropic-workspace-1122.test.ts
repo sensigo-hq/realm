@@ -65,7 +65,7 @@ const W3 =
   'Anthropic has no workspace with the ID in ANTHROPIC_WORKSPACE_ID that this API key can use. Check the ID in the Claude Console (Settings → Workspaces, the ID column).';
 /** #676's line for this provider's model, unchanged. */
 const MODEL_LINE =
-  'Anthropic offers no model named claude-x to this API key. Check the name given to --model; current models are listed at https://platform.claude.com/docs/en/models/overview and retired ones at https://platform.claude.com/docs/en/about-claude/model-deprecations.';
+  'Anthropic offers no model named claude-x to this API key. Check the name, given with --model or in the workflow; current models are listed at https://platform.claude.com/docs/en/models/overview and retired ones at https://platform.claude.com/docs/en/about-claude/model-deprecations.';
 
 /** The environment of one cell: the stub's address, a fake key and the setting as given. */
 function setEnv(baseUrl: string, workspace: string | undefined, customHeaders?: string): void {

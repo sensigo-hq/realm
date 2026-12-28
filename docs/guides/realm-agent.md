@@ -38,7 +38,7 @@ export ANTHROPIC_WORKSPACE_ID=wrkspc_your-workspace-id
 
 The ID is in the Claude Console under Settings → Workspaces. Without it, Anthropic refuses every request of such a key. The setting was added after version 0.48.0.
 
-Name the model with `--model <name>`. It is required: Realm has no default model, because providers change their models often. Anthropic lists its models at [platform.claude.com/docs/en/models/overview](https://platform.claude.com/docs/en/models/overview), and OpenAI at [developers.openai.com/api/docs/models](https://developers.openai.com/api/docs/models). Version 0.45.0 has a default model (`gpt-4o`, or `claude-sonnet-4-5` for Anthropic).
+Name the model with `--model <name>`. Realm has no default model, because providers change their models often. A workflow can name the models itself: see [A model for each step](#a-model-for-each-step). Anthropic lists its models at [platform.claude.com/docs/en/models/overview](https://platform.claude.com/docs/en/models/overview), and OpenAI at [developers.openai.com/api/docs/models](https://developers.openai.com/api/docs/models). Version 0.45.0 has a default model (`gpt-4o`, or `claude-sonnet-4-5` for Anthropic).
 
 The commands below use Anthropic and the model `claude-sonnet-5-5`; any model Anthropic lists today works. With an OpenAI key, use `--provider openai --model <a model from OpenAI's list>` in their place.
 
@@ -74,6 +74,67 @@ The customer was charged twice this month.
 Notice `Result`. It is the last agent step's answer, shown through that step's `display` template.
 
 The `Caching:` line says what `realm agent` asks Anthropic, or OpenAI on GPT-5.6 and later at OpenAI's own address, to cache, or whether it sends another OpenAI model a cache key, and where the setting came from; see [What the model is sent](#what-the-model-is-sent). It was added after version 0.47.0.
+
+## A model for each step
+
+Not every step needs the same model. In this refund workflow, sorting the customer's e-mail is easy work for Haiku 5.5, the answer to her is written by Sonnet 4.6, and everything else runs on Sonnet 5.5:
+
+```yaml
+id: refund
+name: Answer a refund request
+version: 1
+
+defaults:
+  model: claude-sonnet-5-5
+
+steps:
+  sort:
+    description: Say what the customer asks for.
+    execution: agent
+    model: claude-haiku-5-5
+    prompt: |
+      What does this customer ask for, and about which order?
+      {{ run.params.email }}
+
+  decide:
+    description: Decide whether she gets her money back.
+    execution: agent
+    depends_on: [sort]
+    prompt: |
+      Decide whether this customer gets a refund, and say why.
+      {{ run.params.email }}
+
+  write:
+    description: Write the answer to the customer.
+    execution: agent
+    depends_on: [decide]
+    model: claude-sonnet-4-6
+    prompt: |
+      Write the answer to this customer. The reason: {{ context.resources.decide.reason }}
+      {{ run.params.email }}
+```
+
+The run needs no `--model`:
+
+```bash
+realm agent --workflow ./ --register --params '{"email":"My order 1187 never arrived. Maria"}' --provider anthropic
+```
+
+The `Models:` line says which step runs on which model, before the first request is sent:
+
+```text
+Realm Agent — Answer a refund request v1
+Run ID: 83cbfd7f-61d4-4a99-8992-97fac24390ff
+Models: claude-haiku-5-5 (sort), claude-sonnet-5-5 (decide), claude-sonnet-4-6 (write)
+```
+
+`decide` names no model, so it takes the one under `defaults`. To try another model for such steps, add `--model claude-opus-5-5`: `decide` then runs on Opus 5.5 for that run, and `sort` and `write` stay as they are.
+
+A step that names no model, in a workflow without `defaults` and a run without `--model`, is refused before anything starts. So is a model of the other provider: one run sends data to one provider.
+
+A run that is open keeps the models it began with when you change the workflow. [`realm run move`](../reference/cli/realm-run-acting.md#move) shows which steps would get another model, and brings the run to the new version.
+
+This was added after version 0.51.0, which runs every step on the one `--model`.
 
 ## What the model is sent
 
@@ -151,7 +212,7 @@ The `usage` line was added in 0.46.0. Version 0.45.0 prints the line above it an
 
 ## Pick up a run that stopped
 
-To continue a run, name it with `--run-id`, without `--workflow`. Give the provider and the model again:
+To continue a run, name it with `--run-id`, without `--workflow`. Give the provider and the model again (the model only if you gave one at the start):
 
 ```bash
 realm agent --run-id a9fd51c7-b84d-49c9-afe5-07156edf8c27 --provider anthropic --model claude-sonnet-5-5
@@ -215,7 +276,7 @@ Each model request is given up to 600 seconds. Change that for a whole run with 
 After `--run-id`, each refusal below that ends `Nothing was started.` is recorded on the run, which keeps it under `Drive failures`, and ends `Run <run-id> keeps this failure under Drive failures; realm run list --stuck lists it until the run next records a step or a question, or ends.` instead; when the run has already ended or is not in the store, nothing is recorded and the sentence says so (added after version 0.50.0). `realm run list --stuck` then lists the run with `drive_failing(startup_failure)` at the end of its line.
 
 - **`Error: realm agent requires an LLM API key. Set OPENAI_API_KEY or ANTHROPIC_API_KEY. Nothing was started.`** No provider key is set in this shell. A key that is empty or holds only spaces counts as not set; version 0.45.0 counted it as set. With `--provider anthropic`, the message names only `ANTHROPIC_API_KEY` (added in 0.46.0).
-- **`Error: --model is required: realm has no default model. ANTHROPIC_API_KEY is set, so the provider is Anthropic; name one of its models (Anthropic lists them at https://platform.claude.com/docs/en/models/overview). Nothing was started.`** Add `--model` with a model the provider lists. The message names the provider Realm chose and why; it reads differently when another key is set or `--provider` is given. After `--run-id`, the run keeps the refusal under `Drive failures`, and it ends `Run <run-id> keeps this failure under Drive failures; realm run list --stuck lists it until the run next records a step or a question, or ends.` instead. Version 0.45.0 does not print it: it has a default model.
+- **`Error: --model is required: realm has no default model. ANTHROPIC_API_KEY is set, so the provider is Anthropic; name one of its models (Anthropic lists them at https://platform.claude.com/docs/en/models/overview). Or name one in the workflow: 'defaults:' with 'model:' under it. Nothing was started.`** Add `--model` with a model the provider lists, or name one in the workflow (the sentence that says so was added after version 0.51.0). The message names the provider Realm chose and why; it reads differently when another key is set or `--provider` is given. After `--run-id`, the run keeps the refusal under `Drive failures`, and it ends `Run <run-id> keeps this failure under Drive failures; realm run list --stuck lists it until the run next records a step or a question, or ends.` instead. Version 0.45.0 does not print it: it has a default model.
 - **`Error: --provider anthropic was given, but ANTHROPIC_API_KEY is not set or is empty (only OPENAI_API_KEY is set). Set ANTHROPIC_API_KEY, or use --provider openai with an OpenAI model. Nothing was started.`** The provider you named has no key in this shell. Set its key, or name the other provider and one of its models. Version 0.45.0 does not print it: it creates the run, and the first model call fails.
 - **`Error: one of --workflow or --run-id is required`** Give one of the two.
 - **`Error: --workflow and --run-id are mutually exclusive`** To continue a run, give `--run-id` alone.

@@ -92,13 +92,15 @@ async function waitsFor(step: string, whileGoing: () => boolean): Promise<RunRec
 
 /**
  * The agent starts the refund by version 1 and waits for the manager; version 2, with finance after
- * her, is registered and the run is moved to it, her question under the name `renamed` when given;
+ * her (or `then` in its place), is registered and the run is moved to it, her question under the name
+ * `renamed` when given;
  * `answer` settles that question. What the agent did next: the exit code, who was asked, and the run at its end.
  */
 async function moveWhileAsked(
   seconds: number | undefined,
   answer: () => Promise<void>,
   renamed?: string,
+  then?: string,
 ) {
   const question = renamed ?? 'manager_ok';
   const dir = join(h.root, 'refund');
@@ -124,7 +126,7 @@ async function moveWhileAsked(
     .catch((err: Error) => (ended = err.message));
   const going = () => ended === undefined;
   const run = await waitsFor('manager_ok', going);
-  write('desk-2.mjs', ['look_up'], ask(question, '', seconds) + financeAfter(question));
+  write('desk-2.mjs', ['look_up'], ask(question, '', seconds) + (then ?? financeAfter(question)));
   const v2 = loadWorkflowFromFile(join(dir, 'workflow.yaml'));
   await h.home.workflowStore.register(v2);
   const code = await keepProjectCode(v2, undefined);
@@ -200,4 +202,35 @@ it('check 2: the question itself was renamed: the manager answers in Slack, fina
   const about = texts.filter((text) => text.includes('resolved') || text.includes('closed'));
   expect(about).toHaveLength(4);
   for (const text of about) expect(text).toMatch(/approve.*by <@U1>|approve.*by U1/);
+}, 60_000);
+
+it('step models, check 4: the version asks for the other vendor: her answer is on the record, the drive says why it stops, and no step is claimed', async () => {
+  const write = `  write:
+    description: The answer to Maria.
+    execution: agent
+    depends_on: [manager_ok]
+    model: openai:gpt-6.2
+    prompt: Write to Maria.
+`;
+  await moveWhileAsked(undefined, () => approveInSlack(1), undefined, write);
+  const run = (await runNow())!;
+  const why =
+    "Step 'write' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends data only to Anthropic. Start the run with --provider openai, or give the step a model of Anthropic.";
+  // (1) red when the listener's own reading of the version throws on the refusal (her answer is lost),
+  //     or when the refused drive goes on and claims `write`; (2) prints the run and the screen.
+  expect({
+    answered: run.settled?.['manager_ok'],
+    claimed: run.in_progress_steps,
+    open: run.terminal_state === false,
+    marks: run.drive_failures?.entries.map((mark) => [mark.step, mark.message]),
+    moved: said.filter((line) => line.includes('moved')),
+  }).toEqual({
+    answered: { token: expect.any(String), outcome: 'gate', choice: 'approve' },
+    claimed: [],
+    open: true,
+    marks: [['', why]],
+    moved: [
+      `\n✗ The drive stops: this run was moved to a version whose models it can't use.\n  ${why}\n  The run stays open. Go on with: realm agent --run-id ${run.id} --provider anthropic --model m --project ${h.root}`,
+    ],
+  });
 }, 60_000);

@@ -52,7 +52,7 @@ describe('#898 S12 — the docs say what auto reads, when, and what it does with
     // tier) and readAutoPrices' cell (`auto-prices.test.ts`: the base row, the dated --model).
     claim(
       ECON,
-      'The choice reads the entry of the id you pass to `--model`, as a request is priced: that id, else the id without a date at its end. Key your price file by the id you pass to `--model`: an entry keyed only by a dated id does not match an undated `--model`.',
+      "The choice reads the entry of the step's own model, as a request is priced: the id the workflow names for the step, or the one you pass to `--model`, else that id without a date at its end. Key your price file by those ids: an entry keyed only by a dated id does not match an undated one.",
     );
     claim(
       ECON,

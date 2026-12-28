@@ -165,7 +165,7 @@ describe('CP-3b check 1 — the store step to version 4 and back', () => {
       atFour: { version: 4, difference: { missing: [], extra: [], changed: [] } },
       check: { status: 'ok', findings: [], schema: 4 },
       back: [
-        "back 4 to 3: No workflow hands a step the text of a file. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. The workflow_checks table was dropped: the record of 2 check(s) of registered copies against a version's rules is no longer in the file. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
+        "back 4 to 3: No workflow hands a step the text of a file. No run that can still go on read a file after it had started. No run that can still go on was moved with a renamed step. No workflow names a model for its steps. The workflow_checks table was dropped: the record of 2 check(s) of registered copies against a version's rules is no longer in the file. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
         'install >=0.51.0 <0.52.0 for 3',
       ],
       after: { version: 3, difference: { missing: [], extra: [], changed: [] } },

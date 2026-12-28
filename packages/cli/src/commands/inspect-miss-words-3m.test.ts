@@ -56,7 +56,7 @@ describe('caching 3-M A-2b2 — the sentence for each cause and scope', () => {
       // A-2a2r (e): drive 2 ran with another --model, on Anthropic.
       'model_changed, against the reference',
       miss({ cause: 'model_changed', predecessor: REFERENCE, gap_s: 600, ...ANTHROPIC_5M }),
-      "a different model answered than for an earlier drive's request (another --model, or the endpoint answered from another model)",
+      "a different model answered than for an earlier drive's request (the step or --model named another model, or the endpoint answered from another one)",
     ],
     [
       // A-2a2 correction 1 (b): inside one list, another writer's request with no parts.
@@ -193,7 +193,7 @@ describe('caching 3-M C1 — the sentence against an earlier run', () => {
     [
       'model_changed',
       miss({ cause: 'model_changed', predecessor: EARLIER_RUN }),
-      "a different model answered than for an earlier run's request (another --model, or the endpoint answered from another model)",
+      "a different model answered than for an earlier run's request (the step or --model named another model, or the endpoint answered from another one)",
     ],
     [
       'strict_changed',
