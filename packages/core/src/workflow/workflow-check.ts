@@ -6,7 +6,7 @@
  * the path it needs (a copy `create_workflow` made, or one registered before v0.14).
  * @public
  */
-export type WorkflowCheckNotRun = 'agent_profile_resolution' | 'project_extensions';
+export type WorkflowCheckNotRun = 'agent_profile_resolution' | 'input_texts' | 'project_extensions';
 
 /**
  * One verdict on a registered copy, by the rules of one Realm version.

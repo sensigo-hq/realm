@@ -68,11 +68,7 @@ import type {
   ReplyError,
 } from '../types/response-envelope.js';
 import { WorkflowError } from '../types/workflow-error.js';
-import type {
-  WorkflowDefinition,
-  StepDefinition,
-  ContextWrapperFormat,
-} from '../types/workflow-definition.js';
+import type { WorkflowDefinition, StepDefinition } from '../types/workflow-definition.js';
 import { isGateTrust } from '../types/workflow-definition.js';
 import type { RunStore, StoreSettlement } from '../store/store-interface.js';
 import type { LeaseFacts } from '../store/lease-facts.js';
@@ -164,9 +160,15 @@ import {
 } from './question-view.js';
 import { discloseGate } from '../utils/disclosure-tables.js';
 import { tierFor, type DisclosureSet } from '../utils/redaction.js';
-import { consumesInputMap, resolveInputMap } from './input-map.js';
+import {
+  consumesInputMap,
+  contextTextsOf,
+  resolveStepInput,
+  templateTextsOf,
+  withNewTexts,
+} from './input-map.js';
 import { formatDuration, formatLagWords } from '../utils/duration.js';
-import { loadWorkflowContext } from './workflow-context-loader.js';
+import { keepNewTexts } from './workflow-context-loader.js';
 import { gateChoicesOf } from '../workflow/yaml-loader.js';
 import { withRememberedStamp } from './remember-stamp.js';
 import { recalledEntries, recallKeyOf } from './recall.js';
@@ -715,7 +717,7 @@ async function callAdapter(
   const method = stepDef.service_method ?? 'fetch';
   const operation = stepDef.operation ?? options.command;
 
-  const adapterParams = resolveInputMap(stepDef.input_map, options.input, pendingRun);
+  const adapterParams = resolveStepInput(stepDef.input_map, options.input, pendingRun);
 
   // Guard: `delete` is optional on ServiceAdapter. If the adapter omits it, surface
   // ADAPTER_OP_UNSUPPORTED rather than allowing a TypeError from an undefined call.
@@ -913,7 +915,7 @@ async function callHandler(
   // an `auto`-only rule would silently drop it.
   const resolvedInput =
     stepDef.input_map !== undefined
-      ? resolveInputMap(stepDef.input_map, options.input, pendingRun)
+      ? resolveStepInput(stepDef.input_map, options.input, pendingRun)
       : options.input;
   const handlerResolvedParams = stepDef.input_map !== undefined ? resolvedInput : undefined;
 
@@ -1566,14 +1568,7 @@ export function pendingGateQuestion(
     {
       evidenceByStep: buildEvidenceByStep(run),
       runParams: run.params,
-      ...(run.workflow_context_snapshots !== undefined
-        ? {
-            workflowContext: {
-              snapshots: run.workflow_context_snapshots,
-              wrapper: (definition.context_wrapper ?? 'xml') as ContextWrapperFormat,
-            },
-          }
-        : {}),
+      ...templateTextsOf(run, definition),
     },
     {
       time: { at: snapshot.at },
@@ -2830,6 +2825,16 @@ async function executeStepBody(
   // returned where it was before, in the same order. No registry is passed: the capability check
   // stays the post-claim dispatch failure that writes `capability_blocks` (decision C4).
   //
+  // The files this version of the workflow lists and the run has not read are read now and kept, so
+  // that the check below judges the texts the step gets. One it is handed and that is not there
+  // refuses it here: no claim, nothing written, and it can be tried again.
+  try {
+    hold(await keepNewTexts(store, definition, snap, options.command));
+  } catch (err) {
+    if (!(err instanceof WorkflowError) || err.code !== 'RESOURCE_FETCH_FAILED') throw err;
+    return makeErrorEnvelope(store, options, snap, err, definition, undefined, ways);
+  }
+  //
   // `_debug` is stripped first (pure) because the input-schema member validates the stripped input —
   // or, for a step that consumes its `input_map`, what the map builds (issue #688).
   //
@@ -3359,9 +3364,19 @@ async function executeStepBody(
       holdPending(fresh);
     } else {
       // issue #625 (holder slice): the program taking the step is the claim's `holder`.
-      holdPending(
-        await store.claimStep(options.runId, options.command, definition, options.driver),
+      const claimed = await store.claimStep(
+        options.runId,
+        options.command,
+        definition,
+        options.driver,
       );
+      // On a store that keeps no texts, or none read later, this call goes on with those it read above.
+      const has = contextTextsOf(claimed.record) ?? {};
+      const lost = Object.entries(contextTextsOf(run) ?? {}).filter(
+        ([n]) => !Object.hasOwn(has, n),
+      );
+      const record = withNewTexts(claimed.record, Object.fromEntries(lost));
+      holdPending(lost.length === 0 ? claimed : { ...claimed, record });
     }
   } catch (err) {
     if (err instanceof WorkflowError) {
@@ -3613,27 +3628,19 @@ async function executeStepBody(
     }
   }
 
-  // Load workflow context once at run start — skip if already populated.
+  // issue #188 field-fidelity gate: advisory only, never blocks — the files were read again above, so
+  // the CURRENT context is there regardless of what the store persists. This warns that the HISTORY of
+  // snapshots won't survive on a store that doesn't declare the field (every future execution reads
+  // them from scratch).
   if (
-    definition.workflow_context !== undefined &&
-    Object.keys(definition.workflow_context).length > 0 &&
-    pendingRun.workflow_context_snapshots === undefined
+    Object.keys(definition.workflow_context ?? {}).length > 0 &&
+    !persistsField(store, 'workflow_context_snapshots')
   ) {
-    const contextSnapshots = await loadWorkflowContext(definition, store.clock.now());
-    holdPending(
-      await store.update({ ...pendingRun, workflow_context_snapshots: contextSnapshots }),
+    traceWarnings.push(
+      "this run store does not persist 'workflow_context_snapshots' — snapshot history is " +
+        'not durable on this store (re-snapshotting recovers current context each time, but ' +
+        'prior snapshots are lost)',
     );
-    // issue #188 field-fidelity gate: advisory only, never blocks — the re-snapshot above
-    // already self-healed CURRENT context regardless of what the store persists. This warns
-    // that the HISTORY of snapshots won't survive on a store that doesn't declare the field
-    // (every future execution will re-enter this branch and re-snapshot from scratch).
-    if (!persistsField(store, 'workflow_context_snapshots')) {
-      traceWarnings.push(
-        "this run store does not persist 'workflow_context_snapshots' — snapshot history is " +
-          'not durable on this store (re-snapshotting recovers current context each time, but ' +
-          'prior snapshots are lost)',
-      );
-    }
   }
 
   // Extension-code drift evidence (issue #119): lazy append-on-change, mirroring the
@@ -4996,15 +5003,7 @@ async function executeStepBody(
 
     // Resolve gate.message if configured — fail-fast on unresolvable references.
     const gateEvidenceCtxEarly = { ...evidenceByStep, [options.command]: output };
-    const wfCtxSpreadEarly =
-      pendingRun.workflow_context_snapshots !== undefined
-        ? {
-            workflowContext: {
-              snapshots: pendingRun.workflow_context_snapshots,
-              wrapper: (definition.context_wrapper ?? 'xml') as ContextWrapperFormat,
-            },
-          }
-        : {};
+    const wfCtxSpreadEarly = templateTextsOf(pendingRun, definition);
     let resolvedGateMessage: string | undefined;
     // The filter-mask fix (B2): a question masks each value before its filters, at the declared tier
     // whatever door opened the gate — one question text per gate (the sink passes stay). Gap 2, unit
@@ -6590,7 +6589,8 @@ async function submitHumanResponseBody(
   // part 2: `loaded` is the store's snapshot, its lease facts included.
   let loaded: Snapshot;
   try {
-    loaded = await loadSnapshot(store, options.runId);
+    // With the files read that a newer version lists: the reply shows the next step's prompt.
+    loaded = await keepNewTexts(store, definition, await loadSnapshot(store, options.runId));
   } catch (err) {
     // decision C168: a run this answer cannot read gets the reply its siblings give it.
     return errorEnvelope('submit_gate', options.runId, 0, runReadError(err));
@@ -8690,7 +8690,7 @@ async function advanceRunBody(
     stored = next.record;
   };
   try {
-    hold(await loadSnapshot(store, options.runId));
+    hold(await keepNewTexts(store, definition, await loadSnapshot(store, options.runId)));
   } catch (err) {
     // decision C156: a run this call cannot read is answered as its siblings answer it — the same
     // error reply, labelled with this call's `command` — never a throw.

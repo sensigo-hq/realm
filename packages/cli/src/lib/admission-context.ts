@@ -10,7 +10,7 @@
 // A context-dependent check that is not a row here cannot be declared not-run, and a check that
 // stays inline in the file loader cannot be supplied a recorded path: admission-context.test.ts
 // reads the loader's source and refuses both shapes.
-import type { WorkflowDefinition } from '@sensigo/realm';
+import { textsHandedTo, type WorkflowDefinition } from '@sensigo/realm';
 
 /** The recorded-path field a check needs; also the vocabulary of the not-run reason. */
 export type AdmissionContextNeed = 'source_dir' | 'trust_root';
@@ -38,6 +38,14 @@ export const CONTEXT_DEPENDENT_CHECKS = [
     witness: 'resolveAgentProfiles(definition, workflowDir)',
     applies: (d: WorkflowDefinition) =>
       Object.values(d.steps).some((s) => s.agent_profile !== undefined),
+  },
+  {
+    id: 'input_texts',
+    needs: 'source_dir',
+    label: "the files whose text a step's input_map hands over",
+    witness: 'checkInputTexts(definition)',
+    applies: (d: WorkflowDefinition) =>
+      Object.values(d.steps).some((s) => textsHandedTo(s).length > 0),
   },
   {
     id: 'project_extensions',

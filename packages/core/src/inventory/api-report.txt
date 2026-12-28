@@ -968,6 +968,8 @@ CreateRunOptions · type · public (beta: callback)
       extensionIdentity?: ExtensionIdentityEntry[];
       definition?: WorkflowDefinition;
       projectCode?: RunProjectCode;
+      workflowContext?: Record<string, WorkflowContextSnapshot>;
+      refuseNew?: WorkflowError;
       callback?: CallbackRegistration;
   }
 
@@ -2324,7 +2326,7 @@ LiteralNode · type · public
   };
 
 LoadBearingRunRecordField · type · public
-  type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition' | 'project_code';
+  type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition' | 'project_code' | 'workflow_context_added';
 
 LoadErrorCode · type · public
   type LoadErrorCode = ErrorCode | 'uncoded';
@@ -2588,6 +2590,7 @@ MoveRunDelta · type · public
       project_code?: {
           to?: RunProjectCode;
       };
+      workflow_context?: Record<string, WorkflowContextSnapshot>;
   }
 
 MoveWay · type · public
@@ -3512,6 +3515,7 @@ RunRecord · type · public
       params: Record<string, unknown>;
       evidence: EvidenceSnapshot[];
       workflow_context_snapshots?: Record<string, WorkflowContextSnapshot>;
+      workflow_context_added?: Record<string, WorkflowContextSnapshot>;
       extension_identity?: ExtensionIdentityEntry[];
       agent_pid?: number;
       agent_started_at?: string;
@@ -4881,7 +4885,7 @@ WorkflowCheck · type · public
 
 WorkflowCheckEntry · type · internal
 WorkflowCheckNotRun · type · public
-  type WorkflowCheckNotRun = 'agent_profile_resolution' | 'project_extensions';
+  type WorkflowCheckNotRun = 'agent_profile_resolution' | 'input_texts' | 'project_extensions';
 
 WorkflowCheckStanding · type · internal
 WorkflowContextEntry · type · public
@@ -4899,6 +4903,7 @@ WorkflowContextSnapshot · type · public
       content_hash: string;
       loaded_at: string;
       error?: string;
+      not_text?: true;
   }
 
 WorkflowCopyFault · type · public
@@ -5110,6 +5115,7 @@ checkBufferBudget · value · internal
 checkCallbackKeyRequest · value · internal
 checkCallbackRequest · value · internal
 checkFenceWithReader · value · internal
+checkInputTexts · value · internal
 checkOutboundRequest · value · internal
 checkPreClaim · value · internal
 checkPreconditions · value · internal
@@ -5189,6 +5195,7 @@ computeGateDueState · value · internal
 conditionValueHidingFailureText · value · internal
 consumedKindsFor · value · internal
 consumesInputMap · value · internal
+contextTextsOf · value · internal
 controlEscape · value · internal
 countResults · value · public
   function countResults(accepted: Record<string, unknown>[], rejected: Record<string, unknown>[]): {
@@ -5448,6 +5455,7 @@ judgeProgramFit · value · internal
 judgedSnapshotOf · value · public
   function judgedSnapshotOf(reply: object): Snapshot | undefined;
 
+keepNewTexts · value · internal
 keepsItsCode · value · internal
 keptCacheGaps · value · internal
 keyPartOf · value · internal
@@ -5511,6 +5519,7 @@ memoryRowsOf · value · internal
 minCacheableTokensFor · value · internal
 mintQuestionView · value · internal
 missingCodeKind · value · internal
+missingTexts · value · internal
 modelChoiceOf · value · internal
 modelRetryScheduleMs · value · internal
 modelRetryWaitMs · value · internal
@@ -5593,6 +5602,7 @@ readFailureWords · value · internal
 readGateClaimVerdict · value · internal
 readIfExists · value · internal
 readInstant · value · internal
+readNewTexts · value · internal
 readRunForFence · value · internal
 readStatedAnswerer · value · internal
 readStoredName · value · internal
@@ -5741,6 +5751,7 @@ terminalAnswerRefusalMessage · value · internal
 terminalReasonHidingFailureText · value · internal
 testClockFilePath · value · internal
 testClockNoticeLine · value · internal
+textsHandedTo · value · internal
 tierFor · value · internal
 toArtifactDeleteFailedError · value · internal
 triesToDrop · value · internal
@@ -5785,6 +5796,7 @@ withFullStop · value · internal
 withLibraryWords · value · public
   function withLibraryWords<Host>(partial: PartialWayRenderer<Host>): WayRenderer<string, Host>;
 
+withNewTexts · value · internal
 withPreconditionHidingFailureText · value · internal
 withResumeOffer · value · internal
 withStepsRenamed · value · internal
@@ -5792,6 +5804,7 @@ withTestClockNotice · value · internal
 withheldCauseOf · value · internal
 withheldQuestion · value · internal
 workflowCheckEntry · value · internal
+workflowContextToStart · value · internal
 workflowNotFoundError · value · internal
 workflowSchemaFile · value · internal
 workflowSchemaText · value · internal

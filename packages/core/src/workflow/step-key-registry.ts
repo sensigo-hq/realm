@@ -367,7 +367,7 @@ const W_INPUT_SCHEMA_2B: StepKeyWitness = {
 // issue #688: the check before a claim reads a consuming step's map — it validates what the map builds.
 const W_INPUT_MAP_PRECLAIM: StepKeyWitness = {
   file: PEND,
-  pattern: 'checked = resolveInputMap(stepDef.input_map, input, run);',
+  pattern: 'checked = resolveStepInput(stepDef.input_map, input, run);',
 };
 const W_DESCRIPTION_GEN: StepKeyWitness = { file: GEN, pattern: 'description: step.description,' };
 const W_TOOLS_PATH: StepKeyWitness = {
@@ -393,7 +393,7 @@ const W_OPERATION_READ: StepKeyWitness = {
 };
 const W_INPUT_MAP_RESOLVE: StepKeyWitness = {
   file: EL,
-  pattern: 'const adapterParams = resolveInputMap(stepDef.input_map, options.input, pendingRun);',
+  pattern: 'const adapterParams = resolveStepInput(stepDef.input_map, options.input, pendingRun);',
 };
 const W_HANDLER_AUTO_DISPATCH: StepKeyWitness = {
   file: EL,

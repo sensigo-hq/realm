@@ -18,6 +18,7 @@ import {
   type DisclosureSet,
   persistsField,
   projectCodeToStart,
+  workflowContextToStart,
   startIdentityEntry,
   capText,
   terminalReasonHidingFailureText,
@@ -286,6 +287,7 @@ export async function handleStartRunBatch(
   };
   let dedupHits = 0;
   const projectCode = await projectCodeToStart(registry, runStore, definition);
+  const texts = await workflowContextToStart(runStore, definition);
   for (let i = 0; i < args.items.length; i++) {
     const item = args.items[i]!;
     // #729 CW-1b part 2: the create's snapshot whole (its record and its lease facts).
@@ -298,6 +300,7 @@ export async function handleStartRunBatch(
         definition,
         params: item.params,
         ...projectCode,
+        ...texts,
         ...(item.idempotency_key !== undefined ? { idempotencyKey: item.idempotency_key } : {}),
         ...(args.parent_run_id !== undefined ? { parentRunId: args.parent_run_id } : {}),
         ...(args.on_terminal_match !== undefined

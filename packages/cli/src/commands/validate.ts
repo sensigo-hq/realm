@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs';
 import {
   loadWorkflowFromStringWithDiagnostics,
   resolveAgentProfiles,
+  checkInputTexts,
   WorkflowError,
   newerDefinitionFactsOf,
   shouldEnforceTimeout,
@@ -1071,9 +1072,10 @@ async function validateRegistered(
   let cacheEconomicsPath: string | undefined;
   for (const check of applicable) {
     if (notRun.some((n) => n.id === check.id)) continue;
-    if (check.id === 'agent_profile_resolution') {
+    if (check.id !== 'project_extensions') {
       try {
-        resolveAgentProfiles(definition, recorded.source_dir!);
+        if (check.id === 'input_texts') checkInputTexts(definition);
+        else resolveAgentProfiles(definition, recorded.source_dir!);
       } catch (err) {
         const record = await refusal(err);
         exitOnLoadFailure(

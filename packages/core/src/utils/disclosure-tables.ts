@@ -634,6 +634,7 @@ const CONTEXT_SNAPSHOT_TABLE = {
   content_hash: 'value',
   loaded_at: 'fact',
   error: 'bounded',
+  not_text: 'fact',
 } as const satisfies Row<WorkflowContextSnapshot>;
 
 /** Correction 4 (I-9b, R43'): the context file's digest derives from its content. */
@@ -762,6 +763,7 @@ export const RUN_RECORD_TABLE = {
   params: 'value',
   evidence: { nested: EVIDENCE_TABLE },
   workflow_context_snapshots: { map: CONTEXT_SNAPSHOT_TABLE },
+  workflow_context_added: { map: CONTEXT_SNAPSHOT_TABLE },
   extension_identity: { nested: EXTENSION_IDENTITY_TABLE },
   agent_pid: 'fact',
   agent_started_at: 'fact',

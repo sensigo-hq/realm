@@ -397,8 +397,8 @@ describe('gap 1, unit A2b — the writers that carry the step’s answered calls
 
   it('check 7 (no text twice, in one executeChain): a step that saved, then a step run after it throws: the failure has requests: [], and the texts are on the evidence entry only', async () => {
     // As chained-usage's chokepoint-3 cell: a store that drops `workflow_context_snapshots` (so each
-    // step re-takes the snapshot) and throws on the second snapshot write, the chained `finish`'s,
-    // after `draft` saved with its call. The throw leaves `executeChain` and reaches chokepoint 3,
+    // step reads the files again) and throws on the fourth write of them, the chained `finish`'s (the
+    // attach, the loop's top and `draft` come before it), after `draft` saved with its call. The throw leaves `executeChain` and reaches chokepoint 3,
     // whose "already recorded" guard answers once for the usage and the texts.
     // Pinned as the real code goes (CR-IAA2B-07): since #625 PR-2a a chained step refused on its
     // input is refused before its claim and recorded at the drive's exit, and a chained auto step's
@@ -424,7 +424,7 @@ describe('gap 1, unit A2b — the writers that carry the step’s answered calls
       override async update(record: RunRecord): Promise<Snapshot> {
         if (record.workflow_context_snapshots === undefined) return super.update(record);
         this.snapshotWrites += 1;
-        if (this.snapshotWrites >= 2) throw new Error('snapshot write failed');
+        if (this.snapshotWrites >= 4) throw new Error('snapshot write failed');
         const { workflow_context_snapshots: _dropped, ...rest } = record;
         void _dropped;
         return super.update(rest as RunRecord);

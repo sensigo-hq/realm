@@ -24,7 +24,7 @@ import type {
 import { STOP_REASONS } from '../types/run-record.js';
 import type { AgentAction, ErrorCode } from '../types/workflow-error.js';
 import { AGENT_ACTIONS, ERROR_CATEGORIES, ERROR_CODES } from '../types/workflow-error.js';
-import type { WorkflowDefinition, ContextWrapperFormat } from '../types/workflow-definition.js';
+import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import { isBuiltInRequirement } from '../extensions/built-in-requirements.js';
 import {
@@ -55,7 +55,12 @@ import { NAMES_SHOWN, quotedNames } from '../utils/list-words.js';
 import { isPastDeadline, parseStamp } from './instants.js';
 import { heldVersionHash, moveCommandOf } from '../workflow/workflow-version.js';
 import { keepsItsCode } from '../types/extension-identity.js';
-import { consumesInputMap, newRunCanChangeInput, refusedInputField } from './input-map.js';
+import {
+  consumesInputMap,
+  newRunCanChangeInput,
+  refusedInputField,
+  templateTextsOf,
+} from './input-map.js';
 
 // ─── Parties and slots ──────────────────────────────────────────────────────────────────────────
 
@@ -1486,14 +1491,7 @@ export function stepBrief(
           {
             evidenceByStep: buildEvidenceByStep(run),
             runParams: run.params,
-            ...(run.workflow_context_snapshots !== undefined
-              ? {
-                  workflowContext: {
-                    snapshots: run.workflow_context_snapshots,
-                    wrapper: (definition.context_wrapper ?? 'xml') as ContextWrapperFormat,
-                  },
-                }
-              : {}),
+            ...templateTextsOf(run, definition),
           },
           {
             time: { at: snapshot.at },

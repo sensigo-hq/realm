@@ -975,7 +975,9 @@ What a run store is given to create a run: the workflow and its version, the par
 idempotency key with the rule for a key already used (`RunStore.create`). `definition`, the
 definition the run is created from, is for the run to say which text that was; a store refuses one
 of another workflow before it reads or writes anything. `projectCode` names the project code the run
-is started with, for a store that keeps it on the run. Both added after version 0.51.0.
+is started with, for a store that keeps it on the run. `workflowContext` holds the texts of the
+workflow's files, read at the start, and `refuseNew` why no new run may be made. All four added after
+version 0.51.0.
 
 ```ts
 interface CreateRunOptions {
@@ -989,6 +991,8 @@ interface CreateRunOptions {
     extensionIdentity?: ExtensionIdentityEntry[];
     definition?: WorkflowDefinition;
     projectCode?: RunProjectCode;
+    workflowContext?: Record<string, WorkflowContextSnapshot>;
+    refuseNew?: WorkflowError;
     callback?: CallbackRegistration;
 }
 ```
@@ -1337,6 +1341,8 @@ Moves a run to another version of its workflow: the definition given with it. Th
 - `project_code` gives the run other project code: `to` replaces `RunRecord.project_code`, or removes
   it when absent. The version may then be the one the run is held to already. Without it, the run's
   code stays.
+- `workflow_context` holds the texts of files the new version lists and the run has not read yet, by
+  entry name. The run keeps them, beside the texts it has.
 - `RunRecord.capability_blocks` loses each step whose handler or adapter is another one in the new
   version, and all steps when `project_code` is given.
 
@@ -1349,6 +1355,7 @@ interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'rename
     project_code?: {
         to?: RunProjectCode;
     };
+    workflow_context?: Record<string, WorkflowContextSnapshot>;
 }
 ```
 
@@ -2737,9 +2744,8 @@ RunRecord might ever carry":
  - `capability_blocks` — read by `findCapabilityBlockedSteps` (capability.ts), which returns
    `[]` on `undefined`; a store that drops it makes a genuinely-blocked step silently look
    unblocked to `get_run_state` / `list` / `run-agent`.
- - `workflow_context_snapshots` — read by the execution loop's `=== undefined` branch, which
-   re-snapshots when absent; a store that drops it loses snapshot HISTORY (current context
-   self-heals via re-snapshot, but prior snapshots are gone).
+ - `workflow_context_snapshots` — the texts of the workflow's files, read when the run is started; a
+   store that drops it has the files read again before each step, so an edit reaches an open run.
  - `extension_identity` — read by the execution loop's drift-evidence append (issue #119) and
    `realm run inspect --check-drift`; a store that drops it resets the drift baseline every
    execution, so drift can never accumulate or be detected.
@@ -2779,9 +2785,12 @@ RunRecord might ever carry":
  - `project_code`: the project code the run was started with (`RunRecord.project_code`). For a store
    that does not declare it, Realm keeps no copy of the code and the run names none. Added after
    version 0.51.0.
+ - `workflow_context_added`: the texts of files the run read after it was started
+   (`RunRecord.workflow_context_added`). A store that drops it makes every step read those files
+   again, so a step can get another text than the one a person approved. Added after version 0.51.0.
 
 ```ts
-type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition' | 'project_code';
+type LoadBearingRunRecordField = 'capability_blocks' | 'workflow_context_snapshots' | 'extension_identity' | 'validation_rejections' | 'defaulted_steps' | 'settled' | 'finalizer_ledger' | 'sealed_by' | 'pending_gate' | 'definition' | 'project_code' | 'workflow_context_added';
 ```
 
 ### MarkFinalizerResult
@@ -3187,7 +3196,7 @@ A context check `realm workflow validate --registered` cannot run for a copy tha
 the path it needs (a copy `create_workflow` made, or one registered before v0.14).
 
 ```ts
-type WorkflowCheckNotRun = 'agent_profile_resolution' | 'project_extensions';
+type WorkflowCheckNotRun = 'agent_profile_resolution' | 'input_texts' | 'project_extensions';
 ```
 
 ## Constants

@@ -156,7 +156,7 @@ steps:
 
 ## `workflow_context`
 
-`workflow_context` names files whose text any prompt or gate message can include.
+`workflow_context` names files whose text any prompt or gate message can include, and a step's `input_map` can hand to its code.
 
 ```yaml
 workflow_context:
@@ -181,25 +181,50 @@ A prompt includes the text with `{{ workflow.context.glossary }}`. `context_wrap
 
 `{{ workflow.context.glossary.raw }}` gives the text alone whatever the wrapper.
 
+### Send the text that was approved
+
+The manager says yes to a refund whose question shows a letter. Two days later somebody edits `letter.txt`. A step that opens the file itself then sends a text nobody approved. Hand it the text through [`input_map`](input-map-and-templates.md#input_map) instead:
+
+```yaml
+workflow_context:
+  letter: { source: { path: ./texts/letter.txt } }
+
+steps:
+  ask:
+    description: Ask the manager.
+    execution: auto
+    trust: human_confirmed
+    gate: { choices: [approve, refuse], message: 'Send this? {{ workflow.context.letter.raw }}' }
+  pay:
+    description: Pay, and send the letter.
+    execution: auto
+    depends_on: [ask]
+    handler: pay
+    input_map:
+      letter: workflow.context.letter.raw
+```
+
+The question and the step get the same text: the one the file held when the run was started. In `input_map` the path ends in `.raw`. Added after version 0.51.0.
+
 ### When the files are read
 
-The files are read once for each run, when the run's first step is executed, and the text is kept with the run. Later steps of that run use the kept text.
+The files are read once for each run, when the run is started, and the text is kept with the run. Every prompt, question and step of that run uses the kept text. Up to version 0.51.0 they were read when the run's first step was executed.
 
-Two things follow:
-
-- **Editing a file takes effect for every run whose first step has not yet been executed**, without registering again. A run that had read the file kept the old text; a run whose first step ran after the edit got the new text.
-- **A prompt that is delivered before the first step is executed still has the expressions in it.** That is the prompt of a workflow's first step, as returned by `start_run`:
-
-  ```text
-  {{ workflow.context.glossary }}
-  Give a verdict.
-  ```
-
-  The prompt of every later step has the text in place. In a workflow that begins with an `auto` step, the files have been read by the time the first prompt is delivered.
+- **Editing a file takes effect for the runs started after it**, without registering again. A run that is open keeps the text it was started with.
+- **A newer version of the workflow can list more files.** A run that goes on with that version, by [`realm run move`](../cli/realm-run-acting.md#move) or with [`open_runs: follow`](top-level-fields.md#open_runs), reads the files it has not read yet, once: at the move, or before its next step. The texts it has already stay as they were, also when the file or its path is another in the newer version.
+- **A run that was started by version 0.51.0 or earlier** and has executed no step yet reads the files before its first step, as [`realm workflow test`](../cli/realm-workflow.md#test) does.
 
 ### A file that cannot be read
 
-`realm workflow validate` does not check that the files exist. When a file cannot be read, the run continues, the expression is left in the prompt as written, and the run's record keeps the error:
+**A step's `input_map` hands it over:** the file must be there, and must be text in UTF-8. An empty file is text; a PDF or an image is not. `realm workflow validate`, `register` and every command that reads the workflow file refuse it:
+
+```text
+Invalid workflow: Step 'pay' is handed the text of 'letter' (workflow_context), but there is no such file: /srv/shop/texts/letter.txt
+```
+
+When the file goes missing after that, no run is started: `start_run` and `realm listen`, which go by the registered or loaded workflow, refuse with [`RESOURCE_FETCH_FAILED`](../error-codes.md), and the message names the file. `realm listen` answers the sender with status 500 and names the file in its log. When a run that is already open has to read a file its newer version lists, the step is refused before it is taken and nothing is recorded: `Nothing was run. Run <id> can go on when the file is there.`
+
+**Only prompts and questions use it:** nothing is refused. The run is started, the expression is left in the prompt as written, and the run's record keeps the error:
 
 ```json
 "house.rules": {
@@ -207,6 +232,8 @@ Two things follow:
   "error": "ENOENT: no such file or directory, open '/srv/notes/rules.md'"
 }
 ```
+
+A question to a person that needs the text stops its step, with `GATE_MESSAGE_UNRESOLVABLE`.
 
 ### Rules
 

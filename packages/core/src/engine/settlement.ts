@@ -68,6 +68,7 @@ import { parseStamp, isPastDeadline } from './instants.js';
 import { evaluateGuardConditions, type GuardConditionResult } from './precondition.js';
 import { boundWhole } from '../utils/redaction.js';
 import { requirementForStep } from './capability.js';
+import { withNewTexts } from './input-map.js';
 import { heldVersionHash, workflowVersionOf } from '../workflow/workflow-version.js';
 import { evidenceToday, withStepsRenamed } from './step-name.js';
 
@@ -1768,7 +1769,7 @@ function applyMoveRun(
   }
   const from = heldVersionHash(fresh);
   const to = workflowVersionOf(given).hash;
-  const { renamed, project_code } = delta;
+  const { renamed, project_code, workflow_context } = delta;
   if (
     from === undefined ||
     (from === to && project_code === undefined) ||
@@ -1788,7 +1789,7 @@ function applyMoveRun(
     const needs = def && requirementForStep(step, def, given);
     return needs?.kind === requirement.kind && needs.name === requirement.name;
   });
-  const moved: RunRecord = {
+  let moved: RunRecord = {
     ...rest,
     ...(blocks.length > 0 ? { capability_blocks: Object.fromEntries(blocks) } : {}),
     ...(from !== to
@@ -1825,6 +1826,7 @@ function applyMoveRun(
     delete moved.project_code;
     if (project_code.to !== undefined) moved.project_code = project_code.to;
   }
+  if (workflow_context !== undefined) moved = withNewTexts(moved, workflow_context);
   if (fresh.terminal_state) {
     const pendingFinalizers = pendingFinalizerNames(fresh.finalizer_ledger);
     return { applied: true, run: moved, transitioned: false, pendingFinalizers };

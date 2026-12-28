@@ -24,7 +24,7 @@ For the fields of a step, see [Step fields](step-fields.md).
 | [`steps`](#steps)                       | map            | Yes      | The steps.                                                                    |
 | [`profiles_dir`](#profiles_dir)         | string         | No       | The folder that holds agent profiles.                                         |
 | [`extensions`](#extensions)             | string or list | No       | Your own code to load.                                                        |
-| [`workflow_context`](#workflow_context) | map            | No       | Files whose text any prompt can include.                                      |
+| [`workflow_context`](#workflow_context) | map            | No       | Files whose text any prompt can include, and `input_map` can hand to a step.  |
 | [`context_wrapper`](#context_wrapper)   | string         | No       | How that text is marked off in a prompt.                                      |
 | [`open_runs`](#open_runs)               | string         | No       | Whether open runs stay on their version when you register the workflow again. |
 | [`defaults`](#defaults)                 | map            | No       | What agent steps get that name nothing themselves: the model.                 |
@@ -234,7 +234,7 @@ Invalid workflow: 'extensions' entry '/abs/registry.mjs' is an absolute path —
 ## `workflow_context`
 
 - **Type:** map from a name to an entry with `source.path` and an optional `description`. **Optional.**
-- Files whose text a prompt can include with `{{ workflow.context.<name> }}`. See [Services, profiles and context](services-profiles-and-context.md).
+- Files whose text a prompt can include with `{{ workflow.context.<name> }}`, and a step's `input_map` can hand to its code with `workflow.context.<name>.raw`. A run keeps the text the files held when it was started. See [Services, profiles and context](services-profiles-and-context.md).
 
 ```yaml
 workflow_context:

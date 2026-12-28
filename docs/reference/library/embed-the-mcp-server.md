@@ -962,6 +962,7 @@ Names this job reaches whose entry is on another page.
 - [`AdvanceWay`](run-and-drive-a-run.md#advanceway): Have the engine carry out what it owes: a due expiry first, then steps.
 - [`AgentAction`](write-a-handler.md#agentaction): What an agent does next, decided by the engine (`WorkflowError.agentAction`).
 - [`AgentTraceEntry`](implement-a-store.md#agenttraceentry): A single trace entry submitted by the agent.
+- [`AnswererMismatchFacts`](write-a-handler.md#answerermismatchfacts): The facts of an answer refused because its sender may not answer the question: the names that may, and the account the channel reported.
 - [`AnswerFacts`](read-a-runs-record.md#answerfacts): A recorded answer's route as its door declared it, and what showed a form (`EvidenceSnapshot.answer`).
 - [`AnswerOnRecord`](read-a-runs-record.md#answeronrecord): What an answer's entry holds about its route: the facts, or the absence a library caller leaves (`EvidenceSnapshot.answer`).
 - [`AppendOptions`](implement-a-store.md#appendoptions): The optional last argument of `append` and `appendFenced`: the writer's nonce.
@@ -1057,6 +1058,8 @@ Names this job reaches whose entry is on another page.
 - [`DueExpiry`](write-a-handler.md#dueexpiry): An open question whose time is up and whose `on_expiry` the engine can carry out (`expiry_due`).
 - [`ErrorCategory`](write-a-handler.md#errorcategory): The broad kind of failure a `WorkflowError` reports: network, an outside service, the run's state, invalid input, the engine itself, or a resource (`WorkflowError.category`).
 - [`ErrorCode`](define-and-load-a-workflow.md#errorcode): Every code a `WorkflowError` can carry, grouped by its category; a reply's error and the error catalogue name it (`WorkflowError.code`).
+- [`ErrorFacts`](write-a-handler.md#errorfacts): Any typed error facts.
+- [`ErrorFactsByCode`](write-a-handler.md#errorfactsbycode): The error codes whose facts are typed: one facts type per code, entering with the unit that types it.
 - [`EvidenceSnapshot`](read-a-runs-record.md#evidencesnapshot): One evidence entry of a run's record (`RunRecord.evidence`): what one step run or one answered question recorded, with its times, its input and output, its status and its hash.
 - [`ExecutionMode`](define-and-load-a-workflow.md#executionmode): The kinds of step a workflow declares in `execution`: `auto`, `agent`, `guard` and `finalizer` (`StepDefinition.execution`).
 - [`ExpireGateDelta`](implement-a-store.md#expiregatedelta): Carries out a gate's frozen timeout disposition once the gate has expired unanswered.
@@ -1066,6 +1069,8 @@ Names this job reaches whose entry is on another page.
 - [`ExtensionIdentitySignals`](write-a-handler.md#extensionidentitysignals): Labeled advisory signals — each independently fail-soft; never part of the comparison.
 - [`ExtensionIdentityTree`](write-a-handler.md#extensionidentitytree): Versioned deterministic directory-tree fingerprint over the module roots.
 - [`ExtensionRegistry`](run-and-drive-a-run.md#extensionregistry): The handlers, service adapters and processors a program registers by name; the engine looks a step's handler or adapter up in it.
+- [`FactsByCode`](run-and-drive-a-run.md#factsbycode): The typed facts of each unavailable code (`FactsOf`).
+- [`FactsOf`](run-and-drive-a-run.md#factsof): The typed facts an `Unavailable` entry carries for its code (`Unavailable.facts`).
 - [`FailedAttemptReadResult`](implement-a-store.md#failedattemptreadresult): What a failed-attempt store returns for a run: its records in the order they were written, and whether later ones were dropped at the size limit (`FailedAttemptStore.read`).
 - [`FailedAttemptRecord`](implement-a-store.md#failedattemptrecord): Metadata-only record describing a failed agent-step validation attempt.
 - [`FailedAttemptStore`](implement-a-store.md#failedattemptstore): A store of failed agent-attempt records, kept per run.
@@ -1101,6 +1106,7 @@ Names this job reaches whose entry is on another page.
 - [`ListedSnapshot`](implement-a-store.md#listedsnapshot): One run and the reading it is judged at, as a listing of runs gives it: a `Snapshot` whose record is a `ListedRecord`, with the model calls' texts left out.
 - [`LiteralNode`](define-and-load-a-workflow.md#literalnode): A node in an input_map tree.
 - [`LoadBearingRunRecordField`](implement-a-store.md#loadbearingrunrecordfield): The `RunRecord` fields the engine relies on enough that a store must declare which of them it round-trips (`RunStore.persistedRunRecordFields`).
+- [`LoaderWarning`](write-a-handler.md#loaderwarning): A single structured diagnostic.
 - [`MarkFinalizerDelta`](implement-a-store.md#markfinalizerdelta): Record a finalizer handler's outcome against the lease that authorized running it.
 - [`MarkFinalizerResult`](implement-a-store.md#markfinalizerresult): The result a `mark_finalizer` delta reports for one finalizer's handler: `completed` or `failed`.
 - [`McpServerConfig`](define-and-load-a-workflow.md#mcpserverconfig): An MCP server a workflow's tool-enabled steps may call: its id and the command that starts it (`WorkflowDefinition.mcp_servers`).
@@ -1116,6 +1122,8 @@ Names this job reaches whose entry is on another page.
 - [`ModelText`](read-a-runs-record.md#modeltext): The text of each model call made for a step, on its evidence entry (`EvidenceSnapshot.model_text`).
 - [`MoveRunDelta`](implement-a-store.md#moverundelta): Moves a run to another version of its workflow: the definition given with it.
 - [`MoveWay`](write-a-handler.md#moveway): Bring the run to the newest registered version of its workflow: a person's act (`realm run move --force`), never an agent's.
+- [`NewerDefinitionFacts`](write-a-handler.md#newerdefinitionfacts): The facts of a registered workflow copy written by a later Realm: the copy's path, the definition format it states, and the latest this version reads.
+- [`NoRemedy`](run-and-drive-a-run.md#noremedy): Why an `Unavailable` entry offers no way on, with the cause's own facts (`Unavailable.no_remedy`).
 - [`NOT_REMEMBERED_REASONS`](read-a-runs-record.md#not_remembered_reasons): Why a step with `remember:` remembered nothing on its entry (`NotRemembered.not_remembered`).
 - [`NotRemembered`](read-a-runs-record.md#notremembered): A step with `remember:` that remembered nothing, and why (`EvidenceSnapshot.remembered`).
 - [`NotRememberedReason`](read-a-runs-record.md#notrememberedreason): One of the words in `NOT_REMEMBERED_REASONS`: why a step remembered nothing (`NotRemembered.not_remembered`).
@@ -1133,6 +1141,7 @@ Names this job reaches whose entry is on another page.
 - [`OutputSource`](read-a-runs-record.md#outputsource): One of the words in `OUTPUT_SOURCES`: where a bare `auto` step's recorded output came from (`EvidenceSnapshot.output_source`).
 - [`PendingGate`](read-a-runs-record.md#pendinggate): The question a run waits on (`RunRecord.pending_gate`): its gate id, its step, the preview and choices shown to the person, when it opened, and its owner and time limit when set.
 - [`PerRunArtifactStore`](implement-a-store.md#perrunartifactstore): A store that keeps files of its own for each run and deletes them all for a run when asked, as `realm run purge` does.
+- [`PreconditionFacts`](run-and-drive-a-run.md#preconditionfacts): A failed precondition: its expression and the value read, escaped and bounded (`PreClaimRefused.precondition`).
 - [`PrefixParts`](read-a-runs-record.md#prefixparts): A SHA-256 (64 lowercase hex) of each part a request sent: `system`, and `tools`, `prompt` and `format` where it had them (`UsageRecord.prefix_parts`).
 - [`PresentWay`](run-and-drive-a-run.md#presentway): Show the open question again, as a form in the agent's own call: the MCP door's `present_question`.
 - [`Principal`](read-a-runs-record.md#principal): What a door's transport authenticated: an API key by its id, the one shared token of `realm serve`, or the door's typed absence (`EvidenceSnapshot.principal`).
@@ -1151,6 +1160,7 @@ Names this job reaches whose entry is on another page.
 - [`RecallConfig`](define-and-load-a-workflow.md#recallconfig): What a step looks up of what earlier runs of its workflow saved (`StepDefinition.recall`).
 - [`ReclaimWay`](run-and-drive-a-run.md#reclaimway): Free a held step so it can run again: a person's act, never an agent's.
 - [`RecordedWorkflowCheck`](implement-a-store.md#recordedworkflowcheck): A verdict as a registry recorded it.
+- [`RefusedCheck`](run-and-drive-a-run.md#refusedcheck): The checks other than capability that refuse a step before its claim (`checkPreClaim`).
 - [`RegisterWay`](run-and-drive-a-run.md#registerway): Register the run's workflow again.
 - [`RegistryListing`](implement-a-store.md#registrylisting): What a registrar's diagnostic listing returns (`WorkflowRegistrar.listWithDiagnostics`).
 - [`ReleaseStepDelta`](implement-a-store.md#releasestepdelta): Releases a step's claim without settling the step.
@@ -1165,6 +1175,7 @@ Names this job reaches whose entry is on another page.
 - [`RunPhase`](read-a-runs-record.md#runphase): Derived phase of a workflow run.
 - [`RunProjectCode`](read-a-runs-record.md#runprojectcode): The project code a run was started with, as `RunRecord.project_code` keeps it.
 - [`RunRecord`](read-a-runs-record.md#runrecord): A run as its store keeps it: its workflow and version, its phase, its params, its evidence entries, the question it waits on and how it ended; a store's `get` returns it inside a `Snapshot`.
+- [`RunRecordFieldProblem`](write-a-handler.md#runrecordfieldproblem): One field a value lacks, or holds with the wrong type.
 - [`RunRow`](implement-a-store.md#runrow): One run as a scan's `'row'` projection gives it: the record's own fields, with four derived or renamed.
 - [`RunScopedFencePredicate`](implement-a-store.md#runscopedfencepredicate): The members that condition only the run — the only ones the run-wide `deleteAllForRunFenced` accepts.
 - [`RunStepWay`](run-and-drive-a-run.md#runstepway): Run one step: an agent step's answer, or an engine step's input given by the operator.
@@ -1193,6 +1204,8 @@ Names this job reaches whose entry is on another page.
 - [`SettlementResult`](implement-a-store.md#settlementresult): The result of applying one `SettlementDelta` against fresh state.
 - [`SettleStepDelta`](implement-a-store.md#settlestepdelta): A step settlement intent — the caller reports what a claimed step's dispatcher/handler produced; `applySettlement` (settlement.ts, the pure transform) decides whether it applies against fresh state.
 - [`SettleStepOutcome`](implement-a-store.md#settlestepoutcome): The outcomes a `settle_step` delta's caller can report for the step being settled: `complete`, `fail` or `abort`.
+- [`SIDE_FILE_KINDS`](write-a-handler.md#side_file_kinds): The kinds of side file a run keeps beside its file in its runs folder: failed attempts, a trace buffer, and sealed traces.
+- [`SideFileKind`](write-a-handler.md#sidefilekind): One of `SIDE_FILE_KINDS`.
 - [`SkipDetail`](read-a-runs-record.md#skipdetail): Why a step was skipped, keyed by step name (`RunRecord.skip_details`).
 - [`Slot`](write-a-handler.md#slot): A value the caller picks from a closed set, printed by each door's own rule (`RespondWay.choice`).
 - [`Snapshot`](implement-a-store.md#snapshot): One record and the reading it is judged at.
@@ -1209,6 +1222,9 @@ Names this job reaches whose entry is on another page.
 - [`StepHandlerResult`](write-a-handler.md#stephandlerresult): What a handler returns: the step's output, and optionally a state update, a clean abort or a warning (`StepHandler.execute`'s result).
 - [`StepScopedFencePredicate`](implement-a-store.md#stepscopedfencepredicate): The members that condition one step — evaluated against the fenced method's own `stepId`.
 - [`StepScopedKind`](implement-a-store.md#stepscopedkind): The fence conditions that are about one step; only the per-step fenced methods accept them.
+- [`STORED_FILE_CLASSES`](write-a-handler.md#stored_file_classes): The kinds of fault a damaged stored JSON file can have (`UnreadableFileFacts.class`).
+- [`StoredFileClass`](write-a-handler.md#storedfileclass): What is wrong with a damaged stored file: empty, not JSON, not a run, filed under another id, from an earlier Realm, or unreadable (`UnreadableFileFacts.class`).
+- [`StoredFileErrorFacts`](write-a-handler.md#storedfileerrorfacts): The typed facts of a damaged stored file's error: one file (`scope: 'file'`) or a decision over every run that failed closed (`scope: 'files'`).
 - [`StoreSettlement`](implement-a-store.md#storesettlement): What a run store's `settleStep` returns: the transform's result plus the write's one reading `at`.
 - [`StructuredOutputMeta`](read-a-runs-record.md#structuredoutputmeta): What a step's attempt under `structured_output: 'strict'` records about strict mode: only what Realm can observe, never whether the provider enforced it (`EvidenceSnapshot.structured_output`).
 - [`SUPPLIER_ROLES`](read-a-runs-record.md#supplier_roles): The parties that supply a step's input or output, as an evidence entry records them (`EvidenceSnapshot.supplied_by`).
@@ -1224,16 +1240,23 @@ Names this job reaches whose entry is on another page.
 - [`TriggerFilter`](define-and-load-a-workflow.md#triggerfilter): Post-normalisation form (loader converts shorthand → { all: [...] }).
 - [`TriggerRule`](define-and-load-a-workflow.md#triggerrule): Controls when a step becomes eligible based on its dependencies' outcomes.
 - [`TrustLevel`](define-and-load-a-workflow.md#trustlevel): The words a step's `trust` takes: `auto`, or `human_confirmed` and `human_reviewed`, which open a gate a person answers (`StepDefinition.trust`).
+- [`Unavailable`](run-and-drive-a-run.md#unavailable): A way that cannot be taken now, with its code, its facts and the remedies that lead on.
+- [`UNAVAILABLE_CODES`](run-and-drive-a-run.md#unavailable_codes): The codes that say why a way is unavailable, each with how it is judged and the verbs it applies to.
+- [`UnavailableCode`](run-and-drive-a-run.md#unavailablecode): The codes that say why a way cannot be taken now, one per reason (`Unavailable.code`).
 - [`UnreadableFileEntry`](implement-a-store.md#unreadablefileentry): A registered copy a registry of files could not read, named by its file.
+- [`UnreadableFileFacts`](run-and-drive-a-run.md#unreadablefilefacts): The facts of one damaged stored file: names, classes and type words, never its content.
 - [`UnreadableIdEntry`](implement-a-store.md#unreadableidentry): A registered copy a registry with no files (the SQLite registry) could not read, named by its workflow's id.
 - [`UnreadableRegistryEntry`](implement-a-store.md#unreadableregistryentry): A registered copy a listing could not read (`RegistryListing.unreadable`).
+- [`UnreadableRunFilesFacts`](write-a-handler.md#unreadablerunfilesfacts): What `unreadableRunFilesError` carries: the command that did not run, the runs folder, and every run file it could not read.
 - [`UnsavedToolCall`](implement-a-store.md#unsavedtoolcall): One tool call of a try.
 - [`UnsavedTry`](implement-a-store.md#unsavedtry): A saved try.
 - [`UnsavedTryRequest`](implement-a-store.md#unsavedtryrequest): One try of one agent step, as its driver saves it before the step's result is on the record.
 - [`UnsavedTryResult`](implement-a-store.md#unsavedtryresult): What a save answers: `run_not_found` when the store has no such run, and then nothing is written, so that no row outlives a purged run.
 - [`UnsavedTryStore`](implement-a-store.md#unsavedtrystore): A store's tries that are not on the record yet (`RunStore.unsavedTries`).
 - [`UsageRecord`](read-a-runs-record.md#usagerecord): One request a step sent to a model provider, as the record keeps it: its index and start, its token counts and its cache facts (`StepCacheDetail.requests`, `DriveFailureRecord.usage`).
+- [`ValidationErrorFacts`](write-a-handler.md#validationerrorfacts): The typed facts of a refused answer: the validator's rows, their total before the cap, and, for an agent step's counted rejection, the countdown.
 - [`ValidationErrorSummaryEntry`](implement-a-store.md#validationerrorsummaryentry): A single whitelisted Ajv error — value echoes (`params`/`data`) are intentionally excluded.
+- [`WarningCode`](write-a-handler.md#warningcode): Every warning code the workflow loader can give (`LoaderWarning.code`).
 - [`WAY_VERBS`](run-and-drive-a-run.md#way_verbs): Every verb a way can name, as a closed list (`WayVerb`).
 - [`WayOn`](run-and-drive-a-run.md#wayon): One act a party can take on a run, told apart by its `verb`.
 - [`WayVerb`](run-and-drive-a-run.md#wayverb): The acts a way can name (`Base.verb`): answer a question, run a step, have the engine carry out what it owes, read the run, end it.
@@ -1243,7 +1266,10 @@ Names this job reaches whose entry is on another page.
 - [`WorkflowCheckNotRun`](implement-a-store.md#workflowchecknotrun): A context check `realm workflow validate --registered` cannot run for a copy that never recorded the path it needs (a copy `create_workflow` made, or one registered before v0.14).
 - [`WorkflowContextEntry`](define-and-load-a-workflow.md#workflowcontextentry): A single named entry in the workflow_context section.
 - [`WorkflowContextSnapshot`](read-a-runs-record.md#workflowcontextsnapshot): Snapshot of a single workflow context entry taken at run start.
+- [`WorkflowCopyFault`](write-a-handler.md#workflowcopyfault): What a registered copy that is a JSON object lacks to be a workflow: a numeric `schema_version`, an `id`, `steps`, or the legacy shape.
 - [`WorkflowDefaults`](define-and-load-a-workflow.md#workflowdefaults): The `defaults` of a workflow.
 - [`WorkflowDefinition`](define-and-load-a-workflow.md#workflowdefinition): A workflow as the loaders return it: its id, name and version, its params schema, its steps, and its services, protocol and trigger when it has them.
+- [`WorkflowError`](write-a-handler.md#workflowerror): The error Realm throws and records, carrying a code, a category and what the agent does next.
+- [`WorkflowErrorOptions`](write-a-handler.md#workflowerroroptions): What a `WorkflowError` is built with: its code and category, what the agent does next, whether it may be tried again, and the optional facts, step and ways on.
 - [`WorkflowRegistrar`](implement-a-store.md#workflowregistrar): Where a program registers its workflows and reads them back by id.
 - [`WorkflowVersionPlace`](implement-a-store.md#workflowversionplace): What `WorkflowRegistrar.describeVersion` gives for one text of a workflow.

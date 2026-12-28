@@ -40,6 +40,7 @@ import {
 } from './diagnostics.js';
 import { createSourcePositionCollector, type SourcePositionMap } from './source-positions.js';
 import { resolveTemplates } from './template-resolver.js';
+import { checkInputTexts } from '../engine/workflow-context-loader.js';
 import { checkInputMapPaths, type LoaderNote, type NotCheckedPath } from './input-map-paths.js';
 import type { WhenLeaf } from './when-paths.js';
 import { checkProvidedNames, type DeclaredNames } from './name-check.js';
@@ -938,6 +939,9 @@ function loadWorkflowFromFileCore(
         description: 'Auto-registered schema.json from workflow directory',
       };
     }
+
+    // A step that is handed the text of one of these files needs the file.
+    checkInputTexts(definition);
 
     // Resolution metadata: stamped for EVERY file-loaded definition (v0.14) — trust_root is
     // the deployment-manifest anchor (`<trust_root>/realm.yaml`), needed by extension-free

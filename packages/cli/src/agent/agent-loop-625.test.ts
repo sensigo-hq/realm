@@ -453,12 +453,17 @@ describe('#625 PR-2a — the realm agent loop', () => {
       workflowVersion: 1,
       params: {},
     });
+    let writes = 0;
     const store = new Proxy(inner, {
       get(target, prop, receiver) {
         if (prop === 'update') {
           return async (record: Parameters<RunStore['update']>[0]) => {
             if (record.workflow_context_snapshots !== undefined) {
-              throw new Error('snapshot write failed');
+              // The first is the attach's, which reads the files for the first prompt.
+              writes += 1;
+              if (writes >= 3) throw new Error('snapshot write failed');
+              const { workflow_context_snapshots: _dropped, ...rest } = record;
+              return target.update(rest);
             }
             return (await target.update(record)).record;
           };

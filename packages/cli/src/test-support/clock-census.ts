@@ -317,11 +317,21 @@ export const CENSUS: Record<string, Entry> = {
   ],
   'core/src/engine/execution-loop.ts#elapsedCapMs#performance.now()': [1, 'duration', MONOTONIC],
   'core/src/engine/execution-loop.ts#executeStepBody#clock.now()': [
-    9,
+    8,
     'event',
-    "a step's evidence instants (started, completed, settled, the abort, the model failure's, the compensating unclaim, the context's capture), written with them, and the instant a step asks again for the memory key it reserved, just before its call",
+    "a step's evidence instants (started, completed, settled, the abort, the model failure's, the compensating unclaim), written with them, and the instant a step asks again for the memory key it reserved, just before its call",
   ],
   'core/src/engine/execution-loop.ts#executeStepBody#performance.now()': [1, 'duration', MONOTONIC],
+  'core/src/engine/workflow-context-loader.ts#keepNewTexts#clock.now()': [
+    1,
+    'event',
+    "a text's loaded_at, when a file the run had not read is read, written with the run (A.9)",
+  ],
+  'core/src/engine/workflow-context-loader.ts#workflowContextToStart#clock.now()': [
+    1,
+    'event',
+    "a text's loaded_at, when a run is about to be created, written with the run (A.9)",
+  ],
   'core/src/store/take-reading.ts#takeRawReading#clock.now()': [
     1,
     'read',

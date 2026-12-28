@@ -1,5 +1,12 @@
 // Interface for run record persistence — implemented by JsonFileStore (local) and future Postgres store.
-import type { RunPhase, RunProjectCode, RunRecord, SealedBy } from '../types/run-record.js';
+import type {
+  RunPhase,
+  RunProjectCode,
+  RunRecord,
+  SealedBy,
+  WorkflowContextSnapshot,
+} from '../types/run-record.js';
+import type { WorkflowError } from '../types/workflow-error.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import type { SealRunDelta, SettlementDelta, SettlementResult } from '../types/settlement.js';
 import type { Attributed } from '../engine/holder.js';
@@ -28,9 +35,8 @@ import type { UnsavedTryStore } from './unsaved-tries.js';
  *  - `capability_blocks` — read by `findCapabilityBlockedSteps` (capability.ts), which returns
  *    `[]` on `undefined`; a store that drops it makes a genuinely-blocked step silently look
  *    unblocked to `get_run_state` / `list` / `run-agent`.
- *  - `workflow_context_snapshots` — read by the execution loop's `=== undefined` branch, which
- *    re-snapshots when absent; a store that drops it loses snapshot HISTORY (current context
- *    self-heals via re-snapshot, but prior snapshots are gone).
+ *  - `workflow_context_snapshots` — the texts of the workflow's files, read when the run is started; a
+ *    store that drops it has the files read again before each step, so an edit reaches an open run.
  *  - `extension_identity` — read by the execution loop's drift-evidence append (issue #119) and
  *    `realm run inspect --check-drift`; a store that drops it resets the drift baseline every
  *    execution, so drift can never accumulate or be detected.
@@ -70,6 +76,9 @@ import type { UnsavedTryStore } from './unsaved-tries.js';
  *  - `project_code`: the project code the run was started with (`RunRecord.project_code`). For a store
  *    that does not declare it, Realm keeps no copy of the code and the run names none. Added after
  *    version 0.51.0.
+ *  - `workflow_context_added`: the texts of files the run read after it was started
+ *    (`RunRecord.workflow_context_added`). A store that drops it makes every step read those files
+ *    again, so a step can get another text than the one a person approved. Added after version 0.51.0.
  * @public
  */
 export type LoadBearingRunRecordField =
@@ -92,14 +101,18 @@ export type LoadBearingRunRecordField =
   // The workflow text the run is held to. Added after version 0.51.0.
   | 'definition'
   // The project code the run was started with. Added after version 0.51.0.
-  | 'project_code';
+  | 'project_code'
+  // The texts of files the run read after it was started. Added after version 0.51.0.
+  | 'workflow_context_added';
 
 /**
  * What a run store is given to create a run: the workflow and its version, the params, and an
  * idempotency key with the rule for a key already used (`RunStore.create`). `definition`, the
  * definition the run is created from, is for the run to say which text that was; a store refuses one
  * of another workflow before it reads or writes anything. `projectCode` names the project code the run
- * is started with, for a store that keeps it on the run. Both added after version 0.51.0.
+ * is started with, for a store that keeps it on the run. `workflowContext` holds the texts of the
+ * workflow's files, read at the start, and `refuseNew` why no new run may be made. All four added after
+ * version 0.51.0.
  * @public
  */
 export interface CreateRunOptions {
@@ -147,6 +160,20 @@ export interface CreateRunOptions {
    * Added after version 0.51.0.
    */
   projectCode?: RunProjectCode;
+  /**
+   * The texts of the files the workflow lists under `workflow_context`, by entry name, written on the
+   * new run (`RunRecord.workflow_context_snapshots`) by a store that keeps the field. Without it, or on
+   * a store that ignores it, the files are read when the run's first step runs. A run the call does not
+   * create (an idempotent match) is not changed. Added after version 0.51.0.
+   */
+  workflowContext?: Record<string, WorkflowContextSnapshot>;
+  /**
+   * Why no new run may be made, such as a file that a step needs and that is missing. The store throws
+   * it when it would create a run, after the idempotency key is matched and before anything is written:
+   * a match that returns the existing run (`created: false`) is answered as without it. A store that
+   * ignores it creates the run, and the step that needs the file is refused. Added after version 0.51.0.
+   */
+  refuseNew?: WorkflowError;
   /**
    * Where to tell the caller this run finished (R1.3, callback A1a). A store with a callback store writes its
    * row in the same step as the run; `InMemoryStore` built without one refuses it,
