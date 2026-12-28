@@ -208,7 +208,7 @@ const atFloor = (lists: Record<string, number>) =>
 // ─── A: the asked steps are cut last ─────────────────────────────────────────────────────────────
 
 describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every earlier part that can shed goes first', () => {
-  it('A1: fan300, 150 settled, a 36,000-character params — every settled step read in at most 2 calls, with include_steps and with step_names; every reply at or under the ceiling', async () => {
+  it('A1: fan300, 150 settled, a 36,000-character params — every settled step read in at most 3 calls, with include_steps and with step_names; every reply at or under the ceiling', async () => {
     const { call } = await door([fan300()]);
     const runId = String(
       (
@@ -225,7 +225,9 @@ describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every ear
     const include = await pagesOf(call, runId, { include_steps: true });
     const names = await pagesOf(call, runId, { step_names: settled });
     const read = (r: typeof include) => ({
-      calls: r.calls <= 2,
+      // 65 + 65 + 20 steps since each attempt says which model it was sent to, or that its entry does
+      // not; at most 2 calls before.
+      calls: r.calls <= 3,
       seen: r.seen.length === 150 && new Set(r.seen).size === 150,
       fit: r.sizes.every((s) => s <= C),
     });
@@ -247,7 +249,7 @@ describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every ear
     });
   }, 180_000);
 
-  it('A2: 150 settled agent steps beside 100 auto steps whose handlers are missing (WA-04’s run), params {} — the settled steps read in at most 2 calls; params {} is never omitted', async () => {
+  it('A2: 150 settled agent steps beside 100 auto steps whose handlers are missing (WA-04’s run), params {} — the settled steps read in at most 3 calls; params {} is never omitted', async () => {
     const agents = ids('f', 150, 3);
     const autos = ids('a', 100, 3);
     const { call } = await door(
@@ -279,20 +281,21 @@ describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every ear
     }
     const include = await pagesOf(call, runId, { include_steps: true });
     const first = include.pages[0]!.json;
-    /** The steps on the first two pages: the first two calls. */
-    const firstTwo = include.pages
-      .slice(0, 2)
+    /** The steps on the first three pages: the first three calls. The first two held every settled step
+     *  before each attempt said which model it was sent to; now they hold 64 each. */
+    const firstThree = include.pages
+      .slice(0, 3)
       .flatMap((p) => Object.keys((p.json['steps'] as object) ?? {}));
     // (a) red when the payload rule is removed (`steps` cut while `engine_runnable` goes whole: the
     //     settled steps then spread over 7 pages, 872-WA-04's 4 before each attempt carried its
     //     `code_source`), a settled step is missed, or `params: {}` is omitted (omitting it adds
     //     characters — "when that is shorter"); (b) prints whether every settled step is on the
-    //     first two pages, the steps per page, the sizes, the first page's counts and each page's
+    //     first three pages, the steps per page, the sizes, the first page's counts and each page's
     //     params. #828 unit 3a-ii: the reply now takes 3 calls — the third page holds only a000's
     //     failed attempt, pushed there by each attempt's `code_source`; the count is pinned on its
     //     own below, so a later size change shows as a number.
     expect({
-      settledOnFirstTwo: agents.every((s) => firstTwo.includes(s)),
+      settledOnFirstThree: agents.every((s) => firstThree.includes(s)),
       settled: agents.every((s) => include.seen.includes(s)),
       fit: include.sizes.every((s) => s <= C),
       perPage: include.perPage,
@@ -300,7 +303,7 @@ describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every ear
       firstCounts: [first['engine_runnable_more'], first['completed_steps_more']],
       params: include.pages.map((p) => JSON.stringify(p.json['params'])),
     }).toEqual({
-      settledOnFirstTwo: true,
+      settledOnFirstThree: true,
       settled: true,
       fit: true,
       perPage: include.perPage,
@@ -330,7 +333,8 @@ describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every ear
     // Verify-first: 62 + 88 on this in-memory server (the walk saw 61 + 89 through `realm mcp`,
     // whose replies carry a few more characters — 872-WA-03); pinned as measured here. Watcher W1:
     // 57 + 93 since each attempt carries its `completed_at` and `started_at_absent`, re-measured.
-    // #828 unit 3a-ii: 53 + 97 since each attempt carries its `code_source`, re-measured.
+    // #828 unit 3a-ii: 53 + 97 since each attempt carries its `code_source`, re-measured; 49 + 101
+    // since each says which model it was sent to.
     expect({
       fits: size <= C,
       completed: [(json['completed_steps'] as unknown[]).length, json['completed_steps_more']],
@@ -339,7 +343,7 @@ describe('#872 (b1) correction 2 (A) — the asked steps are cut LAST: every ear
     }).toEqual({
       fits: true,
       completed: [150, undefined],
-      actions: [53, 97],
+      actions: [49, 101],
       steps: [22, undefined, undefined],
     });
   }, 180_000);

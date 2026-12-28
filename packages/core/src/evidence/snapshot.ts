@@ -11,6 +11,7 @@ import type { StepCodeSource } from '../types/code-source.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import { workflowVersionOf } from '../workflow/workflow-version.js';
 import { closeModelAttempts } from '../engine/model-failure.js';
+import { closeModelChoice } from '../engine/model-choice.js';
 import type { ToolCallRecord } from '../types/mcp-types.js';
 import type { Attributed } from '../engine/holder.js';
 import { normalizeTrace } from '../engine/trace-normalizer.js';
@@ -81,6 +82,9 @@ export interface CaptureEvidenceParams {
    *  `model_attempts`, each entry closed to its nine members ({@link closeModelAttempts}); a value
    *  that is not a list is not written. Not hashed. */
   modelAttempts?: unknown;
+  /** The model the attempt was sent to, and why that one, as a program passed it: written as
+   *  `model_choice`, closed to its members ({@link closeModelChoice}). Not hashed. */
+  modelChoice?: unknown;
 }
 
 /** What the engine's own entries are built from: the parameters, and which definition made the entry. */
@@ -102,6 +106,7 @@ export function captureEvidence(params: EngineEvidenceParams): EvidenceSnapshot 
   const evidenceHash = createHash('sha256').update(JSON.stringify(params.output)).digest('hex');
   const modelAttempts =
     params.modelAttempts !== undefined ? closeModelAttempts(params.modelAttempts) : undefined;
+  const modelChoice = closeModelChoice(params.modelChoice);
 
   // Trace normalization: prefer pre-normalized result when available (avoids double normalization
   // when the execution loop already normalized for schema validation). Fall back to raw trace.
@@ -143,6 +148,7 @@ export function captureEvidence(params: EngineEvidenceParams): EvidenceSnapshot 
     ...(params.toolCalls !== undefined ? { tool_calls: params.toolCalls } : {}),
     ...(params.modelText !== undefined ? { model_text: params.modelText } : {}),
     ...(modelAttempts !== undefined ? { model_attempts: modelAttempts } : {}),
+    ...(modelChoice !== undefined ? { model_choice: modelChoice } : {}),
     ...(params.effectiveTimeoutSeconds !== undefined
       ? { effective_timeout_seconds: params.effectiveTimeoutSeconds }
       : {}),

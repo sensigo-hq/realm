@@ -1321,6 +1321,14 @@ export interface EvidenceSnapshot {
    */
   model_attempts?: ModelAttempt[];
   /**
+   * Which model this try of the step was sent to, and why that one ({@link ModelChoice}). `realm agent`
+   * and `realm listen` write it for an agent step, except with `--provider-module`; a program that
+   * embeds the engine can pass its own in `StepMeta.modelChoice`. Absent when it was not recorded: an
+   * assistant over MCP did the step, or a Realm before this field wrote the entry. The default answer
+   * of a step whose model failed has none: the failed try before it does.
+   */
+  model_choice?: ModelChoice;
+  /**
    * Present only when the step used input_map. Records the concrete params the engine
    * derived from run state and passed to the service adapter. Absent for all other step types.
    */
@@ -2113,6 +2121,11 @@ export interface DriveFailureRecord {
    * earlier. A listing of runs keeps it.
    */
   model_attempts?: ModelAttempt[];
+  /**
+   * The model of the step this failure names, and why that one ({@link ModelChoice}). Absent when no
+   * model was about to be asked, with `--provider-module`, and on entries before this field.
+   */
+  model_choice?: ModelChoice;
 }
 
 /** Every {@link DriveFailureRecord} `error_class`, in the type's order; checked both ways. */
@@ -2175,6 +2188,22 @@ export const MODEL_FAILURE_KINDS = ['transient', 'setup', 'permanent'] as const;
  * @public
  */
 export type ModelFailureKind = (typeof MODEL_FAILURE_KINDS)[number];
+
+/**
+ * The model a step was sent to, and why that one, as `model_choice` keeps it on an evidence entry and
+ * on a drive-failure entry. The model that answered is on each request of the step's usage.
+ * @public
+ */
+export interface ModelChoice {
+  /** The model's id, as it was asked for. */
+  model: string;
+  /** Whose service it was sent to: `anthropic`, `openai`, or a word a later Realm adds. */
+  vendor: 'anthropic' | 'openai' | (string & {});
+  /** Where the model came from: the step itself, the run's `--model`, or the workflow's `defaults`. */
+  source: 'step' | 'run' | 'workflow_default';
+  /** The step's own `model`, as it stands in the workflow file. */
+  wrote?: string;
+}
 
 /**
  * One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry

@@ -14,6 +14,7 @@ import type {
   UsageRecord,
   ModelText,
   ModelAttempt,
+  ModelChoice,
   StepCacheDetail,
   SealArm,
   OutputSource,
@@ -263,6 +264,12 @@ export interface StepMeta {
    * pass it for an agent step that declares `retry` (gap 2, unit (i-b)).
    */
   modelAttempts?: ModelAttempt[];
+  /**
+   * The model the step was sent to, and why that one, written on the same entries as `model_choice`.
+   * Closed to its members and words; a value that does not fit is left out, and the step goes on.
+   * `realm agent` and `realm listen` pass it.
+   */
+  modelChoice?: ModelChoice;
 }
 
 /**
@@ -4210,6 +4217,7 @@ async function executeStepBody(
         ...(options.stepMeta?.modelAttempts !== undefined
           ? { modelAttempts: options.stepMeta.modelAttempts }
           : {}),
+        modelChoice: options.stepMeta?.modelChoice,
         // issue #140: PER-ATTEMPT value (may be smaller than the outer effectiveTimeoutSeconds once
         // the cap starts clipping) — byte-identical to the pre-#140 outer value whenever capMs is
         // undefined or hasn't bitten yet.
@@ -4352,6 +4360,7 @@ async function executeStepBody(
       ...(options.stepMeta?.modelAttempts !== undefined
         ? { modelAttempts: options.stepMeta.modelAttempts }
         : {}),
+      modelChoice: options.stepMeta?.modelChoice,
       ...(debugOutput !== undefined ? { debugOutput } : {}),
       // Gate trace to agent steps only — drop silently for auto/adapter/handler steps. Mirrors
       // the real dispatch-loop capture's own trace-spread conjunct exactly.
@@ -4419,6 +4428,7 @@ async function executeStepBody(
       ...(options.stepMeta?.modelAttempts !== undefined
         ? { modelAttempts: options.stepMeta.modelAttempts }
         : {}),
+      modelChoice: options.stepMeta?.modelChoice,
       ...(options.trace !== undefined || walEntries.length > 0
         ? preNormalizedTrace !== undefined
           ? { normalizedTrace: preNormalizedTrace }
@@ -4528,6 +4538,7 @@ async function executeStepBody(
       ...(options.stepMeta?.modelAttempts !== undefined
         ? { modelAttempts: options.stepMeta.modelAttempts }
         : {}),
+      modelChoice: options.stepMeta?.modelChoice,
       ...(debugOutput !== undefined ? { debugOutput } : {}),
       // Gate trace to agent steps only — drop silently for auto/adapter/handler steps. Mirrors
       // the real dispatch-loop capture's own trace-spread conjunct exactly (execution-loop.ts's

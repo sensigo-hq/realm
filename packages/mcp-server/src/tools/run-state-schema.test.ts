@@ -376,6 +376,14 @@ const record = (id: string, workflow_id: string, extra: Json): RunRecord =>
     terminal_state: false,
     ...extra,
   }) as never;
+/** The model a try was sent to, every member. */
+const MODEL_CHOICE = {
+  model: 'claude-haiku-5-5',
+  vendor: 'anthropic',
+  source: 'step',
+  wrote: 'anthropic:claude-haiku-5-5',
+};
+
 // #828 unit 3a-ii: recorded code sources, so every word a reply's `code_source` can carry is carried
 // in both places. Each is copied from an entry the 2c writer recorded, not made by hand:
 // - PROJECT_CODE: check 1's run (run-state-code-source-828.test.ts), `quote_check`'s attempt — a
@@ -496,6 +504,7 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
             message: 'm',
             elapsed_ms: 1,
             last_observed_status: 529,
+            model_choice: MODEL_CHOICE,
           },
         ],
       },
@@ -525,7 +534,7 @@ const PLANTED: Array<[string, RunRecord, Json]> = [
       run_phase: 'failed',
       version: 5,
       evidence: [
-        exec('a', 'success', { code_source: PROJECT_CODE }),
+        exec('a', 'success', { code_source: PROJECT_CODE, model_choice: MODEL_CHOICE }),
         { ...failed(), attempt: 1, code_source: UNREGISTERED_CODE },
         { ...failed(), attempt: 2, code_source: HOST_UNREADABLE_CODE },
       ],
@@ -1653,8 +1662,10 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
       // `code_source` in its two places) and +6 objects (`code_source`, its `source` and
       // `source.from`, in each place).
       expect({ wordPaths: decl.words.size, objects: decl.objects.size }).toEqual({
-        wordPaths: 138,
-        objects: 132,
+        // A model choice: `vendor` and `source` in its two places and one `absent_cause` (+5); the choice
+        // in each place and the attempt's own wrapper (+3).
+        wordPaths: 143,
+        objects: 135,
       });
     },
     BUDGET,
@@ -1857,8 +1868,9 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
         // preview. #828 unit 3a-ii, correction 1: `code_source`'s one table, in its two places, adds
         // three bounded rows (`from.declared`, `from.use`, `realm_version`) and six word rows
         // (`ownWordsRow`) in each place, each a string; `replaces_built_in` is a fact.
-        met: { value: 12, bounded: 35, choose: 32, question: 2 },
-        shapedLeaves: { numberOrBoolean: 0, string: 78 },
+        // A model choice, in its two places, adds two value rows and one word row in each.
+        met: { value: 16, bounded: 35, choose: 34, question: 2 },
+        shapedLeaves: { numberOrBoolean: 0, string: 84 },
         questions: ['pending_gate.resolution_messages', 'pending_gate.resolved_message'],
         watchShapes: ['params', 'pending_gate.preview'],
       },

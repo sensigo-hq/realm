@@ -66,6 +66,8 @@ import {
   GATE_PROOFS,
   GATE_PROOF_CAUSES,
   LOAD_ERROR_CODES,
+  MODEL_CHOICE_ABSENT_CAUSES,
+  MODEL_VENDORS,
   NEXT_ACTIONS_STATUS,
   PRE_CLAIM_REFUSALS,
   REQUIREMENT_KINDS,
@@ -76,6 +78,7 @@ import {
   STARTED_AT_ABSENT_CAUSES,
   STEP_CODE_ABSENCES,
   STEP_CODE_KINDS,
+  STEP_MODEL_SOURCES,
   TRIGGER_RULES,
   WAY_VERBS,
   WITHHELD_CAUSES,
@@ -140,6 +143,13 @@ const CODE_SOURCE_FIELDS = [
   'code_source.absent_cause',
 ] as const;
 
+/** The fields and the words of a model choice, below each place that carries one. */
+const MODEL_CHOICE_FIELDS = ['', '.model', '.vendor', '.source', '.wrote'];
+const MODEL_CHOICE_PLACES = [
+  'steps.*.attempts[].model_choice.choice',
+  'drive_failures.entries[].model_choice',
+];
+
 /** The release the first publication stamps on every field and word ("added after 0.50.0"). */
 export const RUN_STATE_FIRST_PUBLISHED = '0.50.0';
 
@@ -194,6 +204,14 @@ export const RUN_STATE_ADDED_AFTER: Record<
           CODE_SOURCE_FIELDS.map((field) => [`${at}.${field}`, '0.50.0']),
         ),
       ),
+      // Per-step models: which model a try was sent to, and why that one.
+      ...Object.fromEntries(
+        [
+          'steps.*.attempts[].model_choice',
+          'steps.*.attempts[].model_choice.absent_cause',
+          ...MODEL_CHOICE_PLACES.flatMap((at) => MODEL_CHOICE_FIELDS.map((field) => at + field)),
+        ].map((path) => [path, '0.51.0']),
+      ),
     },
     words: {
       // #625 named keys unit 2: the code of a call outside the caller's limits.
@@ -212,6 +230,16 @@ export const RUN_STATE_ADDED_AFTER: Record<
           `${at}.remembered_absent`,
           Object.fromEntries(REMEMBERED_ABSENT_CAUSES.map((word) => [word, '0.50.0'])),
         ]),
+      ),
+      // Per-step models: the words of a model choice.
+      ...Object.fromEntries(
+        [
+          ...MODEL_CHOICE_PLACES.flatMap((at): [string, readonly string[]][] => [
+            [`${at}.vendor`, MODEL_VENDORS],
+            [`${at}.source`, STEP_MODEL_SOURCES],
+          ]),
+          ['steps.*.attempts[].model_choice.absent_cause', MODEL_CHOICE_ABSENT_CAUSES] as const,
+        ].map(([path, words]) => [path, Object.fromEntries(words.map((word) => [word, '0.51.0']))]),
       ),
       // #828 unit 3a-ii: the words of a code source, in both places.
       ...Object.fromEntries(
@@ -618,6 +646,14 @@ const codeSource = z.looseObject({
   absent_cause: openWord(CODE_SOURCE_ABSENT_CAUSES).optional(),
 });
 
+/** `ModelChoice`: the model a try was sent to, and why that one. Its two words are open lists. */
+const modelChoice = z.looseObject({
+  model: z.string(),
+  vendor: openWord(MODEL_VENDORS),
+  source: openWord(STEP_MODEL_SOURCES),
+  wrote: z.string().optional(),
+});
+
 const stepView = z.looseObject({
   attempts: z.array(
     z.looseObject({
@@ -633,6 +669,12 @@ const stepView = z.looseObject({
       remembered: remembered.optional(),
       remembered_absent: openWord(REMEMBERED_ABSENT_CAUSES).optional(),
       code_source: codeSource,
+      model_choice: z
+        .looseObject({
+          choice: modelChoice.optional(),
+          absent_cause: openWord(MODEL_CHOICE_ABSENT_CAUSES).optional(),
+        })
+        .optional(),
     }),
   ),
   answers: z
@@ -717,6 +759,7 @@ const OK_SHAPE = {
           // A provider module's usage entry that is not an object is kept as recorded (`null` arrives).
           usage: z.array(usageRecord.nullable()).optional(),
           model_attempts: z.array(modelAttempt).optional(),
+          model_choice: modelChoice.optional(),
           usage_more: z.number().optional(),
           attempt: z.number().optional(),
         }),

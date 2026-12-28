@@ -130,6 +130,12 @@ Models: claude-haiku-5-5 (sort), claude-sonnet-5-5 (decide), claude-sonnet-4-6 (
 
 `decide` names no model, so it takes the one under `defaults`. To try another model for such steps, add `--model claude-opus-5-5`: `decide` then runs on Opus 5.5 for that run, and `sort` and `write` stay as they are.
 
+The run remembers it. Later, `realm run inspect <run-id>` says under each step which model it was sent to, and why that one. Under `decide`:
+
+```text
+     Model: claude-sonnet-5-5 (the workflow's default)
+```
+
 A step that names no model, in a workflow without `defaults` and a run without `--model`, is refused before anything starts. So is a model of the other provider: one run sends data to one provider.
 
 A run that is open keeps the models it began with when you change the workflow. [`realm run move`](../reference/cli/realm-run-acting.md#move) shows which steps would get another model, and brings the run to the new version.

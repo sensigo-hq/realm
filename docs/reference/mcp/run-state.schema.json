@@ -985,6 +985,52 @@
                       "additionalProperties": {}
                     }
                   },
+                  "model_choice": {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "string"
+                      },
+                      "vendor": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "anthropic",
+                              "openai"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "source": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "step",
+                              "run",
+                              "workflow_default"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "wrote": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "vendor",
+                      "source"
+                    ],
+                    "additionalProperties": {}
+                  },
                   "usage_more": {
                     "type": "number"
                   },
@@ -3948,6 +3994,72 @@
                                 "definition_unavailable",
                                 "not_a_code_step",
                                 "predates_code_source"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": {}
+                    },
+                    "model_choice": {
+                      "type": "object",
+                      "properties": {
+                        "choice": {
+                          "type": "object",
+                          "properties": {
+                            "model": {
+                              "type": "string"
+                            },
+                            "vendor": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "source": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "step",
+                                    "run",
+                                    "workflow_default"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "wrote": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "model",
+                            "vendor",
+                            "source"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        "absent_cause": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "not_recorded",
+                                "unreadable"
                               ]
                             },
                             {
