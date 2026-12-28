@@ -3078,6 +3078,7 @@ PurgedItem · type · public
       phase_version: string;
   }
 
+PythonEnvironment · type · internal
 QUOTE_STATES · value · public
   const QUOTE_STATES: readonly [
       "exact",
@@ -5779,6 +5780,7 @@ validateTraceCapabilities · value · internal
 validationListOf · value · internal
 valueMeasuredWithheld · value · internal
 versionConflictError · value · internal
+versionOfPython · value · internal
 viewDigest · value · internal
 waitingOnAnswer · value · internal
 walkField · value · public

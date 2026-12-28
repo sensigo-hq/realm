@@ -292,7 +292,7 @@ The refund runs with the packages and the Python it began with. The same holds f
   In a project with a `uv.lock` the command is `uv sync --managed-python --python 3.12`.
 
 - **A package that is linked in is today's** (`pip install -e`, and your project's own package after `uv sync`). `register` names it: `Linked into .venv, so an open run uses today's: mine (/srv/shop/mine).` In a project with a `uv.lock` it adds the command that installs a copy, `uv sync --no-editable`; a later `uv sync` without that word links the package again.
-- **The first start after a change of the environment waits for the copy:** @FIRST@ Later starts reuse it. Whoever sends a webhook may give up before that; the run is started all the same, and the same event sent again gets the same run.
+- **The first start after a change of the environment waits for the copy:** 15 to 25 seconds for an environment with numpy, pandas, scipy, scikit-learn and matplotlib (8,200 files, 324 MB) on our machine, and 6 seconds after a change to one small package. Later starts reuse it. Whoever sends a webhook may give up before that; the run is started all the same, and the same event sent again gets the same run.
 - **A conda environment is not kept right.** It has no `pyvenv.cfg`, so it is copied like any folder, and its commands lead back to the project's.
 - **A Realm home with a space in its path:** the commands in `bin/` can't start from there, because their first line can't hold one. `bin/python` can.
 
