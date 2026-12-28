@@ -5,6 +5,7 @@ import { relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   deriveRunPhase,
+  keepsItsCode,
   withFullStop,
   type OldCodeWords,
   type RunProjectCode,
@@ -144,6 +145,51 @@ export async function keptBesideTodays(
   if (kept === undefined || code === undefined) return { isGone, files: [] };
   const files = Object.values(whatDiffers(kept, code)).flat();
   return { isGone, ...(files.length > 0 ? { files } : {}) };
+}
+
+/** What registering a workflow says of its project's code, and which of its runs keep older code. */
+export async function codeAtRegistering(definition: WorkflowDefinition): Promise<{
+  lines: string[];
+  isOnOldCode?: (run: Pick<RunRecord, 'project_code' | 'definition'>) => boolean;
+}> {
+  const { code, said, why, tooBig } = await projectCodeNow(definition, undefined, false, true);
+  if (said === undefined || why !== undefined) return { lines: [] };
+  const lines: string[] = [];
+  if (tooBig !== undefined && definition.open_runs !== 'follow') {
+    const { limit, most } = tooBig;
+    const where =
+      most === undefined
+        ? ''
+        : most.ofAll
+          ? ` (the biggest folder: ${most.folder})`
+          : ` (most of what was counted is in ${most.folder})`;
+    lines.push(
+      `The code of ${definition.id} is not kept: it is over the limit of ${limit}${where}. Its open runs ` +
+        `will use the code in the folder on that day.`,
+    );
+  }
+  const places = code?.namedAsItRuns.map((p) => `${relative(code.root, p.file)}:${p.line}`) ?? [];
+  if (places.length > 0 && definition.open_runs !== 'follow') {
+    lines.push(
+      `Loads files whose names are only known while it runs${filesWords(places)}. Files in the project's ` +
+        `folder are kept with a run; one outside it is used as it is on that day.`,
+    );
+  }
+  const older = new Map<string, boolean>();
+  const isOnOldCode = (run: Pick<RunRecord, 'project_code' | 'definition'>): boolean => {
+    const began = run.project_code;
+    if (began?.kept !== true || !keepsItsCode(run) || began.hash === code?.name) return false;
+    const known = older.get(began.hash);
+    if (known !== undefined) return known;
+    const kept = keptCodeNamed(began.hash);
+    const isOlder =
+      kept === undefined ||
+      code === undefined ||
+      Object.values(whatDiffers(kept, code)).flat().length > 0;
+    older.set(began.hash, isOlder);
+    return isOlder;
+  };
+  return { lines, isOnOldCode };
 }
 
 /** The `Code:` line of `realm run inspect`; `undefined` for a run that names no code of its own. */

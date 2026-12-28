@@ -256,7 +256,30 @@ Registered: refund v1 (2 steps)
 3 open runs stay on an earlier version, the latest changed today. See what moving them would change: realm run move --workflow refund
 ```
 
-It is not printed when the text is the one registered before. Failed runs are not counted: each is moved by its ID. Runs that take the newest version by themselves ([`open_runs: follow`](../workflow/top-level-fields.md#open_runs)) are not counted either. See [`realm run move`](realm-run-acting.md#move). Added after version 0.51.0.
+It is not printed when the text is the one registered before, unless a run is behind in its code (below). Failed runs are not counted: each is moved by its ID. Runs that take the newest version by themselves ([`open_runs: follow`](../workflow/top-level-fields.md#open_runs)) are not counted either. See [`realm run move`](realm-run-acting.md#move). Added after version 0.51.0.
+
+An open run also keeps [the project's code it was started with](../project-extensions.md#which-code-a-run-runs), so a corrected `pay.ts` leaves open runs behind too. `register` counts them, also when the workflow's text is the one registered before. `watch` does not. Added after version 0.51.0:
+
+```text
+Registered: refund v1 (2 steps)
+1 open run stays on earlier code, changed today. See what moving it would change: realm run move --workflow refund
+```
+
+When some runs are behind in the version and others only in the code, the line says `2 open runs stay on an earlier version or on earlier code, …`.
+
+Two lines say what a run started from now on will not keep of your code (added after version 0.51.0). The first is for a project that is too big to copy, and names the folder that holds the most:
+
+```text
+The code of refund is not kept: it is over the limit of 500 MB (the biggest folder: data/models). Its open runs will use the code in the folder on that day.
+```
+
+The other limit is 50,000 files. When counting takes longer than two seconds, it stops there, and the words in brackets are `(most of what was counted is in data/models)`. The second line is for code that loads a file whose name is only known while it runs, and names at most three such places:
+
+```text
+Loads files whose names are only known while it runs: steps.ts:2. Files in the project's folder are kept with a run; one outside it is used as it is on that day.
+```
+
+Neither line stops the registration, and neither is printed for a workflow with `open_runs: follow`, whose runs keep no code.
 
 A version is a text and the folder it was registered from. The same file registered from another folder is a new version, so open runs stay on the earlier one.
 

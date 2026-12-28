@@ -152,21 +152,33 @@ export async function newestVersionHash(
 }
 
 /**
- * The open runs a registration leaves on an earlier version: how many, and the line that says so.
- * `undefined` when there are none, when the newest version is still `before`, and when they cannot be
- * counted: the registration itself succeeded.
+ * The open runs a registration leaves on an earlier version, or on earlier code by `isOnOldCode`: how
+ * many, and the line that says so. A registration of the version that was the newest already leaves none
+ * on an earlier version. `undefined` when there are none, and when they cannot be counted: the
+ * registration itself succeeded.
  */
 export async function runsLeftBehind(
   runs: RunStore,
   registry: Pick<WorkflowRegistrar, 'get' | 'getVersion'>,
   workflowId: string,
   before: string | undefined,
+  isOnOldCode?: (run: Pick<RunRecord, 'project_code' | 'definition'>) => boolean,
 ): Promise<{ count: number; line: string } | undefined> {
   try {
     const newest = await newestVersionHash(registry, workflowId);
-    if (newest === undefined || newest === before) return undefined;
+    const isNew = newest !== before;
+    if (newest === undefined || (!isNew && isOnOldCode === undefined)) return undefined;
     const kept = new Map<string, boolean>();
+    const isOnOldVersion = async (run: Pick<RunRecord, 'definition'>): Promise<boolean> => {
+      const held = heldVersionHash(run);
+      if (!isNew || held === undefined || held === newest) return false;
+      if (!kept.has(held)) {
+        kept.set(held, (await registry.getVersion?.(workflowId, held)) !== undefined);
+      }
+      return kept.get(held) === true;
+    };
     let count = 0;
+    let onOldVersion = 0;
     let latest = '';
     let now = new Date(0);
     const open = { workflow: workflowId, terminal: false };
@@ -175,12 +187,8 @@ export async function runsLeftBehind(
       for (const item of page.items) {
         if (item.kind !== 'run') continue;
         const run = item.run.record;
-        const held = heldVersionHash(run);
-        if (held === undefined || held === newest) continue;
-        if (!kept.has(held)) {
-          kept.set(held, (await registry.getVersion?.(workflowId, held)) !== undefined);
-        }
-        if (kept.get(held) !== true) continue;
+        if (await isOnOldVersion(run)) onOldVersion += 1;
+        else if (isOnOldCode?.(run) !== true) continue;
         count += 1;
         if (run.updated_at > latest) latest = run.updated_at;
       }
@@ -188,10 +196,14 @@ export async function runsLeftBehind(
     if (count === 0) return undefined;
     const day = dayWords(new Date(latest));
     const changed = day === dayWords(now) ? 'today' : `on ${day}`;
+    const what = [
+      ...(onOldVersion > 0 ? ['on an earlier version'] : []),
+      ...(onOldVersion < count ? ['on earlier code'] : []),
+    ].join(' or ');
     const who =
       count === 1
-        ? `1 open run stays on an earlier version, changed ${changed}. See what moving it`
-        : `${count} open runs stay on an earlier version, the latest changed ${changed}. See what moving them`;
+        ? `1 open run stays ${what}, changed ${changed}. See what moving it`
+        : `${count} open runs stay ${what}, the latest changed ${changed}. See what moving them`;
     const move = writerCtx().cmd(`realm run move --workflow ${shellWord(workflowId)}`);
     return { count, line: `${who} would change: ${move}` };
   } catch {

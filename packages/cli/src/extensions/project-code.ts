@@ -16,8 +16,17 @@ const IMPORTABLE = /\.([cm]?[jt]sx?|json|node)$/;
 const TEST_OR_SETTINGS = /(^|\/)(tests?|__tests__)\/|\.(test|spec|config)\.[cm]?[jt]sx?$/;
 const MAX_FILES = 50_000;
 const MAX_BYTES = 500_000_000;
-/** More than Realm keeps a copy of. */
-export class TooBig extends Error {}
+/** How long the files of a project over the limit are counted, to say which folder holds the most. */
+const COUNTING_MS = 2_000;
+/** More than Realm keeps a copy of; which folder holds the most is there when it was asked for. */
+export class TooBig extends Error {
+  constructor(
+    readonly limit: '50,000 files' | '500 MB',
+    readonly most?: { folder: string; ofAll: boolean },
+  ) {
+    super();
+  }
+}
 
 /** `use:` disambiguation — contains `/` or a module file extension → module ref. */
 export function isModuleRef(use: string): boolean {
@@ -46,7 +55,10 @@ export interface ProjectCode {
   own: string[];
   /** Where Realm's own packages are found: never kept, always today's. */
   realm: Set<string>;
+  /** What was not followed: a file that is not found, or one of {@link ProjectCode.namedAsItRuns}. */
   notFollowed: Place[];
+  /** Where a file is loaded whose name is only known while the code runs. */
+  namedAsItRuns: Place[];
   /** Packages that only tests and settings import. */
   leftOut: string[];
 }
@@ -128,22 +140,32 @@ function fileOf(from: string, spec: string): string | undefined {
 /**
  * Today's code of the project at `root` (a real path): the code files of its folder and what they
  * import. `entries` are the files its steps are loaded from; `home` is Realm's, never entered.
- * Throws {@link TooBig}, and what the disk says of a file that cannot be read.
+ * Throws {@link TooBig}, and what the disk says of a file that cannot be read; with `countOn`, over the
+ * limit it first counts the sizes of the other files.
  */
 export function findProjectCode(
   root: string,
   uses: UseLines,
   entries: readonly string[],
   home: string,
+  countOn = false,
 ): ProjectCode {
   const stamps = new Map<string, string>();
   let bytes = 0;
+  let over: { limit: TooBig['limit']; since: number } | undefined;
+  const tooBig = (limit: TooBig['limit'], ofAll: boolean): TooBig => {
+    const folder = countOn ? biggestFolder(root, stamps, limit) : undefined;
+    return new TooBig(limit, folder === undefined ? undefined : { folder, ofAll });
+  };
   const take = (path: string): void => {
     if (stamps.has(path)) return;
     const s = statSync(path, { bigint: true });
     stamps.set(path, `${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}`);
     bytes += Number(s.size);
-    if (stamps.size > MAX_FILES || bytes > MAX_BYTES) throw new TooBig();
+    if (stamps.size <= MAX_FILES && bytes <= MAX_BYTES) return;
+    const now = performance.now();
+    over ??= { limit: stamps.size > MAX_FILES ? '50,000 files' : '500 MB', since: now };
+    if (!countOn || now - over.since > COUNTING_MS) throw tooBig(over.limit, false);
   };
 
   const links = new Map<string, string>();
@@ -234,10 +256,11 @@ export function findProjectCode(
   };
 
   const notFollowed: Place[] = [];
+  const namedAsItRuns: Place[] = [];
   const followed = new Set<string>();
   const imported = new Set<string>();
   const follow = (file: string): void => {
-    if (followed.has(file) || !CODE.test(file)) return;
+    if (over !== undefined || followed.has(file) || !CODE.test(file)) return;
     followed.add(file);
     // Node looks for what a linked file imports from the file's real place, TypeScript's loader from
     // the link's: what is found from either is taken.
@@ -245,8 +268,12 @@ export function findProjectCode(
     for (const [link, target] of links)
       if (isIn(target, file)) places.push(link + file.slice(target.length));
     for (const { spec, line, text } of read(file, stamps.get(file)!).imports)
-      if (spec === undefined || places.filter((from) => bring(from, spec)).length === 0)
+      if (spec === undefined || places.filter((from) => bring(from, spec)).length === 0) {
         notFollowed.push({ file, line, text });
+        // The rest is not found, or a file that could not be taken apart.
+        if (spec === undefined && /^(import|require)/.test(text))
+          namedAsItRuns.push({ file, line, text });
+      }
   };
   /** Takes what `spec` means in the file `from`; false when that is not found. */
   const bring = (from: string, spec: string): boolean => {
@@ -293,6 +320,8 @@ export function findProjectCode(
     if (isFile(join(d, 'package.json'))) take(join(d, 'package.json'));
   }
 
+  if (over !== undefined) throw tooBig(over.limit, true);
+
   const leftOut = new Set<string>();
   for (const { path } of roots.filter((r) => CODE.test(r.path) && !followed.has(r.path)))
     for (const { spec } of read(path, stamps.get(path)!).imports) {
@@ -324,8 +353,29 @@ export function findProjectCode(
     own: ownKept,
     realm,
     notFollowed,
+    namedAsItRuns,
     leftOut: [...leftOut].sort(),
   };
+}
+
+/** The folder that holds most of what the limit counts, by its path from the project's folder. */
+function biggestFolder(
+  root: string,
+  stamps: Map<string, string>,
+  limit: TooBig['limit'],
+): string | undefined {
+  const sizes = new Map<string, number>();
+  let all = 0;
+  for (const [path, stamp] of stamps) {
+    const size = limit === '500 MB' ? Number(stamp.split(' ')[1]) : 1;
+    all += size;
+    for (let d = dirname(path); !isIn(d, root); d = dirname(d))
+      sizes.set(d, (sizes.get(d) ?? 0) + size);
+  }
+  const folders = [...sizes].sort(([p, a], [q, b]) => b - a || p.length - q.length);
+  // Those with more than half of it lie inside one another: the innermost says the most.
+  const [folder] = folders.filter(([, size]) => size > all / 2).at(-1) ?? folders[0] ?? [];
+  return folder === undefined ? undefined : relative(root, folder);
 }
 
 type Needs = Partial<

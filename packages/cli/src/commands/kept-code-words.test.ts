@@ -10,8 +10,12 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import {
   app,
   beginShop,
+  copies,
   endShop,
   type Json,
+  machine,
+  mariasShop,
+  pay,
   put,
   realm,
   realmYaml,
@@ -176,6 +180,47 @@ it('check 3: the code that a step needs is missing: the terminal and the app say
   await call('advance_run', { run_id: inApp.id });
   // (1) red when the move that is named doesn't bring the handler; (2) prints who paid.
   expect([who('typed'), who('in-app')]).toEqual([['old'], ['old']]);
+}, 120_000);
+
+it('check 4: registering says when no copy of the code can be kept and which folder is to blame, where a file is loaded by a name nobody knows yet, and which open runs keep earlier code; else it says what it said', async () => {
+  mariasShop();
+  fs.rmSync(join(shop, 'steps.ts'));
+  put('shop/pay.ts', pay('50').replace('../amount.ts', './amount.ts'));
+  realmYaml('./pay.ts#pay');
+  const h = await machine();
+  const register = async (): Promise<string> =>
+    (await realm(h, 'workflow', 'register', 'refund.yaml')).said;
+  const REGISTERED = 'Registered: refund v1 (2 steps)\n';
+  const call = await app(h);
+  expect(await register()).toBe(REGISTERED);
+  const { id } = await waiting(call, 'refund', 'open');
+  // (1) red when a run on today's code is counted; (2) prints what registering said.
+  expect(await register()).toBe(REGISTERED);
+
+  put('shop/pay.ts', pay('5').replace('../amount.ts', './amount.ts'));
+  // (1) red when only the version is looked at: the text is the same; (2) prints what it said.
+  expect(await register()).toBe(
+    REGISTERED +
+      '1 open run stays on earlier code, changed today. See what moving it would change: realm run move --workflow refund\n',
+  );
+  const { said } = await realm(h, 'run', 'move', '--workflow', 'refund');
+  expect(said).toContain('    changed: pay.ts\n');
+  await realm(h, 'run', 'move', id, '--force');
+
+  put('shop/steps.ts', 'export const later = (name: string) =>\n  import(name);\n');
+  put('shop/pay.ts', read('pay.ts') + "import { x } from 'not-installed';\n");
+  // (1) red when a package that is not found is named too; (2) prints what registering said.
+  expect(await register()).toContain(
+    "\nLoads files whose names are only known while it runs: steps.ts:2. Files in the project's folder are kept with a run; one outside it is used as it is on that day.\n",
+  );
+  put('shop/data/models/weights.js', '');
+  fs.truncateSync(join(shop, 'data/models/weights.js'), 600_000_000);
+  // (1) red when the folder that is named is the one above; (2) prints what registering said.
+  expect(await register()).toContain(
+    REGISTERED +
+      'The code of refund is not kept: it is over the limit of 500 MB (the biggest folder: data/models). Its open runs will use the code in the folder on that day.\n',
+  );
+  expect(copies(h)).toHaveLength(2);
 }, 120_000);
 
 it('check 5: `realm run inspect` says which code a refund goes by: kept and changed since, moved to today’s, over; --check-drift compares the files, and not the folder of a copy', async () => {

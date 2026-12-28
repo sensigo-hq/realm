@@ -11,6 +11,7 @@ import { openCliHome } from '../lib/home.js';
 import { registerNamingTakeover } from '../lib/two-projects.js';
 import { newestVersionHash, runsLeftBehind } from '../lib/run-version.js';
 import type { WorkflowDefinition } from '@sensigo/realm';
+import { codeAtRegistering } from '../extensions/code-change.js';
 import {
   printLoaderWarnings,
   rejectOnErrorSeverity,
@@ -116,7 +117,15 @@ export const registerCommand = new Command('register')
         console.log(
           `Registered: ${definition.id} v${definition.version} (${stepCount} ${stepCount === 1 ? 'step' : 'steps'})${extensionTail}`,
         );
-        const behind = await runsLeftBehind(runStore, store, definition.id, before);
+        const code = await codeAtRegistering(definition);
+        for (const line of code.lines) console.log(line);
+        const behind = await runsLeftBehind(
+          runStore,
+          store,
+          definition.id,
+          before,
+          code.isOnOldCode,
+        );
         if (behind !== undefined) console.log(behind.line);
         if (definition.description !== undefined) {
           console.log(`  ${definition.description}`);

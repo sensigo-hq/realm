@@ -44,13 +44,15 @@ export async function keepProjectCode(
 /**
  * The code the workflow's project has now, kept as a copy when `keep` asks for one, and what a run
  * started with it says of it. Neither: the project has no code of its own. Never throws: a run starts
- * without a copy, and `why` is what the disk said.
+ * without a copy, and `why` is what the disk said. `tooBig`: it is over the limit; with `countOn`, that
+ * says which folder holds the most.
  */
 export async function projectCodeNow(
   definition: WorkflowDefinition,
   projectDir: string | undefined,
   keep: boolean,
-): Promise<{ code?: ProjectCode; said?: RunProjectCode; why?: string }> {
+  countOn = false,
+): Promise<{ code?: ProjectCode; said?: RunProjectCode; why?: string; tooBig?: TooBig }> {
   const folder = definition.trust_root ?? projectDir;
   if (folder === undefined) return {};
   let why = CHANGING;
@@ -69,7 +71,7 @@ export async function projectCodeNow(
           ...[definition.extensions ?? []].flat().map((e) => resolve(definition.source_dir!, e)),
         ];
         if (entries.length === 0) return {};
-        const code = findProjectCode(root, uses, entries, home);
+        const code = findProjectCode(root, uses, entries, home, countOn);
         if (keep && !keepCopy(code, home)) continue;
         if (keep) removeOldCopiesDaily();
         return { code, said: { hash: code.name, kept: true } };
@@ -79,7 +81,7 @@ export async function projectCodeNow(
       }
     }
   } catch (err) {
-    if (err instanceof TooBig) return { said: { kept: false, why: 'too_big' } };
+    if (err instanceof TooBig) return { said: { kept: false, why: 'too_big' }, tooBig: err };
     why = err instanceof Error ? err.message : String(err);
   }
   return { said: { kept: false, why: 'could_not_copy' }, why };

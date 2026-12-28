@@ -192,6 +192,7 @@ export const CENSUS: Record<string, Entry> = {
     'outside',
     "the time a copy of project code was last used, set as its file's time; no run record",
   ],
+  'cli/src/extensions/project-code.ts#take#performance.now()': [1, 'duration', MONOTONIC],
   'cli/src/extensions/old-copies.ts#age#Date.now()': [
     1,
     'outside',

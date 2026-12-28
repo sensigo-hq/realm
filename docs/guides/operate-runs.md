@@ -193,7 +193,7 @@ It fits. Nothing was changed. To move it:
   realm run move 6cc50588-3d95-4ae3-a42e-b6f7ccec8d8f --force
 ```
 
-What a run keeps of your code, and what it does not, is in [Project extensions](../reference/project-extensions.md#which-code-a-run-runs).
+`realm workflow register` also names the open runs that are behind in their code alone. What a run keeps of your code, and what it does not, is in [Project extensions](../reference/project-extensions.md#which-code-a-run-runs).
 
 **A run that does not fit** is left exactly as it was, and the command says why. Here `pay` had already run when the workflow was changed to call that step `pay_refund`:
 
