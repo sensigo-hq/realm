@@ -105,6 +105,11 @@ export const CENSUS: Record<string, Entry> = {
     'event',
     "a drive failure's instant (drive_failures[].at), written with the entry (02 §D.2)",
   ],
+  'cli/src/agent/run-agent.ts#stopOnModels#clock.now()': [
+    1,
+    'event',
+    "a drive failure's instant (drive_failures[].at), written with the entry (02 §D.2)",
+  ],
   'cli/src/agent/run-agent.ts#sidecarStamp#new Date()': [
     1,
     'outside',

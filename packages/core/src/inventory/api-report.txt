@@ -5405,6 +5405,7 @@ isFinalReminder · value · internal
 isGateTrust · value · internal
 isIdleForCleanup · value · internal
 isModelFailureDefault · value · internal
+isO1Model · value · internal
 isPastDeadline · value · internal
 isRaceStop · value · internal
 isRecallStep · value · internal
@@ -5499,6 +5500,7 @@ modelRetryScheduleMs · value · internal
 modelRetryWaitMs · value · internal
 moreOf · value · internal
 mostPermissive · value · internal
+namesAModel · value · internal
 narrowForDoor · value · internal
 newRunCanChangeInput · value · internal
 newerCopyError · value · internal

@@ -110,6 +110,8 @@ describe('the model of each agent step', () => {
       models: { sort: byRun, write: byRun },
     });
     // (1) red when it is said for each step, or a model is made up; (2) prints the refusals.
-    expect(stepModels({ definition: today, vendor })).toEqual({ refusals: [{ code: 'no_model' }] });
+    expect(stepModels({ definition: today, vendor })).toEqual({
+      refusals: [{ code: 'no_model', step: 'sort' }],
+    });
   });
 });

@@ -300,6 +300,12 @@ const HAS_A_RENAMED_RESULT = `${CAN_GO_ON} AND EXISTS (
   WHERE entry.run_id = runs.id AND entry.seq < json_extract(move.value, '$.entries_before')
     AND json_extract(entry.entry, '$.step_id') = pair.key)`;
 
+/** The workflows whose newest version names a model, on a step or for every step that names none. */
+const NAMES_A_MODEL = `workflows w JOIN workflow_versions v ON v.hash = w.current_hash
+WHERE json_valid(v.definition) AND (json_extract(v.definition, '$.defaults.model') IS NOT NULL
+  OR EXISTS (SELECT 1 FROM json_each(v.definition, '$.steps') AS step
+    WHERE json_extract(step.value, '$.model') IS NOT NULL))`;
+
 /** It also forgets which project code such a run was started with: that Realm goes on with today's.
  *  One write for each run that loses either. */
 const LET_OPEN_RUNS_GO = `UPDATE runs SET record = json_set(
@@ -425,6 +431,13 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
           count: `SELECT COUNT(*) FROM runs WHERE ${HAS_A_RENAMED_RESULT}`,
           names: `SELECT id FROM runs WHERE ${HAS_A_RENAMED_RESULT} ORDER BY id`,
           none: 'No run that can still go on was moved with a renamed step.',
+        },
+        {
+          words:
+            "{count} workflow(s) name a model for their steps: {names}. Version 0.51.0 doesn't read it: every agent step runs on the one --model given at the start, and a start without --model is refused.",
+          count: `SELECT COUNT(*) FROM ${NAMES_A_MODEL}`,
+          names: `SELECT w.id FROM ${NAMES_A_MODEL} ORDER BY w.id`,
+          none: 'No workflow names a model for its steps.',
         },
         {
           words:

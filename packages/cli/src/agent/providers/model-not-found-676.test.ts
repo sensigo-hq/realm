@@ -15,7 +15,7 @@ function apiError(status: number, body: unknown): Error {
 }
 
 const SENTENCE =
-  'Anthropic offers no model named claude-sonnet-4-5 to this API key. Check the name given to --model; ' +
+  'Anthropic offers no model named claude-sonnet-4-5 to this API key. Check the name, given with --model or in the workflow; ' +
   'current models are listed at https://platform.claude.com/docs/en/models/overview and retired ones at ' +
   'https://platform.claude.com/docs/en/about-claude/model-deprecations.';
 

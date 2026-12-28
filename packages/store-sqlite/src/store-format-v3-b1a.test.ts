@@ -322,7 +322,7 @@ describe('callback B1a — the step back from 3 to 2', () => {
       seen: [
         'rolling back 2 to 4',
         'backup at version 4',
-        "back 4 to 3: No run that can still go on was moved with a renamed step. The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
+        "back 4 to 3: No run that can still go on was moved with a renamed step. No workflow names a model for its steps. The workflow_checks table was dropped; it held no record of a check. No run was held to a workflow version. No run that can still go on had its own copy of the project's code. The unsaved_tries table was dropped; it held no cut try.",
         `back 3 to 2: ${LOST_NONE}`,
         'install >=0.50.0 <0.51.0 for 2',
       ],

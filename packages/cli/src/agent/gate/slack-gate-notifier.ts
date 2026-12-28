@@ -1058,7 +1058,7 @@ export interface BidirectionalGateParams {
   runId: string;
   definition: WorkflowDefinition;
   store: RunStore;
-  provider: LlmProvider;
+  provider?: LlmProvider;
   slackBotToken: string;
   slackChannelId: string;
   gateThreadTs: string | undefined;
@@ -1792,7 +1792,7 @@ export interface SlackGateHandlerConfig {
   store: RunStore;
   definition: WorkflowDefinition;
   /** Required by handleBidirectionalGate for LLM intent parsing. */
-  provider: LlmProvider;
+  provider?: LlmProvider;
   webhookUrl?: string;
   botToken?: string;
   channelId?: string;
@@ -1892,7 +1892,7 @@ export function createSlackGateHandler(
         runId,
         definition: config.definition,
         store: config.store,
-        provider: config.provider,
+        ...(config.provider !== undefined ? { provider: config.provider } : {}),
         slackBotToken: config.botToken,
         slackChannelId: config.channelId,
         gateThreadTs,

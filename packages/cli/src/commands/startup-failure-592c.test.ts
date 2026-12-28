@@ -203,10 +203,13 @@ describe('Q1 (#592) unit c — check 1: each member of the set marks the run', (
               .trim()
               .replace(/^Error: /, '')
               .replace(/ Nothing was started\.$/, '');
-      // The refusal's text before the closing sentence is --workflow's, byte for byte.
+      // The refusal's text before the closing sentence is --workflow's, byte for byte, but for the way
+      // out that a run which keeps its version does not have.
       const expected =
         m.closing === 'inline'
-          ? before.stderr.replace(/Nothing was started\.\n$/, `${WRITTEN(runId)}\n`)
+          ? before.stderr
+              .replace("Or name one in the workflow: 'defaults:' with 'model:' under it. ", '')
+              .replace(/Nothing was started\.\n$/, `${WRITTEN(runId)}\n`)
           : `${before.stderr}${WRITTEN(runId)}\n`;
       // (a) red when this refusal does not mark the run (no entry; the old closing sentence), marks
       //     it twice, writes another shape (a step, another class or provider, no model_text, a time

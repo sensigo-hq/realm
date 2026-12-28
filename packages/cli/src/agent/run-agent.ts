@@ -83,7 +83,7 @@ import type {
 } from '@sensigo/realm';
 import type { EarlierRuns } from './earlier-runs.js';
 import type { StepCacheChoices } from './step-cache-choices.js';
-import type { LlmProvider } from './providers/llm-provider.js';
+import type { LlmProvider, ProviderCapabilities } from './providers/llm-provider.js';
 import {
   sanitizeError,
   discloseForAgent,
@@ -158,7 +158,8 @@ import {
   MESSAGE_CAP,
   stampRequestProvider,
 } from './drive-failure.js';
-import { promptCacheStartLine, type ResolvedPromptCache } from './prompt-cache.js';
+import type { ResolvedPromptCache } from './prompt-cache.js';
+import { modelLines, type StepsOfModel } from './step-providers.js';
 import { terminalRunRefusal } from './run-attach.js';
 import {
   answerNotRecordedLine,
@@ -327,9 +328,21 @@ export interface AgentDeps {
    * `realm agent` before it (`chooseStepCaches`). Every call of a step passes its choice, repair
    * attempts included. Absent, or a step it does not name: the call carries none (`CallCacheChoice`).
    */
-  stepCacheChoices?: StepCacheChoices;
+  stepCacheChoices?: StepCacheChoices | undefined;
   workflowStore: WorkflowRegistrar;
-  provider: LlmProvider;
+  /** The adapter of every agent step that {@link stepModels} does not name. */
+  provider?: LlmProvider | undefined;
+  /**
+   * Set when the workflow names a model somewhere: the models its agent steps still to come run on,
+   * each with its own adapter. Empty when no such step is left; `provider` is then absent too.
+   */
+  stepModels?: readonly StepsOfModel[] | undefined;
+  /**
+   * Why the version the run was moved to can't be driven: its models can't be worked out for what this
+   * drive was started with. The hosts of an open question go on (an answer needs no model); the drive
+   * claims no step.
+   */
+  modelRefusals?: readonly string[];
   /**
    * Issue #313: the provenance identity for a third-party `--provider-module` provider, which
    * cannot declare a `providerId` capability of its own. Typed as the template literal so the
@@ -698,6 +711,8 @@ interface DriveSoFar {
   readonly snap: Snapshot;
   readonly answeredHere: Set<string>;
   readonly failedHere: string[];
+  /** Whether it has said which models it uses. */
+  readonly modelsSaid: boolean;
 }
 
 /** How a drive goes on with another version of the workflow or of the project's code. */
@@ -773,29 +788,40 @@ async function driveRun(
   // trade a momentary blip for a session-long silent capability loss.
   const toolArgsSticky = new Map<string, { reason: string; api_message?: string }>();
 
-  // issue #313 — read the provider's capabilities ONCE for the whole drive (they are constant
+  // issue #313 — read a provider's capabilities ONCE for the whole drive (they are constant
   // per instance) and derive the three facts every dimension needs from them.
-  const caps = deps.provider.capabilities();
-  // Evidence provenance: the drive's own word. For a third-party module agent.ts supplies
-  // `module:<basename>`, and it wins over any `providerId` the module declares, so a module's word
-  // never names (or prices) its requests; an in-repo provider has none and names itself. Undefined
-  // only if neither applies.
-  const providerForEvidence = deps.providerId ?? caps.providerId;
-  // Which provider's strict RULES to assess schemas against. Module providers fall to the
-  // Anthropic profile — realm cannot know a module's dialect — and a module's declared `providerId`
-  // still picks the profile (`openai` → OpenAI's rules) but no longer appears on its records, which
-  // read `module:<file>`.
-  const profile = caps.providerId === 'openai' ? ('openai' as const) : ('anthropic' as const);
-  // issue #313 (D-3 precedence rule 1): the endpoint gate is only MEANINGFUL for a provider that
-  // could otherwise place the marker on the wire. A gate on a non-consuming provider says nothing
-  // extra — `provider_unsupported` is already the whole truth there — so it is resolved to
-  // undefined rather than allowed to compete with that literal.
-  // Does this provider actually place per-tool strict on the wire? Read from the same one-shot
-  // `caps` as the rest of the drive-level facts (issue #350's guard; hoisted here in #313 so the
-  // gate below can be derived from it — same value, one read instead of one per step). Both
-  // in-repo tool-capable providers declare it; third-party modules do not.
-  const strictCapable = caps.toolArgsStrict === true;
-  const gate = strictCapable ? caps.strictGate : undefined;
+  // A run whose workflow names models has an adapter for each: `sentBy` answers for a step's.
+  const capsOf = new Map<LlmProvider, ProviderCapabilities>();
+  const sentBy = (step?: string) => {
+    const own = deps.stepModels?.find((of) => step !== undefined && of.steps.includes(step));
+    const provider = own?.provider ?? deps.provider;
+    if (provider !== undefined && !capsOf.has(provider))
+      capsOf.set(provider, provider.capabilities());
+    const caps: ProviderCapabilities =
+      provider === undefined ? { jsonMode: false } : capsOf.get(provider)!;
+    // Evidence provenance: the drive's own word. For a third-party module agent.ts supplies
+    // `module:<basename>`, and it wins over any `providerId` the module declares, so a module's word
+    // never names (or prices) its requests; an in-repo provider has none and names itself. Undefined
+    // only if neither applies.
+    const providerForEvidence = deps.providerId ?? caps.providerId;
+    // Which provider's strict RULES to assess schemas against. Module providers fall to the
+    // Anthropic profile — realm cannot know a module's dialect — and a module's declared `providerId`
+    // still picks the profile (`openai` → OpenAI's rules) but no longer appears on its records, which
+    // read `module:<file>`.
+    const profile = caps.providerId === 'openai' ? ('openai' as const) : ('anthropic' as const);
+    // issue #313 (D-3 precedence rule 1): the endpoint gate is only MEANINGFUL for a provider that
+    // could otherwise place the marker on the wire. A gate on a non-consuming provider says nothing
+    // extra — `provider_unsupported` is already the whole truth there — so it is resolved to
+    // undefined rather than allowed to compete with that literal.
+    // Does this provider actually place per-tool strict on the wire? Read from the same one-shot
+    // `caps` as the rest of the drive-level facts (issue #350's guard; hoisted here in #313 so the
+    // gate below can be derived from it — same value, one read instead of one per step). Both
+    // in-repo tool-capable providers declare it; third-party modules do not.
+    const strictCapable = caps.toolArgsStrict === true;
+    const gate = strictCapable ? caps.strictGate : undefined;
+    return { provider, caps, providerForEvidence, profile, strictCapable, gate };
+  };
+  sentBy();
 
   // Load or use provided definition.
   const definition: WorkflowDefinition =
@@ -847,6 +873,7 @@ async function driveRun(
   // open — the drive went on after each. Never read from the record: an earlier drive's failure is
   // not this drive's. Any one makes the exit 1, and the completed run's last line names them.
   const failedHere = soFar?.failedHere ?? [];
+  let modelsSaid = soFar?.modelsSaid ?? false;
   // decision C179: the drive stopped on a step another process holds (the 60s watch ended unchanged,
   // or, #729 CW-5b, every step it watched is one only a person can free, at the take-back cap).
   let stoppedOnInFlight = false;
@@ -1311,17 +1338,13 @@ async function driveRun(
     if (soFar === undefined) {
       console.log(`\nRealm Agent — ${definition.name} v${definition.version}`);
       console.log(`Run ID: ${runId}`);
-      // issue #600 PR 2 (D1): what this drive asks the provider to cache, and why.
-      console.log(
-        promptCacheStartLine({
-          caps,
-          promptCache: deps.promptCache,
-          moduleProviderId: deps.providerId,
-          definition,
-        }),
-      );
-      console.log('');
     }
+    // issue #600 PR 2 (D1): what this drive asks the provider to cache, and why; before it, the model of
+    // each step. A drive that began with no agent step left says it once a move has brought one.
+    const saidOfModels = modelsSaid ? [] : modelLines(deps, definition);
+    modelsSaid ||= saidOfModels.length > 0;
+    for (const line of saidOfModels) console.log(line);
+    if (soFar === undefined) console.log('');
 
     // Initialise MCP client if any steps declare tools.
     let mcpClient: McpClient | undefined;
@@ -1339,7 +1362,12 @@ async function driveRun(
         definition.mcp_servers,
         undefined, // AbortSignal not threaded into runAgent — disconnect() is in finally
       );
-      if (!isToolCapable(deps.provider)) {
+      // A workflow that names models was judged step by step before the drive.
+      if (
+        deps.stepModels === undefined &&
+        deps.provider !== undefined &&
+        !isToolCapable(deps.provider)
+      ) {
         throw new Error(
           'This workflow uses MCP tool-enabled steps, but the configured LLM provider does not support tool calling. ' +
             'Reasoning models (o1-series) and custom non-tool providers cannot run tool-enabled steps. ' +
@@ -1480,8 +1508,24 @@ async function driveRun(
         return {
           deps: { ...deps, ...next },
           options: { ...rest, existingRunId: runId, definition: next.definition },
-          soFar: { snap: currentSnap, answeredHere, failedHere },
+          soFar: { snap: currentSnap, answeredHere, failedHere, modelsSaid },
         };
+      };
+      /** The version the run was moved to can't be driven: no step is claimed, and the run says why. */
+      const stopOnModels = async (refusals: readonly string[]): Promise<'failed'> => {
+        console.error(
+          "\n✗ The drive stops: this run was moved to a version whose models it can't use.\n" +
+            refusals.map((refusal) => `  ${refusal}\n`).join('') +
+            `  The run stays open. Go on with: ${writerCtx().cmd(
+              `realm agent --run-id ${runId} ${deps.reattachFlags ?? '--provider <provider> --model <model>'}`,
+            )}`,
+        );
+        const why = new Error(refusals.join('\n'));
+        const by = sentBy().providerForEvidence ?? 'unknown';
+        const entry = buildEntry(why, '', by, attemptStartedAt, deps.store.clock.now());
+        entry.model_text = failureText(undefined);
+        await recordFailure(entry);
+        return 'failed';
       };
       // The drive has waited for a person: the project's code can have changed meanwhile.
       let waited = false;
@@ -1490,12 +1534,14 @@ async function driveRun(
         if (moved()) {
           const { hash } = currentRun.definition!;
           if ((await deps.workflowStore.getVersion?.(definition.id, hash)) !== undefined) {
+            // A version whose code cannot be loaded is no failure of the step that ran last.
+            currentStepName = undefined;
+            const next = await deps.reread!(currentRun);
+            if (next.modelRefusals !== undefined) return stopOnModels(next.modelRefusals);
             console.log(
               `This run was moved to another version of '${definition.id}'. Going on with that one.`,
             );
-            // A version whose code cannot be loaded is no failure of the step that ran last.
-            currentStepName = undefined;
-            return goOnWith(await deps.reread!(currentRun));
+            return goOnWith(next);
           }
           unread = hash;
         }
@@ -1503,6 +1549,7 @@ async function driveRun(
         if ((waited || itsCode !== code) && deps.reread !== undefined) {
           currentStepName = undefined; // as above
           const next = await deps.reread(currentRun);
+          if (next.modelRefusals !== undefined) return stopOnModels(next.modelRefusals);
           if (next.registry !== deps.registry) {
             if (itsCode !== code)
               console.log("This run was moved to today's code of its project. Going on with that.");
@@ -1849,7 +1896,7 @@ async function driveRun(
                 await recordDriveFailure(deps.store, runId, {
                   ...validationWedgeEntry(
                     first,
-                    providerForEvidence ?? 'unknown',
+                    sentBy(first).providerForEvidence ?? 'unknown',
                     exitReply.errors,
                     attemptStartedAt,
                     deps.store.clock.now(),
@@ -2012,6 +2059,9 @@ async function driveRun(
         // `startedNotDone`). A `✓` is printed only for a step this program finished.
         let chainStartedNotDone: string | undefined = stepName;
         const stepDef: StepDefinition = definition.steps[stepName]!;
+        // Everything the drive reads of the model's provider for this step.
+        const { provider, caps, providerForEvidence, profile, strictCapable, gate } =
+          sentBy(stepName);
 
         // issue #401 — the clock for THIS step's model requests. The step's own authored key
         // WINS; the CLI flag fills in for a step that never authored one; 600s if neither
@@ -2233,6 +2283,8 @@ async function driveRun(
           const versionBeforeAttempt = (await deps.store.get(runId)).record.version;
 
           if (stepDef.execution === 'agent') {
+            if (provider === undefined)
+              throw new Error(`invariant: no model was worked out for step '${stepName}'`);
             // Resolve template-expanded prompt via buildNextActions so {{ context.resources.* }}
             // references are substituted before the LLM call. Pure w.r.t. `definition`/`currentRun`,
             // both unchanged across repair attempts — a rejected attempt no longer leaves
@@ -2638,7 +2690,7 @@ async function driveRun(
                   });
                 };
 
-                if (!isToolCapable(deps.provider)) {
+                if (!isToolCapable(provider)) {
                   throw new Error(
                     'invariant: provider lost tool capability between startup and step execution',
                   );
@@ -2652,7 +2704,7 @@ async function driveRun(
                   (stepDef.input_schema as Record<string, unknown> | undefined);
                 // Gap 1, unit A2b: from here on a throw is the provider call's.
                 toolsProviderCalled = true;
-                toolsResult = await deps.provider.callStepWithTools(
+                toolsResult = await provider.callStepWithTools(
                   promptForAttempt,
                   toolDefs,
                   executor,
@@ -2687,7 +2739,7 @@ async function driveRun(
               } catch (err) {
                 console.error(`\n✗ Step '${stepName}' (tools) failed: ${safeErrorText(err)}`);
                 // issue #676: the provider's own one-sentence explanation, when it has one.
-                const explainedTools = safeExplainFailure(deps.provider, err);
+                const explainedTools = safeExplainFailure(provider, err);
                 if (explainedTools !== undefined) console.error(`  ${explainedTools}`);
                 // issue #401, CHOKEPOINT (1): recorded AFTER the original line, never instead of
                 // it. Returns rather than throws, which is what makes double-minting structurally
@@ -2836,7 +2888,7 @@ async function driveRun(
                   // Gap 1, unit A2b: from here on a throw is the provider call's.
                   bareProviderCalled = true;
                   const callOnce = () =>
-                    deps.provider.callStepWithMeta(
+                    provider.callStepWithMeta(
                       promptForAttempt,
                       inputSchema,
                       agentProfileInstructions,
@@ -2911,7 +2963,7 @@ async function driveRun(
                   // Gap 1, unit A2b: from here on a throw is the provider call's.
                   bareProviderCalled = true;
                   const callOnce = () =>
-                    deps.provider.callStepWithMeta(
+                    provider.callStepWithMeta(
                       promptForAttempt,
                       inputSchema,
                       agentProfileInstructions,
@@ -2945,7 +2997,7 @@ async function driveRun(
                 // above is the one that serves the #217 repair loop, and it is untouched.
                 console.error(`\n✗ Step '${stepName}' LLM call failed: ${safeErrorText(err)}`);
                 // issue #676: the provider's own one-sentence explanation, when it has one.
-                const explained = safeExplainFailure(deps.provider, err);
+                const explained = safeExplainFailure(provider, err);
                 if (explained !== undefined) console.error(`  ${explained}`);
                 // issue #600: `buildEntry` sees only the THROWING call's own `driveCall.usage`, so
                 // the calls this step's earlier schema-repair passes already billed are put in
@@ -3716,7 +3768,7 @@ async function driveRun(
     const entry = buildEntry(
       err,
       currentStepName ?? '',
-      providerForEvidence ?? 'unknown',
+      sentBy(currentStepName).providerForEvidence ?? 'unknown',
       attemptStartedAt,
       deps.store.clock.now(),
     );

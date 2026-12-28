@@ -1089,7 +1089,7 @@ const MISS_SENTENCES = {
     miss.derived.predecessor.from === 'list'
       ? `a different model answered than for ${prev} (the endpoint answered from another model)`
       : `a different model answered than for ${prev} ` +
-        '(another --model, or the endpoint answered from another model)',
+        '(the step or --model named another model, or the endpoint answered from another one)',
   parts_not_recorded: () =>
     'the record holds no fingerprint of what one of the two requests sent, so the parts sent ' +
     'could not be compared',

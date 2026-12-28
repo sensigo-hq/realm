@@ -28,6 +28,7 @@ import {
 } from '../types/workflow-definition.js';
 import { WorkflowError } from '../types/workflow-error.js';
 import {
+  DEFAULTS_WITHOUT_MODEL,
   findUnknownKeys,
   renderLoaderWarning,
   resolveSeverity,
@@ -4070,10 +4071,7 @@ function parseWorkflowString(
         errors.push(withTopLevelLine(path, message));
       };
       if (!('model' in defaults)) {
-        refuse(
-          ['defaults'],
-          `'defaults' must be a map with 'model', the model of every agent step that names none.`,
-        );
+        refuse(['defaults'], DEFAULTS_WITHOUT_MODEL);
       } else if (!isModelValue(defaults['model'])) {
         refuse(['defaults', 'model'], modelValueRefusal(`'defaults.model'`, defaults['model']));
       } else if (
