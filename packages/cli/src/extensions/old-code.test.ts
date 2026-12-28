@@ -4,6 +4,7 @@
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
 import { spawn } from 'node:child_process';
+import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import {
@@ -18,9 +19,11 @@ import {
   open,
   put,
   realm,
+  realmYaml,
   shop,
   stored,
   under,
+  workflow,
 } from '../test-support/marias-shop.js';
 import {
   BANK,
@@ -215,4 +218,65 @@ it('check 8: a step past its limit that hears nothing, Ctrl+C, and the app kille
   void yes(call, lost);
   // (1) red when a process that hears nothing does not look for Realm itself; (2) says so.
   await gone('stuck-3', () => process.kill(call.pid, 'SIGKILL'), 3000);
+}, 120_000);
+
+it('a refund has ended, and the old code dies while its cleanup step releases the hold on the card: the step is left pending and not recorded as failed, the app goes on, and `realm run drain` runs it once its lease has passed', async () => {
+  const h = await shopThatPays();
+  put(
+    'shop/release.ts',
+    `import { appendFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+export const release = () => ({ id: 'release', async execute() {
+  appendFileSync(join(import.meta.dirname, 'released.txt'), 'old\\n');
+  if (existsSync(join(import.meta.dirname, 'down'))) process.exit(1);
+  return { data: { released: true } };
+} });
+`,
+  );
+  realmYaml('./pay.ts#pay', "  release:\n    use: './release.ts#release'\n");
+  const cleanup = `  release:
+    description: Release the hold on the card.
+    execution: finalizer
+    on_outcome: always
+    handler: release
+    timeout_seconds: 5
+`;
+  put('shop/held.yaml', workflow('held', '', true) + cleanup);
+  await realm(h, 'workflow', 'register', 'held.yaml');
+  put('shop/down', '');
+  const call = await app(h);
+  const [refund, next] = [
+    await waiting(call, 'held', 'held'),
+    await waiting(call, 'refund', 'next'),
+  ];
+  saved('new', 'USD ');
+  put('shop/release.ts', 'export const release = undefined;\n');
+  const told = await yes(call, refund);
+  const left = await stored(h, refund.id);
+  const { status, lease_deadline } = left.finalizer_ledger!['release']!;
+  // (1) red when the catch around the cleanup step records it; (2) prints the run and the step.
+  expect([left.run_phase, status, left.evidence.filter((e) => e.step_id === 'release')]).toEqual([
+    'completed',
+    'pending',
+    [],
+  ]);
+  // (1) red when nobody is told, or in other words; (2) prints what the app was told.
+  expect(told).toContain(
+    "finalizer 'release' left pending — its code stopped (exit 1) before it answered, so realm cannot tell " +
+      `whether it did its work. Check that first. After ${lease_deadline}, to run it again: realm run drain ` +
+      `${refund.id} --force; if it did its work: realm run drain ${refund.id} --void release`,
+  );
+  await yes(call, next);
+  fs.rmSync(join(shop, 'down'));
+  await until(() => Date.now() > Date.parse(lease_deadline!));
+  const drained = await realm(h, 'run', 'drain', refund.id, '--force');
+  const after = await stored(h, refund.id);
+  // (1) red when it can't be run again, or more than once; (2) prints the drain, the step, the releases.
+  expect([
+    drained.code,
+    after.finalizer_ledger!['release']!.status,
+    after.evidence.filter((e) => e.step_id === 'release').map((e) => e.status),
+    fs.readFileSync(join(shop, 'released.txt'), 'utf8'),
+    paidFor('next').length,
+  ]).toEqual([0, 'completed', ['success'], 'old\nold\n', 1]);
 }, 120_000);

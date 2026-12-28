@@ -30,19 +30,27 @@ export const whileLoading = <T>(run: string | undefined, load: () => T): T =>
 export const inStep = <T>(run: string | undefined, warnings: Set<string>, does: () => T): T =>
   working.run({ run, step: { warnings, listed: [] } }, does);
 
-let copy: string;
-let own: string[];
-/** The hash of each kept file as it was, by its place in the project. */
-let shas: Map<string, string>;
-/** The files that another one imports by their name; a copy made before 0.52.0 does not say. */
-let imported: Set<string> | undefined;
+interface Code {
+  copy: string;
+  own: string[];
+  /** The hash of each kept file as it was, by its place in the project. */
+  shas: Map<string, string>;
+  /** The files that another one imports by their name; a copy made before 0.52.0 does not say. */
+  imported: Set<string> | undefined;
+}
+/** The project's code, and before it Realm's own files, once a TypeScript loader is tried on them. */
+const codes: Code[] = [];
 
-export const inCopy = (path: string | undefined): boolean => path?.startsWith(copy + '/') === true;
+/** The copy that holds `path`. */
+export const copyOf = (path: string | undefined): string | undefined =>
+  codes.find(({ copy }) => path?.startsWith(copy + '/'))?.copy;
 /** Where a file is in the project, given its path there or in the copy. */
-export const inProject = (path: string): string => (inCopy(path) ? path.slice(copy.length) : path);
-/** In one of the author's own folders, and not in a package installed there. */
-const isOwn = (path: string): boolean =>
-  !isInstalled(path + '/') && own.some((o) => (path + '/').startsWith(o + '/'));
+export const inProject = (path: string): string => path.slice(copyOf(path)?.length ?? 0);
+/** The code whose author's own folder `path` is in, and not in a package installed there. */
+const ownerOf = (path: string): Code | undefined =>
+  isInstalled(path + '/')
+    ? undefined
+    : codes.find(({ own }) => own.some((o) => (path + '/').startsWith(o + '/')));
 
 const { statSync, realpathSync, existsSync, readFileSync } = fs;
 const list = (dir: string): Dirent[] => readdirSync(dir, { withFileTypes: true });
@@ -76,8 +84,11 @@ const held = createRequire(import.meta.url).cache;
  */
 export function place(at: string, asked: string | undefined, missing: string): string {
   const path = inProject(real(at));
-  const names = [asked, path].filter((p) => p !== undefined).filter(isOwn);
+  const names = [asked, path]
+    .filter((p) => p !== undefined)
+    .filter((p) => ownerOf(p) !== undefined);
   if (!CODE.test(path) || isInstalled(path) || names.length === 0) return at;
+  const { copy, shas, imported } = ownerOf(names[0]!)!;
   const { run, step } = working.getStore() ?? {};
   const waysOut =
     `Ways out: realm run move ${run ?? '<run>'} (today's code), 'open_runs: follow' in the ` +
@@ -147,7 +158,7 @@ function* codeIn(dir: string, deep: boolean, been = new Set<string>()): Generato
   }
 }
 /** Today's entries of an own folder, but its code files, and the folders that hold any, are the copy's. */
-function thenAndToday(dir: string): Dirent[] {
+function thenAndToday(dir: string, { copy }: Code): Dirent[] {
   const isCode = (at: string) => (e: Dirent) => {
     const kind = kindOf(e, join(at, e.name));
     return kind === 'folder' ? !codeIn(join(at, e.name), true).next().done : kind === 'code';
@@ -170,11 +181,12 @@ function listing(path: unknown, options: unknown, promised = false): unknown[] |
   const work = working.getStore();
   const given = path instanceof URL ? fileURLToPath(path) : String(path);
   const dir = real(resolve(given));
-  if (work === undefined || !isOwn(dir)) return undefined;
+  const code = ownerOf(dir);
+  if (work === undefined || code === undefined) return undefined;
   const { withFileTypes, recursive, encoding } = (options ?? {}) as Options;
   const deep = recursive === true;
   if (work.step !== undefined) {
-    const files = [...codeIn(copy + dir, deep)];
+    const files = [...codeIn(code.copy + dir, deep)];
     const gone = files.map(inProject).filter((f) => !existsSync(f));
     work.step.listed.push({ folder: dir, deep, gone });
     // `require` hands out a file it holds without asking; `place` has to be asked, and puts it back.
@@ -191,7 +203,8 @@ function listing(path: unknown, options: unknown, promised = false): unknown[] |
   // In Node's own order, which decides when two files define the same step.
   for (let at; (at = promised ? below.pop() : below.shift()) !== undefined;) {
     const folder = real(join(dir, at));
-    for (const e of isOwn(folder) ? thenAndToday(folder) : list(folder)) {
+    const owner = ownerOf(folder);
+    for (const e of owner !== undefined ? thenAndToday(folder, owner) : list(folder)) {
       const name = join(at, e.name);
       const parentPath = at === '' ? given : join(given, at);
       Object.assign(e, { parentPath }, 'path' in e ? { path: parentPath } : {});
@@ -207,11 +220,15 @@ function listing(path: unknown, options: unknown, promised = false): unknown[] |
 const { readdirSync, readdir } = fs;
 const promised = fs.promises.readdir;
 
-/** Has the code of this process see the files of the copy it was started for. */
-export function seeCodeOf(kept: KeptCode): void {
-  ({ copy, own } = kept);
-  shas = new Map(kept.files.map(({ path, sha }) => [path, sha]));
-  imported = kept.imported && new Set(kept.imported);
+/** Has the code in `copy` see the files it was kept with. */
+export function seeCodeOf({ copy, own, files, imported }: Omit<KeptCode, 'root' | 'uses'>): void {
+  codes.unshift({
+    copy,
+    own,
+    shas: new Map(files.map(({ path, sha }) => [path, sha])),
+    imported: imported && new Set(imported),
+  });
+  if (codes.length > 1) return; // what follows is there already
   type Done = (err: unknown, entries?: unknown[]) => void;
   Object.assign(fs.promises, {
     readdir: async (path: string, options: object) =>
@@ -234,10 +251,10 @@ export function seeCodeOf(kept: KeptCode): void {
     // A step's TypeScript loader does not ask Node for a file it finds here. One that is not to be run
     // is not found, so that it does ask, and the refusal reaches the code.
     statSync: (path: PathLike, options?: StatSyncOptions) => {
-      const isKept = typeof path === 'string' && inCopy(path) && CODE.test(path) && isFile(path);
-      if (isKept && working.getStore()?.step !== undefined)
+      const copy = typeof path === 'string' && CODE.test(path) ? copyOf(path) : undefined;
+      if (copy !== undefined && isFile(path as string) && working.getStore()?.step !== undefined)
         try {
-          place(path, inProject(path), '');
+          place(path as string, inProject(path as string), '');
         } catch {
           return statSync(copy + '/not-to-be-run', options);
         }

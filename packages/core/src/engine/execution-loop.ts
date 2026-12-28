@@ -141,6 +141,7 @@ import {
 import { describeThrown, describeUnrecognised, releaseLineError } from '../release-line.js';
 import { createDefaultRegistry } from '../extensions/default-registry.js';
 import { StepOutcomeUnknown } from '../extensions/outcome-unknown.js';
+import { shellWord } from '../utils/shell-word.js';
 import type { ServiceAdapter, ServiceResponse } from '../extensions/service-adapter.js';
 import {
   renderTemplate,
@@ -7481,6 +7482,19 @@ export async function drainFinalizers(
         });
       }
     } catch (err) {
+      if (err instanceof StepOutcomeUnknown) {
+        // Nothing is recorded, as when this program itself is killed here: the step stays pending
+        // under its lease, and the pass halts there.
+        const deadline = run.finalizer_ledger?.[finalizerName]?.lease_deadline;
+        warnings.push(
+          `finalizer '${finalizerName}' left pending — its code stopped ` +
+            `(${err.signal ?? `exit ${err.exitCode}`}) before it answered, so realm cannot tell ` +
+            `whether it did its work. Check that first. After ${deadline}, to run it again: realm ` +
+            `run drain ${runId} --force; if it did its work: realm run drain ${runId} --void ` +
+            `${shellWord(finalizerName)}`,
+        );
+        break;
+      }
       markResult = 'failed';
       const message = err instanceof Error ? err.message : String(err);
       evidenceSnapshot = {
