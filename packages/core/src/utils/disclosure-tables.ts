@@ -668,6 +668,7 @@ const EXTENSION_IDENTITY_TABLE = {
   error: 'bounded',
   // #729 PR-3 correction 5 (J-5): `'start'` — realm's own word.
   origin: 'fact',
+  project_code: 'fact',
   // #828 unit 1 (PR B): the lockfile's paths and hash, classed as `manifest` is.
   lockfile: 'fact',
 } as const satisfies Row<ExtensionIdentityEntry>;
@@ -699,7 +700,14 @@ const RUN_DEFINITION_TABLE = {
   follows: 'fact',
 } as const satisfies Row<NonNullable<RunRecord['definition']>>;
 
-/** One move to another version: two hashes, when, the program, the command, and step names. */
+/** The project code a run was started with: a hash, whether Realm has it, and one of a few words. */
+const RUN_PROJECT_CODE_TABLE = {
+  hash: 'fact',
+  kept: 'fact',
+  why: 'fact',
+} as const satisfies Record<KeysOfUnion<RunProjectCode>, DisclosureClass>;
+
+/** One move to another version: two hashes, when, the program, the command, step names, and the code. */
 const RUN_MOVE_TABLE = {
   from: 'fact',
   to: 'fact',
@@ -710,14 +718,10 @@ const RUN_MOVE_TABLE = {
   renamed: 'fact',
   entries_before: 'fact',
   failures_before: 'fact',
+  project_code: {
+    nested: { from: { nested: RUN_PROJECT_CODE_TABLE }, to: { nested: RUN_PROJECT_CODE_TABLE } },
+  },
 } as const satisfies Row<RunMove>;
-
-/** The project code a run was started with: a hash, whether Realm has it, and one of a few words. */
-const RUN_PROJECT_CODE_TABLE = {
-  hash: 'fact',
-  kept: 'fact',
-  why: 'fact',
-} as const satisfies Record<KeysOfUnion<RunProjectCode>, DisclosureClass>;
 
 /** A stored run: params and every step's data are values; ids, step sets, times and ledgers are
  *  facts; the terminal reason is a diagnostic copy. */
@@ -1074,6 +1078,7 @@ export const EXTENSION_IDENTITY_FACTS = {
   manifest: 'path_fact',
   secret_names: 'author_literal',
   origin: 'enum',
+  project_code: 'hash',
   // #828 PR B: the lockfile's paths and their hash, as `manifest`'s.
   lockfile: 'path_fact',
 } as const satisfies FactProducers<typeof EXTENSION_IDENTITY_TABLE, ExtensionIdentityEntry>;

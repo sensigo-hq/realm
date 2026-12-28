@@ -1533,6 +1533,7 @@ ExtensionIdentityEntry · type · public
       override_active?: true;
       error?: string;
       lockfile?: ExtensionIdentityLockfile;
+      project_code?: string;
       origin?: 'start';
   }
 
@@ -2566,6 +2567,9 @@ MoveRunDelta · type · public
   interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed'> {
       kind: 'move_run';
       expected_version: number;
+      project_code?: {
+          to?: RunProjectCode;
+      };
   }
 
 MoveWay · type · public
@@ -3442,6 +3446,10 @@ RunMove · type · public
       renamed?: Record<string, string>;
       entries_before?: number;
       failures_before?: number;
+      project_code?: {
+          from?: RunProjectCode;
+          to?: RunProjectCode;
+      };
   }
 
 RunPhase · type · public
@@ -5388,6 +5396,7 @@ isRetryableArtifactErrno · value · internal
 isRunRecordShape · value · public
   function isRunRecordShape(value: unknown): value is RunRecord;
 
+isRunsOwnCode · value · internal
 isSizeBlock · value · internal
 isStepScopedFence · value · internal
 isStepSettledOrInFlight · value · internal

@@ -1884,7 +1884,9 @@ export type SealDoor = (typeof SEAL_DOORS)[number];
  * the person said the new version leaves out on purpose, and `renamed` each step that has a new name
  * there, the old name first. History keeps the old names: `entries_before` and
  * `failures_before` say how many history entries and drive failures the run had then, and a pair counts
- * only for those (`evidenceToday`). Added after version 0.51.0.
+ * only for those (`evidenceToday`). `project_code` is there when the run got other project code with the
+ * move: `RunRecord.project_code` before it and since, each absent when the run named none; `from` and
+ * `to` are the same hash when only the code changed. Added after version 0.51.0.
  * @public
  */
 export interface RunMove {
@@ -1897,6 +1899,7 @@ export interface RunMove {
   renamed?: Record<string, string>;
   entries_before?: number;
   failures_before?: number;
+  project_code?: { from?: RunProjectCode; to?: RunProjectCode };
 }
 
 /**
@@ -2303,7 +2306,7 @@ export interface RunRecord {
    */
   moves?: RunMove[];
   /**
-   * The project code the run was started with. Absent when the workflow's project has no code of its
+   * The project code the run was started with, or last moved to. Absent when the workflow's project has no code of its
    * own, on a run started with `--extensions-module` or by a program with its own registry, and on
    * runs created before the field. Added after version 0.51.0.
    */

@@ -7,6 +7,8 @@
 // time, attached to the ExtensionRegistry, and appended to the run by the execution loop's
 // lazy append-on-change site. Never a gate; advisory evidence only.
 
+import type { RunRecord } from './run-record.js';
+
 /**
  * One loaded extension module's identity.
  * @public
@@ -110,9 +112,16 @@ export interface ExtensionIdentityEntry {
   /**
    * #828 unit 1 (PR B): the project's lockfile, read once per process before the project's code
    * first loaded. Written on every computed entry (not on one with `error`): a missing member means
-   * the entry was written before this was recorded, and it is left out of the comparison.
+   * the entry was written before this was recorded, or is of a kept copy's code, which today's
+   * lockfile says nothing of; it is left out of the comparison.
    */
   lockfile?: ExtensionIdentityLockfile;
+  /**
+   * The name of this code, as `RunRecord.project_code` names the copy a run keeps. On an entry of code
+   * that was loaded for a run with a copy, from the project's folder or from the copy; its paths are
+   * the project's in either case. Added after version 0.51.0.
+   */
+  project_code?: string;
   /**
    * #729 PR-3 correction 5 (J-5, R48): `'start'` on the entry a program that loaded a project writes
    * when it CREATES the run, so a run that never executes a step still names its manifest. Absent
@@ -163,6 +172,33 @@ export function extensionLockfileDiffers(
     return af.length !== bf.length || af.some((f, i) => f !== bf[i]);
   }
   return true;
+}
+
+/**
+ * Whether `identity` is of the code that `run` keeps a copy of: by the code's name, so wherever it was
+ * loaded from. A run that follows the newest version keeps none: it runs today's.
+ */
+export function isRunsOwnCode(
+  run: Pick<RunRecord, 'definition' | 'project_code'>,
+  identity: ExtensionIdentityEntry,
+): boolean {
+  if (run.definition?.follows === true || run.project_code?.kept !== true) return false;
+  return run.project_code.hash === identity.project_code;
+}
+
+/**
+ * Whether `run` is to record `identity`, the code that runs its step now: its last entry is of other
+ * code, or of another `realm.yaml` (its passwords' names are read from the newest entry).
+ */
+export function isIdentityToRecord(
+  run: Pick<RunRecord, 'definition' | 'project_code' | 'extension_identity'>,
+  identity: ExtensionIdentityEntry,
+): boolean {
+  const last = lastExecutionIdentity(run.extension_identity);
+  if (last === undefined) return true;
+  return isRunsOwnCode(run, last) && isRunsOwnCode(run, identity)
+    ? last.manifest?.content_hash !== identity.manifest?.content_hash
+    : extensionIdentityDiffers(last, identity);
 }
 
 /**

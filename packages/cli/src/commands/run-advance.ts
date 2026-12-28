@@ -81,6 +81,7 @@ import {
 } from '../output/writer.js';
 import { relayIfLogged } from '../output/relay.js';
 import { openCliHome } from '../lib/home.js';
+import { codeKeptWords } from '../lib/run-version.js';
 
 /** How the project code of this program compares with the run's last record, in words. */
 export const FIT_WORDS: Record<ProgramFit, string> = {
@@ -278,6 +279,8 @@ function endedResumeReason(
 export interface ProjectLoad {
   hasCode: boolean;
   readsManifest: boolean;
+  /** The code is the run's own copy: when it was kept, as `25 Dec, 14:02`. */
+  asOf?: string;
 }
 
 /**
@@ -288,8 +291,9 @@ export interface ProjectLoad {
  */
 export function projectLoadOf(
   workflow: Pick<WorkflowDefinition, 'extensions'>,
-  loaded: { registry: ExtensionRegistry; manifestPath?: string },
+  loaded: { registry: ExtensionRegistry; manifestPath?: string; isCopy?: true },
   overrideActive: boolean,
+  run?: Pick<RunRecord, 'moves' | 'created_at'>,
 ): ProjectLoad {
   const readsManifest = loaded.manifestPath !== undefined;
   return {
@@ -297,6 +301,7 @@ export function projectLoadOf(
       ? declaresExtensionModules(workflow) || readsManifest
       : loaded.registry.identity !== undefined,
     readsManifest,
+    ...(loaded.isCopy === true && run !== undefined ? { asOf: codeKeptWords(run) } : {}),
   };
 }
 
@@ -357,7 +362,7 @@ export function projectWords(
   const where = override
     ? `the module ${resolve(cwd, opts.extensionsModule!)} (--extensions-module)${load.readsManifest ? ` and the realm.yaml of ${root}` : ''}`
     : load.hasCode
-      ? `the project code under ${root}`
+      ? projectCodeOf(root, load.asOf)
       : noProjectCode(root);
   if (opts.project === undefined || workflow.trust_root === undefined) return { where };
   // decision C209: with --extensions-module the project's own modules are not loaded — only its
@@ -383,6 +388,12 @@ export function projectWords(
 export const PROJECT_OPTION_HELP =
   'Used only for a workflow registered without a project folder (made by an agent or from a string): the folder whose realm.yaml and code it loads (default: current directory). A workflow registered from a folder loads its code from there, and --project is not used.';
 
+/** `the project code under <folder>`, or for a run on its own copy when that code was the folder's. */
+const projectCodeOf = (root: string, asOf: string | undefined): string =>
+  asOf === undefined
+    ? `the project code under ${root}`
+    : `the project code of ${root} as it was on ${asOf}`;
+
 /** `no project code (nothing to load under <folder>)` — a workflow with none (decision C107). */
 function noProjectCode(root: string): string {
   return `no project code (nothing to load under ${root})`;
@@ -397,13 +408,12 @@ export function laterAdvanceCodeWhere(
   workflow: Pick<WorkflowDefinition, 'trust_root'>,
   // decision C107: whether any project code was found under the workflow's own project.
   hasCode = true,
+  asOf?: string,
 ): string {
   if (workflow.trust_root === undefined) {
     return 'the project code under the folder it runs in (or its --project)';
   }
-  return hasCode
-    ? `the project code under ${workflow.trust_root}`
-    : noProjectCode(workflow.trust_root);
+  return hasCode ? projectCodeOf(workflow.trust_root, asOf) : noProjectCode(workflow.trust_root);
 }
 
 /**
@@ -484,7 +494,7 @@ export async function advanceRunFromShell(
   // none here).
   const load =
     loaded !== undefined
-      ? projectLoadOf(workflow, loaded, opts.extensionsModule !== undefined)
+      ? projectLoadOf(workflow, loaded, opts.extensionsModule !== undefined, run)
       : { hasCode: true, readsManifest: false };
   const words = projectWords(workflow, opts, process.cwd(), load);
   print(

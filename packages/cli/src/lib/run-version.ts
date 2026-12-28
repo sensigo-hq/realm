@@ -119,6 +119,14 @@ export async function runVersionWords(
 export const dayWords = (when: Date): string =>
   when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
+/** When the code a run keeps was the project's: at its start, or its last move that brought code. */
+export function codeKeptWords(run: Pick<RunRecord, 'moves' | 'created_at'>): string {
+  const brought = run.moves?.filter((move) => move.project_code !== undefined).at(-1);
+  const at = new Date(brought?.at ?? run.created_at);
+  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `${dayWords(at)}, ${time}`;
+}
+
 /** The hash of the workflow's newest version; `undefined` when none can be read. */
 export async function newestVersionHash(
   registry: Pick<WorkflowRegistrar, 'get'>,

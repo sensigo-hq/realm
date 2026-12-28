@@ -11,7 +11,11 @@ import { SEAL_DOORS } from '../types/run-record.js';
 import type { Snapshot } from './snapshot.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
 import type { ExtensionIdentityEntry } from '../types/extension-identity.js';
-import { extensionIdentityDiffers, lastExecutionIdentity } from '../types/extension-identity.js';
+import {
+  extensionIdentityDiffers,
+  isRunsOwnCode,
+  lastExecutionIdentity,
+} from '../types/extension-identity.js';
 import { WorkflowError } from '../types/workflow-error.js';
 import {
   findEligibleSteps,
@@ -1364,6 +1368,7 @@ export function judgeProgramFit(
   const recorded = lastExecutionIdentity(run.extension_identity);
   if (recorded === undefined && registryIdentity === undefined) return 'none';
   if (recorded === undefined || registryIdentity === undefined) return 'not_comparable';
+  if (isRunsOwnCode(run, registryIdentity)) return 'same';
   if (recorded.error !== undefined || registryIdentity.error !== undefined) return 'not_comparable';
   if (
     recorded.tree.rules !== registryIdentity.tree.rules ||

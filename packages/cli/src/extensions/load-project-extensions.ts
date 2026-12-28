@@ -61,6 +61,7 @@ import type {
   ProjectSource,
   DeploymentManifest,
   ExtensionFactory,
+  ExtensionIdentityEntry,
   ExtensionManifest,
   ExtensionModuleRef,
   ManifestEntry,
@@ -131,6 +132,8 @@ export interface LoadProjectExtensionsOptions {
 export interface LoadedProjectExtensions {
   registry: ExtensionRegistry;
   manifest: ExtensionManifest;
+  /** The code is the copy the run keeps, not the folder's. */
+  isCopy?: true;
   /** Secret-resolved notifier configs from the deployment manifest, when declared. */
   notifiers?: { slack_gate?: SlackGateNotifierConfig['config'] };
   /** Sentinel-mode construction warnings (entries skipped, listed — never silent). */
@@ -433,6 +436,38 @@ function definitionInCopy(definition: WorkflowDefinition, kept: KeptCode): Workf
   };
 }
 
+/** A path in the copy, as the project's own. */
+const inProject = ({ copy }: KeptCode, path: string): string =>
+  path.startsWith(`${copy}/`) ? path.slice(copy.length) : path;
+
+/** The hashes a run records of its copy's files: those the project's had, not the copy's own. */
+function hashesOfCopy(taken: CodeHashLoad, kept: KeptCode): CodeHashLoad {
+  const entryHash = (entry: string): string | undefined =>
+    kept.files.find(({ path }) => path === inProject(kept, entry))?.sha ?? taken.entryHash(entry);
+  return Object.assign(Object.create(taken) as CodeHashLoad, { entryHash });
+}
+
+/**
+ * What a run records of code loaded from its copy: the project's paths. The tree was swept in the copy,
+ * which has the code files only, so it goes under rules of its own; today's lockfile says nothing of
+ * that code.
+ */
+function identityOfCopy(
+  { lockfile: _todays, ...identity }: ExtensionIdentityEntry,
+  kept: KeptCode,
+): ExtensionIdentityEntry {
+  const { modules, tree } = identity;
+  return {
+    ...identity,
+    modules: modules.map((module) => ({ ...module, resolved: inProject(kept, module.resolved) })),
+    tree: {
+      ...tree,
+      roots: tree.roots.map((root) => inProject(kept, root)),
+      rules: `Realm's copy of the project's code, ${tree.rules}`,
+    },
+  };
+}
+
 /** Today's manifest with the copy's `use:` lines; an entry that exists only today is left out. */
 function manifestOfCopy(ctx: ManifestContext, kept: KeptCode): ManifestContext {
   const document = { ...ctx.document };
@@ -461,7 +496,7 @@ export async function loadProjectExtensions(
 ): Promise<LoadedProjectExtensions> {
   const forRun = opts?.overrideModule === undefined ? opts?.forRun : undefined;
   if (forRun === undefined) return loadFrom(undefined, definition, opts);
-  const { kept, said } = await codeForRun(definition, opts?.projectDir, forRun);
+  const { kept, said, name } = await codeForRun(definition, opts?.projectDir, forRun);
   if (kept !== undefined && forRun.reading === true) return namesOf(kept, definition, opts);
   const loaded = await loadFrom(kept, definition, opts).catch((err: unknown) => {
     // Old code is refused with a way out, and only here is the run known, or that there is none yet.
@@ -473,6 +508,9 @@ export async function loadProjectExtensions(
   });
   // The run records the code that was loaded for it, not what the folder has a moment later.
   if (said !== undefined) setProjectCodeKeeper(loaded.registry, async () => said);
+  const { identity } = loaded.registry;
+  if (name !== undefined && identity !== undefined && identity.project_code === undefined)
+    loaded.registry.setIdentity({ ...identity, project_code: name });
   return loaded;
 }
 
@@ -571,11 +609,12 @@ async function loadFrom(
   // #828 PR B: the project's folder, realpath(trust_root ?? projectDir), where the lockfile's walk
   // starts (fail-soft: the path as given when it cannot be resolved). With neither, no lockfile.
   const projectRoot = definition.trust_root ?? opts?.projectDir;
-  const hashes = beginCodeHashLoad({
+  const taken = beginCodeHashLoad({
     ...(definition.trust_root !== undefined ? { trustRoot: definition.trust_root } : {}),
     readSignals: collectSignals,
     ...(projectRoot !== undefined ? { projectFolder: realOrSelf(resolve(projectRoot)) } : {}),
   });
+  const hashes = kept === undefined ? taken : hashesOfCopy(taken, kept);
   const importTracked: ImportModule = async (resolvedPath, label) => {
     hashes.beforeImport(resolvedPath);
     let imported: Awaited<ReturnType<ImportModule>>;
@@ -643,7 +682,11 @@ async function loadFrom(
       sentinelWarnings,
     );
     notifiers = applied.notifiers;
-    secretNames = applied.secretNames;
+    // All that today's realm.yaml names, also for a handler that a copy doesn't have.
+    secretNames =
+      kept === undefined || todays === undefined
+        ? applied.secretNames
+        : [...new Set(collectManifestSecretRefs(todays.document).map(({ name }) => name))].sort();
     secretValues = applied.secretValues;
     for (const [use, real] of useModuleRefs) {
       identityModules.push({
@@ -668,29 +711,28 @@ async function loadFrom(
 
   const overrideActive = opts?.overrideModule !== undefined;
   try {
-    registry.setIdentity(
-      computeExtensionIdentity(identityModules, {
-        ...(definition.trust_root !== undefined ? { trustRoot: definition.trust_root } : {}),
-        ...(overrideActive ? { overrideActive: true } : {}),
-        values: {
-          entryHash: (resolvedPath) => hashes.entryHash(resolvedPath),
-          tree: (roots) => hashes.tree(roots),
-          signals: () => hashes.signals(),
-          lockfile: () => hashes.lockfile(),
-        },
-        ...(manifestCtx !== undefined
-          ? {
-              manifest: {
-                path: manifestCtx.path,
-                content_hash: manifestCtx.contentHash,
-                // #729 PR-3 (D-12): what decides the run's declared values, beside the names.
-                secrets_block_hash: manifestSecretsBlockHash(manifestCtx.document),
-              },
-            }
-          : {}),
-        secretNames,
-      }),
-    );
+    const identity = computeExtensionIdentity(identityModules, {
+      ...(definition.trust_root !== undefined ? { trustRoot: definition.trust_root } : {}),
+      ...(overrideActive ? { overrideActive: true } : {}),
+      values: {
+        entryHash: (resolvedPath) => hashes.entryHash(resolvedPath),
+        tree: (roots) => hashes.tree(roots),
+        signals: () => hashes.signals(),
+        lockfile: () => hashes.lockfile(),
+      },
+      ...(manifestCtx !== undefined
+        ? {
+            manifest: {
+              path: manifestCtx.path,
+              content_hash: manifestCtx.contentHash,
+              // #729 PR-3 (D-12): what decides the run's declared values, beside the names.
+              secrets_block_hash: manifestSecretsBlockHash(manifestCtx.document),
+            },
+          }
+        : {}),
+      secretNames,
+    });
+    registry.setIdentity(kept === undefined ? identity : identityOfCopy(identity, kept));
   } catch (err) {
     // F3 (D-9; RECORD 01 #19): the failure's text is masked at its source with the set built for
     // the `log` audience — the manifest's values, the environment and the patterns, every tier —
@@ -722,6 +764,7 @@ async function loadFrom(
   const result: LoadedProjectExtensions = {
     registry,
     manifest,
+    ...(kept !== undefined ? { isCopy: true } : {}),
     ...(notifiers !== undefined ? { notifiers } : {}),
     ...(sentinelWarnings.length > 0 ? { sentinelWarnings } : {}),
     ...(releaseLineWarnings.length > 0 ? { releaseLineWarnings } : {}),

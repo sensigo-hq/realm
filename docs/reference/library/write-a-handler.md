@@ -340,6 +340,7 @@ interface ExtensionIdentityEntry {
     override_active?: true;
     error?: string;
     lockfile?: ExtensionIdentityLockfile;
+    project_code?: string;
     origin?: 'start';
 }
 ```

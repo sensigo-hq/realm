@@ -15,6 +15,9 @@ import { resumeCommand } from './resume.js';
 import { runAdvanceCommand } from './run-advance.js';
 import { runMoveCommand } from './run-move.js';
 
+// Old code runs in a process of its own, which only the built `realm` has.
+vi.mock('../extensions/old-code.js', () => import('../../dist/extensions/old-code.js'));
+
 let h: TempHome & { readonly root: string };
 let said: string[];
 const EXITED = new Error('exited');

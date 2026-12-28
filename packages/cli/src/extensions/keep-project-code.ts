@@ -42,15 +42,16 @@ export async function keepProjectCode(
 /**
  * The code the workflow's project has now, kept as a copy when `keep` asks for one, and what a run
  * started with it says of it. Neither: the project has no code of its own. Never throws: a run starts
- * without a copy.
+ * without a copy, and `why` is what the disk said.
  */
 export async function projectCodeNow(
   definition: WorkflowDefinition,
   projectDir: string | undefined,
   keep: boolean,
-): Promise<{ code?: ProjectCode; said?: RunProjectCode }> {
+): Promise<{ code?: ProjectCode; said?: RunProjectCode; why?: string }> {
   const folder = definition.trust_root ?? projectDir;
   if (folder === undefined) return {};
+  let why = CHANGING;
   try {
     await init;
     const root = realpathSync(resolve(folder));
@@ -75,8 +76,19 @@ export async function projectCodeNow(
     }
   } catch (err) {
     if (err instanceof TooBig) return { said: { kept: false, why: 'too_big' } };
+    why = err instanceof Error ? err.message : String(err);
   }
-  return { said: { kept: false, why: 'could_not_copy' } };
+  return { said: { kept: false, why: 'could_not_copy' }, why };
+}
+const CHANGING = 'its files changed while they were read';
+
+/** Keeps a copy of `code`, as it was found, unless there is one. Answers why that was not possible. */
+export function whyNotKept(code: ProjectCode): string | undefined {
+  try {
+    return keepCopy(code, realHome()) ? undefined : CHANGING;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
 }
 
 /** Realm's home at its real path: the copies are found by it, also when the home is behind a link. */
@@ -184,6 +196,7 @@ function removeHalfMade(store: string): void {
 export type KeptCode = Pick<ProjectCode, 'root' | 'uses' | 'own'> & {
   copy: string;
   files: Array<{ path: string; sha: string }>;
+  links: Array<[string, string]>;
   imported?: string[];
 };
 /** The copy with that name; `undefined` when its folder or its `code.json` is gone. */

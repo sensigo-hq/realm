@@ -1,8 +1,10 @@
-// `realm run move`: brings an open or failed run to the newest registered version of its workflow.
+// `realm run move`: brings an open or failed run to the newest registered version of its workflow, and
+// to today's code of its project.
 //
 // The preview and the move are one calculation: core's pure `move_run` transform. Without `--force` it
 // is applied to the record that was read, and what it gives is compared with that record; with it, the
-// store applies the same change in its own write, refused when the run is no longer the one judged.
+// store applies the same change in its own write, refused when the run is no longer the one judged. The
+// copy of the code that the preview compared is made just before that write.
 import { Command } from 'commander';
 import {
   WorkflowError,
@@ -36,6 +38,9 @@ import {
 } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
 import { dayWords } from '../lib/run-version.js';
+import { cannotKeep, codeChanges } from '../extensions/code-change.js';
+import { whyNotKept } from '../extensions/keep-project-code.js';
+import type { ProjectCode } from '../extensions/project-code.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { RUN_PHASE_WORDS, writerCtx } from '../output/writer.js';
 import { reclaimStepFlag, stopReasons } from './ways-renderer.js';
@@ -50,6 +55,9 @@ interface Judged {
   readonly known: readonly string[];
   /** What moves it: on a run that fits only. */
   readonly delta?: MoveRunDelta;
+  /** The project code it gets: its copy is made first. `keeps`: it has a copy of its own code now. */
+  readonly code?: ProjectCode;
+  readonly keeps?: boolean;
 }
 
 const list = (steps: readonly string[]): string => steps.join(', ');
@@ -318,6 +326,7 @@ async function judge(
   target: WorkflowDefinition,
   dropped: ReadonlySet<string>,
   given: Renamed,
+  codeChange: ReturnType<typeof codeChanges>,
 ): Promise<Judged> {
   const { record: stored } = snap;
   const { id } = stored;
@@ -334,10 +343,13 @@ async function judge(
     return line('nothing', 'follows the newest version by itself (open_runs: follow).');
   }
   const hash = heldVersionHash(run);
+  const isNewest = hash === workflowVersionOf(target).hash;
   let held: WorkflowDefinition | undefined;
   let own: WorkflowDefinition | undefined;
   try {
-    own = (hash && (await home.workflowStore.getVersion(run.workflow_id, hash))) || undefined;
+    own = isNewest
+      ? target
+      : (hash && (await home.workflowStore.getVersion(run.workflow_id, hash))) || undefined;
     held = own;
   } catch (err) {
     // Moving is the way on from a version that cannot be used any more. Which of the newest version's
@@ -350,8 +362,10 @@ async function judge(
   if (held === undefined) {
     return line('nothing', "isn't held to a version: it takes the newest one at its next step.");
   }
-  if (hash === workflowVersionOf(target).hash) {
-    return line('nothing', 'is already on the newest version.');
+  const code = await codeChange(stored, isNewest);
+  if (isNewest && code.brings === undefined && code.refused === undefined) {
+    const withCode = code.isTodays === true ? ", with today's code" : '';
+    return line('nothing', `is already on the newest version${withCode}.`);
   }
   // A pair for a step this run doesn't have is no part of its move. When its version can't be read, it
   // can't be told which steps it had, so every pair is.
@@ -380,6 +394,8 @@ async function judge(
     const lines = [head, verdict, ...reasons.map((reason) => `  ${reason}`)];
     return { id, kind: 'refused', lines, gone, known };
   }
+  if (code.refused !== undefined)
+    return { id, kind: 'refused', lines: [head, code.refused], gone, known };
   const said = gone.filter((step) => dropped.has(step));
   const delta: MoveRunDelta = {
     kind: 'move_run',
@@ -387,6 +403,7 @@ async function judge(
     door: 'realm_run_move',
     ...(said.length > 0 ? { dropped: said } : {}),
     ...(Object.keys(renamed).length > 0 ? { renamed } : {}),
+    ...(code.brings !== undefined ? { project_code: code.brings } : {}),
   };
   const moved = applySettlement(stored, delta, target, { at: snap.at, cascadeGuards: true });
   if (!moved.applied) throw new Error(`move_run was refused: ${moved.reason}`);
@@ -400,8 +417,11 @@ async function judge(
       own ? stillToCome(own, stored, stored).map((step) => nameIn(renamed, step)) : [],
       target,
     ),
+    ...code.lines,
   ];
-  return { id, kind: 'fits', lines, gone, known, delta };
+  const keeps = stored.project_code?.kept === true;
+  const copy = code.code !== undefined ? { code: code.code, keeps } : {};
+  return { id, kind: 'fits', lines, gone, known, delta, ...copy };
 }
 
 /** What comes next for a run that was moved, as the other commands say it for such a run. */
@@ -504,9 +524,12 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
   }
   // Every run is judged before one is written, so a wrong --dropped is refused with nothing changed.
   const judged: Judged[] = [];
+  const codeChange = codeChanges(target);
   for (const id of chosen) {
     try {
-      judged.push(await judge(home, await home.runStore.get(id), target, dropped, renamed));
+      judged.push(
+        await judge(home, await home.runStore.get(id), target, dropped, renamed, codeChange),
+      );
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       const lines = [`Run ${id} can't be moved, and nothing was changed: ${withFullStop(why)}`];
@@ -550,8 +573,15 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
       continue;
     }
     let settled: StoreSettlement;
+    const delta: MoveRunDelta = { ...one.delta, ...(by !== undefined ? { by } : {}) };
+    const why = one.code && whyNotKept(one.code);
+    if (why !== undefined && one.keeps === true) {
+      console.log(cannotKeep(why));
+      continue;
+    }
+    // A run that kept none goes on as a new run would: without a copy.
+    if (why !== undefined) delta.project_code = { to: { kept: false, why: 'could_not_copy' } };
     try {
-      const delta = { ...one.delta, ...(by !== undefined ? { by } : {}) };
       settled = await home.runStore.settleStep(one.id, delta, target);
       if (!settled.applied) throw new Error(`the run has ended (${settled.run.run_phase})`);
     } catch (err) {

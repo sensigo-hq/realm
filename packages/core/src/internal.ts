@@ -1022,6 +1022,7 @@ export {
   // #729 PR-3 correction 5 (J-5): the creators' start entry and the drift readers' baseline.
   startIdentityEntry,
   lastExecutionIdentity,
+  isRunsOwnCode,
 } from './types/extension-identity.js';
 
 // Evidence

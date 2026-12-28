@@ -1334,6 +1334,9 @@ Moves a run to another version of its workflow: the definition given with it. Th
 - A failed or abandoned run only changes its version. On a live one the skips are worked out again
   for the steps that have none yet, and a run with nothing left to do ends.
 - Whether the run FITS the new version is for the caller to judge first, at `expected_version`.
+- `project_code` gives the run other project code: `to` replaces `RunRecord.project_code`, or removes
+  it when absent. The version may then be the one the run is held to already. Without it, the run's
+  code stays.
 
 Added after version 0.51.0.
 
@@ -1341,6 +1344,9 @@ Added after version 0.51.0.
 interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed'> {
     kind: 'move_run';
     expected_version: number;
+    project_code?: {
+        to?: RunProjectCode;
+    };
 }
 ```
 

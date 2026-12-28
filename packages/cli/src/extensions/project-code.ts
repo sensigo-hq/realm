@@ -332,7 +332,7 @@ type Needs = Partial<
   Record<'dependencies' | 'optionalDependencies' | 'peerDependencies', Record<string, string>>
 >;
 /** `a/b/c` → `a`; `@a/b/c` → `@a/b`. */
-const packageOf = (spec: string): string =>
+export const packageOf = (spec: string): string =>
   spec
     .split('/')
     .slice(0, spec.startsWith('@') ? 2 : 1)

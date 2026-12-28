@@ -1466,6 +1466,8 @@ async function driveRun(
       // its next step).
       const own = workflowVersionOf(definition).hash;
       let unread: string | undefined;
+      // The project code it goes by.
+      let code = JSON.stringify(currentRun.project_code);
       const moved = (): boolean => {
         const hash = heldVersionHash(currentRun);
         return deps.reread !== undefined && hash !== undefined && hash !== own && hash !== unread;
@@ -1494,10 +1496,16 @@ async function driveRun(
           }
           unread = hash;
         }
-        if (waited && deps.reread !== undefined) {
+        const itsCode = JSON.stringify(currentRun.project_code);
+        if ((waited || itsCode !== code) && deps.reread !== undefined) {
           currentStepName = undefined; // as above
           const next = await deps.reread(currentRun);
-          if (next.registry !== deps.registry) return goOnWith(next);
+          if (next.registry !== deps.registry) {
+            if (itsCode !== code)
+              console.log("This run was moved to today's code of its project. Going on with that.");
+            return goOnWith(next);
+          }
+          code = itsCode;
         }
         waited = false;
         // --- Gate handling ---

@@ -196,7 +196,8 @@ it('check 5: the copy is gone and the code has changed: the yes is refused, noth
   fs.rmSync(join(codeIn(h), name, shop, 'pay.ts'));
   const words = (list: string): string =>
     `The code this run began with is no longer in Realm's folder (${name.slice(0, 12)}), and the project's code has changed since${list}. ` +
-    "Nothing was run and nothing was recorded. To go on, put the project's code back as it was.";
+    "Nothing was run and nothing was recorded. To go on, put the project's code back as it was, " +
+    `or go on with today's: realm run move ${refund.id}.`;
   const later = await app(h);
   const args = { run_id: refund.id, gate_id: refund.gate, choice: 'approve' };
   const inApp = await later('submit_human_response', args);

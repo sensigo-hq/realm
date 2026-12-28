@@ -221,7 +221,12 @@ const { readdirSync, readdir } = fs;
 const promised = fs.promises.readdir;
 
 /** Has the code in `copy` see the files it was kept with. */
-export function seeCodeOf({ copy, own, files, imported }: Omit<KeptCode, 'root' | 'uses'>): void {
+export function seeCodeOf({
+  copy,
+  own,
+  files,
+  imported,
+}: Omit<KeptCode, 'root' | 'uses' | 'links'>): void {
   codes.unshift({
     copy,
     own,

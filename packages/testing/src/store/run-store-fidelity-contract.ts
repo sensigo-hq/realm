@@ -134,7 +134,9 @@ import {
  * `definition`.
  * `RECORD_KEEPS_PROJECT_CODE`: a run created with `projectCode` (the code it was started with, or why
  * Realm kept no copy, also one this version does not know) names it as `project_code`, unchanged, after
- * the create, a claim, a settle and an update. Skipped for a store that does not declare `project_code`.
+ * the create, a claim, a settle and an update. Only a `move_run` settle that brings `project_code`
+ * changes it, and its entry in `moves` says from what to what. Skipped for a store that does not
+ * declare `project_code`.
  * Gap 3, unit 2c, adds three laws for a store that keeps memory (`RunStore.memory`):
  * `MEMORY_ROW_PER_STAMP`, `MEMORY_OUTLIVES_PURGE` and `MEMORY_IMPORT_SKIPS_EXPIRED`. Their cases are
  * skipped for a store with no `memory`.
@@ -3647,6 +3649,53 @@ export function runStoreFidelityContract(
           },
         },
   );
+  if (declaredFields.has('project_code') && declaredFields.has('definition')) {
+    cases.push({
+      law: 'RECORD_KEEPS_PROJECT_CODE',
+      name: 'a move to another version leaves project_code; one that brings other code, or none, writes it, and says so in moves',
+      run: async () => {
+        const { store, definition } = adapter;
+        const newer = { ...definition, version: definition.version + 1 };
+        const began = { hash: 'c0de'.repeat(16), kept: true } as const;
+        const todays = { hash: 'feed'.repeat(16), kept: true } as const;
+        const { record: run } = await store.create({
+          workflowId: definition.id,
+          workflowVersion: definition.version,
+          params: {},
+          definition,
+          projectCode: began,
+        });
+        const read: unknown[] = [];
+        for (const brings of [undefined, { to: todays }, {}]) {
+          const { version } = (await store.get(run.id)).record;
+          await store.settleStep(
+            run.id,
+            {
+              kind: 'move_run',
+              expected_version: version,
+              door: 'realm_run_move',
+              ...(brings !== undefined ? { project_code: brings } : {}),
+            },
+            newer,
+          );
+          const { record } = await store.get(run.id);
+          read.push([record.project_code, record.moves?.at(-1)?.project_code]);
+        }
+        const want = [
+          [began, undefined],
+          [todays, { from: began, to: todays }],
+          [undefined, { from: todays }],
+        ];
+        if (!isDeepStrictEqual(read, want)) {
+          throw new Error(
+            `RECORD_KEEPS_PROJECT_CODE: after three moves (another version; other code; no code), ` +
+              `project_code and the move's own project_code must be ${JSON.stringify(want)}; ` +
+              `read back ${JSON.stringify(read)}`,
+          );
+        }
+      },
+    });
+  }
 
   if (declaredFields.has('definition')) {
     const { store, definition, stepName } = adapter;

@@ -12,7 +12,14 @@
 // MORE delta kinds — `open_gate`, `settle_gate`, `settle_guard`, `release_step` — but stays
 // engine-inert for them: no engine or MCP call site constructs one yet (enforced by a source-text
 // guard, deleted when PR-D migrates the five remaining legacy write sites).
-import type { EvidenceSnapshot, PendingGate, RunMove, SealArm, SealDoor } from './run-record.js';
+import type {
+  EvidenceSnapshot,
+  PendingGate,
+  RunMove,
+  RunProjectCode,
+  SealArm,
+  SealDoor,
+} from './run-record.js';
 import type { ExtensionIdentityEntry } from './extension-identity.js';
 import type { Attributed, GateClaimVerdict } from '../engine/holder.js';
 
@@ -278,6 +285,9 @@ export interface SealRunDelta {
  * - A failed or abandoned run only changes its version. On a live one the skips are worked out again
  *   for the steps that have none yet, and a run with nothing left to do ends.
  * - Whether the run FITS the new version is for the caller to judge first, at `expected_version`.
+ * - `project_code` gives the run other project code: `to` replaces `RunRecord.project_code`, or removes
+ *   it when absent. The version may then be the one the run is held to already. Without it, the run's
+ *   code stays.
  *
  * Added after version 0.51.0.
  * @public
@@ -285,6 +295,7 @@ export interface SealRunDelta {
 export interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed'> {
   kind: 'move_run';
   expected_version: number;
+  project_code?: { to?: RunProjectCode };
 }
 
 /**

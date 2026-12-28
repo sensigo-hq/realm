@@ -11,6 +11,7 @@ import { loadWorkflowFromFile, scanListedRuns } from '@sensigo/realm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SlackGateEvent } from '../agent/gate/slack-gate-server.js';
 import { slackResponse } from '../agent/test-support/slack-response.js';
+import { keepProjectCode } from '../extensions/keep-project-code.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 
 /** What listens to the thread of each question asked in Slack, in order. */
@@ -21,6 +22,8 @@ vi.mock('../agent/gate/slack-socket-client.js', () => ({
     return { close: () => {} };
   },
 }));
+// Old code runs in a process of its own, which only the built `realm` has.
+vi.mock('../extensions/old-code.js', () => import('../../dist/extensions/old-code.js'));
 const { agentCommand } = await import('./agent.js');
 
 /** A question that ends by itself after `seconds`, when given. */
@@ -124,10 +127,12 @@ async function moveWhileAsked(
   write('desk-2.mjs', ['look_up'], ask(question, '', seconds) + financeAfter(question));
   const v2 = loadWorkflowFromFile(join(dir, 'workflow.yaml'));
   await h.home.workflowStore.register(v2);
+  const code = await keepProjectCode(v2, undefined);
   const move = {
     kind: 'move_run',
     expected_version: run!.version,
     door: 'realm_run_move',
+    project_code: code !== undefined ? { to: code } : {},
     ...(renamed !== undefined ? { renamed: { manager_ok: renamed } } : {}),
   } as const;
   await h.home.runStore.settleStep(run!.id, move, v2);

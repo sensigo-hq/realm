@@ -1768,13 +1768,17 @@ function applyMoveRun(
   }
   const from = heldVersionHash(fresh);
   const to = workflowVersionOf(given).hash;
-  if (from === undefined || from === to || given.id !== fresh.workflow_id) {
+  const { renamed, project_code } = delta;
+  if (
+    from === undefined ||
+    (from === to && project_code === undefined) ||
+    given.id !== fresh.workflow_id
+  ) {
     throw new Error(
-      `applySettlement contract violation: move_run needs a run held to another version of the workflow given`,
+      `applySettlement contract violation: move_run needs a run held to another version of the workflow given, or other project code`,
     );
   }
   // What a program lacked for a step says nothing of the code the new version names for it.
-  const { renamed } = delta;
   const { capability_blocks, ...rest } =
     renamed === undefined ? fresh : withStepsRenamed(fresh, renamed);
   const blocks = Object.entries(capability_blocks ?? {}).filter(([step, { requirement }]) => {
@@ -1785,7 +1789,9 @@ function applyMoveRun(
   const moved: RunRecord = {
     ...rest,
     ...(blocks.length > 0 ? { capability_blocks: Object.fromEntries(blocks) } : {}),
-    definition: { hash: to, origin: 'move', at: at.toISOString() },
+    ...(from !== to
+      ? { definition: { hash: to, origin: 'move', at: at.toISOString() } as const }
+      : {}),
     moves: [
       ...(fresh.moves ?? []),
       {
@@ -1802,9 +1808,21 @@ function applyMoveRun(
               failures_before: fresh.drive_failures?.total ?? 0,
             }
           : {}),
+        ...(project_code !== undefined
+          ? {
+              project_code: {
+                ...(fresh.project_code !== undefined ? { from: fresh.project_code } : {}),
+                ...project_code,
+              },
+            }
+          : {}),
       },
     ],
   };
+  if (project_code !== undefined) {
+    delete moved.project_code;
+    if (project_code.to !== undefined) moved.project_code = project_code.to;
+  }
   if (fresh.terminal_state) {
     const pendingFinalizers = pendingFinalizerNames(fresh.finalizer_ledger);
     return { applied: true, run: moved, transitioned: false, pendingFinalizers };

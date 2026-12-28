@@ -53,7 +53,11 @@ import {
   type Snapshot,
 } from './snapshot.js';
 import type { ToolCallRecord } from '../types/mcp-types.js';
-import { extensionIdentityDiffers, lastExecutionIdentity } from '../types/extension-identity.js';
+import {
+  isIdentityToRecord,
+  isRunsOwnCode,
+  lastExecutionIdentity,
+} from '../types/extension-identity.js';
 import type {
   EngineReply,
   ExpiryReceipt,
@@ -3650,11 +3654,16 @@ async function executeStepBody(
     // #729 PR-3 correction 5 (J-5): drift is judged from execution entries; a start entry is the
     // record's manifest reference, never a baseline.
     const lastIdentity = lastExecutionIdentity(identityHistory);
-    if (lastIdentity === undefined || extensionIdentityDiffers(lastIdentity, registryIdentity)) {
+    if (isIdentityToRecord(pendingRun, registryIdentity)) {
       // A differing RULES string means the entries are not comparable fingerprints (a
       // future sweep-rules change must never manufacture phantom drift): append the new
       // entry WITHOUT the advisory warn. Same-rules changes warn as genuine drift.
-      if (lastIdentity !== undefined && lastIdentity.tree.rules === registryIdentity.tree.rules) {
+      // The code the run keeps is its own, wherever it was loaded from: nothing is said of it.
+      if (
+        lastIdentity !== undefined &&
+        lastIdentity.tree.rules === registryIdentity.tree.rules &&
+        !isRunsOwnCode(pendingRun, registryIdentity)
+      ) {
         traceWarnings.push(
           "extension code identity changed since this run's last recorded identity",
         );
@@ -3673,8 +3682,7 @@ async function executeStepBody(
           const fresh = await store.get(options.runId);
           const freshRun = fresh.record;
           const freshHistory = freshRun.extension_identity ?? [];
-          const freshLast = lastExecutionIdentity(freshHistory);
-          if (freshLast === undefined || extensionIdentityDiffers(freshLast, registryIdentity)) {
+          if (isIdentityToRecord(freshRun, registryIdentity)) {
             holdPending(
               await store.update({
                 ...freshRun,

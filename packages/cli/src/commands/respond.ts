@@ -94,7 +94,7 @@ function nextLines(
   // reading. #729 CW-1b part 2: with its lease facts.
   snap: Snapshot,
   registry: ExtensionRegistry,
-  hasCode: boolean,
+  project: ProjectLoad,
   // #922: whether the store keeps claims (a held step's reclaim way is offered only then).
   persistsClaims: boolean,
 ): string[] {
@@ -120,7 +120,7 @@ function nextLines(
           const one = items.length === 1;
           const until = one ? '' : ' until a step opens a question, fails or ends the run';
           return [
-            `Owed to the engine: ${items.join(', ')} — ${CLI_COMMANDS.advance(advance, undefined, writerHost())} runs ${one ? 'it' : 'them'}${until}, with ${laterAdvanceCodeWhere(workflow, hasCode)}, in the environment of the shell it runs in.`,
+            `Owed to the engine: ${items.join(', ')} — ${CLI_COMMANDS.advance(advance, undefined, writerHost())} runs ${one ? 'it' : 'them'}${until}, with ${laterAdvanceCodeWhere(workflow, project.hasCode, project.asOf)}, in the environment of the shell it runs in.`,
           ];
         })()
       : []),
@@ -355,8 +355,8 @@ export async function respondToGate(
   // decisions C107, C209: whether the project the later advance loads holds any code — a declared
   // module or a realm.yaml; with --extensions-module this answer did not load the project's
   // modules, so it is read from the workflow and the realm.yaml (`projectLoadOf`).
-  const { hasCode } =
-    load ?? projectLoadOf(workflow, loaded ?? { registry: effectiveRegistry }, override);
+  const project =
+    load ?? projectLoadOf(workflow, loaded ?? { registry: effectiveRegistry }, override, run);
 
   const result = await submitHumanResponse(runStore, workflow, {
     runId,
@@ -436,7 +436,7 @@ export async function respondToGate(
                 workflow,
                 judged,
                 effectiveRegistry,
-                hasCode,
+                project,
                 runStore.persistsClaims === true,
               ),
             ]
@@ -502,7 +502,7 @@ export async function respondToGate(
           workflow,
           judged,
           effectiveRegistry,
-          hasCode,
+          project,
           runStore.persistsClaims === true,
         ),
       ].join('\n'),
@@ -525,7 +525,7 @@ export async function respondToGate(
           workflow,
           judged,
           effectiveRegistry,
-          hasCode,
+          project,
           runStore.persistsClaims === true,
         ),
       ].join('\n'),
@@ -557,7 +557,7 @@ export async function respondToGate(
         workflow,
         judged,
         effectiveRegistry,
-        hasCode,
+        project,
         runStore.persistsClaims === true,
       ),
     ].join('\n'),
@@ -651,7 +651,7 @@ export const respondCommand = new Command('respond')
         // first — with what is loaded from that project (its code, or with --extensions-module its
         // realm.yaml), from what this load read.
         const { registry } = loaded;
-        const load = projectLoadOf(workflow, loaded, opts.extensionsModule !== undefined);
+        const load = projectLoadOf(workflow, loaded, opts.extensionsModule !== undefined, run);
         const notUsed = projectNotUsedLine(workflow, opts, load);
         if (notUsed !== undefined) console.log(notUsed);
         const { by: _rawBy, ...rest } = opts;

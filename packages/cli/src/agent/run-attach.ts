@@ -14,6 +14,7 @@ import {
   getWorkflowForRun,
   deriveRunPhase,
   escapedBoundedValue,
+  isRunsOwnCode,
   lastExecutionIdentity,
   runEndingOf,
 } from '@sensigo/realm';
@@ -229,6 +230,7 @@ export async function resolveRunAttach(
     if (
       freshIdentity !== undefined &&
       lastIdentity !== undefined &&
+      !isRunsOwnCode(run, freshIdentity) &&
       identityDiffers(lastIdentity, freshIdentity)
     ) {
       // #828 PR B: the lockfile clause, when the lockfiles differ (both recorded, by the comparison).
