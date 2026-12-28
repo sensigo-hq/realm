@@ -241,15 +241,60 @@ When a run is started, Realm copies the folder and the file into [`code/`](../en
 
 - a file `.env`, or one whose name begins with `.env.`, except `.env.example`, `.env.sample`, `.env.template` and `.env.dist`;
 - a private key: the heading `-----BEGIN … PRIVATE KEY-----` with a key after it, in a file under 1 MB. Realm doesn't look for one in `node_modules` and `site-packages`, where packages have keys for their own tests;
-- a SQLite database;
-- a folder `.git`;
-- a Python environment (a folder with a `pyvenv.cfg`).
+- a SQLite database, except in those two;
+- a folder `.git`.
 
 The message names the file. Other passwords and other kinds of data are not recognised.
 
 **The limit is 2 GB** for all entries of a workflow that a step is handed by `.path`, together. Realm reads each file once and then goes by its size and its times, so a start is slower only in a program that has not read the files yet, such as each `realm workflow run` in a terminal: 100 MB added 0.3 seconds on one machine, and 2 GB 6 seconds.
 
 `realm agent`, `realm listen`, `realm workflow run`, `realm mcp` and `realm serve` keep files, and `realm workflow test` hands the step a copy too, in the same folder. `realm-mcp`, from the package `@sensigo/realm-mcp`, and a program that embeds Realm don't: there no run of such a workflow is started.
+
+### A Python script and its packages
+
+A refund's step starts a Python script that uses a package from the project's `.venv`. While the refund waits for the manager, somebody upgrades the package, and Python too. List the environment beside the scripts, and start the script with the environment's own `python`:
+
+```yaml
+workflow_context:
+  scripts: { source: { path: ./scripts } }
+  venv: { source: { path: ./.venv } }
+
+steps:
+  # ask, as above
+  pay:
+    description: Pay by the script.
+    execution: auto
+    depends_on: [ask]
+    handler: pay
+    input_map:
+      scripts: workflow.context.scripts.path
+      venv: workflow.context.venv.path
+```
+
+```js
+execFileSync(join(venv, 'bin/python'), [join(scripts, 'refund.py')]);
+```
+
+The refund runs with the packages and the Python it began with. The same holds for a command of a package (`bin/<command>`), after `source bin/activate`, and for a script that starts another one with `sys.executable`. A folder counts as an environment when it has a `pyvenv.cfg`, also inside a listed folder. Added after version 0.51.0.
+
+- **Python itself is kept when it is a portable one,** the kind that `uv` installs. All environments that use it share one copy of about 130 MB, which doesn't count for the limit. `realm workflow register` says it:
+
+  ```text
+  Kept with each run: scripts (1 file, 346 B), .venv (8213 files, 324.4 MB) with its Python 3.12.11
+  ```
+
+- **This machine's own Python is not kept,** such as `/usr/bin/python3` or Homebrew's: it is spread over the system. The packages are. An upgrade from 3.12 to 3.13 then stops the script, because its packages are not found; it never runs with other ones. `register` says so, with the command that changes it:
+
+  ```text
+  Python itself is not kept: .venv uses this machine's 3.12 (/usr/bin/python3.12), and an open run uses it as it is that day. To keep it too: uv venv --clear --managed-python --python 3.12 .venv, then install your packages again
+  ```
+
+  In a project with a `uv.lock` the command is `uv sync --managed-python --python 3.12`.
+
+- **A package that is linked in is today's** (`pip install -e`, and your project's own package after `uv sync`). `register` names it: `Linked into .venv, so an open run uses today's: mine (/srv/shop/mine).` In a project with a `uv.lock` it adds the command that installs a copy, `uv sync --no-editable`; a later `uv sync` without that word links the package again.
+- **The first start after a change of the environment waits for the copy:** @FIRST@ Later starts reuse it. Whoever sends a webhook may give up before that; the run is started all the same, and the same event sent again gets the same run.
+- **A conda environment is not kept right.** It has no `pyvenv.cfg`, so it is copied like any folder, and its commands lead back to the project's.
+- **A Realm home with a space in its path:** the commands in `bin/` can't start from there, because their first line can't hold one. `bin/python` can.
 
 ### When the files are read
 

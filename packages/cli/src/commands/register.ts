@@ -11,7 +11,7 @@ import { openCliHome } from '../lib/home.js';
 import { registerNamingTakeover } from '../lib/two-projects.js';
 import { newestVersionHash, runsLeftBehind } from '../lib/run-version.js';
 import type { WorkflowDefinition } from '@sensigo/realm';
-import { codeAtRegistering, keptWithRunsLine } from '../extensions/code-change.js';
+import { codeAtRegistering, keptWithRunsLines } from '../extensions/code-change.js';
 import {
   printLoaderWarnings,
   rejectOnErrorSeverity,
@@ -119,8 +119,7 @@ export const registerCommand = new Command('register')
         );
         const code = await codeAtRegistering(definition);
         for (const line of code.lines) console.log(line);
-        const listed = keptWithRunsLine(definition);
-        if (listed !== undefined) console.log(listed);
+        for (const line of keptWithRunsLines(definition)) console.log(line);
         const behind = await runsLeftBehind(
           runStore,
           store,

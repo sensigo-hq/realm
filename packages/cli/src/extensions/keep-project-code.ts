@@ -22,6 +22,7 @@ import { init, parse } from 'es-module-lexer';
 import { hashOfFile, noCopy, parseDeploymentManifest, realmHomePath } from '@sensigo/realm';
 import type { ListedFiles, RunProjectCode, WorkflowDefinition } from '@sensigo/realm';
 import { keepNode } from './kept-node.js';
+import { environmentsInCopy, makeCaches } from './python-copy.js';
 import {
   chmodFolders,
   isRunning,
@@ -80,7 +81,7 @@ export async function projectCodeNow(
         ];
         if (entries.length === 0) return {};
         const code = findProjectCode(root, uses, entries, home, countOn);
-        if (keep && !keepCopy(code, home)) continue;
+        if (keep && !(await keepCopy(code, home))) continue;
         // A run that follows the newest version uses today's Node, as it does today's code.
         const node = keep && definition.open_runs !== 'follow' ? await keepNode(home) : undefined;
         if (keep) removeOldCopiesDaily();
@@ -105,7 +106,7 @@ const CHANGING = 'its files changed while they were read';
 export async function keepTodays(code: ProjectCode): Promise<{ why?: string; node?: string }> {
   try {
     const home = realHome();
-    if (!keepCopy(code, home)) return { why: CHANGING };
+    if (!(await keepCopy(code, home))) return { why: CHANGING };
     const node = await keepNode(home);
     return node !== undefined ? { node } : {};
   } catch (err) {
@@ -134,9 +135,21 @@ function useLines(root: string): UseLines {
 
 /** A copy being made: a file or a link is put at its path in it. */
 interface Making {
+  /** Where it is made, and where it will be. */
+  folder: string;
+  copy: string;
   /** Puts a file there: `write` makes it from its source, unless its content is stored already. */
   file(at: string, sha: string, write: (to: string) => void): void;
   link(at: string, target: string): void;
+}
+
+/** The copies this program is making now: a second start that wants the same one waits for the first. */
+const underWay = new Map<string, Promise<boolean>>();
+function makeCopy(...of: Parameters<typeof makeOne>): Promise<boolean> {
+  const place = join(of[1], of[0]);
+  const made = underWay.get(place) ?? makeOne(...of).finally(() => underWay.delete(place));
+  underWay.set(place, made);
+  return made;
 }
 
 /**
@@ -144,12 +157,12 @@ interface Making {
  * what its `code.json` says, or with nothing when a file changed meanwhile: then no copy is made, and the
  * answer is false. `locked`: the folder in it that is closed to writing.
  */
-function makeCopy(
+async function makeOne(
   name: string,
   home: string,
-  fill: (making: Making) => object | undefined,
+  fill: (making: Making) => Promise<object | undefined>,
   locked?: string,
-): boolean {
+): Promise<boolean> {
   const store = join(home, 'code');
   const copy = join(store, name);
   if (markUsed(join(copy, 'code.json'))) return true;
@@ -165,7 +178,9 @@ function makeCopy(
   const added: string[] = [];
   let done = false;
   try {
-    const said = fill({
+    const said = await fill({
+      folder: making,
+      copy,
       file(at, sha, write) {
         const to = place(at);
         const make = (): void => {
@@ -204,8 +219,8 @@ function makeCopy(
 }
 
 /** Keeps a copy of a project's code. False when a file changed meanwhile. */
-const keepCopy = (code: ProjectCode, home: string): boolean =>
-  makeCopy(code.name, home, ({ file, link }) => {
+const keepCopy = (code: ProjectCode, home: string): Promise<boolean> =>
+  makeCopy(code.name, home, async ({ file, link }) => {
     const files: Array<{ path: string; sha: string; stored?: string }> = [];
     for (const [path, sha] of code.files) {
       const bytes = readFileSync(path);
@@ -229,27 +244,48 @@ const keepCopy = (code: ProjectCode, home: string): boolean =>
  * Keeps a copy of files that a workflow lists, beside those of project code. A step gets its path, so
  * nothing can be written in it, and each file can be started.
  */
-export async function keepListedFiles({ name, listed, files, links }: ListedFiles): Promise<void> {
-  const isKept = makeCopy(
-    name,
-    realHome(),
-    ({ file, link }) => {
-      let isSame = true;
-      for (const [at, content] of files)
-        file(at, content.sha, (to) => {
-          if ('text' in content) return writeFileSync(to, content.text);
-          copyFileSync(content.from, to, constants.COPYFILE_FICLONE);
-          isSame &&= hashOfFile(to) === content.sha;
-        });
-      for (const [at, target] of links) link(at, target);
-      const list = [...files].map(([at, { sha }]) => ({ path: `/${at}`, sha }));
-      const linked = [...links].map(([at, target]) => [`/${at}`, target]);
-      return isSame ? { layout: 1, listed, files: list, links: linked } : undefined;
-    },
-    listed,
-  );
-  if (!isKept) throw noCopy('it was changed while it was read');
+export async function keepListedFiles(listed: ListedFiles): Promise<void> {
+  // The Pythons first: an environment whose copy is there or marked has its Python.
+  for (const { files } of listed.environments.values()) if (files) await keepListed(files, true);
+  await keepListed(listed);
   removeOldCopiesDaily();
+}
+
+async function keepListed(of: ListedFiles, isPython = false): Promise<void> {
+  const { name, listed, files, links, environments } = of;
+  const fill = async ({ file, link, folder, copy }: Making): Promise<object | undefined> => {
+    const forCopy = environmentsInCopy(environments, copy);
+    const list: Array<{ path: string; sha: string; stored?: string }> = [];
+    let isSame = true;
+    for (const [at, content] of files) {
+      // A program that is open answers others meanwhile.
+      if (list.length % 100 === 99) await new Promise(setImmediate);
+      const changed = 'from' in content ? forCopy.textOf(at, content.from, content.sha) : undefined;
+      const text = 'text' in content ? content.text : changed;
+      const stored = changed === undefined ? content.sha : sha256(changed);
+      file(at, stored, (to) => {
+        if (text !== undefined) return writeFileSync(to, text);
+        copyFileSync((content as { from: string }).from, to, constants.COPYFILE_FICLONE);
+        isSame &&= hashOfFile(to) === content.sha;
+      });
+      list.push({ path: `/${at}`, sha: content.sha, ...(changed !== undefined ? { stored } : {}) });
+    }
+    if (!isSame) return undefined;
+    for (const [at, target] of links) link(at, forCopy.linkOf(at) ?? target);
+    if (isPython) await makeCaches(join(folder, listed), 'bin/python3');
+    for (const at of environments.keys()) await makeCaches(join(folder, at), 'bin/python');
+    const linked = [...links].map(([at, target]) => [`/${at}`, target]);
+    const { pythons } = forCopy;
+    return {
+      layout: 1,
+      listed,
+      files: list,
+      links: linked,
+      ...(pythons.length > 0 && { pythons }),
+    };
+  };
+  if (!(await makeCopy(name, realHome(), fill, listed)))
+    throw noCopy('it was changed while it was read');
 }
 
 /** Removes what a program that is gone left half made. */

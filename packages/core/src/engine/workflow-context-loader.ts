@@ -2,7 +2,7 @@
 // a question, a prompt and a step all have the text of that moment.
 import { isUtf8 } from 'node:buffer';
 import * as crypto from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { persistsField } from '../store/store-fidelity.js';
 import type { CreateRunOptions, RunStore } from '../store/store-interface.js';
 import type { StepDefinition, WorkflowDefinition } from '../types/workflow-definition.js';
@@ -20,6 +20,7 @@ import {
 } from './input-map.js';
 import {
   findListed,
+  isCopyThere,
   keptPlaceOf,
   NO_COPY,
   noCopy,
@@ -336,7 +337,7 @@ export async function keepNewTexts(
     const lost: Array<{ name: string; why: string }> = [];
     for (const name of steps.flatMap((s) => entriesHandedTo(definition.steps[s], 'path'))) {
       const place = keptPlaceOf(texts[name]!)!;
-      if (existsSync(place) || (await makeCopy(texts[name]!, keep)) === undefined) continue;
+      if (isCopyThere(texts[name]!) || (await makeCopy(texts[name]!, keep)) === undefined) continue;
       const why = `Step '${step}' is handed the place of '${name}' (workflow_context), but this run's copy of it is no longer in Realm's folder: ${place}`;
       lost.push({ name, why });
     }
