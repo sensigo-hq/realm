@@ -1262,7 +1262,7 @@ describe('cut after hiding (GHSA-gxfq cell 17)', () => {
       .callStepWithMeta('prompt', STRICT_SCHEMA, undefined, { structuredOutputStrict: true })
       .catch((e: unknown) => e);
     // (a) red when this site cuts the refusal before hiding it.
-    expect(facts(err, 'OpenAI refused the request: ')).toEqual(HIDDEN);
+    expect(facts(err, "OpenAI's model refused the request (refusal): ")).toEqual(HIDDEN);
   });
 
   it('openai-provider.ts — non-JSON content under strict decoding', async () => {

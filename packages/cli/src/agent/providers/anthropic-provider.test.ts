@@ -204,8 +204,7 @@ describe('AnthropicProvider.callStep', () => {
     const err = await provider.callStep('prompt').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(WorkflowError);
     expect((err as WorkflowError).code).toBe('ENGINE_STEP_FAILED');
-    expect((err as WorkflowError).message).toContain('truncated');
-    expect((err as WorkflowError).message).toContain('max_tokens');
+    expect((err as WorkflowError).message).toContain('cut off at its length limit (max_tokens)');
   });
 
   it('a non-max_tokens failure (e.g. end_turn) still gets the generic non-JSON error, not the truncation one', async () => {
@@ -221,7 +220,7 @@ describe('AnthropicProvider.callStep', () => {
     const provider = new AnthropicProvider('claude-sonnet-4-5');
     const err = await provider.callStep('prompt').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(WorkflowError);
-    expect((err as WorkflowError).message).not.toContain('truncated');
+    expect((err as WorkflowError).message).not.toContain('cut off');
     expect((err as WorkflowError).message).toContain('non-JSON content after retry');
   });
 
