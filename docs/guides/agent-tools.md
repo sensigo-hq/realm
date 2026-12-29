@@ -92,16 +92,6 @@ realm agent --workflow ./ --params '{"question":"How long do customers have to r
 
 The command uses Anthropic and the model `claude-sonnet-5-5`; with an OpenAI key, use `--provider openai --model <a model from OpenAI's list>` ([OpenAI's models](https://developers.openai.com/api/docs/models)). Version 0.45.0 has a default model, so `--model` can be left out there.
 
-With OpenAI, its current models take the step's tools too (added after version 0.51.0):
-
-```bash
-realm agent --workflow ./ --params '{"question":"How long do customers have to return an item?"}' --provider openai --model gpt-6.2-sol
-```
-
-OpenAI has two interfaces for asking a model. On the older one, Chat Completions, GPT-5.6 and the GPT-6 models refuse a request that has tools, and up to version 0.51.0 Realm asked there: the step stopped at its first request with `400 Function tools with reasoning_effort are not supported …`. Now Realm asks a step with tools on the newer one, Responses. What such a model thought between two tool calls goes back to it with the next request. OpenAI sends it encrypted, and Realm neither shows nor records it.
-
-This is for OpenAI's own address. A service of another address is asked on Chat Completions as before; see [Other providers](realm-agent.md#other-providers).
-
 It prints, among the tool server's own start-up lines:
 
 ```text
@@ -117,6 +107,16 @@ Result (answer):
   "source_file": "returns.md"
 }
 ```
+
+With OpenAI, its current models take the step's tools too (added after version 0.51.0):
+
+```bash
+realm agent --workflow ./ --params '{"question":"How long do customers have to return an item?"}' --provider openai --model gpt-6.2-sol
+```
+
+OpenAI has two interfaces for asking a model. On the older one, Chat Completions, GPT-5.6 and the GPT-6 models refuse a request that has tools, and up to version 0.51.0 Realm asked there: the step stopped at its first request with `400 Function tools with reasoning_effort are not supported …`. Now Realm asks a step with tools on the newer one, Responses. What such a model thought between two tool calls goes back to it with the next request. OpenAI sends it encrypted, and Realm neither shows nor records it.
+
+This is for OpenAI's own address. A service of another address is asked on Chat Completions as before; see [Other providers](realm-agent.md#other-providers).
 
 ## 4. Read what was recorded
 
