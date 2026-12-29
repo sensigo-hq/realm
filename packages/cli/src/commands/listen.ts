@@ -57,10 +57,14 @@ import {
   type ProviderName,
 } from '../agent/providers/llm-provider.js';
 import {
+  cachedModels,
   eachRunRefused,
+  eachRunRefusedAnyway,
   judgeListenModels,
   lookAtListenModels,
-  openAiModelsOf,
+  modelsSaid,
+  type CachedModels,
+  type ListenJudgement,
   type ListenLook,
 } from '../lib/listen-models.js';
 import { agentStepsOf } from '../lib/steps-to-come.js';
@@ -2374,9 +2378,12 @@ export function listenCachingFacts(
   openaiEndpoint: RequestEndpoint,
   // #896: the model its OpenAI agents use, or each one they can use.
   models: string | readonly string[],
+  // Given when a `realm.yaml` speaks of models: then it says which vendors are used, and each name
+  // with an address of its own is told apart, by the word the run's record has for it.
+  realmYaml?: CachedModels['realmYaml'],
 ): Record<string, string | Record<string, string>> {
   const openai = openaiCachingFacts(promptCache, openaiEndpoint, [models].flat());
-  if (provider === 'openai') {
+  if (provider === 'openai' && realmYaml === undefined) {
     return { ...openai, anthropic: 'not used' };
   }
   const words: Record<PromptCacheSetting, string> = {
@@ -2389,6 +2396,18 @@ export function listenCachingFacts(
     anthropic: words[promptCache ?? 'auto'],
     set_by: promptCache === undefined ? "realm listen's default" : `--prompt-cache ${promptCache}`,
   };
+  if (realmYaml !== undefined) {
+    const own = [...realmYaml.own].map(([name, { model, vendor }]) => [
+      `name:${name}`,
+      vendor === 'openai' ? openaiCachingWords(promptCache, 'custom', model) : anthropic.anthropic,
+    ]);
+    const isAnyAsked = [...realmYaml.own.values()].some(({ vendor }) => vendor === 'anthropic');
+    return {
+      ...(realmYaml.isAnthropicUsed ? anthropic : isAnyAsked ? { set_by: anthropic.set_by } : {}),
+      ...openai,
+      ...Object.fromEntries(own),
+    };
+  }
   return provider === 'anthropic' ? anthropic : { ...anthropic, ...openai };
 }
 
@@ -2772,11 +2791,14 @@ export const listenCommand = new Command('listen')
         .filter((of) => of.trigger !== undefined);
       const model = hasText(opts.model) ? opts.model : undefined;
       const modelFlags = { provider: opts.provider, model: opts.model, env: readProviderKeys() };
-      const { refusals, warnings } = judgeListenModels(mounted, modelFlags);
+      const judged = judgeListenModels(mounted, modelFlags);
+      const { warnings } = judged;
+      const refusals = judged.refusals.map(({ workflow, why }) =>
+        workflow === undefined ? why : `workflow '${workflow}': ${why}`,
+      );
       // What the vendors say of them: only a listen that was given its vendor knows where every run
       // goes; without `--provider` a workflow's folder can bring another key.
-      const { gone, ...said } =
-        refusals.length > 0 ? NOT_LOOKED : await lookAtListenModels(mounted, modelFlags);
+      const { gone, ...said } = refusals.length > 0 ? NOT_LOOKED : await lookAtListenModels(judged);
       if (opts.provider !== undefined) {
         refusals.push(...gone.map(({ workflow, why }) => `workflow '${workflow}': ${why}`));
       } else {
@@ -2793,6 +2815,15 @@ export const listenCommand = new Command('listen')
         return;
       }
       for (const warning of warnings) logger.warn(warning);
+      /** What was last said of each workflow's models, so that a day's look says only what changed. */
+      const saidOf = new Map<string, string>();
+      const sayModels = (of: ListenJudgement): void => {
+        for (const said of modelsSaid(of)) {
+          const line = JSON.stringify(said);
+          if (saidOf.get(said.workflow) !== line) logger.info('listen: models', said);
+          saidOf.set(said.workflow, line);
+        }
+      };
 
       let routes: Map<string, WorkflowEntry>;
       try {
@@ -2847,8 +2878,14 @@ export const listenCommand = new Command('listen')
         logger,
         home: home.path,
         lookAtModels: async (signal) => {
-          const found = await lookAtListenModels(mounted, modelFlags, signal);
+          // Each run reads realm.yaml again, so this does too.
+          const now = judgeListenModels(mounted, modelFlags);
+          const found = await lookAtListenModels(now, signal);
           if (signal.aborted) return;
+          for (const { workflow, why } of [...now.broken, ...now.refusals]) {
+            if (workflow !== undefined) logger.warn(eachRunRefusedAnyway(workflow, why));
+          }
+          sayModels(now);
           for (const { workflow, why } of found.gone) logger.warn(eachRunRefused(workflow, why));
           for (const warning of found.warnings) logger.warn(warning);
         },
@@ -2906,10 +2943,14 @@ export const listenCommand = new Command('listen')
 
       // issue #600 PR 2 (D2): what each provider's agents are asked to cache.
       // Caching 3-B: the endpoint the OpenAI agents will resolve (nothing is sent to read it).
+      const cached = cachedModels(judged, mounted, modelFlags);
       const openaiEndpoint: RequestEndpoint =
-        opts.provider === 'anthropic' ? 'default' : await resolveOpenAiEndpoint();
+        opts.provider === 'anthropic' && cached.realmYaml === undefined
+          ? 'default'
+          : await resolveOpenAiEndpoint();
       // Without an agent step its agents ask nobody to cache anything, as `realm agent` says of itself.
       const hasAgentSteps = mounted.some((definition) => agentStepsOf(definition).length > 0);
+      sayModels(judged);
       if (hasAgentSteps || model !== undefined) {
         logger.info(
           'listen: caching',
@@ -2917,7 +2958,8 @@ export const listenCommand = new Command('listen')
             opts.provider,
             opts.promptCache,
             openaiEndpoint,
-            hasAgentSteps ? openAiModelsOf(mounted, model) : model!,
+            hasAgentSteps ? cached.openai : model!,
+            cached.realmYaml,
           ),
         );
       }

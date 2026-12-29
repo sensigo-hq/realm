@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { parse as parseDotenv } from 'dotenv';
-import type { ManifestSecretsConfig, SecretRefSite } from '@sensigo/realm';
+import type { ManifestSecretsConfig, parseDeploymentManifest, SecretRefSite } from '@sensigo/realm';
 
 export type SecretMode = 'real' | 'sentinel';
 
@@ -29,6 +29,19 @@ export class ManifestSecretsError extends Error {
     super(message);
     this.name = 'ManifestSecretsError';
   }
+}
+
+/** Why the `realm.yaml` at `path` can't be read: its text is no YAML, or says what it may not. */
+export function manifestError(
+  path: string,
+  error: Extract<ReturnType<typeof parseDeploymentManifest>, { error: unknown }>['error'],
+): Error {
+  if (error.kind === 'schema') {
+    return new Error(`Deployment manifest '${path}' is invalid:\n  ${error.errors.join('\n  ')}`);
+  }
+  const { cause } = error;
+  const why = cause instanceof Error ? cause.message : String(cause);
+  return new Error(`Deployment manifest '${path}' is not valid YAML: ${why}`, { cause });
 }
 
 export interface ResolvedSecrets {

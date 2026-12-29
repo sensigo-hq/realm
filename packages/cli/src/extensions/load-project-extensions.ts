@@ -89,7 +89,7 @@ import {
 import { oldCodeWords } from './code-change.js';
 import { keepListedFiles, keepProjectCode, type KeptCode } from './keep-project-code.js';
 import { lookAtProgram } from './program-look.js';
-import { resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
+import { manifestError, resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
 import { importOldCode } from './old-code.js';
 import { isModuleRef } from './project-code.js';
 import { codeForRun, isCodeRefused, jitiDoesNotFit, type ForRun } from './run-code.js';
@@ -396,21 +396,13 @@ function loadManifestContext(
     return undefined; // absent manifest = defaults only, valid for config-free projects
   }
   // issue #600 caching PR P: `realm.yaml` is parsed in one place, core's `parseDeploymentManifest`;
-  // its two kinds of failure keep their two throws.
+  // its two kinds of failure have their two texts in `manifestError`.
   const parsed = parseDeploymentManifest(bytes.toString('utf8'));
   if ('error' in parsed) {
     // #729 PR-3 correction 3 (H-10): the writer's standing says the manifest failed, not that
     // there is none.
     noteDeclaredStanding(manifestPath, MANIFEST_LOAD_FAILED);
-    if (parsed.error.kind === 'yaml') {
-      throw new Error(
-        `Deployment manifest '${manifestPath}' is not valid YAML: ${errMsg(parsed.error.cause)}`,
-        { cause: parsed.error.cause },
-      );
-    }
-    throw new Error(
-      `Deployment manifest '${manifestPath}' is invalid:\n  ${parsed.error.errors.join('\n  ')}`,
-    );
+    throw manifestError(manifestPath, parsed.error);
   }
   const document: DeploymentManifest = parsed.document;
 

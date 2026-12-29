@@ -38,12 +38,12 @@ export async function stepsByModel(
 }
 
 /** What `realm.yaml` put in the place of the models that were asked for, one line for each. */
-function replacedLines(
-  steps: readonly StepsOfModel[],
+export function replacedLines(
+  steps: readonly string[],
   choices: Readonly<Record<string, ModelChoice>>,
 ): string[] {
   const by = new Map<string, string[]>();
-  for (const step of steps.flatMap((of) => of.steps)) {
+  for (const step of steps) {
     const { replaced, model } = choices[step] ?? {};
     if (replaced === undefined || model === undefined) continue;
     const line = `realm.yaml replaces ${capText(replaced)} with ${capText(model)}`;
@@ -51,6 +51,16 @@ function replacedLines(
   }
   return [...by].map(([line, its]) => `${line} (${its.join(', ')})`);
 }
+
+type ShownModel = Pick<StepsOfModel, 'model' | 'steps' | 'at'>;
+
+const shown = ({ model, at }: Omit<ShownModel, 'steps'>): string =>
+  (model === undefined ? "the module's own" : capText(model)) +
+  (at === undefined ? '' : ` at ${at}`);
+
+/** Each model with its place and its steps, as a person reads it. */
+export const modelsText = (models: readonly ShownModel[]): string =>
+  models.map((of) => `${shown(of)} (${of.steps.join(', ')})`).join(', ');
 
 /** `definition`'s steps, only those named. */
 export const onlySteps = (
@@ -80,14 +90,13 @@ export function modelLines(
   if (stepModels === undefined)
     return deps.provider === undefined ? [] : [caching(deps.provider, definition)];
   if (stepModels.length === 0) return [];
-  const shown = ({ model, at }: StepsOfModel): string =>
-    (model === undefined ? "the module's own" : capText(model)) +
-    (at === undefined ? '' : ` at ${at}`);
-  const models = stepModels.map((of) => `${shown(of)} (${of.steps.join(', ')})`);
   const lines = stepModels.map((of) => caching(of.provider, onlySteps(definition, of.steps)));
   return [
-    `Models: ${models.join(', ')}`,
-    ...replacedLines(stepModels, deps.modelChoices ?? {}),
+    `Models: ${modelsText(stepModels)}`,
+    ...replacedLines(
+      stepModels.flatMap((of) => of.steps),
+      deps.modelChoices ?? {},
+    ),
     ...(new Set(lines).size === 1
       ? lines.slice(0, 1)
       : lines.map(

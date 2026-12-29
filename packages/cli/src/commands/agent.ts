@@ -13,7 +13,6 @@ import {
   loadWorkflowFromFile,
   WorkflowError,
   capText,
-  changeLine,
   describeUnrecognised,
   describeForeignProvider,
   findTrustRoot,
@@ -31,11 +30,13 @@ import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { agentStepsOf, stillToCome } from '../lib/steps-to-come.js';
 import { priceFileOnce } from '../agent/auto-prices.js';
 import { onlySteps, stepsByModel, type StepsOfModel } from '../agent/step-providers.js';
-import { lookAtModels, moveCommand, notAsked, placesOf } from '../agent/model-look.js';
+import { lookAtModels, moveCommand, notAsked } from '../agent/model-look.js';
 import {
+  goneReasons,
   notAskedAtOwn,
   noVendorMessage,
   placesOfSteps,
+  questionsOf,
   readProjectRunner,
   vendorOfRun,
   type Place,
@@ -53,6 +54,7 @@ import type {
   StepModelRefusal,
 } from '@sensigo/realm';
 import {
+  BASE_URL_IS_OPENAIS,
   EMPTY_MODEL,
   LlmProvider,
   NAME_ONE_IN_THE_WORKFLOW,
@@ -668,7 +670,7 @@ export const agentCommand = new Command('agent')
             return { provider, moduleModels, modelWarning };
           };
         } else {
-          // issue #676: the vendor, its key and --base-url are checked before the workflow is read, and
+          // issue #676: the vendor and --base-url are checked before the workflow is read, the key and
           // the models once it is: a refusal happens before any run is created or attached. The
           // message is the check's; the closing sentence says what happened to the run, which only
           // this command knows.
@@ -676,8 +678,12 @@ export const agentCommand = new Command('agent')
           const checked = project.isUsed
             ? vendorOfRun(flags, project.runner)
             : checkProvider(flags);
-          if (!checked.ok) return refuseStart([checked.message]);
-          const vendor = checked.provider;
+          if (!checked.ok && (project.isUsed || checked.message === BASE_URL_IS_OPENAIS)) {
+            return refuseStart([checked.message]);
+          }
+          const vendor = checked.ok ? checked.provider : undefined;
+          // issue #680: a missing key stops only a drive that has a step for a model.
+          const noKey = checked.ok ? undefined : checked.message;
           // issue #313 (dead-config cell 1): the attestation only means anything for a compat
           // endpoint. Silently accepting it alone would let an author believe they had changed
           // something when nothing changed at all.
@@ -690,7 +696,7 @@ export const agentCommand = new Command('agent')
           // Caching 3-M (B2b): the chosen provider, never `--provider`, and (below) the address from
           // the built provider, never the variable (the SDK treats an empty one as unset).
           if (refusesDiagnosticsOn) {
-            if (vendor !== 'anthropic' && !project.isUsed) {
+            if (vendor !== undefined && vendor !== 'anthropic' && !project.isUsed) {
               nothingToAskFor(
                 `only Anthropic answers this question, and this drive uses ${vendor}.`,
                 'Remove --cache-diagnostics, or use --provider anthropic.',
@@ -740,20 +746,15 @@ export const agentCommand = new Command('agent')
           let areOwnSaid = false;
           /** Why these steps can't have their models, as the vendor says it; warns of an announced end. */
           const refusedByVendor = async (
-            models: Readonly<Record<string, ModelChoice>>,
-            via: Readonly<Record<string, RunnerLine>>,
+            models: Record<string, ModelChoice>,
+            via: Record<string, RunnerLine>,
             places: Readonly<Record<string, Place>>,
             run: RunRecord | undefined,
             isRefused = false,
           ): Promise<string[]> => {
-            // One question for each vendor and key; a name's own address isn't asked.
-            const asks = new Map<string, { place: Place; uses: Map<string, string[]> }>();
-            for (const [step, place] of Object.entries(places)) {
-              if (place.ownAddress !== undefined || asked.has(place.id)) continue;
-              const by = JSON.stringify([place.vendor, place.own]);
-              const { uses } = asks.get(by) ?? asks.set(by, { place, uses: new Map() }).get(by)!;
-              uses.set(place.model, [...(uses.get(place.model) ?? []), step]);
-            }
+            const asks = questionsOf(
+              Object.entries(places).filter(([, place]) => !asked.has(place.id)),
+            );
             for (const place of Object.values(places)) asked.add(place.id);
             const looks = await Promise.all(
               [...asks.values()].map(async ({ place, uses }) => {
@@ -782,33 +783,27 @@ export const agentCommand = new Command('agent')
               return ` This run keeps its version: name another model in the workflow, register it, then ${moveCommand(of.id)}.`;
             };
             return looks.flatMap(({ uses, look }) =>
-              [...look.gone].flatMap(([id, why]) => {
-                // By the way out: the line of realm.yaml that brought the model, or the workflow.
-                const byEnd = new Map<string, Record<string, ModelChoice>>();
-                for (const step of uses.get(id)!) {
-                  const by = via[step];
-                  const end = by === undefined ? '' : ` ${changeLine(by)}`;
-                  byEnd.set(end, { ...byEnd.get(end), [step]: models[step]! });
-                }
-                return [...byEnd].map(([end, its]) => {
-                  const named = placesOf(its, id);
-                  if (named === '') return why + end;
-                  return `${named}: ${why}${end || (run === undefined ? '' : wayOn(run))}`;
-                });
-              }),
+              [...look.gone].flatMap(([id, why]) =>
+                goneReasons(uses.get(id)!, id, why, { models, via }, run && wayOn(run)),
+              ),
             );
           };
           modelsFor = async (definition, run) => {
             // The loader says what is wrong with realm.yaml, before anything is sent.
-            if (project.isBroken) return { stepModels: [] };
+            if (project.broken !== undefined) return { stepModels: [] };
             const names = definition !== undefined && namesAModel(definition);
             const steps = definition === undefined ? [] : agentStepsToCome(definition, run);
             // Only an agent step needs a model.
-            const isNoneNeeded = names || model === undefined || project.isUsed;
+            const isNoneNeeded =
+              names || model === undefined || project.isUsed || noKey !== undefined;
             if (definition !== undefined && steps.length === 0 && isNoneNeeded) {
               return isModelEmpty && !hasEnded(run)
                 ? { modelRefusals: [EMPTY_MODEL] }
                 : { stepModels: [] };
+            }
+            if (noKey !== undefined) {
+              // Without its version nothing says what the run needs: the attach refuses it.
+              return definition === undefined ? { stepModels: [] } : { modelRefusals: [noKey] };
             }
             if (steps.length === 0 || definition === undefined) {
               if (model === undefined) return { modelRefusals: [noModel] };
@@ -840,7 +835,8 @@ export const agentCommand = new Command('agent')
               {},
               ...found.map((one) => one.via),
             );
-            const { places, refusals: keyless } = placesOfSteps(modelChoices, via, project, flags);
+            const { places, refusals: noKeys } = placesOfSteps(modelChoices, via, project, flags);
+            const keyless = noKeys.map(({ why }) => why);
             if ('refusals' in got || isModelEmpty || keyless.length > 0) {
               const refusals = 'refusals' in got ? got.refusals : [];
               const isOnAStep = Object.values(definition.steps).some(

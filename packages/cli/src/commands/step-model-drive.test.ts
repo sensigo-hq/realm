@@ -508,7 +508,7 @@ it.each([
   [
     'a step of the other vendor',
     [step('sort', '', 'model: openai:gpt-6.2')],
-    `workflow 'refund': Step 'sort' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends data only to Anthropic. Start the run with --provider openai, or give the step a model of Anthropic.`,
+    `workflow 'refund': Step 'sort' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends data only to Anthropic. To allow both, write 'vendors: [anthropic, openai]' under 'runner' in realm.yaml. Or start the run with --provider openai, or give the step a model of Anthropic.`,
   ],
 ])(
   'listen, check 2: refused at its start, with nothing registered: %s',

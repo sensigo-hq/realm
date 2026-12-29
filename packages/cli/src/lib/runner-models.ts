@@ -4,9 +4,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   capText,
+  changeLine,
   collectManifestSecretRefs,
   MODEL_VENDORS,
   parseDeploymentManifest,
+  stepModels,
   vendorsOfLines,
   type DeploymentManifest,
   type ModelChoice,
@@ -14,6 +16,8 @@ import {
   type NamedModel,
   type RunnerLine,
   type RunnerModels,
+  type StepModelRefusal,
+  type WorkflowDefinition,
 } from '@sensigo/realm';
 import type { OwnPlace } from '../agent/providers/own-place.js';
 import {
@@ -22,8 +26,12 @@ import {
   hasText,
   type ProviderFlags,
 } from '../agent/providers/llm-provider.js';
-import { vendorName } from '../agent/model-look.js';
-import { ManifestSecretsError, resolveManifestSecrets } from '../extensions/manifest-secrets.js';
+import { placesOf, vendorName } from '../agent/model-look.js';
+import {
+  manifestError,
+  ManifestSecretsError,
+  resolveManifestSecrets,
+} from '../extensions/manifest-secrets.js';
 
 type RunFlags = Omit<ProviderFlags, 'model'>;
 
@@ -32,20 +40,27 @@ export interface ProjectRunner {
   runner: RunnerModels;
   /** It says something about them, or can't be read, so that nobody knows. */
   isUsed: boolean;
-  /** It is there and can't be read: the project's loader refuses it, with the reason. */
-  isBroken: boolean;
+  /** Why it can't be read, as the project's loader says it. */
+  broken?: string | undefined;
   /** A name's key, or why it has none; `where` begins the sentence. */
-  keyOf(name: string, where: string): { key?: string } | { refusal: string };
+  keyOf(name: string, where: string): { key?: string } | KeyRefusal;
+}
+
+/** Why a step's key is missing. `inEnv`: the variable that would bring it, where the environment is read. */
+export interface KeyRefusal {
+  refusal: string;
+  inEnv?: string;
 }
 
 /** Reads `<root>/realm.yaml`. Runs no code of the project, and says nothing. */
 export function readProjectRunner(root: string): ProjectRunner {
   let document: DeploymentManifest | undefined;
-  let isBroken = false;
+  let broken: string | undefined;
+  const path = join(root, 'realm.yaml');
   try {
-    const parsed = parseDeploymentManifest(readFileSync(join(root, 'realm.yaml'), 'utf8'));
+    const parsed = parseDeploymentManifest(readFileSync(path, 'utf8'));
     if ('document' in parsed) document = parsed.document;
-    isBroken = 'error' in parsed;
+    else broken = manifestError(path, parsed.error).message;
   } catch {
     // No such file, or one that can't be read: as the loader has it, there is none.
   }
@@ -53,8 +68,8 @@ export function readProjectRunner(root: string): ProjectRunner {
   const runner = { ...(models ? { models } : {}), ...(vendors ? { vendors } : {}) };
   return {
     runner,
-    isUsed: isBroken || vendors !== undefined || Object.keys(models ?? {}).length > 0,
-    isBroken,
+    isUsed: broken !== undefined || vendors !== undefined || Object.keys(models ?? {}).length > 0,
+    broken,
     keyOf(name, where) {
       const refs = collectManifestSecretRefs({ version: 1, runner });
       const its = refs.filter(({ path }) => path === `runner.models.${name}.key`);
@@ -63,11 +78,15 @@ export function readProjectRunner(root: string): ProjectRunner {
         const { values, searched } = resolveManifestSecrets(its, document?.secrets, root, 'real');
         const key = values[its[0].name];
         if (hasText(key)) return { key };
+        const sources = document?.secrets?.sources ?? ['dotenv'];
+        const isFromEnv = sources.includes('env');
+        const declare = isFromEnv ? '' : ` declare 'env' in secrets.sources and`;
+        const add = `Add it to your dotenv file, or${declare} export it`;
         const refusal =
           `${where} uses '${name}' of realm.yaml, and its key \${secret:${its[0].name}} is not set. ` +
-          `Searched sources (in precedence order): ${searched.join(', ')}. Add it to your dotenv ` +
-          `file, or declare 'env' in secrets.sources and export it.`;
-        return { refusal };
+          `Searched sources (in precedence order): ${searched.join(', ')}. ` +
+          `${sources.includes('dotenv') ? add : 'Export it'}.`;
+        return { refusal, ...(isFromEnv ? { inEnv: its[0].name } : {}) };
       } catch (err) {
         if (err instanceof ManifestSecretsError) return { refusal: err.message };
         throw err;
@@ -124,6 +143,111 @@ export const notAskedAtOwn = (names: readonly string[]): string =>
     ? `Models not checked: ${names[0]} goes to its own address.`
     : `Models not checked: ${names.slice(0, -1).join(', ')} and ${names.at(-1)} go to their own addresses.`;
 
+/**
+ * Whose a run can be, as far as anyone knows before it starts. A key set here is set for the runs
+ * too, and another can come with the workflow's folder.
+ */
+function vendorsToJudge(project: ProjectRunner, flags: Pick<RunFlags, 'provider' | 'env'>) {
+  const { provider, env } = flags;
+  if (provider !== undefined) return [provider];
+  if (project.isUsed && MODEL_VENDORS.some((of) => hasText(env[KEYS[of]]))) {
+    const all = { ANTHROPIC_API_KEY: 'set', OPENAI_API_KEY: 'set' };
+    const run = (keys: RunFlags['env']): ModelVendor | undefined => {
+      const got = vendorOfRun({ provider, baseUrl: undefined, env: keys }, project.runner);
+      return got.ok ? got.provider : undefined;
+    };
+    return [run(env), run(all)];
+  }
+  return project.runner.vendors ?? MODEL_VENDORS;
+}
+
+/**
+ * Why `realm agent` refuses each run of `definition`, whatever key it is given: the reasons that
+ * hold for every vendor the run can be of. A step without a model is not among them.
+ */
+export function refusedInAnyCase(
+  definition: WorkflowDefinition,
+  project: ProjectRunner,
+  flags: Pick<RunFlags, 'provider' | 'env'> & { model?: string | undefined },
+): string[] {
+  const { provider, env, model } = flags;
+  const refusedAs = (vendor: Parameters<typeof stepModels>[0]['vendor']): StepModelRefusal[] => {
+    const run = { definition, vendor, runner: project.runner, ...(model ? { model } : {}) };
+    const got = stepModels(run);
+    return 'refusals' in got ? got.refusals.filter(({ code }) => code !== 'no_model') : [];
+  };
+  const run = { provider, baseUrl: undefined, env };
+  const ofRun = vendorOfRun(run, project.runner);
+  if (!ofRun.ok) return [ofRun.message];
+  const [first = [], ...others] = vendorsToJudge(project, flags).map(refusedAs);
+  const isSame = (one: StepModelRefusal) => (other: StepModelRefusal) =>
+    one.code === other.code && one.step === other.step;
+  const inAll = first.filter((one) => others.every((of) => of.some(isSame(one))));
+  if (inAll.length > 0) {
+    return inAll.flatMap((one) =>
+      one.code === 'no_vendor' ? noVendorMessage(one.value, run) : messageOf(one),
+    );
+  }
+  const asksFor = (vendor: ModelVendor): string | undefined => {
+    const one = [first, ...others]
+      .flat()
+      .find((of) => of.code === 'vendor_not_allowed' && of.vendor === vendor);
+    if (one === undefined) return undefined;
+    return one.step === undefined ? `'defaults.model'` : `step '${capText(one.step)}'`;
+  };
+  const [anthropic, openai] = [asksFor('anthropic'), asksFor('openai')];
+  if (anthropic === undefined || openai === undefined) return [];
+  return [
+    `${anthropic} asks for Anthropic and ${openai} for OpenAI, and a run sends data to one of them ` +
+      `only. Give them models of one vendor. Or, to allow both, write 'vendors: ` +
+      `[${MODEL_VENDORS.join(', ')}]' under 'runner' in realm.yaml.`,
+  ];
+}
+
+export const messageOf = (of: StepModelRefusal): string[] => ('message' in of ? [of.message] : []);
+
+/** A step's model as it is sent. */
+export interface SentModel {
+  model: string;
+  /** Absent for a bare id in a run that nobody says the vendor of, and for a name that isn't defined. */
+  vendor?: ModelVendor;
+  /** Absent with `vendor`. */
+  choice?: ModelChoice;
+  via?: RunnerLine;
+}
+
+/** The model of each of `steps`, whoever may receive it; none for a step that has none. */
+export function sentModels(
+  steps: readonly string[],
+  run: Omit<Parameters<typeof stepModels>[0], 'steps' | 'vendor'> & {
+    vendor?: ModelVendor | undefined;
+  },
+): Map<string, SentModel> {
+  const sent = new Map<string, SentModel>();
+  const runner = { ...run.runner, vendors: MODEL_VENDORS };
+  for (const step of steps) {
+    const got = stepModels({ ...run, runner, steps: [step] });
+    if ('refusals' in got) {
+      const [why] = got.refusals;
+      if (why?.code === 'no_tool_calls') sent.set(step, { model: why.model, vendor: 'openai' });
+      if (why !== undefined && 'value' in why) sent.set(step, { model: why.value });
+      continue;
+    }
+    const [choice, via] = [got.models[step]!, got.via[step]];
+    const vendor = vendorOfChoice(choice, via, runner);
+    sent.set(step, { model: choice.model, vendor, choice, ...(via ? { via } : {}) });
+  }
+  return sent;
+}
+
+/** Whose service a step's model is on, or how the name's own address is spoken to. */
+const vendorOfChoice = (
+  { vendor }: ModelChoice,
+  via: RunnerLine | undefined,
+  { models }: RunnerModels,
+): ModelVendor =>
+  via?.name === undefined ? (vendor as ModelVendor) : (models![via.name] as NamedModel).provider;
+
 /** Where a step's model goes. */
 export interface Place {
   /** Tells it apart from every other place and model of the run. */
@@ -139,40 +263,50 @@ export interface Place {
   baseUrl?: string | undefined;
 }
 
-/** The place of each step in `models`, and why a step can't be sent there for want of a key. */
+/** Why a step can't be sent: no key. `inEnv` as in {@link KeyRefusal}; `isVendors`: the vendor's own key. */
+export interface Keyless {
+  why: string;
+  inEnv?: string | undefined;
+  isVendors?: true;
+}
+
+/** The place of each step in `models`; `keyless` has those that can't be sent there for want of a key. */
 export function placesOfSteps(
   models: Readonly<Record<string, ModelChoice>>,
   via: Readonly<Record<string, RunnerLine>>,
   project: ProjectRunner,
   flags: RunFlags,
-): { places: Record<string, Place>; refusals: string[] } {
+): { places: Record<string, Place>; keyless: Record<string, Place>; refusals: Keyless[] } {
   const places: Record<string, Place> = {};
+  const keyless: Record<string, Place> = {};
   /** Said once for each key. */
-  const refusals = new Map<string, string>();
-  const refuse = (of: string, why: string): unknown => refusals.has(of) || refusals.set(of, why);
-  for (const [step, { model, vendor: word }] of Object.entries(models)) {
+  const refusals = new Map<string, Keyless>();
+  for (const [step, choice] of Object.entries(models)) {
+    const { model } = choice;
     const where = `Step '${capText(step)}'`;
     const name = via[step]?.name;
     const named = name === undefined ? undefined : (project.runner.models![name] as NamedModel);
-    const vendor = named?.provider ?? (word as ModelVendor);
+    const vendor = vendorOfChoice(choice, via[step], project.runner);
     const key = name === undefined ? {} : project.keyOf(name, where);
-    if ('refusal' in key) {
-      refuse(name!, key.refusal);
-      continue;
-    }
     const address = named?.address;
-    const own = address === undefined && key.key === undefined ? undefined : { address, ...key };
+    const itsKey = 'refusal' in key ? {} : key;
+    const own =
+      address === undefined && itsKey.key === undefined ? undefined : { address, ...itsKey };
     const baseUrl = named === undefined && vendor === 'openai' ? flags.baseUrl : undefined;
-    if (own === undefined && !hasText(flags.env[KEYS[vendor]])) {
+    const itsVendors = baseUrl === undefined ? vendorName(vendor) : 'the --base-url address';
+    let refusal: [of: string, why: Keyless] | undefined;
+    if ('refusal' in key) {
+      refusal = [`name:${name}`, { why: key.refusal, inEnv: key.inEnv }];
+    } else if (own === undefined && !hasText(flags.env[KEYS[vendor]])) {
       const goes =
         baseUrl === undefined
           ? `sends to ${vendorName(vendor)} (model '${capText(model)}'), and ${KEYS[vendor]}`
           : `goes to the --base-url address with ${KEYS[vendor]}, which`;
-      refuse(vendor, `${where} ${goes} is not set or is empty. Set ${KEYS[vendor]}.`);
-      continue;
+      const why = `${where} ${goes} is not set or is empty. Set ${KEYS[vendor]}.`;
+      refusal = [vendor, { why, isVendors: true }];
     }
-    const itsVendors = baseUrl === undefined ? vendorName(vendor) : 'the --base-url address';
-    places[step] = {
+    if (refusal !== undefined && !refusals.has(refusal[0])) refusals.set(...refusal);
+    (refusal === undefined ? places : keyless)[step] = {
       id: JSON.stringify([vendor, own === undefined ? '' : name, model]),
       model,
       vendor,
@@ -182,5 +316,40 @@ export function placesOfSteps(
       baseUrl,
     };
   }
-  return { places, refusals: [...refusals.values()] };
+  return { places, keyless, refusals: [...refusals.values()] };
+}
+
+/** Which question a place's model is asked with: one for each vendor and key. */
+export const askOf = ({ vendor, own }: Place): string => JSON.stringify([vendor, own]);
+
+/** The questions to ask about these models, each with who uses it; a name's own address isn't asked. */
+export function questionsOf(users: Iterable<readonly [user: string, place: Place]>) {
+  const asks = new Map<string, { place: Place; uses: Map<string, string[]> }>();
+  for (const [user, place] of users) {
+    if (place.ownAddress !== undefined) continue;
+    const by = askOf(place);
+    const { uses } = asks.get(by) ?? asks.set(by, { place, uses: new Map() }).get(by)!;
+    uses.set(place.model, [...(uses.get(place.model) ?? []), user]);
+  }
+  return asks;
+}
+
+/** That the model `id` of `steps` is gone, once for each way out: the line that brought it, or `wayOn`. */
+export function goneReasons(
+  steps: readonly string[],
+  id: string,
+  why: string,
+  { models, via }: { models: Record<string, ModelChoice>; via: Record<string, RunnerLine> },
+  wayOn = '',
+): string[] {
+  const byEnd = new Map<string, Record<string, ModelChoice>>();
+  for (const step of steps) {
+    const by = via[step];
+    const end = by === undefined ? '' : ` ${changeLine(by)}`;
+    byEnd.set(end, { ...byEnd.get(end), [step]: models[step]! });
+  }
+  return [...byEnd].map(([end, its]) => {
+    const named = placesOf(its, id);
+    return named === '' ? why + end : `${named}: ${why}${end || wayOn}`;
+  });
 }

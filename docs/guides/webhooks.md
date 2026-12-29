@@ -70,25 +70,21 @@ The secret is not written in the workflow. `secret_from` names an environment va
 
 ## 2. Start the server
 
-Set the secret and a model provider key, then start `realm listen` on the workflow's folder, with the provider and the model:
+Set the secret, then start `realm listen` on the workflow's folder:
 
 ```bash
 export TICKETS_WEBHOOK_TOKEN=choose-a-long-secret
-export ANTHROPIC_API_KEY=your-key
-realm listen ./ --port 3000 --provider anthropic --model claude-sonnet-5-5
+realm listen ./ --port 3000
 ```
 
-The command uses Anthropic and the model `claude-sonnet-5-5`; with an OpenAI key, use `--provider openai --model <a model from OpenAI's list>` ([OpenAI's models](https://developers.openai.com/api/docs/models)). A workflow that names its own models ([`defaults`](../reference/workflow/top-level-fields.md#defaults), added after version 0.51.0) needs no `--model` here. Version 0.45.0 has no `--provider` or `--model` on `realm listen`: leave them out there.
+This workflow's only step calls no model, so it needs no model provider key. A workflow with an agent step does: set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and name the model, in the workflow ([`defaults`](../reference/workflow/top-level-fields.md#defaults), added after version 0.51.0) or with `--provider` and `--model` here. Up to version 0.51.0 every workflow needs a key and a model, this one too: set `ANTHROPIC_API_KEY` and add `--provider anthropic --model claude-sonnet-5-5`. Version 0.45.0 has no `--provider` or `--model` on `realm listen`: leave them out there.
 
 It prints:
 
 ```text
 listen: mounted {"workflow":"tickets","path":"/tickets","mode":"shared_secret"}
-listen: caching {"anthropic":"auto: off, 5 minutes or 1 hour for each step without tools, by that step's own earlier runs and the prices in runner.cache.economics; 5 minutes for a step that calls tools","set_by":"realm listen's default"}
 realm listen on 127.0.0.1:3000 — 1 workflow(s) mounted
 ```
-
-The key and the model are needed because each run is driven by `realm agent`, which will not start without them, even though this workflow's only step does not call a model.
 
 Restart `realm listen` from the workflow's folder after any change to it, an edited `.env` included: it reads the workflow, and the `.env` of the folder it is started in (or the file `DOTENV_CONFIG_PATH` names), once, at start; a key already set in the shell that starts it keeps its value, unless `DOTENV_CONFIG_OVERRIDE` is set in that shell (a line in that `.env` changes only how each agent loads its own folder's `.env`; see [`realm listen`](../reference/cli/realm-listen.md#what-it-does-when-it-starts)).
 
