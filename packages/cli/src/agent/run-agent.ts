@@ -36,6 +36,7 @@ import {
   type WorkflowDefinition,
   type StepDefinition,
   type PendingGate,
+  type Effort,
   type EvidenceSnapshot,
   composeQuestionView,
   discloseGate,
@@ -170,7 +171,12 @@ import {
 import type { ResolvedPromptCache } from './prompt-cache.js';
 import { moveCommand } from './model-look.js';
 import { mayWait, ModelWait, waitStartLine, waitUnder, type ModelWaits } from './model-wait.js';
-import { changedModelLines, modelLines, type StepsOfModel } from './step-providers.js';
+import {
+  changedModelLines,
+  effortRefused,
+  modelLines,
+  type StepsOfModel,
+} from './step-providers.js';
 import { terminalRunRefusal } from './run-attach.js';
 import {
   answerNotRecordedLine,
@@ -357,6 +363,8 @@ export interface AgentDeps {
   modelChoices?: Readonly<Record<string, ModelChoice>> | undefined;
   /** What a provider module is told: the model the workflow names for each step that has one. */
   moduleModels?: Readonly<Record<string, string>> | undefined;
+  /** How hard the model is asked to think on each step that has a word for it. */
+  efforts?: Readonly<Record<string, Effort>> | undefined;
   /** Said once at the start: the provider module can send the steps to another model than the file's. */
   modelWarning?: string | undefined;
   /**
@@ -2478,7 +2486,16 @@ async function driveRun(
             const stepCacheChoice = deps.stepCacheChoices?.get(stepName);
             const stepCache = stepCacheChoice !== undefined ? { cacheChoice: stepCacheChoice } : {};
             const itsModel = deps.moduleModels?.[stepName];
-            const stepModel = itsModel !== undefined ? { model: itsModel } : {};
+            const effort = deps.efforts?.[stepName];
+            const stepModel = {
+              ...(itsModel !== undefined ? { model: itsModel } : {}),
+              ...(effort !== undefined ? { effort } : {}),
+            };
+            const explainFailure = (err: unknown): string | undefined =>
+              safeExplainFailure(provider, err) ??
+              (effort !== undefined
+                ? effortRefused(err, effort, deps.modelChoices?.[stepName])
+                : undefined);
             // #robust-anthropic-provider Part 1: route the schema the ENGINE validates output against
             // (output_schema, execution-loop.ts validateOutputSchema) ahead of the execute_step-param
             // schema (input_schema / nextAction.input_schema) the provider was fed until now. Both-
@@ -2887,7 +2904,7 @@ async function driveRun(
               } catch (err) {
                 console.error(`\n✗ Step '${stepName}' (tools) failed: ${safeErrorText(err)}`);
                 // issue #676: the provider's own one-sentence explanation, when it has one.
-                const explainedTools = safeExplainFailure(provider, err);
+                const explainedTools = explainFailure(err);
                 if (explainedTools !== undefined) console.error(`  ${explainedTools}`);
                 if (waitForStep?.notWaited !== undefined)
                   console.error(`  ${waitForStep.notWaited}`);
@@ -2903,6 +2920,7 @@ async function driveRun(
                   providerForEvidence ?? 'unknown',
                   attemptStartedAt,
                   deps.store.clock.now(),
+                  effort,
                 );
                 // Caching 3-M (piece A-1): the throwing call's first request, when it is the step's
                 // first in the drive, takes the copy of its predecessor (`recordedBefore`).
@@ -2946,7 +2964,7 @@ async function driveRun(
               // Caching 3-M (piece A-1): after the mint, the step's first request in the drive takes
               // the copy of its predecessor, when one was found (`recordedBefore`).
               // Gap 1, unit A1: each id copied onto its request's text before the append.
-              const mintedTools = mintRequestIds(toolsResult.usage ?? []);
+              const mintedTools = mintRequestIds(toolsResult.usage ?? [], effort);
               textsForStep = appendModelTexts(
                 textsForStep,
                 joinModelTexts(mintedTools, toolsResult.modelText),
@@ -3061,7 +3079,7 @@ async function driveRun(
                   // repaired step records every call it paid for, in wire order.
                   // Caching 3-M (piece A-1): the first request's predecessor, as at S1.
                   // Gap 1, unit A1: each id copied onto its request's text before the append.
-                  const minted = mintRequestIds(usage ?? []);
+                  const minted = mintRequestIds(usage ?? [], effort);
                   textsForStep = appendModelTexts(textsForStep, joinModelTexts(minted, modelText));
                   usageForStep = appendRequests(
                     usageForStep,
@@ -3128,7 +3146,7 @@ async function driveRun(
                   // repaired step records every call it paid for, in wire order.
                   // Caching 3-M (piece A-1): the first request's predecessor, as at S1.
                   // Gap 1, unit A1: each id copied onto its request's text before the append.
-                  const minted = mintRequestIds(usage ?? []);
+                  const minted = mintRequestIds(usage ?? [], effort);
                   textsForStep = appendModelTexts(textsForStep, joinModelTexts(minted, modelText));
                   usageForStep = appendRequests(
                     usageForStep,
@@ -3142,7 +3160,7 @@ async function driveRun(
                 // above is the one that serves the #217 repair loop, and it is untouched.
                 console.error(`\n✗ Step '${stepName}' LLM call failed: ${safeErrorText(err)}`);
                 // issue #676: the provider's own one-sentence explanation, when it has one.
-                const explained = safeExplainFailure(provider, err);
+                const explained = explainFailure(err);
                 if (explained !== undefined) console.error(`  ${explained}`);
                 if (waitForStep?.notWaited !== undefined)
                   console.error(`  ${waitForStep.notWaited}`);
@@ -3155,6 +3173,7 @@ async function driveRun(
                   providerForEvidence ?? 'unknown',
                   attemptStartedAt,
                   deps.store.clock.now(),
+                  effort,
                 );
                 // Caching 3-M (piece A-1): the throwing call's first request, when it is the step's
                 // first in the drive, takes the copy of its predecessor (`recordedBefore`).
@@ -3930,6 +3949,7 @@ async function driveRun(
       sentBy(currentStepName).providerForEvidence ?? 'unknown',
       attemptStartedAt,
       deps.store.clock.now(),
+      currentStepName === undefined ? undefined : deps.efforts?.[currentStepName],
     );
     // issue #600: a throw that escaped before the current step's evidence was saved takes the
     // step's billed calls with it. Once the repair loop has ended (`stepUsageSaved`), `executeChain`

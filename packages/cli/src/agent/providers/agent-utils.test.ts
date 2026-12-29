@@ -1444,10 +1444,10 @@ describe('#715 (R) — the set of minting sites (R9)', () => {
     }
     expect([calls.sort(), appendMints]).toEqual([
       [
-        'packages/cli/src/agent/drive-failure.ts: classified.usage',
-        'packages/cli/src/agent/run-agent.ts: toolsResult.usage ?? []',
-        'packages/cli/src/agent/run-agent.ts: usage ?? []',
-        'packages/cli/src/agent/run-agent.ts: usage ?? []',
+        'packages/cli/src/agent/drive-failure.ts: classified.usage, effort',
+        'packages/cli/src/agent/run-agent.ts: toolsResult.usage ?? [], effort',
+        'packages/cli/src/agent/run-agent.ts: usage ?? [], effort',
+        'packages/cli/src/agent/run-agent.ts: usage ?? [], effort',
       ],
       false,
     ]);

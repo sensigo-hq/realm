@@ -14,6 +14,7 @@ import {
   type CacheChoice,
   type CacheMarkedPart,
   type CacheRequestSource,
+  type Effort,
   type JsonSchema,
   type PromptCacheSetting,
   type RequestEndpoint,
@@ -448,6 +449,21 @@ interface LadderState {
  */
 type Rec = Record<string, unknown>;
 
+/** The models that think only when they are asked to: a closed list, since later ones do it by themselves. */
+const THINKS_WHEN_ASKED = /^claude-(opus-4-[678]|sonnet-4-6)(-\d{8})?$/;
+
+/** `body`, asking for the step's effort. Without one it stays as it is. */
+const withEffort = (body: Rec, effort: Effort | undefined): Rec =>
+  effort === undefined
+    ? body
+    : {
+        ...body,
+        ...(THINKS_WHEN_ASKED.test(String(body['model']))
+          ? { thinking: { type: 'adaptive' } }
+          : {}),
+        output_config: { effort },
+      };
+
 /**
  * issue #600 PR 1a — the response's usage block, typed LOCALLY. The Anthropic client is `any` on
  * this path (`client: any` below), so `.usage` is reachable but untyped; this narrows it without
@@ -715,6 +731,7 @@ async function createMessageWithLadder(
   gateway?: { memory: CacheFieldMemory; endpoint: RequestEndpoint },
   // caching 3-M (B2a): the drive's state of asking why a request missed.
   ask: CacheAsk = { asking: false, probed: false },
+  effort?: Effort,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<any> {
   // ONE signature fits every create site: the body, plus the per-create options driveCreate adds.
@@ -722,14 +739,16 @@ async function createMessageWithLadder(
   // Gap 2, unit (i-b): `resend` names a re-send of the request before it (the gateway rule, the
   // cache probe, the strict ladder), which uses no try of a step that declares `retry`.
   // A grammar-unavailable 503 on a request sent while strict is on goes to the ladder at once.
-  const bounded = (body: Rec, resend?: ModelResend): Promise<unknown> =>
-    clock !== undefined && counters !== undefined
+  const bounded = (asked: Rec, resend?: ModelResend): Promise<unknown> => {
+    const body = withEffort(asked, effort);
+    return clock !== undefined && counters !== undefined
       ? driveCreate(rawCreate, body, clock, counters, {
           resend,
           workspaceRefusal: refusesWorkspace,
           toLadder: state.strict ? grammarUnavailable : undefined,
         })
       : rawCreate(body, {});
+  };
 
   const send = async (withCache: boolean, resend?: ModelResend): Promise<unknown> => {
     const strict = state.strict;
@@ -1070,6 +1089,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     call?: CallCacheChoice,
     // Gap 1, unit A2b: owned by the entry point, as `billed` is, so its catch carries the texts.
     callTexts: CallTexts = newCallTexts(),
+    effort?: Effort,
   ): Promise<CallStepWithMetaResult> {
     // issue #401: counters are PER-INVOCATION, minted beside the client they count for. A
     // module-global would attribute one step's wire attempts to another's failure.
@@ -1161,6 +1181,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
             counters,
             { memory: this.cacheFields, endpoint: this.endpoint },
             this.cacheAsk,
+            effort,
           ),
       );
       // Caching 3-M (B2a): whichever send answered (a ladder's retry included); a refused send has no id.
@@ -1264,7 +1285,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     prompt: string,
     inputSchema?: Record<string, unknown>,
     agentProfileInstructions?: string,
-    opts?: { llmClock?: LlmClock },
+    opts?: { llmClock?: LlmClock; effort?: Effort },
   ): Promise<Record<string, unknown>> {
     const billed: UsageRecord[] = [];
     const callTexts = newCallTexts();
@@ -1279,6 +1300,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
         undefined,
         undefined,
         callTexts,
+        opts?.effort,
       );
       return output;
     } catch (err) {
@@ -1300,6 +1322,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       llmClock?: LlmClock;
       cachePrefixChars?: number;
       cacheChoice?: CallCacheChoice;
+      effort?: Effort;
     },
   ): Promise<CallStepWithMetaResult> {
     const billed: UsageRecord[] = [];
@@ -1315,6 +1338,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
         opts?.cachePrefixChars,
         opts?.cacheChoice,
         callTexts,
+        opts?.effort,
       );
     } catch (err) {
       attachBilledUsage(err, billed);
@@ -1345,6 +1369,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       /** Caching 3-B (C2): not read here — Anthropic's tool loop keeps #899's marking. */
       cachePrefixChars?: number;
       cacheChoice?: CallCacheChoice;
+      effort?: Effort;
     },
   ): Promise<StepWithToolsResult> {
     // issue #610: the accumulator is owned by the ENTRY POINT, as `callStep`'s is. One catch here
@@ -1428,14 +1453,16 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.messages.create(b, o);
     // A grammar-unavailable 503 on a turn sent while tool strict is on goes to the ladder at once.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const send = (body: Rec, resend?: ModelResend): Promise<any> =>
-      clock !== undefined
+    const send = (asked: Rec, resend?: ModelResend): Promise<any> => {
+      const body = withEffort(asked, options.effort);
+      return clock !== undefined
         ? driveCreate(rawCreate, body, clock, counters, {
             resend,
             workspaceRefusal: refusesWorkspace,
             toLadder: toolArgsStrictActive ? grammarUnavailable : undefined,
           })
         : rawCreate(body, {});
+    };
     // issue #610: the ONE point every request of this loop goes through, and the one place it is
     // recorded. The record is pushed the instant the answer arrives, before any code reads it: a
     // throw while reading must not lose what was billed. A request that fails on the wire has no

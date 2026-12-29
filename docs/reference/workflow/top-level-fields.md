@@ -283,12 +283,14 @@ Added after version 0.51.0. Up to 0.51.0 every run took the newest version, as w
 
 ## `defaults`
 
-- **Type:** map with one key, `model`. **Optional.**
+- **Type:** map with `model`, and with `effort` if you want. **Optional.**
 - `model` is the model of every agent step that names none, when `realm agent` or `realm listen` drives the run. It is written as a step's own [`model`](step-fields.md#model): `claude-sonnet-5-5` is a model of the run's vendor, `openai:gpt-6.2` one of OpenAI.
+- `effort` is how hard that model is asked to think, `low`, `medium` or `high`, on every step that has no [`effort`](step-fields.md#effort) of its own. A step that names another model doesn't get it. Without `model` beside it, it is refused.
 
 ```yaml
 defaults:
   model: claude-sonnet-5-5
+  effort: medium
 ```
 
 A step's own `model` wins over the run's `--model`, and `--model` wins over `defaults.model`. So with this file, `--model claude-opus-5-5` moves every step that names no model to Opus for that run, and a step with `model: claude-haiku-5-5` stays on Haiku.

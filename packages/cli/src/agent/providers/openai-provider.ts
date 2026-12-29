@@ -6,6 +6,7 @@ import {
   normalizeCacheAuto,
   validateAgentSubmission,
   type CacheChoice,
+  type Effort,
   type JsonSchema,
   type RequestEndpoint,
   type StructuredOutputMeta,
@@ -52,7 +53,12 @@ import {
   toolErrorForModel,
 } from './agent-utils.js';
 import { makeClient, type OwnPlace } from './own-place.js';
-import { explainToolRefusal, toolWireFor, type OfferedTool } from './openai-tool-wire.js';
+import {
+  explainToolRefusal,
+  toolWireFor,
+  withChatEffort,
+  type OfferedTool,
+} from './openai-tool-wire.js';
 import { openAiEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import {
   carryTexts,
@@ -490,7 +496,12 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     prompt: string,
     inputSchema?: Record<string, unknown>,
     agentProfileInstructions?: string,
-    callOpts?: { llmClock?: LlmClock; cachePrefixChars?: number; cacheChoice?: CallCacheChoice },
+    callOpts?: {
+      llmClock?: LlmClock;
+      cachePrefixChars?: number;
+      cacheChoice?: CallCacheChoice;
+      effort?: Effort;
+    },
     // issue #600 PR 1a (D9): owned by the entry point so one `catch` there sees everything billed.
     billed?: UsageRecord[],
     // Gap 1, unit A2b: owned by the entry point, as `billed` is, so its catch carries the texts.
@@ -534,10 +545,12 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.chat.completions.create(b, o);
     // Gap 2, unit (i-b): `resend` names the gateway rule's re-send, which uses no try.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const bounded = (body: Rec, resend?: ModelResend): Promise<any> =>
-      clock !== undefined
+    const bounded = (asked: Rec, resend?: ModelResend): Promise<any> => {
+      const body = withChatEffort(asked, callOpts?.effort);
+      return clock !== undefined
         ? driveCreate(rawCreate, body, clock, counters, { resend })
         : rawCreate(body, {});
+    };
 
     const systemPrompt = buildSystemPrompt(inputSchema, agentProfileInstructions);
     // #896: OpenAI's explicit cache controls, in the set (GPT-5.6+, OpenAI's own address); unit B:
@@ -640,7 +653,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     prompt: string,
     inputSchema?: Record<string, unknown>,
     agentProfileInstructions?: string,
-    callOpts?: { llmClock?: LlmClock },
+    callOpts?: { llmClock?: LlmClock; effort?: Effort },
   ): Promise<Record<string, unknown>> {
     const billed: UsageRecord[] = [];
     const callTexts = newCallTexts();
@@ -694,6 +707,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       llmClock?: LlmClock;
       cachePrefixChars?: number;
       cacheChoice?: CallCacheChoice;
+      effort?: Effort;
     },
   ): Promise<{
     output: Record<string, unknown>;
@@ -720,6 +734,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
               ? { cachePrefixChars: opts.cachePrefixChars }
               : {}),
             ...(opts?.cacheChoice !== undefined ? { cacheChoice: opts.cacheChoice } : {}),
+            ...(opts?.effort !== undefined ? { effort: opts.effort } : {}),
           },
           billed,
           callTexts,
@@ -748,7 +763,12 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     prompt: string,
     inputSchema: Record<string, unknown>,
     agentProfileInstructions: string | undefined,
-    opts: { llmClock?: LlmClock; cachePrefixChars?: number; cacheChoice?: CallCacheChoice },
+    opts: {
+      llmClock?: LlmClock;
+      cachePrefixChars?: number;
+      cacheChoice?: CallCacheChoice;
+      effort?: Effort;
+    },
     callTexts: CallTexts,
   ): Promise<{
     output: Record<string, unknown>;
@@ -826,10 +846,12 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
 
     const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.chat.completions.create(b, o);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const create = (o: Rec, resend?: ModelResend): Promise<any> =>
-      clock !== undefined
+    const create = (asked: Rec, resend?: ModelResend): Promise<any> => {
+      const o = withChatEffort(asked, opts.effort);
+      return clock !== undefined
         ? driveCreate(rawCreate, o, clock, counters, { resend })
         : rawCreate(o, {});
+    };
 
     // issue #600 PR 1a (D2/D9): ONE entry per WIRE REQUEST, recorded the instant the response
     // comes back — a billed-but-unparseable response (readContent below can still throw on it)
@@ -961,6 +983,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       llmClock?: LlmClock;
       /** Caching 3-B (C2, D2): derives the cache key of every request of the loop. */
       cachePrefixChars?: number;
+      effort?: Effort;
     },
   ): Promise<StepWithToolsResult> {
     // issue #610: the accumulator is owned by the ENTRY POINT, as `callStep`'s is. One catch here
@@ -1031,15 +1054,19 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
 
     const api = wire.api(client);
     const rawCreate = (b: Rec, o: Rec): Promise<unknown> => wire.check(api.create(b, o), counters);
-    const send = (body: Rec, resend?: ModelResend): Promise<unknown> =>
-      (clock !== undefined
-        ? driveCreate(rawCreate, body, clock, counters, { resend })
-        : rawCreate(body, {})
+    const send = (asked: Rec, resend?: ModelResend): Promise<unknown> => {
+      const { effort } = options;
+      const body = effort === undefined ? asked : { ...asked, ...wire.effort(effort) };
+      return (
+        clock !== undefined
+          ? driveCreate(rawCreate, body, clock, counters, { resend })
+          : rawCreate(body, {})
       ).catch((err: unknown) => {
         const refusal = err instanceof Error ? explainToolRefusal(err, older) : undefined;
         if (refusal !== undefined) this.refusals.set(err as Error, refusal);
         throw err;
       });
+    };
     // caching 3-B (D2, sites 3 and 4): one key for every request of the loop — its main turns
     // (and #311's retry) and its final request.
     const systemText = buildSystemPrompt(options.inputSchema, options.agentProfileInstructions);

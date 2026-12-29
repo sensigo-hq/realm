@@ -101,7 +101,8 @@ both exported from `@sensigo/realm-cli/agent`.
 
 When the workflow names a model for a step, `callStep` is given it as `opts.model`, its fourth
 parameter. Return `stepModel: true` from `capabilities()` when you use it; a module that doesn't is
-refused when the steps ask for different models.
+refused when the steps ask for different models. How hard a step asks its model to think comes as
+`opts.effort`: return `stepEffort: true` when you use it.
 
 Custom provider modules are user-supplied code executed in the same process as `realm agent`.
 Only use modules you trust.

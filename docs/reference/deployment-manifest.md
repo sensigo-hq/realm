@@ -339,12 +339,13 @@ The key of a line says what the line is:
 
 ### A name with its own address and key
 
-| Key        | Required | Holds                                                                                                |
-| ---------- | -------- | ---------------------------------------------------------------------------------------------------- |
-| `provider` | Yes      | `openai` or `anthropic`: how the model is spoken to. With an `address`, nothing goes to that vendor. |
-| `model`    | Yes      | The model's id, as the service names it.                                                             |
-| `address`  | No       | Where requests go, `http` or `https`. Without it, to the vendor.                                     |
-| `key`      | No       | One secret, `${secret:NAME}`, and nothing else. It is looked for where [`secrets`](#secrets) says.   |
+| Key        | Required | Holds                                                                                                                                                                                                                                      |
+| ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provider` | Yes      | `openai` or `anthropic`: how the model is spoken to. With an `address`, nothing goes to that vendor.                                                                                                                                       |
+| `model`    | Yes      | The model's id, as the service names it.                                                                                                                                                                                                   |
+| `address`  | No       | Where requests go, `http` or `https`. Without it, to the vendor.                                                                                                                                                                           |
+| `key`      | No       | One secret, `${secret:NAME}`, and nothing else. It is looked for where [`secrets`](#secrets) says.                                                                                                                                         |
+| `effort`   | No       | How hard it is asked to think: `low`, `medium` or `high`. It is what a step sends when this name took the place of the step's model, or when the step asks for this name and has no [`effort`](workflow/step-fields.md#effort) of its own. |
 
 What a name is sent with depends on what it has of its own:
 
@@ -423,12 +424,13 @@ Which failures are waited for, and when to use `retry` in its place, is in [Wait
 | Has a name with a model as text                          | `runner.models.small: a value of only letters and underscores is a name, and a name needs a block with 'provider' and 'model'. To replace a model, write its full id.`              |
 | Has an id with a block, or with a value that is no model | `runner.models.claude-haiku-5-5 is a model's id, so its value is the model that takes its place, as text: an id, or a name. A name has only letters and underscores.`               |
 | Sends to a name that isn't there                         | `runner.models.claude-haiku-5-5: no name 'local_smal' is defined under runner.models.`                                                                                              |
-| Has another key under a name                             | `runner.models.local_small: unknown key 'effort'.`                                                                                                                                  |
+| Has another key under a name                             | `runner.models.local_small: unknown key 'timeout'.`                                                                                                                                 |
 | Has another `provider`, or none                          | `runner.models.local_small.provider must be anthropic or openai: how the model is spoken to.`                                                                                       |
 | Has no `model`                                           | `runner.models.local_small.model must be the model's id, written out.`                                                                                                              |
 | Has an `address` that is no web address                  | `runner.models.local_small.address must be an http or https address, such as 'http://localhost:11434/v1'.`                                                                          |
 | Has an `address` with a user name or a password          | `runner.models.local_small.address must not hold a user name or a password; a key goes in 'key'.`                                                                                   |
 | Has a `key` that isn't one secret                        | `runner.models.local_small.key must be one secret and nothing else: ${secret:NAME}.`                                                                                                |
+| Has another `effort`                                     | `runner.models.local_small.effort must be low, medium or high (got "xhigh").`                                                                                                       |
 | Sends to a vendor that `vendors` leaves out              | `runner.models.claude-sonnet-4-6 sends to openai, and runner.vendors lists only anthropic. Add openai to the list, or remove the line.`                                             |
 | Has a workflow under `steps` without a block             | `runner.steps.refund must be a block: each step of the workflow by its name, with a model.`                                                                                         |
 | Has a step under `steps` with a value that is no model   | `runner.steps.refund.answer must be the model the step is sent to, as text: an id, or a name.`                                                                                      |

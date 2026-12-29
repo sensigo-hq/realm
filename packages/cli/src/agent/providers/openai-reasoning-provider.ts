@@ -1,7 +1,8 @@
 // openai-reasoning-provider.ts — OpenAI reasoning model provider (o1-series) for realm agent.
 // Extends LlmProvider (not ToolCapableLlmProvider) — o1-series models do not support the tools parameter.
-import type { RequestEndpoint, UsageRecord } from '@sensigo/realm';
+import type { Effort, RequestEndpoint, UsageRecord } from '@sensigo/realm';
 import { WorkflowError } from '@sensigo/realm';
+import { withChatEffort } from './openai-tool-wire.js';
 import {
   LlmProvider,
   endpointOf,
@@ -185,7 +186,7 @@ export class OpenAIReasoningProvider extends LlmProvider {
     prompt: string,
     inputSchema?: Record<string, unknown>,
     agentProfileInstructions?: string,
-    callOpts?: { llmClock?: LlmClock; cachePrefixChars?: number },
+    callOpts?: { llmClock?: LlmClock; cachePrefixChars?: number; effort?: Effort },
     // issue #600 PR 1a (D9): owned by the entry point so one `catch` there sees everything billed.
     billed?: UsageRecord[],
     // Gap 1, unit A2b: owned by the entry point, as `billed` is, so its catch carries the texts.
@@ -228,10 +229,12 @@ export class OpenAIReasoningProvider extends LlmProvider {
     const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.chat.completions.create(b, o);
     // Gap 2, unit (i-b): `resend` names the gateway rule's re-send, which uses no try.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const bounded = (body: Rec, resend?: ModelResend): Promise<any> =>
-      clock !== undefined
+    const bounded = (asked: Rec, resend?: ModelResend): Promise<any> => {
+      const body = withChatEffort(asked, callOpts?.effort);
+      return clock !== undefined
         ? driveCreate(rawCreate, body, clock, counters, { resend })
         : rawCreate(body, {});
+    };
 
     // Fold system prompt into the user message — safe for all o1-series API revisions.
     const systemPrompt = buildSystemPrompt(inputSchema, agentProfileInstructions);
@@ -328,7 +331,7 @@ export class OpenAIReasoningProvider extends LlmProvider {
     prompt: string,
     inputSchema?: Record<string, unknown>,
     agentProfileInstructions?: string,
-    callOpts?: { llmClock?: LlmClock },
+    callOpts?: { llmClock?: LlmClock; effort?: Effort },
   ): Promise<Record<string, unknown>> {
     const billed: UsageRecord[] = [];
     const callTexts = newCallTexts();
@@ -361,7 +364,12 @@ export class OpenAIReasoningProvider extends LlmProvider {
     prompt: string,
     inputSchema?: Record<string, unknown>,
     agentProfileInstructions?: string,
-    opts?: { structuredOutputStrict?: boolean; llmClock?: LlmClock; cachePrefixChars?: number },
+    opts?: {
+      structuredOutputStrict?: boolean;
+      llmClock?: LlmClock;
+      cachePrefixChars?: number;
+      effort?: Effort;
+    },
   ): Promise<CallStepWithMetaResult> {
     const billed: UsageRecord[] = [];
     const callTexts = newCallTexts(opts?.llmClock);
@@ -375,6 +383,7 @@ export class OpenAIReasoningProvider extends LlmProvider {
           ...(opts?.cachePrefixChars !== undefined
             ? { cachePrefixChars: opts.cachePrefixChars }
             : {}),
+          ...(opts?.effort !== undefined ? { effort: opts.effort } : {}),
         },
         billed,
         callTexts,
