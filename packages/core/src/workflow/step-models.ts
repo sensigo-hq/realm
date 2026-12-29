@@ -111,7 +111,8 @@ export function lineOfStep(runner: RunnerModels | undefined, id: string | undefi
 /**
  * The vendors that the runner's own words send to: whoever wrote such a line, or gave `--bind` or
  * `--force-model`, let its vendor in. A line under `runner.steps` only for its own `workflow`; every
- * one when that isn't known.
+ * one when that isn't known. A line to a name adds nothing: the name's own block is among the lines, and
+ * one with its own address lets nobody in.
  */
 export function vendorsOfLines(runner: RunnerModels, workflow?: string): ModelVendor[] {
   const { models = {}, steps = {}, forRun: { bind = {}, force } = {} } = runner;
@@ -123,11 +124,7 @@ export function vendorsOfLines(runner: RunnerModels, workflow?: string): ModelVe
     ...Object.entries(bind),
     ...[...ofSteps, ...(force === undefined ? [] : [force])].map((to) => [to, to] as const),
   ];
-  const ofName = (to: string | NamedModel): ModelVendor | undefined => {
-    const named = typeof to === 'string' ? lineAt(runner, to) : undefined;
-    return typeof named === 'object' ? named.provider : undefined;
-  };
-  return [...new Set(lines.flatMap(([key, to]) => vendorOfLine(key, to) ?? ofName(to) ?? []))];
+  return [...new Set(lines.flatMap(([key, to]) => vendorOfLine(key, to) ?? []))];
 }
 
 /** The way out of a model that a line of `realm.yaml`, or an option, brought. */

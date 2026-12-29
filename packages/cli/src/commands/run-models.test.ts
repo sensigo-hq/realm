@@ -157,6 +157,22 @@ it('check 4: a shop that lists only Anthropic is not sent past it by `--force-mo
       'Model: gpt-6.1 (given with --force-model)',
     ],
   });
+
+  // A name with its own address: the line to it is good for that address, not for OpenAI.
+  shop.write('', step('sort', '', 'openai:gpt-6.1'), step('answer', 'sort', HAIKU));
+  runner(
+    "  models: { shop: { provider: openai, model: 'qwen3:8b', address: 'http://127.0.0.1:1/v1' } }",
+    '  steps: { refund: { answer: shop } }',
+  );
+  const shut = await shop.agent(BOTH_KEYS, '--register', '--provider', 'anthropic');
+  // Red if: the name's provider is let in without a look at its address.
+  // On failure prints: the refusal and what was sent.
+  expect({ refused: errors(shut.said), sent: shop.got }, shut.said).toEqual({
+    refused: [
+      "Error: Step 'sort' asks for OpenAI (model 'openai:gpt-6.1'), and this run sends data only to Anthropic. To allow OpenAI too, start it with --allow-vendor openai, or write 'vendors: [anthropic, openai]' under 'runner' in realm.yaml for every run. Or give the step a model of Anthropic. Nothing was started.",
+    ],
+    sent: [],
+  });
 }, 90_000);
 
 it('check 5: a run that stopped goes on with the same models by the command that was printed', async () => {
