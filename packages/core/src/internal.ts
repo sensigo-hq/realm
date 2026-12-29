@@ -665,7 +665,12 @@ export type {
   TakeBackNotTakenReason,
 } from './engine/reclaim-step.js';
 // #729, the claim window (CW-2a): a drive takes a step's claim under its lease, and gives it back.
-export { claimStepForDrive, releaseDriveClaim } from './engine/drive-claim.js';
+export {
+  claimStepForDrive,
+  modelWaitNow,
+  noteModelWait,
+  releaseDriveClaim,
+} from './engine/drive-claim.js';
 export type {
   ClaimStepForDriveOptions,
   DriveClaim,

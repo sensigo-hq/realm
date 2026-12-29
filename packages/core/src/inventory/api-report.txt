@@ -840,6 +840,14 @@ ClaimDeadlineAbsent · type · public
   type ClaimDeadlineAbsent = 'step_unknown' | 'step_not_auto' | 'finalizer_bearing';
 
 ClaimHolderAbsentCause · type · internal
+ClaimModelWait · type · public
+  interface ClaimModelWait {
+      since: string;
+      until: string;
+      error_class: ModelAttempt['error_class'];
+      status: number | null;
+  }
+
 ClaimProofAbsentCause · type · internal
 ClaimRecord · type · public
   interface ClaimRecord {
@@ -851,6 +859,7 @@ ClaimRecord · type · public
       lease?: {
           id: string;
       };
+      model_wait?: ClaimModelWait;
   }
 
 ClaimState · type · public
@@ -5574,6 +5583,7 @@ missingTexts · value · internal
 modelChoiceOf · value · internal
 modelRetryScheduleMs · value · internal
 modelRetryWaitMs · value · internal
+modelWaitNow · value · internal
 modelWaitOf · value · internal
 moduleVendor · value · internal
 momentWords · value · internal
@@ -5596,6 +5606,7 @@ notSecretIntersection · value · internal
 notSecretNames · value · internal
 noteFailureWords · value · internal
 noteHidingFailureWords · value · internal
+noteModelWait · value · internal
 noteRealmProvider · value · internal
 offeredResumeWay · value · internal
 oldCodeSentence · value · internal

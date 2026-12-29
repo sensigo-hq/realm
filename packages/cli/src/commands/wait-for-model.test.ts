@@ -4,14 +4,15 @@
 // moves the program's clock on by each of its pauses instead of spending them.
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { abandonRun, type ModelAttempt, type RunRecord } from '@sensigo/realm';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { handleGetRunState } from '@sensigo/realm-mcp/dist/tools/get-run-state.js';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { makeTempHome, runIds, type TempHome } from '../test-support/temp-home.js';
 
 const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
@@ -22,10 +23,11 @@ const SONNET = 'claude-sonnet-5-5';
 
 /**
  * Loaded before `realm`, in each process of it: the vendor's own address is the stand-in's, no pause has
- * jitter, a pause of a step that waits passes at once (or, with HOLD set, never), and so do the model
- * client's own short ones.
+ * jitter, a pause of a step that waits passes at once (or, with HOLD set, when that file is there), and
+ * so do the model client's own short ones.
  */
-const PRELOAD = `const [ask, later, now, Then] = [globalThis.fetch, globalThis.setTimeout, performance.now.bind(performance), Date];
+const PRELOAD = `import { existsSync } from 'node:fs';
+const [ask, later, now, Then] = [globalThis.fetch, globalThis.setTimeout, performance.now.bind(performance), Date];
 globalThis.fetch = (url, init) =>
   ask(String(url).replace('https://api.anthropic.com', process.env.STAND_IN), init);
 Math.random = () => 0;
@@ -38,7 +40,8 @@ globalThis.Date = class extends Then {
 globalThis.setTimeout = (run, ms, ...more) => {
   const from = new Error().stack;
   if (from.includes('model-wait.js')) {
-    if (process.env.HOLD) return later(run, 2 ** 30);
+    const look = () => (existsSync(process.env.HOLD) ? run() : later(look, 20));
+    if (process.env.HOLD) return look();
     return later(() => { passed += ms; run(); }, 1);
   }
   return later(run, ms <= 8000 && from.includes('utils/sleep') ? 1 : ms, ...more);
@@ -69,7 +72,12 @@ export default new (class extends ToolCapableLlmProvider {
 `;
 
 type Answer =
-  number | 'drop' | 'silent' | 'order' | { status: number; retryAfter?: number; message?: string };
+  | number
+  | 'drop'
+  | 'silent'
+  | 'order'
+  | 'empty'
+  | { status: number; retryAfter?: number; message?: string };
 let h: TempHome & { readonly root: string };
 let service: Server;
 let address: string;
@@ -95,11 +103,11 @@ beforeEach(async () => {
       const answer = model.shift() ?? 200;
       if (answer === 'silent') return;
       if (answer === 'drop') return res.destroy();
-      if (answer === 'order' || answer === 200) {
+      if (answer === 'order' || answer === 'empty' || answer === 200) {
         const content =
           answer === 'order'
             ? [{ type: 'tool_use', id: 'toolu_1', name: 'order', input: {} }]
-            : [{ type: 'text', text: '{"done":true}' }];
+            : [{ type: 'text', text: answer === 'empty' ? '{}' : '{"done":true}' }];
         const stop_reason = answer === 'order' ? 'tool_use' : 'end_turn';
         const usage = { input_tokens: 1, output_tokens: 1 };
         const message = { id: 'm', type: 'message', role: 'assistant', model: SONNET, usage };
@@ -121,18 +129,25 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   // A test that runs out of time leaves its program running.
-  for (const child of started.splice(0)) child.kill('SIGKILL');
+  for (const child of started.splice(0)) kill(child, 'SIGKILL');
   service.closeAllConnections();
   await new Promise((closed) => service.close(closed));
   await h.cleanup();
 });
 
-/** Runs the built `realm agent` to its end; `until` is asked at each thing it says, and can stop it. */
-async function agent(
-  args: string[],
-  { env = {}, until }: { env?: object; until?: (said: string, stop: () => void) => void } = {},
-) {
-  const child = spawn(process.execPath, [CLI, 'agent', ...args], {
+/** `realm agent` is two processes: it passes a signal on to the second, but a kill has to go to both. */
+function kill(child: ChildProcess, signal: NodeJS.Signals): void {
+  const second = ['-P', String(child.pid)];
+  if (signal === 'SIGKILL') {
+    for (const pid of spawnSync('pgrep', second, { encoding: 'utf8' }).stdout.split('\n'))
+      if (pid !== '') process.kill(Number(pid), signal);
+  }
+  child.kill(signal);
+}
+type Until = (said: string, stop: (signal?: NodeJS.Signals) => void) => void;
+/** Runs the built `realm` to its end; `until` is asked at each thing it says, and can stop it. */
+async function realm(args: string[], { env = {}, until }: { env?: object; until?: Until } = {}) {
+  const child = spawn(process.execPath, [CLI, ...args], {
     cwd: h.root,
     env: {
       PATH: process.env['PATH'] ?? '',
@@ -151,7 +166,7 @@ async function agent(
   for (const stream of [child.stdout, child.stderr])
     stream.on('data', (chunk: Buffer) => {
       said += String(chunk);
-      until?.(said, () => child.kill('SIGINT'));
+      until?.(said, (signal = 'SIGINT') => kill(child, signal));
     });
   const [code, signal] = await new Promise<[number | null, string | null]>((done) =>
     child.on('close', (...end) => done(end)),
@@ -159,6 +174,7 @@ async function agent(
   return { code, signal, said };
 }
 
+const agent = (args: string[], options = {}) => realm(['agent', ...args], options);
 const REALM: readonly string[] = ['--provider', 'anthropic', '--model', SONNET];
 /** One agent step `answer`, with `more` of its keys, in a project that waits `wait` for its model. */
 function write(wait: string | undefined, more = '', top = ''): void {
@@ -247,6 +263,96 @@ it.each<[string, Answer[], string, string[]]>([
   },
   60_000,
 );
+
+/** What another program shows of the wait: `realm run inspect`, `realm run list` and `get_run_state`. */
+async function seen() {
+  const { id } = await read();
+  const times = (text: string): string => text.replace(/\d{4}-[\d-]+T[\d:.]+Z/g, 'TIME').trim();
+  const inspect = await realm(['run', 'inspect', id]);
+  const list = await realm(['run', 'list']);
+  const state = await handleGetRunState({ run_id: id }, { runStore: h.home.runStore });
+  const wait = state.step_claims?.[0]?.model_wait;
+  return {
+    inspect: lines(inspect.said, 'its model').map(times),
+    list: lines(list.said, 'its model').map((line) => times(line).split('  ').at(-1)),
+    state: wait && {
+      ...wait,
+      since: times(wait.since),
+      until: Date.parse(wait.until) - Date.parse(wait.since),
+    },
+  };
+}
+const WAITS = {
+  inspect: ['waiting for its model since TIME (HTTP 529), until TIME at the latest'],
+  list: ['answer waits for its model until TIME'],
+  state: { since: 'TIME', until: 3_600_000, error_class: 'api_status', status: 529 },
+};
+const NOTHING = { inspect: [], list: [], state: undefined };
+
+it('check 2: other programs see that a step waits and until when, and no longer once its model has answered', async () => {
+  writeFileSync(join(h.root, 'tool.mjs'), TOOL);
+  write('1h', TOOLS, SHOP());
+  model = [...outage(1), 'order'];
+  const go = join(h.root, 'go');
+  const views: unknown[] = [];
+  // The model's second request of the step: it has answered the first, and the step goes on.
+  meanwhile = async () => {
+    if (asked === 5) views.push(await seen());
+  };
+  let looked: Promise<void> | undefined;
+  const { code, said } = await start(REALM, {
+    env: { HOLD: go },
+    until: (so_far: string) => {
+      if (!so_far.includes('⏳')) return;
+      looked ??= vi
+        .waitFor(async () =>
+          expect(Object.values((await read()).claims ?? {})[0]).toHaveProperty('model_wait'),
+        )
+        .catch(() => undefined)
+        .then(async () => {
+          views.push(await seen());
+        })
+        .finally(() => writeFileSync(go, ''));
+    },
+  });
+  await looked;
+  // (1) red when the wait is not written on the claim, or not taken off it; (2) prints both views.
+  expect({ code, views }, said).toEqual({ code: 0, views: [WAITS, NOTHING] });
+}, 60_000);
+
+it('check 2: the program is killed while it waits: no other program says that the step waits', async () => {
+  write('1h');
+  model = outage(1);
+  let looked: Promise<void> | undefined;
+  const { signal, said } = await start(REALM, {
+    env: { HOLD: 'never' },
+    until: (so_far: string, stop: (signal: NodeJS.Signals) => void) => {
+      if (!so_far.includes('⏳')) return;
+      looked ??= vi
+        .waitFor(async () => expect(await seen()).toEqual(WAITS), { timeout: 20_000 })
+        .catch(() => undefined)
+        .finally(() => stop('SIGKILL'));
+    },
+  });
+  await looked;
+  const views = await seen();
+  const left = (await read()).claims?.['answer'];
+  // (1) red when the lease is not asked: the record still says that it waits; (2) prints the views.
+  expect({ signal, left: left?.model_wait?.status, views }, said).toEqual({
+    signal: 'SIGKILL',
+    left: 529,
+    views: NOTHING,
+  });
+}, 60_000);
+
+it('check 2: the note on the run costs the step nothing: an answer after a wait can still be corrected', async () => {
+  write('1h', '    input_schema: { type: object, required: [done] }\n');
+  model = [...outage(1), 'empty'];
+  const { code, said } = await start();
+  // (1) red when a write on the run by this program ends the corrections; (2) prints the code and the
+  //     number of requests: three of the try that waited, the empty answer, the corrected one.
+  expect({ code, asked }, said).toEqual({ code: 0, asked: 5 });
+}, 60_000);
 
 it('check 3: the time runs out: the step is given back with its tries, and the printed command goes on', async () => {
   write('1m');

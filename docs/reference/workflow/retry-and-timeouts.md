@@ -177,6 +177,14 @@ A step waits after a 5xx or 408 answer, after no answer in time, and after a los
 
 The pauses are 5 seconds, then twice as long each time, up to 5 minutes, each shortened at random by up to a quarter. A longer `Retry-After` from the provider is followed; when it asks for more than what is left, the step is given back at once. The time is the total one step may wait in one drive, over all its requests, from the first failed try. A last try is made when it runs out. A try that has begun is never cut, so a step can take one request's time limit longer.
 
+While a step waits, `realm run inspect`, `realm run list` and `get_run_state` say so from any other program, and until when:
+
+```text
+waiting for its model since 2026-12-29T13:32:04Z (HTTP 529), until 2026-12-29T14:32:04Z at the latest
+```
+
+It is gone when the model answers, and it is not shown once no program holds the step's lease. A store without leases shows nothing of the wait.
+
 Only the request that failed is sent again: a tool the model already called never runs again. With a provider module, Realm sends the whole call of a step without tools again, and does not wait for a step with tools, nor for a module that says it handles retries; the drive then says so once.
 
 When the time runs out, the step is given back, the run stays open, and the drive prints the command that goes on. The tries that were waited after are kept in `model_attempts`, as for `retry`; the one that ended the wait has `exhausted_by: wait_limit`.

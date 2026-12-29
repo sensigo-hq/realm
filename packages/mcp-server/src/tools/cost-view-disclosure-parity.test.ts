@@ -1227,6 +1227,11 @@ describe('#625 PR-H — context 3b, get_run_state.step_claims and the answer', (
       },
       // #729, the claim window (CW-1): the claim's lease id; nothing writes it until CW-2.
       lease: { surface: 'waived', reason: "the cost view does not show a claim's lease" },
+      model_wait: {
+        surface: 'waived',
+        reason:
+          'shown only while the lease is held, which this run has not: wait-for-model.test.ts',
+      },
     } satisfies Record<keyof ClaimRecord, DisclosureRoute>;
 
     const ATTRIBUTED = {
@@ -1317,7 +1322,7 @@ describe('#625 PR-H — context 3b, get_run_state.step_claims and the answer', (
         .map(([f]) => f)
         .sort(),
       // Q1 (#592) f2: and why a claim has no time limit, which the cost view does not show either.
-    ).toEqual(['deadline', 'deadline_absent', 'lease', 'token']);
+    ).toEqual(['deadline', 'deadline_absent', 'lease', 'model_wait', 'token']);
     for (const registry of [ATTRIBUTED, ANSWER_VIEW] as Array<Record<string, DisclosureRoute>>) {
       expect(Object.values(registry).filter((r) => r.surface === 'waived')).toEqual([]);
     }

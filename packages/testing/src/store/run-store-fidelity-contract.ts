@@ -27,6 +27,7 @@ import {
   type MemoryReserveAnswer,
   readAttributed,
   type Attributed,
+  type ClaimModelWait,
   type ClaimRecord,
   type EvidenceSnapshot,
   type CreateResult,
@@ -112,6 +113,9 @@ import {
  * on an `auto` step of a workflow with finalizer steps), written in the claim's own write, and a
  * claim with a string deadline carries no cause; each reads back from `get`. The law makes its own
  * three workflows, and is skipped for a store that keeps no claims.
+ * `CLAIM_KEEPS_MODEL_WAIT`: an `update` that writes `model_wait` on a claim (what a step's program waits
+ * for while its model doesn't answer) reads back with it unchanged, beside the claim's other fields, and
+ * one that leaves it out reads back without it. Skipped for a store that keeps no claims.
  * #625 PR-2b, named keys, adds `CLAIM_HOLDER_KEEPS_KEY_SOURCE`: a claim taken for a caller that
  * presented one of `realm serve`'s named keys reads back, through core's reader, with
  * `by_source: 'key'`. Gap 3, unit 1a, adds `EVIDENCE_KEEPS_REMEMBERED`: an evidence entry written
@@ -182,6 +186,7 @@ export const RUN_STORE_FIDELITY_LAWS = [
   'RECORD_KEEPS_MODEL_ATTEMPTS',
   'EVIDENCE_KEEPS_FAILURE_KIND',
   'CLAIM_KEEPS_DEADLINE_CAUSE',
+  'CLAIM_KEEPS_MODEL_WAIT',
   'CLAIM_HOLDER_KEEPS_KEY_SOURCE',
   'EVIDENCE_KEEPS_REMEMBERED',
   'EVIDENCE_KEEPS_CODE_SOURCE',
@@ -1893,6 +1898,41 @@ const DEADLINE_CAUSE_SHAPES: ReadonlyArray<{
     },
   },
 ];
+
+/** `CLAIM_KEEPS_MODEL_WAIT`: written by one update, gone with the next, the claim's rest unchanged. */
+async function assertModelWaitKept(adapter: RunStoreFidelityContractAdapter): Promise<void> {
+  const { store, stepName } = adapter;
+  const { record: run } = await store.create({
+    workflowId: `tck-model-wait-${Math.random().toString(36).slice(2)}`,
+    workflowVersion: 1,
+    params: {},
+  });
+  const { record: claimed } = await store.claimStep(run.id, stepName, adapter.definition);
+  const claim = claimed.claims?.[stepName];
+  if (claim === undefined) {
+    throw new Error(`CLAIM_KEEPS_MODEL_WAIT: the store wrote no claim for step '${stepName}'`);
+  }
+  const model_wait: ClaimModelWait = {
+    since: '2026-01-01T00:00:00.000Z',
+    until: '2026-01-01T01:00:00.000Z',
+    error_class: 'api_status',
+    status: 529,
+  };
+  for (const [where, written] of [
+    ['with a wait', { ...claim, model_wait }],
+    ['without one', claim],
+  ] as const) {
+    const { record } = await store.get(run.id);
+    await store.update({ ...record, claims: { ...record.claims, [stepName]: written } });
+    const read = (await store.get(run.id)).record.claims?.[stepName];
+    if (!isDeepStrictEqual(read, written)) {
+      throw new Error(
+        `CLAIM_KEEPS_MODEL_WAIT (a claim written ${where}): expected ${JSON.stringify(written)}, ` +
+          `got ${JSON.stringify(read)}`,
+      );
+    }
+  }
+}
 
 /**
  * `CLAIM_KEEPS_DEADLINE_CAUSE`'s one assertion: a claim with a time limit carries a string `deadline`
@@ -3929,6 +3969,23 @@ export function runStoreFidelityContract(
     cases.push({
       law: 'CLAIM_KEEPS_DEADLINE_CAUSE',
       name: "SKIPPED — store does not declare 'persistsClaims': a claim's deadline cause",
+      skipped: true,
+      run: async () => {
+        // Intentional no-op — see the case name for why.
+      },
+    });
+  }
+
+  if (adapter.store.persistsClaims === true) {
+    cases.push({
+      law: 'CLAIM_KEEPS_MODEL_WAIT',
+      name: 'a claim keeps the wait for its model that an update writes, and loses it with the next',
+      run: () => assertModelWaitKept(adapter),
+    });
+  } else {
+    cases.push({
+      law: 'CLAIM_KEEPS_MODEL_WAIT',
+      name: "SKIPPED — store does not declare 'persistsClaims': a claim's wait for its model",
       skipped: true,
       run: async () => {
         // Intentional no-op — see the case name for why.

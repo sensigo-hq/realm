@@ -2174,6 +2174,57 @@
               },
               "since": {
                 "type": "string"
+              },
+              "model_wait": {
+                "type": "object",
+                "properties": {
+                  "since": {
+                    "type": "string"
+                  },
+                  "until": {
+                    "type": "string"
+                  },
+                  "error_class": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "connection_timeout",
+                              "connection_error",
+                              "api_status",
+                              "sdk_missing",
+                              "validation_rejected",
+                              "aborted_by_budget",
+                              "startup_failure",
+                              "other"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "since",
+                  "until",
+                  "error_class",
+                  "status"
+                ],
+                "additionalProperties": {}
               }
             },
             "required": [

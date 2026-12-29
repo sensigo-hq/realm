@@ -30,6 +30,7 @@ import {
   dueExpiry,
   loadSnapshot,
   leaseFactOf,
+  modelWaitNow,
   agentActionOf,
   offeredResumeWay,
   pendingCleanupWay,
@@ -38,6 +39,7 @@ import {
   ExtensionRegistry,
   type EngineRunnable,
   type RunPhase,
+  type ClaimModelWait,
   type ClaimState,
   type AgentAction,
   type Basis,
@@ -864,6 +866,14 @@ export const RUN_STATE_SUMMARY_TABLE = {
   waiting_on_answer: 'fact',
 } as const satisfies Record<keyof RunStateSummary, DisclosureClass>;
 
+/** Who took a step in progress, since when, and, while it waits for its model, what for. */
+interface StepClaimView {
+  step: string;
+  holder: Attributed | ActorAbsent;
+  since?: string;
+  model_wait?: ClaimModelWait;
+}
+
 export interface RunStateSummary {
   run_id: string;
   workflow_id: string;
@@ -1022,8 +1032,10 @@ export interface RunStateSummary {
    * any non-terminal run with an in-progress step. A step waiting on a person's answer names the
    * program through which the question was OPENED, and says nothing about anyone working on it now
    * (liveness is #592's). Never carries the claim's token.
+   * `model_wait`: the program waits for a model that doesn't answer, since when, until when at the
+   * latest, and why. Only while that program holds the step's lease.
    */
-  step_claims?: Array<{ step: string; holder: Attributed | ActorAbsent; since?: string }>;
+  step_claims?: StepClaimView[];
   /**
    * Advisory (issue #134): steps parked by a not-registered handler/adapter that are still eligible —
    * present on any non-terminal run whenever such markers exist. Definition-free (via
@@ -1733,22 +1745,25 @@ export async function handleGetRunState(
 
   // issue #625 (holder slice): who took each in-progress step, read off the claim by the one reader.
   // Terminal guard as stuck_claims: a sealed run surfaces nothing to do. Never the claim's token.
-  const stepClaims: Array<{ step: string; holder: Attributed | ActorAbsent; since?: string }> =
-    run.terminal_state
-      ? []
-      : run.in_progress_steps.map((step) => {
-          // #729 CW-1b part 2: the claim's lease fact, from the read's snapshot (no reply field
-          // carries it: the reply is unchanged).
-          const described = describeClaimHolder(
-            run.claims?.[step],
-            runStore.persistsClaims === true,
-            leaseFactOf(snap, run.claims?.[step]),
-          );
-          const since = described.since !== undefined ? { since: described.since } : {};
-          return 'holder' in described
-            ? { step, holder: described.holder, ...since }
-            : { step, holder: { by: null, absent_cause: described.absent_cause }, ...since };
-        });
+  const stepClaims: StepClaimView[] = run.terminal_state
+    ? []
+    : run.in_progress_steps.map((step) => {
+        // #729 CW-1b part 2: the claim's lease fact, from the read's snapshot (no reply field
+        // carries it: the reply is unchanged).
+        const described = describeClaimHolder(
+          run.claims?.[step],
+          runStore.persistsClaims === true,
+          leaseFactOf(snap, run.claims?.[step]),
+        );
+        const wait = modelWaitNow(snap, step);
+        const rest = {
+          ...(described.since !== undefined ? { since: described.since } : {}),
+          ...(wait !== undefined ? { model_wait: wait } : {}),
+        };
+        return 'holder' in described
+          ? { step, holder: described.holder, ...rest }
+          : { step, holder: { by: null, absent_cause: described.absent_cause }, ...rest };
+      });
 
   // issue #600 PR 1b: the definition for the per-step cost view, resolved INDEPENDENTLY of the
   // status path above. A `definitionError` there must never suppress the view (the status path's

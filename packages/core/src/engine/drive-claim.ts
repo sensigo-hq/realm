@@ -18,11 +18,12 @@ import type { ExtensionRegistry } from '../extensions/registry.js';
 import { isLeaseFact, leaseFactOf } from '../store/lease-facts.js';
 import type { LeaseFact, LeaseHold, LeaseUnavailableReason } from '../store/lease-port.js';
 import type { RunStore } from '../store/store-interface.js';
-import type { EvidenceSnapshot, RunRecord } from '../types/run-record.js';
+import type { ClaimModelWait, EvidenceSnapshot, RunRecord } from '../types/run-record.js';
 import type { ReleaseStepDelta, SettlementRefusalReason } from '../types/settlement.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import { WorkflowError } from '../types/workflow-error.js';
 import type { Attributed } from './holder.js';
+import { parseStamp } from './instants.js';
 import { writtenSnapshot, type Snapshot } from './snapshot.js';
 import { admitWay, waysStoreOf, type Unavailable, type UnavailableCode } from './ways.js';
 
@@ -257,4 +258,61 @@ export async function releaseDriveClaim(
   return settled.applied
     ? { kind: 'released', snapshot }
     : { kind: 'not_released', reason: settled.reason, snapshot };
+}
+
+/** How often a note is written again when another program wrote on the run at the same moment. */
+const NOTE_TRIES = 5;
+
+/**
+ * Notes on step `stepName`'s claim that its program waits for its model (`wait`), or, with no `wait`,
+ * that it no longer does. Only on the claim that names `hold`'s lease; on any other, nothing is written.
+ * Nothing is thrown: `false` when the store did not keep it.
+ */
+export async function noteModelWait(
+  store: RunStore,
+  runId: string,
+  stepName: string,
+  hold: LeaseHold,
+  wait?: ClaimModelWait,
+): Promise<boolean> {
+  try {
+    for (let tries = 0; tries < NOTE_TRIES; tries++) {
+      const { record } = await store.get(runId);
+      const claim = claimOf(record, stepName);
+      if (claim === undefined || claim.lease?.id !== hold.id) return true;
+      const { model_wait: had, ...rest } = claim;
+      if (had === undefined && wait === undefined) return true;
+      const noted = wait === undefined ? rest : { ...rest, model_wait: wait };
+      try {
+        await store.update({ ...record, claims: { ...record.claims, [stepName]: noted } });
+        return true;
+      } catch (err) {
+        const code = err instanceof WorkflowError ? err.code : undefined;
+        if (code !== 'STATE_SNAPSHOT_MISMATCH' && code !== 'STATE_RUN_BUSY') return false;
+      }
+    }
+  } catch {
+    // The wait goes on without its note.
+  }
+  return false;
+}
+
+/**
+ * What the program of step `stepName` waits for, when it waits for its model now: its claim says so and
+ * its lease is held. A program that died while it waited isn't waiting.
+ */
+export function modelWaitNow(
+  snapshot: Pick<Snapshot, 'lease_facts'> & {
+    readonly record: Pick<RunRecord, 'claims' | 'in_progress_steps' | 'terminal_state'>;
+  },
+  stepName: string,
+): ClaimModelWait | undefined {
+  const { record } = snapshot;
+  if (record.terminal_state || !record.in_progress_steps.includes(stepName)) return undefined;
+  const claim = record.claims?.[stepName];
+  const wait = claim?.model_wait;
+  if (wait === undefined || [wait.since, wait.until].some((at) => parseStamp(at) === undefined))
+    return undefined;
+  const lease = leaseFactOf(snapshot, claim);
+  return isLeaseFact(lease) && lease.state === 'held' ? wait : undefined;
 }

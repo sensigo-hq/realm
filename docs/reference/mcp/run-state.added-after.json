@@ -280,6 +280,11 @@
       "step_claims[].holder.channel": "0.50.0",
       "step_claims[].holder.absent_cause": "0.50.0",
       "step_claims[].since": "0.50.0",
+      "step_claims[].model_wait": "0.51.0",
+      "step_claims[].model_wait.since": "0.51.0",
+      "step_claims[].model_wait.until": "0.51.0",
+      "step_claims[].model_wait.error_class": "0.51.0",
+      "step_claims[].model_wait.status": "0.51.0",
       "capability_blocks": "0.50.0",
       "capability_blocks[].step": "0.50.0",
       "capability_blocks[].requirement": "0.50.0",
@@ -1213,6 +1218,16 @@
         "name_unreadable": "0.50.0",
         "not_stated": "0.50.0",
         "settled_by_expiry": "0.50.0"
+      },
+      "step_claims[].model_wait.error_class": {
+        "connection_timeout": "0.51.0",
+        "connection_error": "0.51.0",
+        "api_status": "0.51.0",
+        "sdk_missing": "0.51.0",
+        "validation_rejected": "0.51.0",
+        "aborted_by_budget": "0.51.0",
+        "startup_failure": "0.51.0",
+        "other": "0.51.0"
       },
       "capability_blocks[].requirement.kind": {
         "handler": "0.50.0",

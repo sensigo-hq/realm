@@ -21,6 +21,7 @@ import {
   composeWaysAt,
   writtenSnapshot,
   leaseFactOf,
+  modelWaitNow,
   narrowForDoor,
   DOOR_SERVES,
   CACHE_BASES,
@@ -132,6 +133,7 @@ import {
   isOfCopy,
   recomputeIdentity,
 } from '../extensions/extension-identity.js';
+import { modelWaitWords } from '../agent/model-wait.js';
 import { runVersionWords } from '../lib/run-version.js';
 import { runCodeLine } from '../extensions/code-change.js';
 import { lookAtProgram } from '../extensions/program-look.js';
@@ -2019,6 +2021,8 @@ export async function inspectRun(
     // under it say it (a run that has ended, or no workflow definition read).
     const lease = held === undefined && described.lease !== undefined ? leaseTail(described) : '';
     lines.push(`  ${step}: ${body}${age}${lease}`);
+    const wait = modelWaitNow(read, step);
+    if (wait !== undefined) lines.push(`    ${modelWaitWords(wait, runAt)}`);
     if (held !== undefined) {
       for (const line of heldWayLines(held, writerCtx(), takesBack, drive))
         lines.push(`    ${line}`);

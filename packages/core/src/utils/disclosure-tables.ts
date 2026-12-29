@@ -9,6 +9,7 @@ import type { ExtensionIdentityEntry } from '../types/extension-identity.js';
 import type { CodeSource, ProjectSource, StepCodeSource } from '../types/code-source.js';
 import type {
   CapabilityBlock,
+  ClaimModelWait,
   ClaimRecord,
   DriveFailureRecord,
   DriveFailuresField,
@@ -536,6 +537,14 @@ const CLAIM_LEASE_TABLE = {
   id: 'fact',
 } as const satisfies Row<NonNullable<ClaimRecord['lease']>>;
 
+/** What a step's program waits for while its model doesn't answer: times, a closed word and a status. */
+const CLAIM_MODEL_WAIT_TABLE = {
+  since: 'fact',
+  until: 'fact',
+  error_class: 'fact',
+  status: 'fact',
+} as const satisfies Row<ClaimModelWait>;
+
 /** #597 D1a: an outbound ledger row as the port returns it (never its lease token): closed words,
  *  counts, times and keys, each a fact. A field added to the view fails to compile here until it is
  *  classed. Shown by nothing yet. */
@@ -592,6 +601,7 @@ const CLAIM_TABLE = {
   holder: { nested: ATTRIBUTED_TABLE },
   since: 'fact',
   lease: { nested: CLAIM_LEASE_TABLE },
+  model_wait: { nested: CLAIM_MODEL_WAIT_TABLE },
 } as const satisfies Row<ClaimRecord>;
 
 const CAPABILITY_BLOCK_TABLE = {
@@ -1043,6 +1053,12 @@ export const CLAIM_FACTS = {
 export const CLAIM_LEASE_FACTS = {
   id: 'id',
 } as const satisfies FactProducers<typeof CLAIM_LEASE_TABLE, NonNullable<ClaimRecord['lease']>>;
+
+export const CLAIM_MODEL_WAIT_FACTS = {
+  since: 'time',
+  until: 'time',
+  error_class: 'enum',
+} as const satisfies FactProducers<typeof CLAIM_MODEL_WAIT_TABLE, ClaimModelWait>;
 
 export const CAPABILITY_BLOCK_FACTS = {
   requirement: 'author_literal',
