@@ -61,6 +61,9 @@ const OWN_CHECK: readonly Pair[] = [
   'listen --max-waiting',
   // callback K2a-2: `--keep-previous` by its own parser (a whole number of hours from 1 to 168)
   'key --keep-previous',
+  // one of three words
+  'agent --effort',
+  'listen --effort',
   // in the action (37)
   'validate --registered',
   'validate --extensions-module',
@@ -132,7 +135,7 @@ function derived(): Map<Pair, Command[]> {
 }
 
 describe('#920 C-2 — every value-taking option is classified exactly once', () => {
-  it('1. the two tables and the command tree agree (35 + 68 = 103)', () => {
+  it('1. the two tables and the command tree agree (35 + 70 = 105)', () => {
     // (a) red when a guarded row is deleted, an option is added to a command, or a row is in two
     // tables; (b) prints the unclassified, extra and duplicated (leaf, flag) pairs only.
     const tree = derived();
@@ -165,8 +168,8 @@ describe('#920 C-2 — every value-taking option is classified exactly once', ()
       // --callback-allow` and `--callback-allow-private` are guarded, each word of the array judged
       // (30, 63, 93). Gap 2 (iv-b1): `realm mcp` and `realm serve --failure-text` check their own
       // value (66, 96). `realm run move` adds four guarded ones (34, 100).
-      counts: { guarded: 35, ownCheck: 68 },
-      tree: 103,
+      counts: { guarded: 35, ownCheck: 70 },
+      tree: 105,
       inTwo: [],
       unclassified: [],
       notInTree: [],

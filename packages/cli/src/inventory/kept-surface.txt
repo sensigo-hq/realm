@@ -19,6 +19,7 @@ realm agent --allow-vendor — option, takes a value
 realm agent --base-url — option, takes a value
 realm agent --bind — option, takes a value
 realm agent --cache-diagnostics — option, takes a value
+realm agent --effort — option, takes a value
 realm agent --extensions-module — option, takes a value
 realm agent --force-model — option, takes a value
 realm agent --help — option, short -h, no value
@@ -81,6 +82,7 @@ realm listen --cache-diagnostics — option, takes a value
 realm listen --callback-allow — option, takes a value
 realm listen --callback-allow-private — option, takes a value
 realm listen --dedup-store — option, takes a value, default "file"
+realm listen --effort — option, takes a value
 realm listen --help — option, short -h, no value
 realm listen --host — option, takes a value, default "127.0.0.1"
 realm listen --llm-timeout — option, takes a value

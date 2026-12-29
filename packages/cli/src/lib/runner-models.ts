@@ -11,14 +11,18 @@ import {
   collectManifestSecretRefs,
   MODEL_VENDORS,
   parseDeploymentManifest,
+  judgeEfforts,
   stepModels,
+  takesNoEffort,
   vendorsOfLines,
   type DeploymentManifest,
   type ModelChoice,
   type ModelVendor,
   type NamedModel,
+  type Effort,
   type RunnerLine,
   type RunnerModels,
+  type StepEffort,
   type StepModelRefusal,
   type WorkflowDefinition,
 } from '@sensigo/realm';
@@ -30,6 +34,8 @@ import {
   type ProviderFlags,
 } from '../agent/providers/llm-provider.js';
 import { placesOf, vendorName } from '../agent/model-look.js';
+import { putBy } from '../agent/step-providers.js';
+import { agentStepsOf } from './steps-to-come.js';
 import {
   manifestError,
   ManifestSecretsError,
@@ -182,30 +188,52 @@ function vendorsToJudge(project: ProjectRunner, flags: Partial<RunFlags>, workfl
 }
 
 /**
- * Why `realm agent` refuses each run of `definition`, whatever key it is given: the reasons that
- * hold for every vendor the run can be of. A step without a model is not among them.
+ * Why `realm agent` refuses each run of `definition`, whatever key it is given: a step that is
+ * refused for every vendor the run can be of, though not always for the same reason. A step without a
+ * model is not among them.
  */
 export function refusedInAnyCase(
   definition: WorkflowDefinition,
   project: ProjectRunner,
-  flags: Partial<RunFlags> & { model?: string | undefined } = {},
+  flags: Partial<RunFlags> & { model?: string | undefined; effort?: Effort | undefined } = {},
 ): string[] {
-  const { provider, env, model } = flags;
+  const { provider, env, model, effort } = flags;
+  // At another address the vendor's families say nothing.
+  const isElsewhere = hasText(process.env['OPENAI_BASE_URL']);
+  const takesNone = (_step: string, { model: id, vendor }: ModelChoice): boolean =>
+    vendor === 'openai' && !isElsewhere && takesNoEffort(id);
   const refusedAs = (vendor: Parameters<typeof stepModels>[0]['vendor']): StepModelRefusal[] => {
-    const run = { definition, vendor, runner: project.runner, ...(model ? { model } : {}) };
+    const run = { definition, vendor, runner: project.runner, effort, ...(model ? { model } : {}) };
     const got = stepModels(run);
-    return 'refusals' in got ? got.refusals.filter(({ code }) => code !== 'no_model') : [];
+    const { refusals } = 'refusals' in got ? got : judgeEfforts(got, takesNone);
+    return refusals.filter(({ code }) => code !== 'no_model');
   };
   const run = { provider, baseUrl: undefined, env: env ?? NO_KEYS };
   const ofRun = vendorOfRun(run, project.runner, definition.id);
   if (!ofRun.ok) return [ofRun.message];
   // Without keys to go by, it can also be started with a provider module, which takes other models.
   const module = { module: '', usesStepModel: true, usesStepEffort: true };
-  if (env === undefined && provider === undefined && refusedAs(module).length === 0) return [];
+  const byModule = env === undefined && provider === undefined ? refusedAs(module) : undefined;
+  if (byModule?.length === 0) return [];
   const [first = [], ...others] = vendorsToJudge(project, flags, definition.id).map(refusedAs);
   const isSame = (one: StepModelRefusal) => (other: StepModelRefusal) =>
     one.code === other.code && one.step === other.step;
-  const inAll = first.filter((one) => others.every((of) => of.some(isSame(one))));
+  // The steps that name no model are one place.
+  const placeOf = ({ step }: StepModelRefusal): string | undefined =>
+    step !== undefined && definition.steps[step]?.model !== undefined ? step : undefined;
+  const inAll = first.flatMap((one) => {
+    if (others.every((of) => of.some(isSame(one)))) return [one];
+    const each = [first, ...others, ...(byModule ? [byModule] : [])].map((of) =>
+      of.filter((two) => placeOf(two) === placeOf(one)),
+    );
+    // Of its reasons, the one that holds at the vendor it asks for.
+    return each.every((of) => of.length > 0)
+      ? each
+          .flat()
+          .filter(({ code }) => code !== 'vendor_not_allowed' && code !== 'no_vendor')
+          .slice(0, 1)
+      : [];
+  });
   if (inAll.length > 0) {
     return inAll.flatMap((one) =>
       one.code === 'no_vendor' ? noVendorMessage(one.value, run, project.runner) : messageOf(one),
@@ -292,6 +320,37 @@ export function unusedBinds(...[run, vendor]: Parameters<typeof bindsNotAsked>):
   });
 }
 
+/**
+ * Why the run's `--effort` would change nothing; `undefined` when a step of the workflow uses it, or
+ * can't have its model, which is said elsewhere.
+ */
+export function effortNotUsed(
+  run: Omit<Parameters<typeof stepModels>[0], 'steps'> & { definition: WorkflowDefinition },
+): string | undefined {
+  if (run.effort === undefined) return undefined;
+  const steps = agentStepsOf(run.definition);
+  const isOwn = (step: string): boolean => run.definition.steps[step]!.model !== undefined;
+  const lost: string[] = [];
+  for (const step of steps) {
+    const got = stepModels({ ...run, steps: [step] });
+    if ('refusals' in got || got.efforts[step]?.from === 'run') return undefined;
+    const { model, replaced, effort, ...by } = got.models[step]!;
+    if (effort?.source === 'run') {
+      const of = replaced ?? `step '${step}'`;
+      lost.push(
+        `${putBy({ model, ...by, replaced } as ModelChoice)} sends ${capText(of)} to ${capText(model)}`,
+      );
+    }
+  }
+  const why =
+    lost.length > 0 && lost.length === steps.length
+      ? `${lost[0]}, and an effort belongs to the model it was written with. Give a name in realm.yaml an effort.`
+      : steps.length > 0 && steps.every(isOwn)
+        ? 'every agent step names its own model. Write the effort on the step.'
+        : "no agent step uses it. It is for the steps that name neither a model nor an effort, on the run's own model.";
+  return `--effort ${run.effort} changes nothing: ${why}`;
+}
+
 const meant = (key: string, keys: readonly string[]): string => {
   const near = closestKey(key, keys);
   return near === undefined ? '' : ` Did you mean '${capText(near)}'?`;
@@ -345,6 +404,7 @@ export interface SentModel {
   /** Absent with `vendor`. */
   choice?: ModelChoice;
   via?: RunnerLine;
+  effort?: StepEffort;
   /** What it was sent in the place of, by `realm.yaml`. */
   replaced?: string;
 }
@@ -373,7 +433,15 @@ export function sentModels(
     const [choice, via] = [got.models[step]!, got.via[step]];
     const vendor = vendorOfChoice(choice, via, runner);
     const by = choice.replaced === undefined ? {} : { replaced: choice.replaced };
-    sent.set(step, { model: choice.model, vendor, choice, ...(via ? { via } : {}), ...by });
+    const effort = got.efforts[step];
+    sent.set(step, {
+      model: choice.model,
+      vendor,
+      choice,
+      ...(via ? { via } : {}),
+      ...(effort ? { effort } : {}),
+      ...by,
+    });
   }
   return sent;
 }

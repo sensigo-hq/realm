@@ -127,7 +127,7 @@ A step says `model: sonnet`, and nobody defined `sonnet` in the project's [`real
 ⚠ realm agent will refuse every run in this project: Step 'sort': 'sonnet' is not read as a model id, because a value of only letters and underscores is a name, and no such name is defined. Write the full id, for example 'sonnet:latest' for a model on Ollama.
 ```
 
-- One line for each reason: a name nobody defined, a vendor that `runner.vendors` leaves out, or two steps that ask for two vendors when nothing lets both in. The sentence is the one `realm agent` refuses the run with.
+- One line for each reason: a name nobody defined, a vendor that `runner.vendors` leaves out, an OpenAI model that Realm knows takes no `effort` or can't call tools (`openai:gpt-4.1`, `openai:o1`), or two steps that ask for two vendors when nothing lets both in. The sentence is the one `realm agent` refuses the run with.
 - It says only what is certain without knowing your API keys. A missing key is never named here.
 - The file stays valid, and the exit code stays 0, because the same file can be good in another project. With `--strict` it counts as a warning: `validate` exits with 1, and `register` stores nothing.
 - With `--registered`, the project is the one the copy was registered from.
