@@ -102,7 +102,7 @@ export function environmentWords(
   const inProject = project === process.cwd() ? '' : ` --project ${shellWord(short(project))}`;
   const more: string[] = [];
   if (python === undefined) {
-    const program = programOf(folder, home);
+    const program = programOf(folder, home, version);
     const uses = `Python itself is not kept: ${at} uses`;
     // Without the version, uv takes the newest one that the project allows.
     const managed = `--managed-python${version !== undefined ? ` --python ${version}` : ''}`;
@@ -134,8 +134,9 @@ const short = (path: string): string => {
 };
 
 /** The program that an environment's `bin/python` leads to, outside its `bin/`. */
-function programOf(folder: string, home: string): string {
-  for (const name of ['python', 'python3']) {
+function programOf(folder: string, home: string, version = '3'): string {
+  // Which of the three leads out of `bin/` is the name that the environment was made by.
+  for (const name of ['python', 'python3', `python${version}`]) {
     const link = join(folder, 'bin', name);
     if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() !== true) continue;
     const to = resolve(dirname(link), readlinkSync(link));
