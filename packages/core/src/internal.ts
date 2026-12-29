@@ -1416,6 +1416,7 @@ export {
   namesAModel,
   readModelValue,
   stepModels,
+  vendorsOfLines,
   MODEL_VENDORS,
   STEP_MODEL_SOURCES,
 } from './workflow/step-models.js';

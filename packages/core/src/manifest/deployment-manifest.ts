@@ -9,8 +9,10 @@ import { Ajv } from 'ajv';
 import type { ErrorObject } from 'ajv';
 import { load } from 'js-yaml';
 import { createHash } from 'node:crypto';
-import { findSecretRefSites } from './secret-refs.js';
+import { findSecretRefSites, type SecretRefSite } from './secret-refs.js';
 import { canonicalJson } from '../store/params-hash.js';
+import { MODEL_VENDORS, type RunnerModels } from '../workflow/step-models.js';
+import { runnerModelErrors } from './runner-models.js';
 
 /** One adapter/handler/processor entry, keyed by REGISTRATION name in the manifest maps. */
 export interface ManifestEntry {
@@ -62,10 +64,11 @@ export interface DeploymentManifest {
    * Issue #600 caching PR P — what the runner of this deployment configures for itself.
    * `cache.economics`: the runner's price file (format v1, `cache-economics.ts`), a path relative to
    * this manifest's folder, or absolute. No `${secret:…}`.
+   * `models`, `vendors`: which model a step is sent to, and which vendors may receive data.
    * `wait_for_model`: how long one step may wait for a model that does not answer, `1m` to `24h`;
    * `0`, or absent, waits not at all ({@link modelWaitOf}).
    */
-  runner?: { cache?: { economics?: string }; wait_for_model?: string | 0 };
+  runner?: { cache?: { economics?: string }; wait_for_model?: string | 0 } & RunnerModels;
   /**
    * #729 PR-3 (the owner's Q1) — what realm's disclosure law may show. `not_secret`: environment
    * variable NAMES whose values are shown on every surface. A name is exempt only when every loaded
@@ -166,6 +169,14 @@ export const DEPLOYMENT_MANIFEST_JSON_SCHEMA = {
         },
         // Any value here: `validateDeploymentManifest` refuses a wrong one in one sentence.
         wait_for_model: {},
+        // What stands under a name and under an id differs: `runnerModelErrors` says which.
+        models: { type: 'object' },
+        vendors: {
+          type: 'array',
+          minItems: 1,
+          uniqueItems: true,
+          items: { enum: [...MODEL_VENDORS] },
+        },
       },
     },
     disclosure: {
@@ -262,6 +273,7 @@ export function validateDeploymentManifest(raw: unknown): string[] {
   // `${secret:NAME}` placement: legal ONLY inside string values under `config` trees.
   // Also reject malformed reference-like fragments anywhere (typos never pass silently).
   errors.push(...checkSecretRefPlacement(manifest));
+  errors.push(...runnerModelErrors(manifest.runner ?? {}));
 
   return errors;
 }
@@ -280,7 +292,7 @@ function checkSecretRefPlacement(manifest: DeploymentManifest): string[] {
         const scan = findSecretRefSites(entry.use, `${section}.${name}.use`);
         for (const site of scan.sites) {
           errors.push(
-            `${site.path}: '\${secret:${site.name}}' is not allowed here — secret references are legal only inside string values under 'config'.`,
+            `${site.path}: '\${secret:${site.name}}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.`,
           );
         }
         for (const bad of scan.malformed) {
@@ -316,7 +328,7 @@ function checkSecretRefPlacement(manifest: DeploymentManifest): string[] {
     const scan = findSecretRefSites(manifest.secrets.dotenv, 'secrets.dotenv');
     for (const site of scan.sites) {
       errors.push(
-        `${site.path}: '\${secret:${site.name}}' is not allowed here — secret references are legal only inside string values under 'config'.`,
+        `${site.path}: '\${secret:${site.name}}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.`,
       );
     }
   }
@@ -326,7 +338,7 @@ function checkSecretRefPlacement(manifest: DeploymentManifest): string[] {
     const scan = findSecretRefSites(manifest.runner.cache.economics, 'runner.cache.economics');
     for (const site of scan.sites) {
       errors.push(
-        `${site.path}: '\${secret:${site.name}}' is not allowed here — secret references are legal only inside string values under 'config'.`,
+        `${site.path}: '\${secret:${site.name}}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.`,
       );
     }
   }
@@ -346,10 +358,8 @@ export function manifestSecretsBlockHash(manifest: DeploymentManifest): string {
     .digest('hex');
 }
 
-export function collectManifestSecretRefs(
-  manifest: DeploymentManifest,
-): Array<{ name: string; path: string }> {
-  const sites: Array<{ name: string; path: string }> = [];
+export function collectManifestSecretRefs(manifest: DeploymentManifest): SecretRefSite[] {
+  const sites: SecretRefSite[] = [];
   const fromMap = (
     section: 'adapters' | 'handlers' | 'processors',
     map: Record<string, ManifestEntry> | undefined,
@@ -364,6 +374,12 @@ export function collectManifestSecretRefs(
   const slack = manifest.notifiers?.slack_gate?.config;
   if (slack !== undefined) {
     sites.push(...findSecretRefSites(slack, 'notifiers.slack_gate.config').sites);
+  }
+  // Only a run that is sent to the name needs its key, so nothing else fails without it.
+  for (const [name, entry] of Object.entries(manifest.runner?.models ?? {})) {
+    if (typeof entry === 'string' || entry.key === undefined) continue;
+    const found = findSecretRefSites(entry.key, `runner.models.${name}.key`).sites;
+    sites.push(...found.map((site) => ({ ...site, optional: true as const })));
   }
   return sites;
 }

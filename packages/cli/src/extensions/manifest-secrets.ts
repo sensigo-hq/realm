@@ -47,7 +47,8 @@ export function sentinelValue(name: string): string {
 /**
  * Resolves every referenced secret name from the manifest-declared sources.
  *
- * @param refs         All reference sites collected from the manifest config trees.
+ * @param refs         All reference sites collected from the manifest. A name that only `optional`
+ *                     sites have and that isn't set is left out of the values, without a word.
  * @param secretsConfig The manifest's `secrets:` section (defaults applied here).
  * @param manifestDir  Directory of the manifest file — the dotenv path anchor.
  * @param mode         'real' resolves from sources (loud aggregate error on any miss);
@@ -117,8 +118,8 @@ export function resolveManifestSecrets(
         break; // declared order = precedence
       }
     }
-    if (found === undefined) missing.push(name);
-    else values[name] = found;
+    if (found !== undefined) values[name] = found;
+    else if (refs.some((ref) => ref.name === name && ref.optional !== true)) missing.push(name);
   }
 
   if (missing.length > 0) {

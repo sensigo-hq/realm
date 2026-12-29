@@ -234,7 +234,7 @@ describe('runner.cache.economics (issue #600 caching PR P, G6)', () => {
     expect(
       validateDeploymentManifest({ version: 1, runner: { cache: { economics: '${secret:X}' } } }),
     ).toEqual([
-      "runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config'.",
+      "runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.",
     ]);
   });
 });

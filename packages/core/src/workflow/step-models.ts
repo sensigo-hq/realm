@@ -92,6 +92,11 @@ export const vendorsOfLines = ({ models = {} }: RunnerModels): ModelVendor[] => 
 export const changeLine = ({ line, name }: RunnerLine): string =>
   `realm.yaml sends it there: change '${capText(name ?? line)}' under runner.models.`;
 
+/** Why a line sends nowhere: `runner.vendors` is written, and leaves its vendor out. */
+export const lineLeftOut = (key: string, to: ModelVendor, listed: readonly ModelVendor[]): string =>
+  `runner.models.${capText(key)} sends to ${to}, and runner.vendors lists only ` +
+  `${listed.join(', ')}. Add ${to} to the list, or remove the line.`;
+
 /** Whether the workflow names a model anywhere: on a step, or for every step that names none. */
 export const namesAModel = (definition: Pick<WorkflowDefinition, 'steps' | 'defaults'>): boolean =>
   definition.defaults?.model !== undefined ||
@@ -133,6 +138,8 @@ export type StepModelRefusal =
       message: string;
     }
   | { code: 'models_not_used'; step?: undefined; message: string }
+  /** An id that names no vendor, in a run that has none of its own; `value` is the id. */
+  | { code: 'no_vendor'; step?: string; value: string }
   /** `realm.yaml` would send it to another model, but a provider module gets everything. */
   | { code: 'replaced_for_module'; step?: string; value: string; message: string };
 
@@ -146,8 +153,8 @@ export function stepModels(run: {
   definition: Pick<WorkflowDefinition, 'steps' | 'defaults'>;
   /** The run's `--model`: always an id, never read as a model value. */
   model?: string;
-  /** Whose a bare id is, or the provider module. */
-  vendor: ModelVendor | ProviderModule;
+  /** Whose a bare id is, or the provider module. Absent when the run was started with nothing that says it. */
+  vendor?: ModelVendor | ProviderModule | undefined;
   /** The run was given another address than the vendor's own (`--base-url`). */
   hasOtherAddress?: boolean;
   /** The steps to look at: all of them when absent. */
@@ -162,7 +169,7 @@ export function stepModels(run: {
   const ours = typeof run.vendor === 'object' ? moduleVendor(run.vendor.module) : run.vendor;
   const listed = module === undefined ? runner?.vendors : undefined;
   const allowed: readonly string[] = listed ?? [
-    ours,
+    ...(ours !== undefined ? [ours] : []),
     ...(module === undefined ? vendorsOfLines(runner ?? {}) : []),
   ];
   const models: Record<string, ModelChoice> = {};
@@ -224,6 +231,10 @@ export function stepModels(run: {
     if (named?.address !== undefined) return { ...done, vendor: `name:${by!.name!}` };
     const itsOwn = named?.provider ?? (read as { vendor?: ModelVendor }).vendor;
     const vendor = itsOwn ?? ours;
+    if (vendor === undefined) {
+      refusals.push({ code: 'no_vendor', ...at, value: model });
+      return undefined;
+    }
     // The run's own `--model` goes where the run goes.
     if (isRuns && by === undefined) return { ...done, vendor };
     // A value that goes to OpenAI itself whatever address the run was given.
@@ -244,11 +255,26 @@ export function stepModels(run: {
     const mine = MODEL_VENDORS.find((one) => allowed.includes(one));
     const other = isRuns ? 'name another model' : 'change the default';
     const instead = step === undefined ? other : `give the step a model of ${VENDOR_NAMES[mine!]}`;
-    const message =
-      module !== undefined
-        ? `${asks} everything to the provider module '${capText(module.module)}'. Write the model as ` +
-          `the module names it, or start the run without --provider-module.`
-        : `${asks} data only to ${VENDOR_NAMES[mine!]}. Start the run with --provider ${refused}, or ${instead}.`;
+    let message: string;
+    if (module !== undefined) {
+      message =
+        `${asks} everything to the provider module '${capText(module.module)}'. Write the model as ` +
+        `the module names it, or start the run without --provider-module.`;
+    } else if (runner === undefined) {
+      message = `${asks} data only to ${VENDOR_NAMES[mine!]}. Start the run with --provider ${refused}, or ${instead}.`;
+    } else if (by !== undefined && listed !== undefined) {
+      message = lineLeftOut(by.line, refused, listed);
+    } else if (mine === undefined) {
+      message =
+        `${where} asks for ${VENDOR_NAMES[refused]} (model '${capText(value)}'), and realm.yaml sends ` +
+        `this run's data only to its own addresses. To allow it, write 'vendors: [${refused}]' under ` +
+        `'runner' in realm.yaml, or start the run with --provider ${refused}.`;
+    } else {
+      message =
+        `${asks} data only to ${VENDOR_NAMES[mine]}. To allow both, write 'vendors: ` +
+        `[${MODEL_VENDORS.join(', ')}]' under 'runner' in realm.yaml. Or ` +
+        `${listed === undefined ? `start the run with --provider ${refused}, or ` : ''}${instead}.`;
+    }
     refusals.push({ code: 'vendor_not_allowed', ...at, value, vendor: refused, message });
     return undefined;
   };
