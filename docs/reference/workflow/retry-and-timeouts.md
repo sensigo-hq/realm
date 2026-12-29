@@ -173,7 +173,7 @@ runner:
 ✓ Step 'answer': claude-sonnet-5-5 answers again, after 41 min.
 ```
 
-A step waits after a 5xx or 408 answer, after no answer in time, and after a lost connection when the address has already answered in this drive. When nothing has answered there yet, the address may be wrong, so the drive stops as before and says so. A rate limit (429), a wrong key, used-up credit, a missing model, a refused request and an answer that could not be used end as they do without the key.
+A step waits after a 5xx or 408 answer, after an answer in which OpenAI says that its server failed (`server_error`, on a step with tools; shown as HTTP 500), after no answer in time, and after a lost connection when the address has already answered in this drive. When nothing has answered there yet, the address may be wrong, so the drive stops as before and says so. A rate limit (429), a wrong key, used-up credit, a missing model, a refused request and an answer that could not be used end as they do without the key.
 
 The pauses are 5 seconds, then twice as long each time, up to 5 minutes, each shortened at random by up to a quarter. A longer `Retry-After` from the provider is followed; when it asks for more than what is left, the step is given back at once. The time is the total one step may wait in one drive, over all its requests, from the first failed try. A last try is made when it runs out. A try that has begun is never cut, so a step can take one request's time limit longer.
 

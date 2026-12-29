@@ -52,6 +52,7 @@ import {
   toolErrorForModel,
 } from './agent-utils.js';
 import { makeClient, type OwnPlace } from './own-place.js';
+import { explainToolRefusal, toolWireFor, type OfferedTool } from './openai-tool-wire.js';
 import { openAiEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import {
   carryTexts,
@@ -195,8 +196,12 @@ export function openAiSplitFacts(
     ...(carriesMark(messages[1]) ? (['prompt'] as const) : []),
     ...(keySent ? (['key'] as const) : []),
   ];
-  const tools = body['tools'] as Array<{ function?: { strict?: boolean } }> | undefined;
-  const format = body['response_format'] as { json_schema?: { strict?: boolean } } | undefined;
+  // A step with tools can also be asked on `/v1/responses`, which names two of these otherwise.
+  const tools = body['tools'] as
+    Array<{ strict?: boolean; function?: { strict?: boolean } }> | undefined;
+  const format = (body['response_format'] ??
+    (body['text'] as { format?: unknown } | undefined)?.format) as
+    { json_schema?: { strict?: boolean } } | undefined;
   return {
     ...(plan !== undefined
       ? { prefix_sha256: sha256Hex(plan.head), prefix_chars: plan.head.length }
@@ -211,7 +216,7 @@ export function openAiSplitFacts(
     ...(keySent ? { cache_key_sent: true as const } : {}),
     request_strict_sent:
       format?.json_schema?.strict === true ||
-      (tools ?? []).some((t) => t.function?.strict === true),
+      (tools ?? []).some((t) => (t.function ?? t).strict === true),
   };
 }
 
@@ -316,9 +321,10 @@ export class OpenAIStructuredOutputLadderError extends Error {
 
 /**
  * OpenAI LLM provider for realm agent.
- * Uses the Chat Completions API. Sends `response_format: json_object` on native
- * OpenAI endpoints; falls back to prompt-only JSON enforcement on compat endpoints
- * behind `--base-url`. Retries once if the model returns non-JSON content.
+ * Uses the Chat Completions API, and the Responses API for a step with tools at OpenAI's own address
+ * (`openai-tool-wire.ts`). Sends `response_format: json_object` on native OpenAI endpoints; falls
+ * back to prompt-only JSON enforcement on compat endpoints behind `--base-url`. Retries once if the
+ * model returns non-JSON content.
  */
 export class OpenAIProvider extends ToolCapableLlmProvider {
   private readonly model: string;
@@ -929,6 +935,13 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     }
   }
 
+  /** What to do about a refused request with tools, beside its error: steps can run side by side. */
+  private readonly refusals = new WeakMap<object, string>();
+
+  override explainFailure(err: unknown): string | undefined {
+    return this.refusals.get(err as object);
+  }
+
   /**
    * Agentic loop for tool-capable steps. Executes tool calls serially (V1 constraint)
    * until the model returns a final JSON answer or the tool call budget is exhausted.
@@ -1013,13 +1026,20 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       fetch: makeCountingFetch(counters),
     };
     const client = makeClient(mod.default, 'openai', clientOptions, this.own);
+    // By the address the client really asks, never by `endpoint` or by the model's name.
+    const { wire, older } = toolWireFor(client);
 
-    const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.chat.completions.create(b, o);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const send = (body: Rec, resend?: ModelResend): Promise<any> =>
-      clock !== undefined
+    const api = wire.api(client);
+    const rawCreate = (b: Rec, o: Rec): Promise<unknown> => wire.check(api.create(b, o), counters);
+    const send = (body: Rec, resend?: ModelResend): Promise<unknown> =>
+      (clock !== undefined
         ? driveCreate(rawCreate, body, clock, counters, { resend })
-        : rawCreate(body, {});
+        : rawCreate(body, {})
+      ).catch((err: unknown) => {
+        const refusal = err instanceof Error ? explainToolRefusal(err, older) : undefined;
+        if (refusal !== undefined) this.refusals.set(err as Error, refusal);
+        throw err;
+      });
     // caching 3-B (D2, sites 3 and 4): one key for every request of the loop — its main turns
     // (and #311's retry) and its final request.
     const systemText = buildSystemPrompt(options.inputSchema, options.agentProfileInstructions);
@@ -1034,8 +1054,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     // record, as on the single-shot path. Watcher W1b: a request's start is its first send, which a
     // re-send after a refusal keeps.
     let firstSendStart: string | undefined;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const bounded = async (body: Rec, resend?: ModelResend): Promise<any> => {
+    const bounded = async (body: Rec, resend?: ModelResend): Promise<unknown> => {
       if (resend === undefined || firstSendStart === undefined) {
         firstSendStart = new Date().toISOString();
       }
@@ -1043,40 +1062,28 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       // Gap 1, unit A2b: while this send has no answer, it is the call's unanswered request.
       const response = await trackSend(
         callTexts,
-        () => openAiSentText(body),
+        () => wire.sentText(body),
         () => send(body, resend),
       );
       // Gap 1, unit A1: the request's text beside its record, in the same statement.
       pushAnswered(
         requests,
-        toUsageRecord(requests.length, requestStart, readOpenAiUsage(response), {
+        toUsageRecord(requests.length, requestStart, wire.usage(response), {
           ...openAiRequestFacts(response, client),
           ...(explicitOff ? this.explicitAskFacts() : {}),
           ...openAiSplitFacts(body, plan, systemText, prompt),
           ...this.rejectedFact(),
         }),
         callTexts.answered,
-        openAiAnsweredText(body, response),
+        wire.answeredText(body, response),
       );
       return response;
     };
 
-    const responseFormat = this.capabilities().jsonMode
-      ? ({ type: 'json_object' } as const)
-      : undefined;
-
     // toolIdMap: bareName → namespaced id, used to recover routing key from LLM responses.
     // Collision guard: two MCP servers may not expose the same bare tool name in the same step.
     const toolIdMap = new Map<string, string>();
-    const openaiTools: Array<{
-      type: 'function';
-      function: {
-        name: string;
-        description: string;
-        parameters: Record<string, unknown>;
-        strict?: boolean; // issue #313 — OpenAI's per-tool strict lives INSIDE `function`
-      };
-    }> = [];
+    const offered: OfferedTool[] = [];
     for (const tool of tools) {
       if (toolIdMap.has(tool.name)) {
         throw new Error(
@@ -1084,17 +1091,13 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
         );
       }
       toolIdMap.set(tool.name, tool.id);
-      openaiTools.push({
-        type: 'function',
-        function: {
-          name: tool.name,
-          description: tool.description,
-          parameters: tool.inputSchema,
-          // issue #313: per-tool strict, consumed from the marker run-agent set. The key only
-          // appears for a selected tool, so an unmarked tool's wire entry is byte-identical to
-          // pre-#313 — and mixing marked with unmarked in one request is legal (probe P4).
-          ...(tool.strict === true ? { strict: true } : {}),
-        },
+      offered.push({
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.inputSchema,
+        // issue #313: per-tool strict, from the marker run-agent set; mixing marked with unmarked in
+        // one request is legal (probe P4).
+        strict: tool.strict === true,
       });
     }
 
@@ -1120,8 +1123,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       ...(toolArgsStrictDrop !== undefined ? { toolArgsStrictDrop } : {}),
     });
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const history: any[] = [
+    const history: unknown[] = [
       {
         role: 'system',
         content: systemText,
@@ -1129,22 +1131,17 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       { role: 'user', content: prompt },
     ];
 
-    const buildMainCallOpts = (withCache = true): Record<string, unknown> => {
-      const opts: Record<string, unknown> = { model: this.model, messages: history };
-      if (openaiTools.length > 0) {
-        // issue #313: after a drop, later turns send STRIPPED COPIES rather than the mutated
-        // originals. Mutating in place would retroactively rewrite the request objects already
-        // handed to the SDK for earlier turns — the aliasing hazard #311 hit on the Anthropic
-        // side, which also makes the wire history unreadable. Pre-drop the original array is
-        // passed with no copy at all.
-        opts['tools'] = toolArgsStrictStripped
-          ? openaiTools.map((t) => {
-              const { strict: _strict, ...fn } = t.function;
-              return { ...t, function: fn };
-            })
-          : openaiTools;
-      }
-      if (responseFormat !== undefined) opts['response_format'] = responseFormat;
+    /** A request's body; `isLast` once the step's tool calls are used up. */
+    const buildCallOpts = (withCache: boolean, isLast = false): Record<string, unknown> => {
+      const opts = wire.body({
+        model: this.model,
+        history,
+        // issue #313: after a drop, later turns ask for no strict. The tools are written anew for each
+        // request, so the objects already handed to the SDK for earlier turns are never rewritten.
+        tools: toolArgsStrictStripped ? offered.map((t) => ({ ...t, strict: false })) : offered,
+        json: this.capabilities().jsonMode,
+        isLast,
+      });
       if (explicitOff) opts['prompt_cache_options'] = { mode: 'explicit' };
       return withCache ? withCacheKey(opts, plan) : opts;
     };
@@ -1160,20 +1157,19 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     // (the meta-carrying error device belongs to the OUTPUT dimension, where run-agent has a
     // no-result arm to consume it; the tools path has none).
     // -------------------------------------------------------------------------------------------
-    let toolArgsStrictActive = openaiTools.some((t) => t.function.strict === true);
+    let toolArgsStrictActive = offered.some((t) => t.strict);
     let toolArgsStrictStripped = false;
     let strictTurnsBeforeDrop = 0;
     let toolArgsStrictDrop: StepWithToolsResult['toolArgsStrictDrop'];
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const createMainTurn = async (): Promise<any> => {
+    const createMainTurn = async (): Promise<unknown> => {
       const carriedStrict = toolArgsStrictActive;
       return sendUnderGatewayRule(
         this.cacheFields,
         this.endpoint,
         async (withCache, resend) => {
           const sentStrict = toolArgsStrictActive;
-          const response = await bounded(buildMainCallOpts(withCache), resend);
+          const response = await bounded(buildCallOpts(withCache), resend);
           if (sentStrict) strictTurnsBeforeDrop += 1;
           return response;
         },
@@ -1190,20 +1186,13 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
               };
               toolArgsStrictActive = false;
               toolArgsStrictStripped = true;
-              return await bounded(buildMainCallOpts(withCache), 'strict_ladder');
+              return await bounded(buildCallOpts(withCache), 'strict_ladder');
             }
           : undefined,
       );
     };
 
-    const buildFinalCallOpts = (withCache = true): Record<string, unknown> => {
-      const opts: Record<string, unknown> = { model: this.model, messages: history };
-      if (responseFormat !== undefined) opts['response_format'] = responseFormat;
-      if (explicitOff) opts['prompt_cache_options'] = { mode: 'explicit' };
-      return withCache ? withCacheKey(opts, plan) : opts;
-    };
-
-    // Injects the over-budget message and calls the API without tools to produce a final answer.
+    // Injects the over-budget message and asks once more, with no tool to call, for a final answer.
     const performFinalExtraction = async (): Promise<StepWithToolsResult> => {
       history.push({
         role: 'user',
@@ -1214,11 +1203,10 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       const final = await sendUnderGatewayRule(
         this.cacheFields,
         this.endpoint,
-        (withCache, resend) => bounded(buildFinalCallOpts(withCache), resend),
+        (withCache, resend) => bounded(buildCallOpts(withCache, true), resend),
       );
-      refuseEndedEarly(openAiEndedEarly(final));
-      const text: string = (final.choices[0].message.content as string | null) ?? '';
-      const parsed = extractJsonObject(text);
+      refuseEndedEarly(wire.endedEarly(final));
+      const parsed = extractJsonObject(wire.read(final).text);
       // issue #224 (D4, §4 budget-exhaustion terminal): RETURN the best-effort output
       // UNCONDITIONALLY here — never gate this return on schema conformance (this UNIFIES OpenAI
       // onto Anthropic's pre-existing posture; see anthropic-provider.ts's twin comment for the
@@ -1242,15 +1230,11 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     while (true) {
       const response = await createMainTurn();
       // Before any tool of this answer is called, a whole call beside the cut one included.
-      refuseEndedEarly(openAiEndedEarly(response));
-      const message = response.choices[0].message as {
-        content: string | null;
-        tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>;
-      };
+      refuseEndedEarly(wire.endedEarly(response));
+      const { calls: batch, text, turn } = wire.read(response);
+      history.push(...turn);
 
-      if (message.tool_calls?.length) {
-        const batch = message.tool_calls;
-        history.push(message);
+      if (batch.length > 0) {
         let budget_exhausted_mid_batch = false;
 
         for (const tool of batch) {
@@ -1258,18 +1242,14 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
 
           if (tool_call_count >= maxCalls || fan_out_budget_exhausted) {
             // Budget exhausted — must still answer every id in the assistant message.
-            history.push({
-              role: 'tool',
-              tool_call_id: llmToolCallId,
-              content: 'Error: tool call budget exhausted',
-            });
+            history.push(wire.toolResult(llmToolCallId, 'Error: tool call budget exhausted'));
             budget_exhausted_mid_batch = true;
             continue;
           }
 
-          const originalId = toolIdMap.get(tool.function.name)!;
+          const originalId = toolIdMap.get(tool.name)!;
           const { serverId, toolName } = parseNamespacedId(originalId);
-          const args = JSON.parse(tool.function.arguments || '{}') as Record<string, unknown>;
+          const args = JSON.parse(tool.arguments || '{}') as Record<string, unknown>;
           const start = performance.now();
 
           let resultContent: string;
@@ -1321,7 +1301,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
               budget_exhausted_mid_batch = true;
             }
           }
-          history.push({ role: 'tool', tool_call_id: llmToolCallId, content: resultContent });
+          history.push(wire.toolResult(llmToolCallId, resultContent));
         }
 
         if (budget_exhausted_mid_batch || tool_call_count >= maxCalls) {
@@ -1333,7 +1313,6 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
         // REPLACED with the full-AJV `validateAgentSubmission` (core) — right-keys-wrong-type/
         // enum/nested-shape output is now caught and corrected IN-CONVERSATION (tool results
         // retained, nothing re-executes), instead of passing through to die at the engine's drive.
-        const text: string = (message.content as string | null) ?? '';
         const parsed = extractJsonObject(text);
         const verdict =
           parsed !== null
@@ -1362,7 +1341,6 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
             ? renderSubmissionProblems(verdict)
             : 'no valid JSON object could be extracted from the response';
         console.error(`  ⚠ output rejected (in-conversation); correcting (${correction_count})`);
-        history.push({ role: 'assistant', content: text });
         history.push({
           role: 'user',
           content: `Your response did not match the required JSON schema: ${summary}. Try again.`,
