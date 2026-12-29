@@ -75,7 +75,18 @@ it('check 1: one step of the workflow keeps its own model while every other Sonn
       `Model: gpt-6.1 (realm.yaml replaces ${SONNET}, given with --model)`,
     ],
   });
-}, 60_000);
+
+  // Only a line for another workflow: this one goes where it would go without it.
+  shop.write('', step('sort', '', 'gpt-6.1'));
+  runner('  steps: { exchange: { sort: openai:gpt-5.6 } }');
+  const alone = await shop.agent(BOTH_KEYS, '--register');
+  // Red if: another workflow's line makes it unclear whose this one's model is.
+  // On failure prints: the refusal and who got which step.
+  expect({ refused: errors(alone.said), sent: sent() }, alone.said).toEqual({
+    refused: [],
+    sent: ['openai <- sort gpt-6.1'],
+  });
+}, 90_000);
 
 it('check 3: `--bind` sends one run to OpenAI, over realm.yaml’s lines; the next run is as before, and one that no step asks for is refused', async () => {
   shop.write('', step('sort', '', HAIKU), step('answer', 'sort', HAIKU));
