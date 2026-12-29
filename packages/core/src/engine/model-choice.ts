@@ -5,6 +5,9 @@ import { MODEL_VENDORS, STEP_MODEL_SOURCES } from '../workflow/step-models.js';
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
+/** What can put another model in the place of the one that was asked for. Append-only. */
+export const REPLACED_BY = ['realm_yaml', 'bind'] as const;
+
 /** `value` with the members every form of the field has, or `undefined` when it lacks one. */
 function withItsMembers(value: unknown): Record<string, unknown> | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
@@ -23,9 +26,9 @@ const isVendor = (value: unknown): value is string =>
   (typeof value === 'string' && /^(module:[^/]+|name:[A-Za-z_]+)$/.test(value));
 
 /**
- * The `model_choice` to write of a value a program passed in `StepMeta.modelChoice`: its five members
+ * The `model_choice` to write of a value a program passed in `StepMeta.modelChoice`: its members
  * only. `undefined` when its model, vendor or source does not fit; a `wrote` or `replaced` that is not
- * text is left out by itself.
+ * text is left out by itself, and so is a `replaced_by` that isn't one of its words or stands alone.
  */
 export function closeModelChoice(value: unknown): ModelChoice | undefined {
   const given = withItsMembers(value);
@@ -33,13 +36,14 @@ export function closeModelChoice(value: unknown): ModelChoice | undefined {
   const source = STEP_MODEL_SOURCES.find((word) => word === given?.['source']);
   if (given === undefined || !isVendor(vendor) || source === undefined) return undefined;
   const { wrote, replaced } = given;
+  const replaced_by = REPLACED_BY.find((word) => word === given['replaced_by']);
   const model = given['model'] as string;
   return {
     model,
     vendor,
     source,
     ...(isText(wrote) ? { wrote } : {}),
-    ...(isText(replaced) ? { replaced } : {}),
+    ...(isText(replaced) ? { replaced, ...(replaced_by ? { replaced_by } : {}) } : {}),
   };
 }
 
@@ -51,21 +55,21 @@ export function closeModelChoice(value: unknown): ModelChoice | undefined {
  */
 export const MODEL_CHOICE_ABSENT_CAUSES = ['not_recorded', 'unreadable'] as const;
 export type ModelChoiceAbsentCause = (typeof MODEL_CHOICE_ABSENT_CAUSES)[number];
+const OPTIONAL = ['wrote', 'replaced', 'replaced_by'];
 export type ModelChoiceView = { choice: ModelChoice } | { absent_cause: ModelChoiceAbsentCause };
 
 /**
- * The model choice an entry holds, or why it gives none. The five members this Realm knows, as stored:
- * a vendor or a source that a newer Realm added is passed on, and a member it added is passed over.
+ * The model choice an entry holds, or why it gives none. The members this Realm knows, as stored: a
+ * vendor, a source or a `replaced_by` that a newer Realm added is passed on, and a member it added is passed over.
  */
 export function modelChoiceOf(entry: Pick<EvidenceSnapshot, 'model_choice'>): ModelChoiceView {
   if (entry.model_choice === undefined) return { absent_cause: 'not_recorded' };
   const stored = withItsMembers(entry.model_choice);
   const isTextOrAbsent = (member: unknown): boolean =>
     member === undefined || typeof member === 'string';
-  if (!isTextOrAbsent(stored?.['wrote']) || !isTextOrAbsent(stored?.['replaced']))
+  if (stored === undefined || !OPTIONAL.every((member) => isTextOrAbsent(stored[member])))
     return { absent_cause: 'unreadable' };
-  if (stored === undefined) return { absent_cause: 'unreadable' };
-  const { model, vendor, source, wrote, replaced } = stored as unknown as ModelChoice;
+  const { model, vendor, source, wrote, replaced, replaced_by } = stored as unknown as ModelChoice;
   return {
     choice: {
       model,
@@ -73,6 +77,7 @@ export function modelChoiceOf(entry: Pick<EvidenceSnapshot, 'model_choice'>): Mo
       source,
       ...(wrote !== undefined ? { wrote } : {}),
       ...(replaced !== undefined ? { replaced } : {}),
+      ...(replaced_by !== undefined ? { replaced_by } : {}),
     },
   };
 }

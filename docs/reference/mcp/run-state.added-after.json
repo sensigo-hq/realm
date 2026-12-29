@@ -144,6 +144,7 @@
       "drive_failures.entries[].model_choice.source": "0.51.0",
       "drive_failures.entries[].model_choice.wrote": "0.51.0",
       "drive_failures.entries[].model_choice.replaced": "0.51.0",
+      "drive_failures.entries[].model_choice.replaced_by": "0.51.0",
       "drive_failures.entries[].usage_more": "0.50.0",
       "drive_failures.entries[].attempt": "0.50.0",
       "completed_steps": "0.50.0",
@@ -478,6 +479,7 @@
       "steps.*.attempts[].model_choice.choice.source": "0.51.0",
       "steps.*.attempts[].model_choice.choice.wrote": "0.51.0",
       "steps.*.attempts[].model_choice.choice.replaced": "0.51.0",
+      "steps.*.attempts[].model_choice.choice.replaced_by": "0.51.0",
       "steps.*.attempts[].model_choice.absent_cause": "0.51.0",
       "steps.*.answers": "0.50.0",
       "steps.*.answers[].choice": "0.50.0",
@@ -957,7 +959,13 @@
       "drive_failures.entries[].model_choice.source": {
         "step": "0.51.0",
         "run": "0.51.0",
-        "workflow_default": "0.51.0"
+        "workflow_default": "0.51.0",
+        "runner_step": "0.51.0",
+        "force_model": "0.51.0"
+      },
+      "drive_failures.entries[].model_choice.replaced_by": {
+        "realm_yaml": "0.51.0",
+        "bind": "0.51.0"
       },
       "failures[].unknown[]": {
         "code": "0.50.0",
@@ -1447,7 +1455,13 @@
       "steps.*.attempts[].model_choice.choice.source": {
         "step": "0.51.0",
         "run": "0.51.0",
-        "workflow_default": "0.51.0"
+        "workflow_default": "0.51.0",
+        "runner_step": "0.51.0",
+        "force_model": "0.51.0"
+      },
+      "steps.*.attempts[].model_choice.choice.replaced_by": {
+        "realm_yaml": "0.51.0",
+        "bind": "0.51.0"
       },
       "steps.*.attempts[].model_choice.absent_cause": {
         "not_recorded": "0.51.0",

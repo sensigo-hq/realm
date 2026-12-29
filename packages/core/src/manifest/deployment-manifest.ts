@@ -64,7 +64,7 @@ export interface DeploymentManifest {
    * Issue #600 caching PR P — what the runner of this deployment configures for itself.
    * `cache.economics`: the runner's price file (format v1, `cache-economics.ts`), a path relative to
    * this manifest's folder, or absolute. No `${secret:…}`.
-   * `models`, `vendors`: which model a step is sent to, and which vendors may receive data.
+   * `models`, `steps`, `vendors`: which model a step is sent to, and which vendors may receive data.
    * `wait_for_model`: how long one step may wait for a model that does not answer, `1m` to `24h`;
    * `0`, or absent, waits not at all ({@link modelWaitOf}).
    */
@@ -171,6 +171,7 @@ export const DEPLOYMENT_MANIFEST_JSON_SCHEMA = {
         wait_for_model: {},
         // What stands under a name and under an id differs: `runnerModelErrors` says which.
         models: { type: 'object' },
+        steps: { type: 'object' },
         vendors: {
           type: 'array',
           minItems: 1,

@@ -78,6 +78,7 @@ import {
   STARTED_AT_ABSENT_CAUSES,
   STEP_CODE_ABSENCES,
   STEP_CODE_KINDS,
+  REPLACED_BY,
   STEP_MODEL_SOURCES,
   TRIGGER_RULES,
   WAY_VERBS,
@@ -144,7 +145,15 @@ const CODE_SOURCE_FIELDS = [
 ] as const;
 
 /** The fields and the words of a model choice, below each place that carries one. */
-const MODEL_CHOICE_FIELDS = ['', '.model', '.vendor', '.source', '.wrote', '.replaced'];
+const MODEL_CHOICE_FIELDS = [
+  '',
+  '.model',
+  '.vendor',
+  '.source',
+  '.wrote',
+  '.replaced',
+  '.replaced_by',
+];
 const MODEL_CHOICE_PLACES = [
   'steps.*.attempts[].model_choice.choice',
   'drive_failures.entries[].model_choice',
@@ -249,6 +258,7 @@ export const RUN_STATE_ADDED_AFTER: Record<
           ...MODEL_CHOICE_PLACES.flatMap((at): [string, readonly string[]][] => [
             [`${at}.vendor`, MODEL_VENDORS],
             [`${at}.source`, STEP_MODEL_SOURCES],
+            [`${at}.replaced_by`, REPLACED_BY],
           ]),
           ['steps.*.attempts[].model_choice.absent_cause', MODEL_CHOICE_ABSENT_CAUSES] as const,
         ].map(([path, words]) => [path, Object.fromEntries(words.map((word) => [word, '0.51.0']))]),
@@ -665,6 +675,7 @@ const modelChoice = z.looseObject({
   source: openWord(STEP_MODEL_SOURCES),
   wrote: z.string().optional(),
   replaced: z.string().optional(),
+  replaced_by: openWord(REPLACED_BY).optional(),
 });
 
 const stepView = z.looseObject({

@@ -554,6 +554,13 @@ const MODEL_SOURCE_WORDS: Readonly<Record<string, string>> = {
   step: "the step's own",
   run: 'given with --model',
   workflow_default: "the workflow's default",
+  runner_step: "realm.yaml's line for this step",
+  force_model: 'given with --force-model',
+};
+
+const REPLACED_BY_WORDS: Readonly<Record<string, string>> = {
+  realm_yaml: 'realm.yaml replaces',
+  bind: '--bind replaces',
 };
 
 /**
@@ -563,14 +570,20 @@ const MODEL_SOURCE_WORDS: Readonly<Record<string, string>> = {
 function modelLineOf(entry: Pick<EvidenceSnapshot, 'model_choice'>): string | undefined {
   const view = modelChoiceOf(entry);
   if (!('choice' in view)) return undefined;
-  const { model, vendor, source, replaced } = view.choice;
+  const { model, vendor, source, wrote, replaced, replaced_by } = view.choice;
   const words = Object.hasOwn(MODEL_SOURCE_WORDS, source) ? MODEL_SOURCE_WORDS[source] : undefined;
   const own = vendor.startsWith('name:') ? ` at ${vendor.slice('name:'.length)}` : '';
   let why = words;
   if (replaced !== undefined) {
     const was = writerCtx().value(replaced);
-    const asked = source === 'run' ? `${was}, ${words}` : `${words ?? ''} ${was}`.trim();
-    why = `realm.yaml replaces ${asked}`;
+    const isAfter = source === 'run' || source === 'runner_step';
+    const asked = isAfter ? `${was}, ${words}` : `${words ?? ''} ${was}`.trim();
+    const who = replaced_by === undefined ? undefined : REPLACED_BY_WORDS[replaced_by];
+    why = `${who ?? 'in the place of'} ${asked}`;
+  } else if (wrote !== undefined && (source === 'runner_step' || source === 'force_model')) {
+    const own = source === 'runner_step' ? 'its own' : "the step's own";
+    const isSame = wrote === model || wrote === `${vendor}:${model}`;
+    if (!isSame) why = `${words}; ${own} is ${writerCtx().value(wrote)}`;
   }
   return `Model: ${writerCtx().value(model)}${own}${why === undefined ? '' : ` (${why})`}`;
 }

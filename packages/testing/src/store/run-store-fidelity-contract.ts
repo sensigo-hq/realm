@@ -789,6 +789,7 @@ const TCK_MODEL_CHOICE: ModelChoice = {
   source: 'step',
   wrote: 'tck-model-asked',
   replaced: 'tck-model-asked',
+  replaced_by: 'bind',
 };
 
 /**

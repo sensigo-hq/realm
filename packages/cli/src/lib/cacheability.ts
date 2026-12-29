@@ -262,6 +262,7 @@ function judgesOf(
 
 /** What a step's line says at its end when `realm.yaml` decided its model. */
 function swapOf({ model, via, replaced }: SentModel): string | undefined {
+  if (via?.from === 'steps') return `realm.yaml sends this step to ${safeText(model)}`;
   if (replaced !== undefined) {
     return `realm.yaml puts ${safeText(model)} in the place of ${safeText(replaced)}`;
   }

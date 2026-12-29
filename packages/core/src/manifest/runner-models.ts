@@ -7,6 +7,7 @@ import {
   MODEL_VENDORS,
   readModelValue,
   vendorOfLine,
+  type ModelVendor,
   type NamedModel,
   type RunnerModels,
 } from '../workflow/step-models.js';
@@ -49,11 +50,15 @@ function blockErrors(at: string, block: object): string[] {
   return errors;
 }
 
-/** What is wrong with `runner.models`, a line that `runner.vendors` leaves out included. */
-export function runnerModelErrors({ models = {}, vendors }: RunnerModels): string[] {
+/** What is wrong with `runner.models` and `runner.steps`, a line that `runner.vendors` leaves out included. */
+export function runnerModelErrors({ models = {}, vendors, steps = {} }: RunnerModels): string[] {
   const isName = (key: string): boolean =>
     Object.hasOwn(models, key) && typeof models[key] === 'object' && models[key] !== null;
-  return Object.entries(models).flatMap(([key, to]: [string, unknown]): string[] => {
+  const leftOut = (at: string, vendor: ModelVendor | undefined): string[] =>
+    vendor === undefined || vendors === undefined || vendors.includes(vendor)
+      ? []
+      : [lineLeftOut(at, vendor, vendors)];
+  const ofModels = Object.entries(models).flatMap(([key, to]: [string, unknown]): string[] => {
     const at = `runner.models.${capText(key)}`;
     if (!isModelValue(key)) return [`${at} must be a model's id or a name.`];
     const isBlock = typeof to === 'object' && to !== null && !Array.isArray(to);
@@ -78,9 +83,27 @@ export function runnerModelErrors({ models = {}, vendors }: RunnerModels): strin
         return [`${at}: no name '${capText(target.name)}' is defined under runner.models.`];
       }
     }
-    const vendor = vendorOfLine(key, to as string | NamedModel);
-    return vendor === undefined || vendors === undefined || vendors.includes(vendor)
-      ? []
-      : [lineLeftOut(key, vendor, vendors)];
+    return leftOut(at, vendorOfLine(key, to as string | NamedModel));
   });
+  const ofSteps = Object.entries(steps).flatMap(
+    ([workflow, lines]: [string, unknown]): string[] => {
+      const at = `runner.steps.${capText(workflow)}`;
+      if (typeof lines !== 'object' || lines === null || Array.isArray(lines)) {
+        return [`${at} must be a block: each step of the workflow by its name, with a model.`];
+      }
+      return Object.entries(lines).flatMap(([step, to]: [string, unknown]): string[] => {
+        const its = `${at}.${capText(step)}`;
+        if (!isText(to) || !isModelValue(to)) {
+          return [`${its} must be the model the step is sent to, as text: an id, or a name.`];
+        }
+        const target = readModelValue(to);
+        if ('id' in target) return leftOut(its, target.vendor);
+        if (!isName(target.name)) {
+          return [`${its}: no name '${capText(target.name)}' is defined under runner.models.`];
+        }
+        return leftOut(its, vendorOfLine(target.name, models[target.name]!));
+      });
+    },
+  );
+  return [...ofModels, ...ofSteps];
 }

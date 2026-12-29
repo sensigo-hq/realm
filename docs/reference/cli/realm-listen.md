@@ -182,6 +182,7 @@ listen: models {"workflow":"refund","models":"claude-haiku-5-5 at Anthropic (sor
 
 - When both API keys are set, nothing says whose a model is, and `realm.yaml` uses more than one place, `realm listen` refuses to start and asks for `--provider`.
 - When a key is missing that a step needs, it starts and warns: the workflow's folder can still bring it.
+- `realm listen` doesn't take `realm agent`'s `--bind`, `--force-model` and `--allow-vendor`: they are for one run. What holds for every run stands in `realm.yaml`, under [`models`](../deployment-manifest.md#models), [`steps`](../deployment-manifest.md#steps) and [`vendors`](../deployment-manifest.md#vendors).
 - `realm.yaml` can change while it serves, and each new run reads it. So it is read again at each daily check. The line is printed again when the models are others than last time, and a warning says it when every run would now be refused.
 
 Added after version 0.51.0.

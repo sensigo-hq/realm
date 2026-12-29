@@ -3,7 +3,7 @@
 // cannot ship unclassified:
 //   - GUARDED (production, `option-value-guard.ts`): takes any word without a check of its own; the
 //     guard refuses a flag-like word typed after it;
-//   - OWN_CHECK (here): already refuses such a word with its own message (29 by an `argParser`, 37 by
+//   - OWN_CHECK (here): already refuses such a word with its own message (31 by an `argParser`, 37 by
 //     a check in the action).
 // Rule for a new option: it already refuses → OWN_CHECK; otherwise → GUARDED. Prints only the
 // (leaf, flag) pairs that break the law.
@@ -24,7 +24,7 @@ type Pair = `${string} ${string}`;
 
 /** The 66 that already refuse a flag-like word with their own message (do NOT guard). */
 const OWN_CHECK: readonly Pair[] = [
-  // by an argParser (29)
+  // by an argParser (31)
   'validate --provider',
   'register --provider',
   'watch --provider',
@@ -33,6 +33,8 @@ const OWN_CHECK: readonly Pair[] = [
   'agent --llm-timeout',
   'agent --prompt-cache',
   'agent --cache-diagnostics',
+  'agent --bind',
+  'agent --allow-vendor',
   'listen --provider',
   'listen --llm-timeout',
   'listen --prompt-cache',
@@ -130,7 +132,7 @@ function derived(): Map<Pair, Command[]> {
 }
 
 describe('#920 C-2 — every value-taking option is classified exactly once', () => {
-  it('1. the two tables and the command tree agree (34 + 66 = 100)', () => {
+  it('1. the two tables and the command tree agree (35 + 68 = 103)', () => {
     // (a) red when a guarded row is deleted, an option is added to a command, or a row is in two
     // tables; (b) prints the unclassified, extra and duplicated (leaf, flag) pairs only.
     const tree = derived();
@@ -163,8 +165,8 @@ describe('#920 C-2 — every value-taking option is classified exactly once', ()
       // --callback-allow` and `--callback-allow-private` are guarded, each word of the array judged
       // (30, 63, 93). Gap 2 (iv-b1): `realm mcp` and `realm serve --failure-text` check their own
       // value (66, 96). `realm run move` adds four guarded ones (34, 100).
-      counts: { guarded: 34, ownCheck: 66 },
-      tree: 100,
+      counts: { guarded: 35, ownCheck: 68 },
+      tree: 103,
       inTwo: [],
       unclassified: [],
       notInTree: [],

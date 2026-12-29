@@ -40,6 +40,8 @@ export async function makeModelShop() {
   writeFileSync(join(h.root, 'preload.mjs'), PRELOAD);
   /** Every request: `<who> <- <step or question> <model>`, and what it says of the sender. */
   const got: [string, Record<string, unknown>][] = [];
+  /** The steps whose request is refused. */
+  const refuses = new Set<string>();
   const service = createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk: Buffer) => (raw += String(chunk)));
@@ -58,7 +60,9 @@ export async function makeModelShop() {
         return reply({ id, type: 'model', lifecycle: 'active' });
       }
       const { model } = JSON.parse(raw) as { model: string };
-      got.push([`${who} <- ${/STEP (\w+)/.exec(raw)![1]} ${model}`, said]);
+      const itsStep = /STEP (\w+)/.exec(raw)![1]!;
+      got.push([`${who} <- ${itsStep} ${model}`, said]);
+      if (refuses.has(itsStep)) return reply({ error: { message: 'no' } }, 400);
       if (who === 'moved') return reply({}, 307, { location: `${address}/second/v1` });
       const [text, usage] = ['{"done":true}', { input_tokens: 1, output_tokens: 1 }];
       const anthropics = { id: 'm', type: 'message', role: 'assistant', model, usage };
@@ -104,6 +108,7 @@ export async function makeModelShop() {
   return {
     h,
     got,
+    refuses,
     address,
     realm,
     agent: (env: Record<string, string>, ...args: string[]) =>

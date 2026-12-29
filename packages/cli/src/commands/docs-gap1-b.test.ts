@@ -63,7 +63,7 @@ describe('gap 1, unit B — the words (check 11)', () => {
       AGENT,
       "| `--no-record-model-text` | Off | Do not keep the text of each model call on the run's record. The step notes that recording was off (added after version 0.50.0). |",
     );
-    claim(AGENT, 'This page lists its 18 flags,');
+    claim(AGENT, 'This page lists its 21 flags,');
     claim(
       AGENT,
       'It also repeats `--no-record-model-text` when the drive was given it (added after version 0.50.0).',

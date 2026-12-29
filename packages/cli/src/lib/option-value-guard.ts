@@ -27,11 +27,12 @@ export interface GuardedOption {
  * word with their own message.
  */
 export const GUARDED_OPTIONS: readonly GuardedOption[] = [
-  // C-1: the model id, on the five commands that take one.
+  // C-1: a model id, on the five commands that take one.
   { command: 'validate', option: '--model' },
   { command: 'register', option: '--model' },
   { command: 'watch', option: '--model' },
   { command: 'agent', option: '--model' },
+  { command: 'agent', option: '--force-model' },
   { command: 'listen', option: '--model' },
   // C-2: the other options that take any word without a check of their own (20). Each accepts the word
   // and goes on, and a dropped flag changes what the command does (`purge --workflow --force` is a

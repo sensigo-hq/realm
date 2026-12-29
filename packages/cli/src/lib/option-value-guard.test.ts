@@ -364,7 +364,7 @@ describe('#920 C-1 — the pages say what the guard does', () => {
     // C-2 extended these two sentences with the page's other guarded options (re-pinned there).
     claim(
       'docs/reference/cli/realm-agent.md',
-      '`--model`, `--project`, `--params` and `--base-url` refuse a value that starts with `-`, except a lone `-`; write `--option=value` for one.',
+      '`--model`, `--force-model`, `--project`, `--params` and `--base-url` refuse a value that starts with `-`, except a lone `-`; write `--option=value` for one.',
     );
     claim(
       'docs/reference/cli/realm-listen.md',

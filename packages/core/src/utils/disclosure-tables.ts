@@ -36,6 +36,7 @@ import type {
   ProgramSeen,
   WorkflowContextSnapshot,
 } from '../types/run-record.js';
+import { REPLACED_BY } from '../engine/model-choice.js';
 import { STEP_MODEL_SOURCES } from '../workflow/step-models.js';
 import type { OutboundEntryView } from '../store/outbound-ledger.js';
 import type { UnsavedTry } from '../store/unsaved-tries.js';
@@ -321,6 +322,7 @@ export const MODEL_CHOICE_TABLE = {
   source: ownWordsRow(STEP_MODEL_SOURCES),
   wrote: 'value',
   replaced: 'value',
+  replaced_by: ownWordsRow(REPLACED_BY),
 } as const satisfies Row<ModelChoice>;
 
 /** Gap 3, unit 1a: a step's `remembered` stamp, flat over its two arms. The key's texts and the
