@@ -707,6 +707,25 @@ function parseRetryAfterMs(headers: Headers): number | undefined {
 export const originOf = (input: RequestInfo | URL): string | undefined =>
   URL.parse(input instanceof Request ? input.url : input)?.origin;
 
+/** Where Node keeps the dispatcher that sends every `fetch`: its own, or a proxy's from the environment. */
+const DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+
+/**
+ * `init`, sent by the dispatcher in force but without Node's own two limits: it hangs up when an answer
+ * has not begun, or stands still, for five minutes. Realm's limit on the request is the one that counts:
+ * a model may think for longer. As it was where no dispatcher is found.
+ */
+function withoutNodeLimits(init: RequestInit | undefined): RequestInit | undefined {
+  const inForce = (
+    globalThis as { [DISPATCHER]?: { dispatch(options: object, handler: unknown): boolean } }
+  )[DISPATCHER];
+  if (inForce === undefined) return init;
+  const dispatch = (options: object, handler: unknown): boolean =>
+    inForce.dispatch({ ...options, headersTimeout: 0, bodyTimeout: 0 }, handler);
+  // `dispatcher` is Node's own addition to `fetch`, which the type leaves out.
+  return { ...init, dispatcher: { dispatch } } as RequestInit;
+}
+
 /**
  * Wraps `fetch` so realm can SEE what the SDK's retry ladder did — how many attempts it made, the
  * last status, and any Retry-After the server asked for, in all three of its legal forms
@@ -723,7 +742,7 @@ export function makeCountingFetch(
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     counters.origin = originOf(input);
     try {
-      const res = await innerFetch(input, init);
+      const res = await innerFetch(input, withoutNodeLimits(init));
       counters.attempts++;
       counters.lastStatus = res.status;
       const retryAfter = parseRetryAfterMs(res.headers);
