@@ -101,7 +101,7 @@ export function judgeListenModels(
     refusals.push(...inAnyCase.map((why) => ({ workflow: id, why })));
 
     // From here, as a run with the keys that are set here has it.
-    const checked = isUsed ? vendorOfRun(flags, runner) : checkProvider(flags);
+    const checked = isUsed ? vendorOfRun(flags, runner, definition.id) : checkProvider(flags);
     const vendor = checked.ok ? checked.provider : provider;
     const sent = sentModels(steps, { ...judged, vendor });
     const without = steps.find((step) => !sent.has(step));

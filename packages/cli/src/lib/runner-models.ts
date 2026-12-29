@@ -107,11 +107,13 @@ export function readProjectRunner(root: string): ProjectRunner {
 
 /**
  * Whose a bare id is, in a run whose `realm.yaml` speaks of models. A key no longer has to be there:
- * the steps say which they need. `provider` is absent when nothing says it.
+ * the steps say which they need. `provider` is absent when nothing says it. `workflow` is the run's:
+ * without it, the lines under `runner.steps` for every workflow count.
  */
 export function vendorOfRun(
   { provider, baseUrl, env }: RunFlags,
   runner: RunnerModels,
+  workflow?: string,
 ): { ok: true; provider?: ModelVendor } | { ok: false; message: string } {
   const { vendors, forRun: { allow = [] } = {} } = runner;
   const listed = vendors && [...new Set([...vendors, ...allow])];
@@ -132,7 +134,7 @@ export function vendorOfRun(
   if (second === undefined) return { ok: true, ...(first ? { provider: first } : {}) };
   // With both keys set, a key says nothing any more once realm.yaml uses more than one place.
   const isManyPlaces =
-    listed !== undefined || allow.length > 0 || vendorsOfLines(runner).length > 0;
+    listed !== undefined || allow.length > 0 || vendorsOfLines(runner, workflow).length > 0;
   return { ok: true, ...(isManyPlaces ? {} : { provider: 'openai' }) };
 }
 
@@ -161,13 +163,17 @@ export const notAskedAtOwn = (names: readonly string[]): string =>
  * Whose a run can be, as far as anyone knows before it starts. A key set here is set for the runs
  * too, and another can come with the workflow's folder; without `env` nothing is known of the keys.
  */
-function vendorsToJudge(project: ProjectRunner, flags: Partial<RunFlags>) {
+function vendorsToJudge(project: ProjectRunner, flags: Partial<RunFlags>, workflow: string) {
   const { provider, env } = flags;
   if (provider !== undefined) return [provider];
   if (project.isUsed && env !== undefined && MODEL_VENDORS.some((of) => hasText(env[KEYS[of]]))) {
     const all = { ANTHROPIC_API_KEY: 'set', OPENAI_API_KEY: 'set' };
     const run = (keys: RunFlags['env']): ModelVendor | undefined => {
-      const got = vendorOfRun({ provider, baseUrl: undefined, env: keys }, project.runner);
+      const got = vendorOfRun(
+        { provider, baseUrl: undefined, env: keys },
+        project.runner,
+        workflow,
+      );
       return got.ok ? got.provider : undefined;
     };
     return [run(env), run(all)];
@@ -191,12 +197,12 @@ export function refusedInAnyCase(
     return 'refusals' in got ? got.refusals.filter(({ code }) => code !== 'no_model') : [];
   };
   const run = { provider, baseUrl: undefined, env: env ?? NO_KEYS };
-  const ofRun = vendorOfRun(run, project.runner);
+  const ofRun = vendorOfRun(run, project.runner, definition.id);
   if (!ofRun.ok) return [ofRun.message];
   // Without keys to go by, it can also be started with a provider module, which takes other models.
   const module = { module: '', usesStepModel: true };
   if (env === undefined && provider === undefined && refusedAs(module).length === 0) return [];
-  const [first = [], ...others] = vendorsToJudge(project, flags).map(refusedAs);
+  const [first = [], ...others] = vendorsToJudge(project, flags, definition.id).map(refusedAs);
   const isSame = (one: StepModelRefusal) => (other: StepModelRefusal) =>
     one.code === other.code && one.step === other.step;
   const inAll = first.filter((one) => others.every((of) => of.some(isSame(one))));
@@ -239,29 +245,32 @@ export interface RunOptions {
   bind?: Readonly<Record<string, string>> | undefined;
   forceModel?: string | undefined;
   allowVendor?: readonly ModelVendor[] | undefined;
-  provider?: ModelVendor | undefined;
 }
 
 /** The project's own words with those of one run. */
 export function forOneRun(
   project: ProjectRunner,
-  { bind, forceModel: force, allowVendor: allow, provider }: RunOptions,
-  env: RunFlags['env'],
+  { bind, forceModel: force, allowVendor: allow }: RunOptions,
 ): ProjectRunner {
   const isGiven = [bind, force, allow].some((given) => given !== undefined);
   const runner = { ...project.runner, forRun: { bind, force, allow } };
+  return { ...project, runner, isUsed: project.isUsed || isGiven };
+}
+
+/** Whose a bare id is in a run of this workflow, and what `realm.yaml` and the run's options say for it. */
+export function forWorkflow(
+  { runner, isUsed }: ProjectRunner,
+  flags: RunFlags,
+  workflow: string | undefined,
+): { vendor: ModelVendor | undefined; runner: RunnerModels } {
+  const whose = isUsed ? vendorOfRun(flags, runner, workflow) : checkProvider(flags);
+  const vendor = whose.ok ? whose.provider : undefined;
   // With both keys set, a second vendor takes away whose a bare id was: its option says it.
-  const flags = { provider, baseUrl: undefined, env };
-  const whose = project.isUsed || isGiven ? vendorOfRun(flags, runner) : checkProvider(flags);
-  const areBoth = MODEL_VENDORS.every((of) => hasText(env[KEYS[of]]));
-  const isAsked = provider === undefined && force === undefined && areBoth;
-  const isLost = isAsked && whose.ok && whose.provider !== undefined;
-  const allowWith = isLost ? `--provider ${whose.provider}` : undefined;
-  return {
-    ...project,
-    runner: { ...runner, forRun: { ...runner.forRun, allowWith } },
-    isUsed: project.isUsed || isGiven,
-  };
+  const areBoth = MODEL_VENDORS.every((of) => hasText(flags.env[KEYS[of]]));
+  const isByKey = flags.provider === undefined && flags.baseUrl === undefined && areBoth;
+  const isLost = isByKey && runner.forRun?.force === undefined && vendor !== undefined;
+  const allowWith = isLost ? `--provider ${vendor}` : undefined;
+  return { vendor, runner: { ...runner, forRun: { ...runner.forRun, allowWith } } };
 }
 
 /** Why each `--bind` that no agent step asks for can't be used. */
