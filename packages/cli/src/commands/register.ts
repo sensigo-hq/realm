@@ -29,6 +29,7 @@ import {
 import { parseProvider } from './agent.js';
 import { recordAcceptance } from '../lib/workflow-check-record.js';
 import type { ProviderName } from '../agent/providers/llm-provider.js';
+import { refusedRunLine, refusedRunsOf } from '../lib/runner-models.js';
 import {
   CACHE_FLAG_HELP,
   buildCacheabilityReport,
@@ -89,10 +90,16 @@ export const registerCommand = new Command('register')
           return;
         }
 
-        if (opts.strict && failsStrict(warnings)) {
+        const runsRefused = refusedRunsOf(definition);
+        const sayRefused = (): void => {
+          for (const why of runsRefused) console.warn(refusedRunLine(why));
+        };
+        if (opts.strict && (failsStrict(warnings) || runsRefused.length > 0)) {
           printLoaderWarnings(warnings);
+          sayRefused();
+          const count = warnings.length + runsRefused.length;
           console.error(
-            `Error: '${definition.id}' v${definition.version} has ${warnings.length} ${warnings.length === 1 ? 'warning' : 'warnings'}; refusing to register due to --strict`,
+            `Error: '${definition.id}' v${definition.version} has ${count} ${count === 1 ? 'warning' : 'warnings'}; refusing to register due to --strict`,
           );
           process.exit(1);
           return;
@@ -105,6 +112,7 @@ export const registerCommand = new Command('register')
         // CP-3b: this acceptance is a whole judgment by this Realm's rules — recorded beside the copy.
         await recordAcceptance(store, definition.id);
         printLoaderWarnings(warnings);
+        sayRefused();
         if (takeover !== undefined) console.warn(takeover);
         const contextWarnings = lintWorkflowContext(definition);
         for (const warning of contextWarnings) {

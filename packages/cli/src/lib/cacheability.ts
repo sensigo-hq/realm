@@ -13,7 +13,6 @@ import {
   isSizeBlock,
   minCacheableTokensFor,
   namesAModel,
-  readModelValue,
   renderStepPromptWithBoundary,
   type CacheabilityStep,
   type CacheNotJudgedCause,
@@ -29,6 +28,7 @@ import {
 import { agentDisclosureSet } from '../agent/providers/agent-utils.js';
 import { chooseAdapter, type ProviderName } from '../agent/providers/llm-provider.js';
 import { quotedForTerminal } from './holder-render.js';
+import { readProjectRunner, sentModels, type SentModel } from './runner-models.js';
 
 // ─── The flags ──────────────────────────────────────────────────────────────────────────────────
 
@@ -168,6 +168,10 @@ interface StepJudge {
 interface StepResult {
   step: string;
   judge: StepJudge;
+  /** What the project's `realm.yaml` did to the step's model, if anything. */
+  swap?: string;
+  /** The model of the file, or of `--model`, that `realm.yaml` put another in the place of. */
+  replaced?: string;
   kind: 'tools' | 'profile_unavailable' | 'prompt_unrenderable' | 'sized';
   layouts: LayoutResult[];
 }
@@ -205,14 +209,20 @@ function economicsOnce(path: string | undefined): (model: string) => Promise<Eco
 }
 
 /**
- * The judge of each step, one for the steps of one model at one vendor: a step's own `model`, else
- * `--model`, else `defaults.model`, at the vendor its value names, else `--provider`.
+ * The judge of each step, one for the steps of one model at one place: a step's own `model`, else
+ * `--model`, else `defaults.model`, as the project's `realm.yaml` sends it, at the vendor that is said
+ * there, else `--provider`.
  */
 function judgesOf(
   definition: WorkflowDefinition,
   flags: CacheFlags,
   ctx: CacheContext,
-): (step?: string) => Promise<StepJudge> {
+): (step?: string) => Promise<{ judge: StepJudge; sent?: SentModel | undefined }> {
+  const { trust_root: root } = definition;
+  const runner = root === undefined ? {} : readProjectRunner(root).runner;
+  const { vendors } = runner;
+  const vendor = flags.provider ?? (vendors?.length === 1 ? vendors[0] : undefined);
+  const run = { definition, runner, vendor, ...(flags.model ? { model: flags.model } : {}) };
   const economicsOf = economicsOnce(ctx.cacheEconomicsPath);
   const judge = async (of: Pick<StepJudge, 'provider' | 'model'>): Promise<StepJudge> => {
     const { provider, model } = of;
@@ -235,22 +245,27 @@ function judgesOf(
       : { ...at, cause: economics };
   };
   const judges = new Map<string, Promise<StepJudge>>();
-  return (step) => {
-    const byDefault = flags.model === undefined ? definition.defaults?.model : undefined;
-    const wrote = step === undefined ? undefined : (definition.steps[step]?.model ?? byDefault);
-    const read = wrote === undefined ? undefined : readModelValue(wrote);
-    const model = read === undefined ? flags.model : 'id' in read ? read.id : read.name;
-    const vendor = read !== undefined && 'vendor' in read ? read.vendor : undefined;
-    const provider = vendor ?? flags.provider;
+  return async (step) => {
+    const sent = step === undefined ? undefined : sentModels([step], run).get(step);
+    const model = sent?.model ?? flags.model;
+    const provider = sent?.vendor ?? flags.provider;
     const of = {
       ...(provider !== undefined ? { provider } : {}),
       ...(model !== undefined ? { model } : {}),
     };
-    const key = JSON.stringify([of.provider, of.model]);
+    const key = JSON.stringify([of.provider, of.model, sent?.via?.name]);
     const made = judges.get(key) ?? judge(of);
     judges.set(key, made);
-    return made;
+    return { judge: await made, sent };
   };
+}
+
+/** What a step's line says at its end when `realm.yaml` decided its model. */
+function swapOf({ model, via, replaced }: SentModel): string | undefined {
+  if (replaced !== undefined) {
+    return `realm.yaml puts ${safeText(model)} in the place of ${safeText(replaced)}`;
+  }
+  return via && `realm.yaml sends '${safeText(via.line)}' to ${safeText(model)}`;
 }
 
 /**
@@ -285,10 +300,19 @@ export async function buildCacheabilityReport(
   ctx: CacheContext = {},
 ): Promise<CacheabilityReport> {
   const judgeOf = judgesOf(definition, flags, ctx);
-  const { floor } = await judgeOf();
+  const { floor } = (await judgeOf()).judge;
   const agentSteps = Object.entries(definition.steps).filter(([, s]) => s.execution === 'agent');
   const judges: StepJudge[] = [];
-  for (const [name] of agentSteps) judges.push(await judgeOf(name));
+  const swaps: Pick<StepResult, 'swap' | 'replaced'>[] = [];
+  for (const [name] of agentSteps) {
+    const { judge, sent } = await judgeOf(name);
+    judges.push(judge);
+    const swap = sent && swapOf(sent);
+    swaps.push({
+      ...(swap !== undefined ? { swap } : {}),
+      ...(sent?.replaced !== undefined ? { replaced: sent.replaced } : {}),
+    });
+  }
   const results: StepResult[] = agentSteps.map(([name, step], i) => {
     const judge = judges[i]!;
     if (step.tools !== undefined && step.tools.length > 0) {
@@ -321,7 +345,7 @@ export async function buildCacheabilityReport(
         })),
       };
     }
-    return { step: name, judge, kind: 'sized', layouts: [] };
+    return { step: name, judge, ...swaps[i], kind: 'sized', layouts: [] };
   });
 
   // Caching 3-B (F2; MA1-3B-01, MA 2's rulings of 2026-11-04): each sized step's prompt head, by
@@ -635,7 +659,8 @@ function stepLine(report: CacheabilityReport, result: StepResult): string {
         causeText(judge);
     }
   }
-  return `cache: ${result.step} — ${body}${sharingText(layouts)}`;
+  const swap = result.swap === undefined ? '' : ` — ${result.swap}`;
+  return `cache: ${result.step} — ${body}${sharingText(layouts)}${swap}`;
 }
 
 const ANTHROPIC_ONCE =
@@ -703,6 +728,7 @@ export function cacheabilityJson(report: CacheabilityReport): Record<string, unk
     steps: report.steps.map((s) => ({
       step: s.step,
       ...(report.namesAModel && s.judge.model !== undefined ? { model: s.judge.model } : {}),
+      ...(s.replaced !== undefined ? { replaced: s.replaced } : {}),
       ...(report.namesAModel && s.judge.floor !== undefined ? { floor: s.judge.floor } : {}),
       layouts: s.layouts.map((l) => {
         const sized = l.sized;
