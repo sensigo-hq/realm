@@ -5,7 +5,9 @@
 import {
   capText,
   formatDuration,
+  instantText,
   modelRetryWaitMs,
+  type ClaimModelWait,
   type ModelAttempt,
   type RetryConfig,
   type StepDefinition,
@@ -47,9 +49,23 @@ function timeOfDay(at: Date, today: Date): string {
   return `${time} on ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
 }
 
-function failureWords({ status, error_class }: Pick<ModelAttempt, 'status' | 'error_class'>) {
+/** `HTTP 529`, `no connection`, `no answer in time`. */
+export function failureWords({
+  status,
+  error_class,
+}: Pick<ModelAttempt, 'status' | 'error_class'>): string {
   if (status !== null) return `HTTP ${status}`;
   return error_class === 'connection_error' ? 'no connection' : 'no answer in time';
+}
+
+/** A step's wait, as another program shows it at `now`. */
+export function modelWaitWords(wait: ClaimModelWait, now: Date): string {
+  const [since, until] = [wait.since, wait.until].map((at) => instantText(Date.parse(at)));
+  const end =
+    now.getTime() <= Date.parse(wait.until)
+      ? `until ${until} at the latest`
+      : `until ${until}; its last try is under way`;
+  return `waiting for its model since ${since} (${failureWords(wait)}), ${end}`;
 }
 
 /** Said at the start of a run whose `waiting` steps may wait. `requestMs`: the longest limit of one request. */
@@ -89,6 +105,8 @@ export class ModelWait {
       /** The time of day, for the lines it says. */
       at: () => Date;
       say: (line: string) => void;
+      /** Keeps the wait on the step's claim, for other programs to see; nothing: it is over. */
+      note: (wait?: ClaimModelWait) => Promise<void>;
       isTerminal: boolean;
     },
   ) {
@@ -112,12 +130,13 @@ export class ModelWait {
     last.wait_ms = 0;
   }
 
-  answered(): void {
+  async answered(): Promise<void> {
     if (this.outage === undefined) return;
     const waited = performance.now() - this.outage.since;
     this.outage = undefined;
     this.leftMs = Math.max(0, this.leftMs - waited);
     this.of.say(`✓ ${this.subject} answers again, after ${span(waited)}.`);
+    await this.of.note();
   }
 
   /**
@@ -161,11 +180,20 @@ export class ModelWait {
     const waited: ModelAttempt = { ...attempt, wait_ms: Math.round(pause) };
     this.attempts.push(waited);
     const at = this.of.at();
-    const until = timeOfDay(new Date(at.getTime() + left), at);
+    const end = new Date(at.getTime() + left);
     this.of.say(
       `⏳ ${this.subject} is not answering (${failureWords(attempt)}). Next try in ${span(pause)}; ` +
-        `Realm waits until ${until}.${this.of.isTerminal ? ' Ctrl+C stops it.' : ''}`,
+        `Realm waits until ${timeOfDay(end, at)}.${this.of.isTerminal ? ' Ctrl+C stops it.' : ''}`,
     );
+    if (outage.tries === 1) {
+      const { status, error_class } = attempt;
+      await this.of.note({
+        since: at.toISOString(),
+        until: end.toISOString(),
+        error_class,
+        status,
+      });
+    }
     await new Promise((resolve) => setTimeout(resolve, pause));
     const goesOn = await this.of.mayTry();
     if (!goesOn) waited.wait_ms = null;

@@ -1515,6 +1515,52 @@ describe('runAgent — schema-feedback repair loop (issue #217)', () => {
     expect(printed).not.toContain('schema-repair');
     errorSpy.mockRestore();
   });
+
+  it('test 10b: a saved agent step is not asked again when the automatic step after it refuses a value', async () => {
+    const def: WorkflowDefinition = {
+      id: 'refund',
+      name: 'Refund',
+      version: 1,
+      schema_version: CURRENT_WORKFLOW_SCHEMA_VERSION,
+      services: { files: { adapter: 'filesystem', trust: 'engine_delivered' } },
+      steps: {
+        draft: { description: 'Draft', execution: 'agent' },
+        attach: {
+          description: "Read Maria's receipt",
+          execution: 'auto',
+          uses_service: 'files',
+          operation: 'read',
+          depends_on: ['draft'],
+          input_map: { path: 'context.resources.draft.receipt' },
+        },
+      },
+    };
+    const provider = new (class extends LlmProvider {
+      callStep = vi.fn().mockResolvedValue({ receipt: 'receipts/maria.txt' });
+    })();
+    const registry = createDefaultRegistry();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const store = new InMemoryStore({ leases: createLeaseDouble() });
+    const result = await runAgent(
+      { store, workflowStore: makeWorkflowStore(def), provider, registry },
+      { definition: def, params: {} },
+    );
+
+    const printed = errorSpy.mock.calls.flat().join('\n');
+    errorSpy.mockRestore();
+    // (1) red when the correction doesn't ask whether the refusal is the agent step's own: its answer
+    //     is saved, and the model is asked again; (2) prints how often, and what was said.
+    expect(
+      {
+        result,
+        asked: provider.callStep.mock.calls.length,
+        repairs: printed.includes('repairing'),
+      },
+      printed,
+    ).toEqual({ result: 'failed', asked: 1, repairs: false });
+    expect(printed).toContain('path must be absolute');
+  });
 });
 
 // =================================================================================================

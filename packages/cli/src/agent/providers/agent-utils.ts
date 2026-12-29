@@ -901,7 +901,7 @@ export async function sendWaiting<T>(
     const sentAt = trySendTime();
     try {
       const answer = await send();
-      wait.answered();
+      await wait.answered();
       return answer;
     } catch (err) {
       const isLadders = options.toLadder?.(err) === true;

@@ -212,6 +212,13 @@ export const RUN_STATE_ADDED_AFTER: Record<
           ...MODEL_CHOICE_PLACES.flatMap((at) => MODEL_CHOICE_FIELDS.map((field) => at + field)),
         ].map((path) => [path, '0.51.0']),
       ),
+      // `runner.wait_for_model`: a step that waits for its model now.
+      ...Object.fromEntries(
+        ['', '.since', '.until', '.error_class', '.status'].map((field) => [
+          `step_claims[].model_wait${field}`,
+          '0.51.0',
+        ]),
+      ),
     },
     words: {
       // #625 named keys unit 2: the code of a call outside the caller's limits.
@@ -220,6 +227,9 @@ export const RUN_STATE_ADDED_AFTER: Record<
       'elsewhere[].verb': { move: '0.51.0' },
       // `runner.wait_for_model`: a try that ended a wait for the model.
       'drive_failures.entries[].model_attempts[].exhausted_by': { wait_limit: '0.51.0' },
+      'step_claims[].model_wait.error_class': Object.fromEntries(
+        ERROR_CLASSES.map((word) => [word, '0.51.0']),
+      ),
       // Watcher W2: why values were withheld.
       'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
       'steps.*.attempts[].started_at_absent': {
@@ -876,7 +886,21 @@ const OK_SHAPE = {
     .array(z.looseObject({ step: z.string(), state: openWord(CLAIM_STATES) }))
     .optional(),
   step_claims: z
-    .array(z.looseObject({ step: z.string(), holder: actor, since: z.string().optional() }))
+    .array(
+      z.looseObject({
+        step: z.string(),
+        holder: actor,
+        since: z.string().optional(),
+        model_wait: z
+          .looseObject({
+            since: z.string(),
+            until: z.string(),
+            error_class: openWord(ERROR_CLASSES).nullable(),
+            status: z.number().nullable(),
+          })
+          .optional(),
+      }),
+    )
     .optional(),
   capability_blocks: z
     .array(z.looseObject({ step: z.string(), requirement, code: z.string() }))

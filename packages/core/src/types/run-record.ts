@@ -1727,6 +1727,28 @@ export interface ClaimRecord {
    * automatic take-back's audit entry (`prior_claim`) carry its id. A claim without it has no lease.
    */
   lease?: { id: string };
+  /**
+   * The step's program is waiting for a model that doesn't answer (`runner.wait_for_model` in
+   * `realm.yaml`). Written when the wait begins and removed once the model has answered. A program that
+   * died while it waited leaves it: it holds only while the claim's lease is held. Added after version
+   * 0.51.0.
+   */
+  model_wait?: ClaimModelWait;
+}
+
+/**
+ * What a step's program waits for, while its model doesn't answer (`ClaimRecord.model_wait`).
+ * @public
+ */
+export interface ClaimModelWait {
+  /** ISO time of the first failed try that is waited for. */
+  since: string;
+  /** ISO time after which no further try is sent. One that has begun may take longer. */
+  until: string;
+  /** The first failed try's class, as in {@link ModelAttempt}. */
+  error_class: ModelAttempt['error_class'];
+  /** Its HTTP status, or `null` when it got no answer. */
+  status: number | null;
 }
 
 /**

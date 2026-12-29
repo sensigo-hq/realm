@@ -14,6 +14,8 @@ import {
   reminderScheduleOf,
   reminderScheduleWords,
   formatInstantWords,
+  instantText,
+  modelWaitNow,
   probeClassOf,
   shellWord,
   evidenceToday,
@@ -421,6 +423,13 @@ export async function listRuns(
         .map((e) => e.step_id),
     ).size;
     let line = `${chalk.dim(run.id)}  ${chalk.bold(run.workflow_id)} v${run.workflow_version}  ${state}  ${updated}  ${steps} step(s)`;
+    const snap = snapshotOf.get(run.id)!;
+    for (const step of run.in_progress_steps) {
+      const wait = modelWaitNow(snap, step);
+      if (wait === undefined) continue;
+      const until = Date.parse(wait.until);
+      line += `  ${step} waits for its model${snap.at.getTime() <= until ? ` until ${instantText(until)}` : ', on its last try'}`;
+    }
     if (stuck === true) {
       // Show how long the run has been parked (idle age since last update) — #715 (b) (03 §B.2 A7):
       // through the one formatter, at this row's reading, with the instant beside it.

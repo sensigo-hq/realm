@@ -59,6 +59,8 @@ Each line holds, in order:
 
 On a run in `gate_waiting`, the line then says what `realm agent` recorded of the question's Slack reminders and escalation, in the words of `realm run inspect` below: `reminders: …` and, when there is one, `escalation: …` (added after version 0.49.0).
 
+A step that waits for a model that does not answer adds `<step> waits for its model until <time>` to the line, or `<step> waits for its model, on its last try` once that time has passed (added after version 0.51.0).
+
 With `--stuck`, a first line gives the limits (the one value `--older-than` gave, as below, or both defaults: `threshold 24h; owed work 1m`, added after version 0.50.0), each line has `idle:` and how long ago the run last changed, with the instant, and the end of the line names what was found:
 
 ```text
@@ -177,6 +179,14 @@ Under `In Progress`, one line for each step in progress says who took it, how lo
 In Progress: classify, review
   classify: taken by ops@server-1 (from the OS user, via agent), 0s ago (2026-10-01T22:52:36Z)
   review: question opened through ops@server-1 (from the OS user, via mcp-stdio), 0s ago (2026-10-01T22:52:36Z)
+```
+
+Under a step whose program waits for a model that does not answer, a line says so, since when, why and until when (added after version 0.51.0). See [Wait for an overloaded model](../workflow/retry-and-timeouts.md#wait-for-an-overloaded-model).
+
+```text
+In Progress: answer
+  answer: taken by ops@server-1 (from the OS user, via agent), 12m ago (2026-12-29T13:32:01Z)
+    waiting for its model since 2026-12-29T13:32:04Z (HTTP 529), until 2026-12-29T14:32:04Z at the latest
 ```
 
 For a claim that names a lease, the line ends `; <what the lease check found>` when no lines under the step say it: on a run that has ended, or whose workflow cannot be read (added after version 0.50.0).

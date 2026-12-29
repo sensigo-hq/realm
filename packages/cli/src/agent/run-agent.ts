@@ -66,6 +66,7 @@ import {
   automaticTakebacksOf,
   AUTOMATIC_TAKEBACKS_PER_STEP,
   claimStepForDrive,
+  noteModelWait,
   releaseDriveClaim,
   type LeaseHold,
   closeModelAttempts,
@@ -1180,6 +1181,12 @@ async function driveRun(
   };
   const namesHeldLease = (record: RunRecord, h: NonNullable<typeof held>): boolean =>
     record.in_progress_steps.includes(h.step) && record.claims?.[h.step]?.lease?.id === h.hold.id;
+  /** Whether the open run still has the claim this drive holds: its step is then not saved. */
+  const isStillHeld = async (): Promise<boolean> => {
+    if (held === undefined) return false;
+    const record = (await deps.store.get(runId).catch(() => undefined))?.record;
+    return record !== undefined && !record.terminal_state && namesHeldLease(record, held);
+  };
   /** A snapshot whose record no longer has this drive's claim on `step`: judged as no program's. */
   const withoutOwnClaim = (snap: Snapshot, step: string): Snapshot => {
     const { [step]: _own, ...others } = snap.record.claims ?? {};
@@ -2220,6 +2227,15 @@ async function driveRun(
               },
               at: () => deps.store.clock.now(),
               say: (line) => console.log(line),
+              note: async (wait) => {
+                if (held === undefined || held.step !== stepName) return;
+                if (await noteModelWait(deps.store, runId, stepName, held.hold, wait)) return;
+                const seen =
+                  wait !== undefined ? "don't see that it waits" : 'may still see it wait';
+                console.log(
+                  `• Step '${stepName}': other programs ${seen}: the run could not be written.`,
+                );
+              },
               isTerminal: process.stdout.isTTY === true,
             });
           }
@@ -3355,8 +3371,14 @@ async function driveRun(
           // committed to the run BEFORE this error occurred — e.g. THIS step's own claim+settle,
           // followed by a DEEPER chained step's pre-claim rejection — so the error cannot be this
           // step's own output/input. A concurrent external writer bumping the run mid-attempt also
-          // lands here — the gate then fails CLOSED (repair forfeited, today's failure path). See
-          // run-agent.test.ts's "chained-auto no-false-repair" and concurrent-writer tests.
+          // lands here — without a lease the gate then fails CLOSED (repair forfeited). See
+          // run-agent.test.ts's test 10b and concurrent-writer tests.
+          //
+          // A step taken under a lease says it better: while the run still names that lease on the step,
+          // the step is not saved, so the refusal is its own, whoever else wrote on the run (this
+          // drive's own note that it waits for its model, a step beside it, or another program's). The run
+          // can't have moved to another workflow version meanwhile: a move is refused while a step is
+          // being worked on (run-move.ts, `misfitReasons`).
           //
           // issue #220 (SHIPPED): countRejection now persists a bounded rejection counter via a
           // real CAS write on a counted rejection — rejected attempts are NO LONGER write-free w.r.t.
@@ -3374,10 +3396,10 @@ async function driveRun(
             (toolCallsForMeta === undefined || toolCallsForMeta.length === 0) &&
             repairsUsed < schemaRetries &&
             member === undefined &&
-            // issue #401: a duplicate attached writer's version bump forfeits the repair BY
-            // DESIGN (record R-3). The error-code-keyed mint below still records the wedge
+            // issue #401: without a lease, a duplicate attached writer's version bump forfeits the
+            // repair BY DESIGN (record R-3). The error-code-keyed mint below still records the wedge
             // truthfully, so forfeiting a repair never costs the operator the visibility.
-            result.run_version === versionBeforeAttempt
+            (result.run_version === versionBeforeAttempt || (await isStillHeld()))
           ) {
             repairsUsed++;
             // issue #759 (Part D.2): the refusal's list and its total, through core's one reader

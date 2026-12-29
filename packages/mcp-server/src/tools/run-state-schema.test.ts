@@ -46,6 +46,7 @@ import {
   type CacheEconomics,
   type ClassTable,
   type DisclosureClass,
+  type LeaseHold,
   type PriceSource,
   type RunRecord,
   type WorkflowDefinition,
@@ -1055,6 +1056,7 @@ interface Replies {
 let root: string;
 let home: TempHome;
 let replies: Replies;
+let waiting: LeaseHold | undefined;
 beforeAll(async () => {
   // A test location: the store's clock is the home's clock file, so the basis says so.
   root = await mkdtemp(join(tmpdir(), 'realm-run-state-schema-'));
@@ -1063,6 +1065,15 @@ beforeAll(async () => {
   for (const d of [FRESH, RICH, WAIT, ELIGIBLE, COSTS, MEMORY]) {
     await home.stores.workflowStore.register(d);
   }
+  // `claimed_quiet`'s program waits for its model: it shows only while its lease is held, here by this test.
+  const lease = await home.stores.runStore.leases!.hold();
+  if (!('held' in lease)) throw new Error('fixture: no lease');
+  waiting = lease.held;
+  PLANTED.find(([, run]) => run.id === 'rich-1')![1].claims!['claimed_quiet'] = {
+    deadline: LATER,
+    lease: { id: waiting.id },
+    model_wait: { since: T0, until: LATER, error_class: 'api_status', status: 529 },
+  };
   for (const [, run] of PLANTED) await seedRun(home.stores.runStore, run);
   await seedRun(home.stores.runStore, COST_RUN);
   // The default answers setting: the agent never answers a question, so an open one is a wait.
@@ -1209,6 +1220,7 @@ beforeAll(async () => {
   replies.ok.set('over the ceiling', JSON.parse(result.content[0]!.text) as Json);
 }, BUDGET);
 afterAll(async () => {
+  waiting?.close();
   await home?.cleanup();
   if (root !== undefined) rmSync(root, { recursive: true, force: true });
 });
@@ -1664,9 +1676,9 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
       // `source.from`, in each place).
       expect({ wordPaths: decl.words.size, objects: decl.objects.size }).toEqual({
         // A model choice: `vendor` and `source` in its two places and one `absent_cause` (+5); the choice
-        // in each place and the attempt's own wrapper (+3).
-        wordPaths: 143,
-        objects: 135,
+        // in each place and the attempt's own wrapper (+3). A step that waits for its model: one of each.
+        wordPaths: 144,
+        objects: 136,
       });
     },
     BUDGET,

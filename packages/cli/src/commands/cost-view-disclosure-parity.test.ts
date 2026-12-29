@@ -1211,6 +1211,10 @@ const HOLDER_CLAIM_RECORD = {
   },
   // #729, the claim window (CW-1): the claim's lease id; nothing writes it until CW-2.
   lease: { surface: 'waived', reason: "the cost view does not show a claim's lease" },
+  model_wait: {
+    surface: 'waived',
+    reason: 'shown only while the lease is held, which this run has not: wait-for-model.test.ts',
+  },
 } satisfies Record<keyof ClaimRecord, DisclosureRoute>;
 
 const HOLDER_ATTRIBUTED = {
@@ -1322,7 +1326,7 @@ describe('#625 PR-H — context 1b, the holder slice', () => {
       .map(([f]) => f)
       .sort();
     // Q1 (#592) f2: and why a claim has no time limit, which the cost view does not print either.
-    expect(waived).toEqual(['deadline', 'deadline_absent', 'lease', 'token']);
+    expect(waived).toEqual(['deadline', 'deadline_absent', 'lease', 'model_wait', 'token']);
     expect(
       Object.values(HOLDER_ATTRIBUTED as Record<string, DisclosureRoute>).filter(
         (x) => x.surface === 'waived',

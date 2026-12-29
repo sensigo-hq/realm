@@ -23,6 +23,7 @@ Where the docs teach it: [Run record and export bundle format](../run-record-and
 | [`CacheMissReason`](#cachemissreason) | interface | Anthropic's reason for a cache miss, with its approximate token count when given. |
 | [`CapabilityBlock`](#capabilityblock) | interface | The marker on a step that the program which last tried it could not run, because its handler or adapter was not registered there, keyed by step name (`RunRecord.capability_blocks`). |
 | [`ChannelEvidence`](#channelevidence) | interface | The account a channel's door says sent an answer, as the channel reports it (`AnswerFacts.channel_evidence`). |
+| [`ClaimModelWait`](#claimmodelwait) | interface | What a step's program waits for, while its model doesn't answer (`ClaimRecord.model_wait`). |
 | [`ClaimRecord`](#claimrecord) | interface | A step's claim, as the run keeps it while the step is being run: its deadline, its token and the program that holds it (`RunRecord.claims`). |
 | [`DriveFailureRecord`](#drivefailurerecord) | interface | One failed attempt to drive a step: when, which step and provider, what kind of failure, and its message (`DriveFailuresField.entries`). |
 | [`DriveFailuresField`](#drivefailuresfield) | interface | A run's recent drive failures: the last few, plus the total and the time of the first, which do not reset when the oldest is dropped (`RunRecord.drive_failures`). |
@@ -372,6 +373,21 @@ interface ChannelEvidence {
 }
 ```
 
+### ClaimModelWait
+
+interface · public
+
+What a step's program waits for, while its model doesn't answer (`ClaimRecord.model_wait`).
+
+```ts
+interface ClaimModelWait {
+    since: string;
+    until: string;
+    error_class: ModelAttempt['error_class'];
+    status: number | null;
+}
+```
+
 ### ClaimRecord
 
 interface · public
@@ -390,6 +406,7 @@ interface ClaimRecord {
     lease?: {
         id: string;
     };
+    model_wait?: ClaimModelWait;
 }
 ```
 
