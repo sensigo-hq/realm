@@ -334,6 +334,15 @@ When the run reaches a human gate, `realm agent` prints the gate and waits. It p
 
 `--base-url <url>` points `realm agent` at any service that speaks the OpenAI chat-completions format, for the whole run. Use it with `--provider openai` and `--model <name>`. To send only some steps there, see [Use another model without editing the workflow](#use-another-model-without-editing-the-workflow).
 
+A step with [tools](agent-tools.md) is asked in one of two ways, by the address its requests go to (added after version 0.51.0):
+
+| Address                                                                                                | A step with tools is asked on |
+| ------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| `https://api.openai.com`, or a host under it such as `https://eu.api.openai.com`, however it was given | Responses (`/v1/responses`)   |
+| Any other                                                                                              | Chat Completions, as before   |
+
+The model's name changes nothing. Steps without tools are asked on Chat Completions at every address. A service of your own that stands in front of OpenAI counts as another address: give its steps with tools a model that takes tools on Chat Completions.
+
 ## Limit how long a model request may take
 
 Each model request is given up to 600 seconds. Change that for a whole run with `--llm-timeout <seconds>`, or for one step with `llm_timeout_seconds` in the workflow.

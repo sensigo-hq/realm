@@ -38,6 +38,8 @@ Realm reads other variables by names that you give it:
 
 `realm agent` also reads the values of the variables in its environment, so that it can replace them, and the forms [Give an agent step tools](../guides/agent-tools.md#4-read-what-was-recorded) lists, with `[REDACTED]` in tool results, in error messages and in the prompt the agent step sends the model. It leaves some values alone: see [Give an agent step tools](../guides/agent-tools.md#4-read-what-was-recorded).
 
+A step with [tools](../guides/agent-tools.md) at OpenAI's own address is sent with `store: false`: OpenAI is asked not to keep the conversation, which it otherwise keeps for at least 30 days. OpenAI's own rules stay, among them what it logs to watch for misuse: see [its page on your data](https://developers.openai.com/api/docs/guides/your-data). Added after version 0.51.0.
+
 These are read by libraries that Realm uses, and change what Realm does (the `.env` loader reads a few more `DOTENV_CONFIG_*` variables; see [its documentation for the version Realm uses](https://github.com/motdotla/dotenv/blob/v17.4.2/README.md)):
 
 | Variable                             | Read by            | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |

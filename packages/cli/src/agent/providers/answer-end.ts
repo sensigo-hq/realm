@@ -7,8 +7,11 @@ import { SUBMIT_TOOL_NAME } from './request-layout.js';
 
 /** An answer that can't be used, whatever it holds. */
 export interface EndedEarly {
-  /** `cut_off`: at its length limit. `no_room`: the conversation no longer fits the model. */
-  why: 'cut_off' | 'refused' | 'no_room';
+  /**
+   * `cut_off`: at its length limit. `no_room`: the conversation no longer fits the model.
+   * `not_finished`: it stopped for another reason, or never began.
+   */
+  why: 'cut_off' | 'refused' | 'no_room' | 'not_finished';
   /** What the step says of it: a sentence for a person, its texts escaped, masked and bounded. */
   message: string;
 }
@@ -38,6 +41,12 @@ const messageOf = (
     return (
       `The conversation of this step no longer fits the model (${word}), so Realm did not use the ` +
       'answer. Give the step less text or fewer tool calls.'
+    );
+  }
+  if (why === 'not_finished') {
+    return (
+      `${vendor} did not finish its answer (${word}), so Realm did not use it and called none of ` +
+      'the tools it asked for.'
     );
   }
   const asked = [...new Set(tools)].join(', ');
@@ -81,16 +90,72 @@ export function openAiEndedEarly(response: {
 }): EndedEarly | undefined {
   const choice = response.choices?.[0];
   const said = choice?.message?.refusal;
-  if (typeof said === 'string' && said !== '') {
-    const message = `OpenAI's model refused the request (refusal): ${passedSnippet(said)}`;
-    return { why: 'refused', message };
-  }
+  if (typeof said === 'string' && said !== '') return refusedSaying(said);
   const calls = choice?.message?.tool_calls ?? [];
   return endedAs(
     'OpenAI',
     choice?.finish_reason,
     calls.map((call) => call.function?.name),
   );
+}
+
+const refusedSaying = (said: string): EndedEarly => ({
+  why: 'refused',
+  message: `OpenAI's model refused the request (refusal): ${passedSnippet(said)}`,
+});
+
+/** An answer of OpenAI's `/v1/responses`, with what tells how it ended. */
+interface Response {
+  status?: string;
+  error?: { code?: string; message?: string } | null;
+  incomplete_details?: { reason?: string } | null;
+  output?: Array<{
+    type?: string;
+    status?: string;
+    name?: string;
+    content?: Array<{ type?: string; refusal?: string }>;
+  }>;
+}
+
+/** OpenAI's codes for a failure of its own that it reports inside an answer, by their HTTP status. */
+const SERVER_FAILED: Readonly<Record<string, number>> = {
+  server_error: 500,
+  rate_limit_exceeded: 429,
+};
+
+/** An answer of `/v1/responses` that says OpenAI's server failed or had no room for the request. */
+export function openAiResponsesServerFailed(
+  response: unknown,
+): { status: number; code: string; message: string } | undefined {
+  const { code = '', message = code } = (response as Response).error ?? {};
+  return Object.hasOwn(SERVER_FAILED, code)
+    ? { status: SERVER_FAILED[code]!, code, message }
+    : undefined;
+}
+
+/** How an answer of `/v1/responses` ended; `undefined` when it is whole. */
+export function openAiResponsesEndedEarly(response: unknown): EndedEarly | undefined {
+  const { status = 'completed', error, incomplete_details, output } = response as Response;
+  const items = Array.isArray(output) ? output : [];
+  const refusal = items.flatMap((item) => item.content ?? []).find((p) => p.type === 'refusal');
+  if (refusal !== undefined) return refusedSaying(refusal.refusal ?? '');
+  const calls = items.filter((item) => item.type === 'function_call');
+  const names = calls.map((call) => call.name ?? '');
+  const ended = (why: EndedEarly['why'], word: string): EndedEarly => ({
+    why,
+    message: messageOf('OpenAI', why, word, names),
+  });
+  const reason = incomplete_details?.reason;
+  if (status === 'incomplete' && reason === 'max_output_tokens') return ended('cut_off', reason);
+  if (status === 'incomplete' && reason === 'content_filter') return ended('refused', reason);
+  const cutCall = calls.find((call) => (call.status ?? 'completed') !== 'completed');
+  if (status === 'completed' && error == null && cutCall === undefined && Array.isArray(output)) {
+    return undefined;
+  }
+  const said = error == null ? reason : [error.code, error.message].filter(Boolean).join(': ');
+  const missing = Array.isArray(output) ? undefined : 'no output';
+  const more = said ?? (cutCall && `${cutCall.name}: ${cutCall.status}`) ?? missing;
+  return ended('not_finished', passedSnippet([status, more].filter(Boolean).join(', ')));
 }
 
 /** Fails the model request when its answer ended early: an answer Realm could not use. */

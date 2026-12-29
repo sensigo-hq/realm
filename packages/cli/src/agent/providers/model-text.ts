@@ -247,6 +247,69 @@ export function openAiAnsweredText(
   }
 }
 
+/** An item of a conversation on OpenAI's `/v1/responses`, or a message Realm wrote into it. */
+interface Item {
+  type?: string;
+  role?: string;
+  content?: string | Array<{ type?: string; text?: string; refusal?: string }>;
+  call_id?: string;
+  name?: string;
+  arguments?: string;
+  output?: string;
+}
+
+/**
+ * The items of a conversation on `/v1/responses` as chat messages, so that one step's texts read the
+ * same whichever way it asked. The model's thinking is left out: what OpenAI sends of it is encrypted.
+ */
+function asMessages(items: readonly Item[]): unknown[] {
+  const messages: unknown[] = [];
+  /** The model's message being read: its text, and the calls that came with it. */
+  let own: { role: string; content: unknown[]; tool_calls: unknown[] } | undefined;
+  const ofModel = (): NonNullable<typeof own> => {
+    if (own === undefined)
+      messages.push((own = { role: 'assistant', content: [], tool_calls: [] }));
+    return own;
+  };
+  for (const { type, role, content, call_id, name, arguments: input, output } of items) {
+    if (type === 'function_call') {
+      ofModel().tool_calls.push({ id: call_id, function: { name, arguments: input } });
+    } else if (type === 'message' && Array.isArray(content)) {
+      // Something said along the way and the answer after it are two messages.
+      if (own !== undefined && own.content.length > 0) own = undefined;
+      const texts = content.map((part) => ({
+        type: 'text',
+        text: part.text ?? part.refusal ?? '',
+      }));
+      ofModel().content.push(...texts);
+    } else if (type === 'function_call_output') {
+      own = undefined;
+      messages.push({ role: 'tool', tool_call_id: call_id, content: output });
+    } else if (type === undefined) {
+      own = undefined;
+      messages.push({ role, content });
+    }
+  }
+  return messages;
+}
+
+/** A request's text on OpenAI's `/v1/responses`, and its answer's when it has one. Total. */
+export function openAiResponsesText(
+  body: Record<string, unknown>,
+  response?: unknown,
+): ModelTextReport {
+  try {
+    const reply = isPlain(response) ? response['output'] : undefined;
+    return answeredRequestText(
+      asMessages(body['input'] as Item[]),
+      body['tools'],
+      Array.isArray(reply) ? asMessages(reply as Item[]) : [],
+    );
+  } catch {
+    return UNREADABLE;
+  }
+}
+
 /** Pushes a request's usage record and its text in one statement, so the two share a slot. */
 export function pushAnswered(
   requests: UsageRecord[],

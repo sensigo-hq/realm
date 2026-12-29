@@ -53,9 +53,18 @@ const reply = (content: string | null, extra: Record<string, unknown> = {}) => (
   },
 });
 const answer = (json = '{"queue":"billing"}') => reply(json);
+/** A step with tools asks on `/v1/responses`: its two answers have that shape. */
+const ofToolStep = (item: Record<string, unknown>) => ({
+  status: 200,
+  json: { object: 'response', model: 'gpt-5.6-luna', status: 'completed', output: [item] },
+});
 const toolCall = () =>
-  reply(null, {
-    tool_calls: [{ id: 'call_1', type: 'function', function: { name: 't', arguments: '{}' } }],
+  ofToolStep({ type: 'function_call', call_id: 'call_1', name: 't', arguments: '{}' });
+const toolStepAnswer = () =>
+  ofToolStep({
+    type: 'message',
+    role: 'assistant',
+    content: [{ type: 'output_text', text: '{"queue":"billing"}' }],
   });
 /** gpt-5.5's 400 for a mark it cannot take (results-gpt-5.5.json, C8 `breakpoint_only`). */
 const REFUSED_MARK = {
@@ -340,7 +349,7 @@ describe('#896 check 5 — `off` really stops caching', () => {
   });
 
   it('a tool step: every request, the last one after the tool calls run out included', async () => {
-    script = [toolCall(), answer()];
+    script = [toolCall(), toolStepAnswer()];
     const r = await openai('gpt-5.6-luna', setting('off')).callStepWithTools(
       PROMPT,
       [tool],
@@ -348,14 +357,18 @@ describe('#896 check 5 — `off` really stops caching', () => {
       { maxToolCalls: 1, cachePrefixChars: HEAD.length },
     );
     // (a) red when `off` sends no options on a tool step, or the final request goes without; (b)
-    //     prints each request's options, whether it offered tools, and its ask.
+    //     prints each request's options, what it may call, and its ask.
     expect({
-      requests: sent.map((b) => [b['prompt_cache_options'], 'tools' in b, b['prompt_cache_key']]),
+      requests: sent.map((b) => [
+        b['prompt_cache_options'],
+        b['tool_choice'],
+        b['prompt_cache_key'],
+      ]),
       asks: r.usage!.map((u) => u.cache_requested),
     }).toEqual({
       requests: [
-        [{ mode: 'explicit' }, true, undefined],
-        [{ mode: 'explicit' }, false, undefined],
+        [{ mode: 'explicit' }, undefined, undefined],
+        [{ mode: 'explicit' }, 'none', undefined],
       ],
       asks: ['off', 'off'],
     });
@@ -364,7 +377,7 @@ describe('#896 check 5 — `off` really stops caching', () => {
 
 describe('#896 check 6 — a tool step under `long`', () => {
   it('every turn as on the base: no options, no marks, the key; the record provider_rules', async () => {
-    script = [toolCall(), answer()];
+    script = [toolCall(), toolStepAnswer()];
     const r = await openai('gpt-5.6-luna', setting('long')).callStepWithTools(
       PROMPT,
       [tool],

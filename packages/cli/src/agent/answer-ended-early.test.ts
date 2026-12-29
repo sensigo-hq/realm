@@ -27,6 +27,8 @@ interface Answer {
   calls?: Array<[name: string, args: string]>;
   end?: string;
   refusal?: string;
+  /** What `/v1/responses` says of an answer that is not finished. */
+  unfinished?: Record<string, unknown>;
 }
 type Vendor = 'anthropic' | 'openai' | 'o1';
 
@@ -72,6 +74,38 @@ const openAiBody = ({ text, calls, end, refusal }: Answer): unknown => ({
   usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
 });
 
+/** The same on `/v1/responses`, where a step with tools asks. */
+const responsesBody = ({ text, calls = [], end, refusal, unfinished }: Answer): unknown => {
+  const reason = { length: 'max_output_tokens', content_filter: 'content_filter' }[end ?? ''];
+  return {
+    object: 'response',
+    model: 'gpt-test',
+    status: reason === undefined ? 'completed' : 'incomplete',
+    error: null,
+    incomplete_details: reason === undefined ? null : { reason },
+    output: [
+      ...calls.map(([name, args], i) => ({
+        type: 'function_call',
+        call_id: `call_${i}`,
+        name,
+        arguments: args,
+        status: args.endsWith('}') ? 'completed' : 'incomplete',
+      })),
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [
+          refusal === undefined
+            ? { type: 'output_text', text: text ?? '' }
+            : { type: 'refusal', refusal },
+        ],
+      },
+    ],
+    usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+    ...unfinished,
+  };
+};
+
 let answers: Answer[] = [];
 let sent = 0;
 let screen: string[] = [];
@@ -87,7 +121,10 @@ beforeEach(() => {
       sent += 1;
       const next = answers.shift();
       if (next === undefined) throw new Error('the test scripted no further answer');
-      const body = String(url).includes('/messages') ? anthropicBody(next) : openAiBody(next);
+      const shape = { messages: anthropicBody, responses: responsesBody }[
+        String(url).split('/').at(-1)!
+      ];
+      const body = (shape ?? openAiBody)(next);
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -186,8 +223,10 @@ const CUT: [string, string] = ['refund', '{"customer":"Maria","amou'];
 const DONE = '{"done":"yes"}';
 const NAME = { anthropic: 'Anthropic', openai: 'OpenAI', o1: 'OpenAI' };
 const LENGTH = { anthropic: 'max_tokens', openai: 'length', o1: 'length' };
-const cutOff = (vendor: Vendor, tools = ''): string =>
-  `${NAME[vendor]}'s answer was cut off at its length limit (${LENGTH[vendor]}), so Realm did not use it${tools}. ` +
+/** Of a step with tools: OpenAI is then asked on `/v1/responses`, which has a word of its own. */
+const LENGTH_WITH_TOOLS = { anthropic: 'max_tokens', openai: 'max_output_tokens' };
+const cutOff = (vendor: Vendor, tools = '', word: string = LENGTH[vendor]): string =>
+  `${NAME[vendor]}'s answer was cut off at its length limit (${word}), so Realm did not use it${tools}. ` +
   'Ask the step for a shorter answer, or split the step in two.';
 
 describe('check 1: a cut-off answer in a step with tools', () => {
@@ -199,7 +238,8 @@ describe('check 1: a cut-off answer in a step with tools', () => {
         { calls: [WHOLE, CUT], end: LENGTH[vendor] },
         { text: DONE, end: 'stop' },
       ]);
-      const why = cutOff(vendor, ' and called none of the tools it asked for: refund');
+      const asked = ' and called none of the tools it asked for: refund';
+      const why = cutOff(vendor, asked, LENGTH_WITH_TOOLS[vendor]);
       // (a) red when a tool of the cut answer is called, or another request follows; (b) prints the
       //     calls with what they were given, the requests, and the reason where a person reads it.
       expect({
@@ -221,14 +261,17 @@ describe('check 1: a cut-off answer in a step with tools', () => {
   );
 
   it.each(['anthropic', 'openai'] as const)(
-    '%s: the last answer, asked for without tools, is not used either when it was cut',
+    '%s: the last answer, asked for when no call is left, is not used either when it was cut',
     async (vendor) => {
       const got = await drive(vendor, { ...TOOLS, max_tool_calls: 1 }, [
         { calls: [WHOLE], end: 'tool_use' },
         { text: DONE, end: LENGTH[vendor] },
       ]);
       // (a) red when the final request's answer is read without its end word; (b) prints the reason.
-      expect([got.completed, got.reason]).toEqual([[], cutOff(vendor)]);
+      expect([got.completed, got.reason]).toEqual([
+        [],
+        cutOff(vendor, '', LENGTH_WITH_TOOLS[vendor]),
+      ]);
     },
   );
 });
@@ -337,4 +380,26 @@ describe('check 3: a refusal', () => {
       ]);
     },
   );
+});
+
+describe('check 4: an answer that OpenAI did not finish, on the interface of a step with tools', () => {
+  it.each([
+    [{ status: 'incomplete', incomplete_details: { reason: 'max_tool_calls' } }, 'max_tool_calls'],
+    [{ status: 'cancelled' }, undefined],
+    [
+      { status: 'failed', error: { code: 'invalid_prompt', message: 'No.' } },
+      'invalid_prompt: No.',
+    ],
+  ])('%o: the refund beside it is not made, and the step says why', async (unfinished, more) => {
+    const got = await drive('openai', TOOLS, [{ calls: [WHOLE], unfinished }, { text: DONE }]);
+    const how = [unfinished.status, more].filter((word) => word !== undefined).join(', ');
+    // (a) red when an answer of any status but `completed` is used, or asked for again; (b) prints the
+    //     calls, the requests, what was billed and the reason.
+    expect([got.called, got.sent, got.billed, got.reason]).toEqual([
+      [],
+      1,
+      1,
+      `OpenAI did not finish its answer (${how}), so Realm did not use it and called none of the tools it asked for.`,
+    ]);
+  });
 });
