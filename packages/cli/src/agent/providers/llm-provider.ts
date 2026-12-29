@@ -401,7 +401,11 @@ export interface ProviderFlags {
 export type ProviderFlagsCheck =
   { ok: true; provider: ProviderName; model: string } | { ok: false; message: string };
 
-const NO_DEFAULT_MODEL = '--model is required: realm has no default model.';
+export const NO_DEFAULT_MODEL = '--model is required: realm has no default model.';
+
+export const BASE_URL_IS_OPENAIS =
+  '--base-url is only supported with --provider openai (or OpenAI-compatible endpoints). ' +
+  'For Anthropic, configure the endpoint via the ANTHROPIC_BASE_URL environment variable.';
 
 /** The other way out where a workflow is about to start: `realm agent --workflow`, `realm listen`. */
 export const NAME_ONE_IN_THE_WORKFLOW =
@@ -490,12 +494,7 @@ export function checkProvider(
   }
 
   if (flags.baseUrl !== undefined && provider === 'anthropic') {
-    return {
-      ok: false,
-      message:
-        '--base-url is only supported with --provider openai (or OpenAI-compatible endpoints). ' +
-        'For Anthropic, configure the endpoint via the ANTHROPIC_BASE_URL environment variable.',
-    };
+    return { ok: false, message: BASE_URL_IS_OPENAIS };
   }
 
   return { ok: true, provider };

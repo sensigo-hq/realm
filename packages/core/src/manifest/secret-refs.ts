@@ -5,7 +5,8 @@
 //
 // Grammar:
 //   - a reference is exactly `${secret:NAME}` with NAME = [A-Z0-9_]+
-//   - references are legal ONLY inside string values under `config` trees
+//   - references are legal ONLY inside string values under `config` trees, and as the whole `key` of
+//     a name under `runner.models`
 //   - composite/embedded references are allowed: "${secret:A}:${secret:B}"
 //   - `$$` escapes a literal `$` (so `$${secret:X}` interpolates to the literal text
 //     `${secret:X}`); any other `${secret:` occurrence that does not match the full
@@ -94,6 +95,8 @@ export interface SecretRefSite {
   name: string;
   /** Dot-path binding site, e.g. `adapters.github.config.auth.token`. */
   path: string;
+  /** A secret that isn't set is no failure here: whoever uses the site says it. */
+  optional?: true;
 }
 
 /**

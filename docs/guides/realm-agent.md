@@ -136,11 +136,72 @@ The run remembers it. Later, `realm run inspect <run-id>` says under each step w
      Model: claude-sonnet-5-5 (the workflow's default)
 ```
 
-A step that names no model, in a workflow without `defaults` and a run without `--model`, is refused before anything starts. So is a model of the other provider: one run sends data to one provider. A model that the provider doesn't have, such as a mistyped name, is refused before the first step too, and one whose end the provider has announced [gets a warning with the day](../reference/cli/realm-agent.md#what-it-checks-before-the-first-step).
+A step that names no model, in a workflow without `defaults` and a run without `--model`, is refused before anything starts. So is a model of the other provider: a run sends data to one provider, unless whoever runs it [allows both](#use-another-model-without-editing-the-workflow). A model that the provider doesn't have, such as a mistyped name, is refused before the first step too, and one whose end the provider has announced [gets a warning with the day](../reference/cli/realm-agent.md#what-it-checks-before-the-first-step).
 
 A run that is open keeps the models it began with when you change the workflow. [`realm run move`](../reference/cli/realm-run-acting.md#move) shows which steps would get another model, and brings the run to the new version.
 
 This was added after version 0.51.0, which runs every step on the one `--model`.
+
+## Use another model without editing the workflow
+
+A workflow you got from someone else names their models. You have an account with OpenAI, or a machine of your own, and don't want to change their file. Write it in your project's `realm.yaml`, the file that holds [the settings of a project](deploy.md). It belongs in the project's top folder: the nearest one, from the workflow's folder up, that has a `package.json` or a `.git`.
+
+This sends the step that writes the answer to OpenAI, and leaves the other two where they were:
+
+```yaml
+version: 1
+
+runner:
+  models:
+    claude-sonnet-4-6: openai:gpt-6.1
+```
+
+Set both keys, and start the run as before:
+
+```bash
+realm agent --workflow ./ --register --params '{"email":"My order 1187 never arrived. Maria"}' --provider anthropic
+```
+
+`--provider anthropic` says whose the other models are, now that both keys are set. The run says where each step goes and what was replaced:
+
+```text
+Models: claude-haiku-5-5 at Anthropic (sort), claude-sonnet-5-5 at Anthropic (decide), gpt-6.1 at OpenAI (write)
+realm.yaml replaces claude-sonnet-4-6 with gpt-6.1 (write)
+```
+
+To sort the e-mails on your own machine as well, give it a name. A name has only letters and underscores:
+
+```yaml
+version: 1
+
+runner:
+  models:
+    claude-sonnet-4-6: openai:gpt-6.1
+    claude-haiku-5-5: local_small
+    local_small:
+      provider: openai
+      model: qwen3:8b
+      address: http://localhost:11434/v1
+```
+
+`provider: openai` says how the machine is spoken to, not who gets the e-mail: Ollama, and many other programs, answer in OpenAI's format.
+
+```text
+Models not checked: local_small goes to its own address.
+Models: qwen3:8b at local_small (sort), claude-sonnet-5-5 at Anthropic (decide), gpt-6.1 at OpenAI (write)
+realm.yaml replaces claude-haiku-5-5 with qwen3:8b (sort)
+realm.yaml replaces claude-sonnet-4-6 with gpt-6.1 (write)
+```
+
+Your keys for OpenAI and Anthropic are not sent to that machine. If it needs a key, add `key: '${secret:SHOP_LLM_KEY}'` under the name and put the value in your project's `.env`. If the address only points to another one, the step fails: write the final address.
+
+Weeks later the run still says it. Under `write`, `realm run inspect <run-id>` prints:
+
+```text
+     Model: gpt-6.1 (realm.yaml replaces the step's own claude-sonnet-4-6)
+```
+
+A workflow can't send your customers' data to a provider by itself: a step that names one you didn't choose is refused before anything is sent. `realm.yaml` can also hold the list of the providers that may receive data. All the rules are in [Deployment manifest](../reference/deployment-manifest.md#runner). This was added after version 0.51.0.
 
 ## What the model is sent
 
@@ -271,7 +332,7 @@ When the run reaches a human gate, `realm agent` prints the gate and waits. It p
 
 ## Other providers
 
-`--base-url <url>` points `realm agent` at any service that speaks the OpenAI chat-completions format. Use it with `--provider openai` and `--model <name>`.
+`--base-url <url>` points `realm agent` at any service that speaks the OpenAI chat-completions format, for the whole run. Use it with `--provider openai` and `--model <name>`. To send only some steps there, see [Use another model without editing the workflow](#use-another-model-without-editing-the-workflow).
 
 ## Limit how long a model request may take
 

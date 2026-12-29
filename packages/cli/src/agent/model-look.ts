@@ -59,8 +59,8 @@ export function placesOf(models: Readonly<Record<string, ModelChoice>>, id: stri
 // eslint-disable-next-line no-restricted-syntax -- kept without marks; where it is printed, `withCommand` marks it (#729 PR-3, L-2).
 export const moveCommand = (run: string): string => `realm run move ${run} --force`;
 
-export const notAsked = (vendor: ModelVendor): string =>
-  `Models not checked: requests go to another address than ${vendorName(vendor)}'s own.`;
+export const notAsked = (vendor: ModelVendor, ids: readonly string[] = []): string =>
+  `Models not checked: requests${ids.length > 0 ? ` for ${few(ids)}` : ''} go to another address than ${vendorName(vendor)}'s own.`;
 
 /** The day of a date the vendor gave, in UTC. */
 function dayOf(date: unknown): string | null | undefined {
