@@ -12,21 +12,23 @@ import {
   validateRunParams,
   loadWorkflowFromFile,
   WorkflowError,
+  capText,
   describeUnrecognised,
   describeForeignProvider,
   unbrandedClause,
   shellWord,
   getWorkflowForRun,
   heldVersionHash,
+  moduleVendor,
   namesAModel,
   stepModels,
   workflowVersionOf,
 } from '@sensigo/realm';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
-import { stillToCome } from '../lib/steps-to-come.js';
+import { agentStepsOf, stillToCome } from '../lib/steps-to-come.js';
 import { priceFileOnce } from '../agent/auto-prices.js';
-import { onlySteps, type StepsOfModel } from '../agent/step-providers.js';
+import { onlySteps, stepsByModel, type StepsOfModel } from '../agent/step-providers.js';
 import type {
   RunStore,
   RunRecord,
@@ -496,10 +498,31 @@ export const agentCommand = new Command('agent')
           exitProcess(1);
         };
         /** The models of the steps a drive can still run, each with its adapter; or why it must not go on. */
+        type DriveModels = Pick<
+          AgentDeps,
+          | 'provider'
+          | 'stepModels'
+          | 'modelChoices'
+          | 'modelRefusals'
+          | 'moduleModels'
+          | 'modelWarning'
+        >;
         let modelsFor: (
           definition: WorkflowDefinition | undefined,
           run: RunRecord | undefined,
-        ) => Promise<Pick<AgentDeps, 'provider' | 'stepModels' | 'modelChoices' | 'modelRefusals'>>;
+        ) => Promise<DriveModels>;
+        // An ended run is refused as such: its steps are not judged.
+        const hasEnded = (run: RunRecord | undefined): boolean =>
+          run?.terminal_state === true && !reattachable(run);
+        /** The agent steps a drive of `run`, or of a new run, can still send to a model. */
+        const agentStepsToCome = (
+          definition: WorkflowDefinition,
+          run: RunRecord | undefined,
+        ): string[] => {
+          if (hasEnded(run)) return [];
+          const toCome = run === undefined ? undefined : new Set(stillToCome(definition, run));
+          return agentStepsOf(definition).filter((step) => toCome?.has(step) !== false);
+        };
         // Caching 3-M (D-2): under `auto`, the provider's rule for each step's choice, by model.
         const autoRules = new Map<string, AutoStepRule>();
         // issue #898 (C.1): whether the provider applies --prompt-cache: every built-in one does.
@@ -559,9 +582,37 @@ export const agentCommand = new Command('agent')
             exitProcess(1);
           }
           const provider = mod.default;
-          appliesPromptCache = provider.capabilities().promptCache !== undefined;
-          modelsFor = async () => ({ provider });
-          moduleProviderId = `module:${basename(modulePath)}`;
+          const { promptCache: itsCaching, stepModel } = provider.capabilities();
+          appliesPromptCache = itsCaching !== undefined;
+          const file = basename(modulePath);
+          moduleProviderId = moduleVendor(file);
+          const usesStepModel = stepModel === true;
+          modelsFor = async (definition, run) => {
+            if (definition === undefined || !namesAModel(definition)) return { provider };
+            const steps = agentStepsToCome(definition, run);
+            if (steps.length === 0) return { stepModels: [] };
+            const vendor = { module: file, usesStepModel };
+            const got = stepModels({ definition, vendor, steps });
+            if ('refusals' in got) {
+              return {
+                modelRefusals: got.refusals.flatMap((r) => ('message' in r ? [r.message] : [])),
+              };
+            }
+            const moduleModels = Object.fromEntries(
+              Object.entries(got.models).map(([step, { model }]) => [step, model]),
+            );
+            if (usesStepModel) {
+              const byModel = await stepsByModel(steps, got.models, async () => provider);
+              return { provider, stepModels: byModel, modelChoices: got.models, moduleModels };
+            }
+            // It may run something else: the steps ask for one model, or for none.
+            const asked = got.models[steps[0]!]?.model;
+            if (asked === undefined) return { provider };
+            const modelWarning =
+              `The workflow asks for the model ${capText(asked)}. The provider module ` +
+              `'${capText(file)}' doesn't say that it uses it, so the steps can run on another one.`;
+            return { provider, moduleModels, modelWarning };
+          };
         } else {
           // issue #676: the vendor, its key and --base-url are checked before the workflow is read, and
           // the models once it is: a refusal happens before any run is created or attached. The
@@ -624,19 +675,10 @@ export const agentCommand = new Command('agent')
           const isModelEmpty = opts.model !== undefined && model === undefined;
           modelsFor = async (definition, run) => {
             const names = definition !== undefined && namesAModel(definition);
-            // An ended run is refused as such: its steps are not judged.
-            const hasEnded = run?.terminal_state === true && !reattachable(run);
-            const all = Object.keys(definition?.steps ?? {});
-            const steps = (
-              definition === undefined || hasEnded
-                ? []
-                : run === undefined
-                  ? all
-                  : stillToCome(definition, run)
-            ).filter((step) => definition?.steps[step]?.execution === 'agent');
+            const steps = definition === undefined ? [] : agentStepsToCome(definition, run);
             // Only an agent step needs a model.
             if (definition !== undefined && steps.length === 0 && (names || model === undefined)) {
-              return isModelEmpty && !hasEnded
+              return isModelEmpty && !hasEnded(run)
                 ? { modelRefusals: [EMPTY_MODEL] }
                 : { stepModels: [] };
             }
@@ -654,7 +696,9 @@ export const agentCommand = new Command('agent')
             });
             if ('refusals' in got || isModelEmpty) {
               const refusals = 'refusals' in got ? got.refusals : [];
-              const isOnAStep = all.some((step) => definition.steps[step]?.model !== undefined);
+              const isOnAStep = Object.values(definition.steps).some(
+                (step) => step.model !== undefined,
+              );
               const modelRefusals = refusals.map((refusal) =>
                 refusal.code !== 'no_model'
                   ? refusal.message
@@ -670,14 +714,7 @@ export const agentCommand = new Command('agent')
             }
             const modelChoices = got.models;
             if (!names) return { provider: await adapterFor(model!), modelChoices };
-            const byModel: StepsOfModel[] = [];
-            for (const id of new Set(steps.map((step) => got.models[step]!.model))) {
-              byModel.push({
-                model: id,
-                steps: steps.filter((step) => got.models[step]!.model === id),
-                provider: await adapterFor(id),
-              });
-            }
+            const byModel = await stepsByModel(steps, got.models, (id) => adapterFor(id!));
             return { stepModels: byModel, provider: byModel[0]!.provider, modelChoices };
           };
           // caching 3-B (row 4): every built-in provider applies the setting (Anthropic asks for a
@@ -714,8 +751,8 @@ export const agentCommand = new Command('agent')
           // A workflow that names no model has one for all its steps.
           const models = byModel ?? [{ model: opts.model ?? '', steps: undefined }];
           for (const { model, steps } of models) {
-            const rule = autoRules.get(model);
-            if (rule === undefined) continue;
+            const rule = model === undefined ? undefined : autoRules.get(model);
+            if (rule === undefined || model === undefined) continue;
             const outcome = await chooseStepCaches({
               definition: steps === undefined ? definition : onlySteps(definition, steps),
               earlierRuns: earlier.earlierRuns,
@@ -758,6 +795,7 @@ export const agentCommand = new Command('agent')
         ): Promise<AgentDeps> => {
           const models = await modelsFor(definition, run);
           const { provider, stepModels: byModel, modelChoices, modelRefusals } = models;
+          const { moduleModels, modelWarning } = models;
           const earlierRuns = await earlierRunsFor(definition, run?.id);
           const { stepCacheChoices } = await chooseFromPriceFile(
             definition,
@@ -781,6 +819,8 @@ export const agentCommand = new Command('agent')
             // Said also when there are none: a drive that goes on with a moved run drops its old ones.
             stepModels: byModel,
             modelChoices,
+            moduleModels,
+            modelWarning,
             ...(modelRefusals !== undefined ? { modelRefusals } : {}),
             ...(moduleProviderId !== undefined ? { providerId: moduleProviderId } : {}),
             registry: loaded.registry,

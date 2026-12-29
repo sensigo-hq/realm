@@ -14,6 +14,11 @@ function withItsMembers(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** Whose service a program may say: a vendor's word, or a provider module's, `module:<file>`. */
+const isVendor = (value: unknown): value is string =>
+  MODEL_VENDORS.some((word) => word === value) ||
+  (typeof value === 'string' && /^module:[^/]+$/.test(value));
+
 /**
  * The `model_choice` to write of a value a program passed in `StepMeta.modelChoice`: its four members
  * only. `undefined` when its model, vendor or source does not fit; a `wrote` that is not text is left
@@ -21,9 +26,9 @@ function withItsMembers(value: unknown): Record<string, unknown> | undefined {
  */
 export function closeModelChoice(value: unknown): ModelChoice | undefined {
   const given = withItsMembers(value);
-  const vendor = MODEL_VENDORS.find((word) => word === given?.['vendor']);
+  const vendor = given?.['vendor'];
   const source = STEP_MODEL_SOURCES.find((word) => word === given?.['source']);
-  if (given === undefined || vendor === undefined || source === undefined) return undefined;
+  if (given === undefined || !isVendor(vendor) || source === undefined) return undefined;
   const wrote = given['wrote'];
   const model = given['model'] as string;
   return { model, vendor, source, ...(isText(wrote) ? { wrote } : {}) };
@@ -31,7 +36,8 @@ export function closeModelChoice(value: unknown): ModelChoice | undefined {
 
 /**
  * Why an agent step's try gives no model choice. `not_recorded`: its entry has none, which says nothing
- * about why (an older Realm, an assistant over MCP, a provider module or another program wrote it).
+ * about why (an older Realm, an assistant over MCP, a provider module that doesn't say it uses the step's
+ * model, or another program wrote it).
  * `unreadable`: it is there, but not in a form this Realm reads.
  */
 export const MODEL_CHOICE_ABSENT_CAUSES = ['not_recorded', 'unreadable'] as const;

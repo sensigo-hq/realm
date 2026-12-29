@@ -1,15 +1,33 @@
 // step-providers.ts — the models of a run's agent steps: which adapter each step is sent through, one
 // for each model, and what the drive says of them when it starts.
-import { capText, type WorkflowDefinition } from '@sensigo/realm';
+import { capText, type ModelChoice, type WorkflowDefinition } from '@sensigo/realm';
 import { promptCacheStartLine } from './prompt-cache.js';
 import type { LlmProvider } from './providers/llm-provider.js';
 import type { AgentDeps } from './run-agent.js';
 
 /** One model of a run whose workflow names models, with the steps still to come that run on it. */
 export interface StepsOfModel {
-  readonly model: string;
+  /** Absent for the steps that name none, with a provider module: the module chooses. */
+  readonly model: string | undefined;
   readonly steps: readonly string[];
   readonly provider: LlmProvider;
+}
+
+/** `steps` by the model each is sent to, with that model's adapter. */
+export async function stepsByModel(
+  steps: readonly string[],
+  models: Readonly<Record<string, ModelChoice>>,
+  adapterFor: (model: string | undefined) => Promise<LlmProvider>,
+): Promise<StepsOfModel[]> {
+  const byModel: StepsOfModel[] = [];
+  for (const model of new Set(steps.map((step) => models[step]?.model))) {
+    byModel.push({
+      model,
+      steps: steps.filter((step) => models[step]?.model === model),
+      provider: await adapterFor(model),
+    });
+  }
+  return byModel;
 }
 
 /** `definition`'s steps, only those named. */
@@ -40,15 +58,16 @@ export function modelLines(
   if (stepModels === undefined)
     return deps.provider === undefined ? [] : [caching(deps.provider, definition)];
   if (stepModels.length === 0) return [];
-  const models = stepModels.map(({ model, steps }) => `${capText(model)} (${steps.join(', ')})`);
+  const shown = ({ model }: StepsOfModel): string =>
+    model === undefined ? "the module's own" : capText(model);
+  const models = stepModels.map((of) => `${shown(of)} (${of.steps.join(', ')})`);
   const lines = stepModels.map((of) => caching(of.provider, onlySteps(definition, of.steps)));
   return [
     `Models: ${models.join(', ')}`,
     ...(new Set(lines).size === 1
       ? lines.slice(0, 1)
       : lines.map(
-          (line, i) =>
-            `Caching (${capText(stepModels[i]!.model)}):${line.slice('Caching:'.length)}`,
+          (line, i) => `Caching (${shown(stepModels[i]!)}):${line.slice('Caching:'.length)}`,
         )),
   ];
 }

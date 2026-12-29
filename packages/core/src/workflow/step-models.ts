@@ -13,6 +13,17 @@ const VENDOR_NAMES = { anthropic: 'Anthropic', openai: 'OpenAI' } satisfies Reco
   string
 >;
 
+/** The company's own provider module, which a run sends everything to in place of a vendor. */
+export interface ProviderModule {
+  /** The module's file name. */
+  module: string;
+  /** It says that it uses the model it is given (`stepModel: true` in its `capabilities()`). */
+  usesStepModel: boolean;
+}
+
+/** What a provider module is called where a vendor's word stands on the record. */
+export const moduleVendor = (file: string): `module:${string}` => `module:${file}`;
+
 /** A model value, read: a model's id, at the vendor it names or the run's own; or a name. */
 export type ModelValue = { id: string; vendor?: ModelVendor } | { name: string };
 
@@ -71,24 +82,28 @@ export type StepModelRefusal =
       value: string;
       vendor: ModelVendor;
       message: string;
-    };
+    }
+  | { code: 'models_not_used'; step?: undefined; message: string };
 
 /**
  * The model of each agent step of a run, or every reason it must not start. A step's own `model` wins
- * over the run's `--model`, which wins over `defaults.model`.
+ * over the run's `--model`, which wins over `defaults.model`. A provider module may have a model of its
+ * own, so a step that names none is no refusal there: it has no entry.
  */
 export function stepModels(run: {
   definition: Pick<WorkflowDefinition, 'steps' | 'defaults'>;
   /** The run's `--model`: always an id, never read as a model value. */
   model?: string;
-  /** The vendor the run sends to. */
-  vendor: ModelVendor;
+  /** The vendor the run sends to, or the provider module. */
+  vendor: ModelVendor | ProviderModule;
   /** The run was given another address than the vendor's own (`--base-url`). */
   hasOtherAddress?: boolean;
   /** The steps to look at: all of them when absent. */
   steps?: readonly string[];
 }): { models: Record<string, ModelChoice> } | { refusals: StepModelRefusal[] } {
-  const { definition, model: runModel, vendor: ours, hasOtherAddress, steps } = run;
+  const { definition, model: runModel, hasOtherAddress, steps } = run;
+  const module = typeof run.vendor === 'string' ? undefined : run.vendor;
+  const ours = typeof run.vendor === 'string' ? run.vendor : moduleVendor(run.vendor.module);
   const models: Record<string, ModelChoice> = {};
   const refusals: StepModelRefusal[] = [];
   /** A value of the file, as the run's vendor takes it; what refuses it is kept, once for each place. */
@@ -118,14 +133,16 @@ export function stepModels(run: {
         `'${shown}:latest' for a model on Ollama.`;
       refusals.push({ code: 'unknown_name', ...at, value, message });
     } else {
-      const change =
-        step === undefined
-          ? 'change the default'
-          : `give the step a model of ${VENDOR_NAMES[ours]}`;
+      const asked = vendor as ModelVendor;
+      const asks = `${where} asks for ${VENDOR_NAMES[asked]} (model '${shown}'), and this run sends`;
+      const mine = VENDOR_NAMES[ours as ModelVendor];
+      const change = step === undefined ? 'change the default' : `give the step a model of ${mine}`;
       const message =
-        `${where} asks for ${VENDOR_NAMES[vendor]} (model '${shown}'), and this run sends data only ` +
-        `to ${VENDOR_NAMES[ours]}. Start the run with --provider ${vendor}, or ${change}.`;
-      refusals.push({ code: 'vendor_not_allowed', ...at, value, vendor, message });
+        module !== undefined
+          ? `${asks} everything to the provider module '${capText(module.module)}'. Write the model as ` +
+            `the module names it, or start the run without --provider-module.`
+          : `${asks} data only to ${mine}. Start the run with --provider ${asked}, or ${change}.`;
+      refusals.push({ code: 'vendor_not_allowed', ...at, value, vendor: asked, message });
     }
     return undefined;
   };
@@ -133,9 +150,12 @@ export function stepModels(run: {
   let theDefault: ReturnType<typeof take>;
   let isDefaultRead = false;
   let hasNoModel = false;
+  /** What each step asks for, as the file says it. */
+  const asked: (readonly [step: string, model: string | undefined])[] = [];
   for (const [name, stepDef] of Object.entries(definition.steps)) {
     if (stepDef.execution !== 'agent' || steps?.includes(name) === false) continue;
     const wrote = stepDef.model;
+    asked.push([name, wrote ?? byDefault]);
     if (wrote !== undefined) {
       const own = take(wrote, name);
       if (own !== undefined) models[name] = { ...own, source: 'step', wrote };
@@ -145,7 +165,7 @@ export function stepModels(run: {
       if (!isDefaultRead) theDefault = take(byDefault);
       isDefaultRead = true;
       if (theDefault !== undefined) models[name] = { ...theDefault, source: 'workflow_default' };
-    } else if (!hasNoModel) {
+    } else if (!hasNoModel && module === undefined) {
       hasNoModel = true;
       refusals.push({ code: 'no_model', step: name });
     }
@@ -158,6 +178,23 @@ export function stepModels(run: {
         `tools. Give the step another model.`;
       refusals.push({ code: 'no_tool_calls', step: name, model: got.model, message });
     }
+  }
+  const different = new Map(asked.map(([step, model]) => [model, step] as const).reverse());
+  if (module?.usesStepModel === false && different.size > 1) {
+    // One step for each model first, so that the cut never hides the difference.
+    const first = asked.filter(([step, model]) => different.get(model) === step);
+    const others = asked.filter(([step, model]) => different.get(model) !== step);
+    const shown = [...first, ...others]
+      .slice(0, 3)
+      .map(
+        ([step, model]) => `${capText(step)}: ${model === undefined ? 'no model' : capText(model)}`,
+      );
+    const more = asked.length > shown.length ? ` and ${asked.length - shown.length} more` : '';
+    const message =
+      `The steps ask for different models (${shown.join(', ')}${more}), and the provider module ` +
+      `'${capText(module.module)}' doesn't say that it uses them. Return 'stepModel: true' from its ` +
+      `capabilities() and use the 'model' it is given, or start the run without --provider-module.`;
+    refusals.push({ code: 'models_not_used', message });
   }
   return refusals.length > 0 ? { refusals } : { models };
 }

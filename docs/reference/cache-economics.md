@@ -120,7 +120,7 @@ A request with a prompt of 100,000 tokens is priced at the first rates. One with
 
 ## The cache minimum
 
-A model's entry may also carry `min_cacheable_tokens`: the fewest input tokens the provider caches for that model. `realm workflow validate`, `register` and `watch` read it when given `--provider` and `--model`, and say of each agent step whether its fixed part is long enough to be cached: see [the cache lines](cli/realm-workflow.md#the-cache-lines). Pricing does not read it. This key was added after version 0.48.0.
+A model's entry may also carry `min_cacheable_tokens`: the fewest input tokens the provider caches for that model. `realm workflow validate`, `register` and `watch` read it for each agent step's model, when they know its vendor: the model the workflow names for the step (added after version 0.51.0), or the one you give with `--provider` and `--model`. They say of each agent step whether its fixed part is long enough to be cached: see [the cache lines](cli/realm-workflow.md#the-cache-lines). Pricing does not read it. This key was added after version 0.48.0.
 
 ```yaml
 models:

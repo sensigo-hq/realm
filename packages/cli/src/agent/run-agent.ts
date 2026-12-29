@@ -343,9 +343,14 @@ export interface AgentDeps {
   stepModels?: readonly StepsOfModel[] | undefined;
   /**
    * Which model each agent step still to come is sent to, and why that one, for the step's entries on
-   * the record. Absent with a provider module, whose model Realm does not know.
+   * the record. Absent with a provider module that doesn't say it uses the model it is given: Realm
+   * does not know the one it uses.
    */
   modelChoices?: Readonly<Record<string, ModelChoice>> | undefined;
+  /** What a provider module is told: the model the workflow names for each step that has one. */
+  moduleModels?: Readonly<Record<string, string>> | undefined;
+  /** Said once at the start: the provider module can send the steps to another model than the file's. */
+  modelWarning?: string | undefined;
   /**
    * Why the version the run was moved to can't be driven: its models can't be worked out for what this
    * drive was started with. The hosts of an open question go on (an answer needs no model); the drive
@@ -722,6 +727,8 @@ interface DriveSoFar {
   readonly failedHere: string[];
   /** Whether it has said which models it uses. */
   readonly modelsSaid: boolean;
+  /** The last {@link AgentDeps.modelWarning} it has said. */
+  readonly modelWarning: string | undefined;
 }
 
 /** How a drive goes on with another version of the workflow or of the project's code. */
@@ -887,6 +894,7 @@ async function driveRun(
   // not this drive's. Any one makes the exit 1, and the completed run's last line names them.
   const failedHere = soFar?.failedHere ?? [];
   let modelsSaid = soFar?.modelsSaid ?? false;
+  const modelWarning = deps.modelWarning ?? soFar?.modelWarning;
   // decision C179: the drive stopped on a step another process holds (the 60s watch ended unchanged,
   // or, #729 CW-5b, every step it watched is one only a person can free, at the take-back cap).
   let stoppedOnInFlight = false;
@@ -1362,6 +1370,9 @@ async function driveRun(
     const saidOfModels = modelsSaid ? [] : modelLines(deps, definition);
     modelsSaid ||= saidOfModels.length > 0;
     for (const line of saidOfModels) console.log(line);
+    if (modelWarning !== undefined && modelWarning !== soFar?.modelWarning) {
+      console.warn(`⚠ ${modelWarning}`);
+    }
     if (soFar === undefined) console.log('');
 
     // Initialise MCP client if any steps declare tools.
@@ -1380,9 +1391,10 @@ async function driveRun(
         definition.mcp_servers,
         undefined, // AbortSignal not threaded into runAgent — disconnect() is in finally
       );
-      // A workflow that names models was judged step by step before the drive.
+      // A workflow that names models was judged step by step before the drive, but not whether a
+      // provider module can call tools.
       if (
-        deps.stepModels === undefined &&
+        (deps.stepModels === undefined || deps.providerId !== undefined) &&
         deps.provider !== undefined &&
         !isToolCapable(deps.provider)
       ) {
@@ -1526,7 +1538,7 @@ async function driveRun(
         return {
           deps: { ...deps, ...next },
           options: { ...rest, existingRunId: runId, definition: next.definition },
-          soFar: { snap: currentSnap, answeredHere, failedHere, modelsSaid },
+          soFar: { snap: currentSnap, answeredHere, failedHere, modelsSaid, modelWarning },
         };
       };
       /** The version the run was moved to can't be driven: no step is claimed, and the run says why. */
@@ -2351,6 +2363,8 @@ async function driveRun(
             // Caching 3-M (D-2): the step's cache choice for this drive, on each of its calls.
             const stepCacheChoice = deps.stepCacheChoices?.get(stepName);
             const stepCache = stepCacheChoice !== undefined ? { cacheChoice: stepCacheChoice } : {};
+            const itsModel = deps.moduleModels?.[stepName];
+            const stepModel = itsModel !== undefined ? { model: itsModel } : {};
             // #robust-anthropic-provider Part 1: route the schema the ENGINE validates output against
             // (output_schema, execution-loop.ts validateOutputSchema) ahead of the execute_step-param
             // schema (input_schema / nextAction.input_schema) the provider was fed until now. Both-
@@ -2753,6 +2767,7 @@ async function driveRun(
                     ...(agentProfileInstructions !== undefined ? { agentProfileInstructions } : {}),
                     ...cachePrefix,
                     ...stepCache,
+                    ...stepModel,
                   },
                 );
               } catch (err) {
@@ -2916,6 +2931,7 @@ async function driveRun(
                         llmClock,
                         ...cachePrefix,
                         ...stepCache,
+                        ...stepModel,
                       },
                     );
                   const { output, meta, usage, modelText } =
@@ -2986,7 +3002,7 @@ async function driveRun(
                       promptForAttempt,
                       inputSchema,
                       agentProfileInstructions,
-                      { llmClock, ...cachePrefix, ...stepCache },
+                      { llmClock, ...cachePrefix, ...stepCache, ...stepModel },
                     );
                   const { output, usage, modelText } =
                     wholeCallRetry !== undefined

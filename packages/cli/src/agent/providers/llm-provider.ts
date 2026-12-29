@@ -95,6 +95,13 @@ export interface ProviderCapabilities {
    * providers leave it out: they follow the policy inside each request.
    */
   handlesRetries?: boolean;
+  /**
+   * Whether this provider sends each step to the model it is given (`opts.model` of the three calls). A
+   * provider module declares `true` when it does. Absent: a run whose steps ask for different models is
+   * refused, and one that asks for a single model is warned about. Realm's own providers leave it out:
+   * each is made for one model and given none.
+   */
+  stepModel?: boolean;
 }
 
 /**
@@ -191,7 +198,15 @@ export abstract class LlmProvider {
      * fewer parameters stays assignable, so a `--provider-module` provider that ignores it keeps
      * working: it gets the drive-failure RECORD without getting the bound.
      */
-    opts?: { llmClock?: LlmClock },
+    opts?: {
+      llmClock?: LlmClock;
+      /**
+       * The model the workflow names for this step: the step's own, else the workflow's default. Given
+       * to a provider module only; absent when the workflow names none for it, the choice then being
+       * the module's.
+       */
+      model?: string;
+    },
   ): Promise<Record<string, unknown>>;
 
   /**
@@ -229,6 +244,8 @@ export abstract class LlmProvider {
        * always sent. Absent: the provider's own choice, as ever.
        */
       cacheChoice?: CallCacheChoice;
+      /** The model the workflow names for this step: as `callStep`'s. */
+      model?: string;
     },
   ): Promise<CallStepWithMetaResult> {
     // issue #401: the clock is PASSED THROUGH here. This base delegation is the route every
@@ -237,6 +254,7 @@ export abstract class LlmProvider {
     // Dropping the clock here would leave that whole class of drives unbounded, silently.
     const output = await this.callStep(prompt, inputSchema, agentProfileInstructions, {
       ...(opts?.llmClock !== undefined ? { llmClock: opts.llmClock } : {}),
+      ...(opts?.model !== undefined ? { model: opts.model } : {}),
     });
     return { output };
   }
@@ -316,6 +334,8 @@ export abstract class ToolCapableLlmProvider extends LlmProvider {
       cachePrefixChars?: number;
       /** Caching 3-M (D-1): as `callStepWithMeta`'s; OpenAI's tool path does not read it. */
       cacheChoice?: CallCacheChoice;
+      /** The model the workflow names for this step: as `callStep`'s. */
+      model?: string;
     },
   ): Promise<StepWithToolsResult>;
 }

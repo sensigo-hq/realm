@@ -730,7 +730,7 @@ It registers the workflow under an ID it makes up, starts a run, and replies as 
 
 `Ready for the agent: …` was added after version 0.46.0, whose hint ends at `created for workflow '<workflow>'.`
 
-Fields it does not take are left out; the first ten are named in `warnings` and `diagnostics`, and the count is in `warnings`. See [Workflows an assistant creates](../../guides/agent-created-workflows.md).
+Fields it does not take are left out; the first ten are named in `warnings` and `diagnostics`, and the count is in `warnings`. A `model` on a step is one of them: `step 'sort': 'model' is ignored — over MCP your own model does each step; a model per step is for workflow files that realm agent or realm listen runs.` (these words added after version 0.51.0). See [Workflows an assistant creates](../../guides/agent-created-workflows.md).
 
 ## `append_trace`
 

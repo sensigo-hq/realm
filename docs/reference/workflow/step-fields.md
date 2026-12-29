@@ -154,7 +154,9 @@ A value is read in one of three ways:
 
 The value must be written out: an empty one, a vendor with nothing after it, and one with a `{{ … }}` placeholder left in it are refused when the file is loaded. A parameter of a [template](top-level-fields.md#templates) is filled in first.
 
-Under MCP the assistant's own model does the step; `model` changes nothing there.
+With [your own provider module](../cli/realm-agent.md#your-own-provider), the module is given the value; whether it uses it, the module says.
+
+Under MCP the assistant's own model does the step; `model` changes nothing there. An assistant that makes a workflow with `create_workflow` can't name one: the field is left out, with a warning.
 
 ## Human gates and display
 

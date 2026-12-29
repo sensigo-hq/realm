@@ -44,15 +44,15 @@ npm install -g @sensigo/realm-cli
 
 ## Using `realm agent`
 
-| Flag                | Description                                                                                                                                                                                                                                                                              |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--workflow <path>` | Path to workflow directory or `workflow.yaml` file                                                                                                                                                                                                                                       |
-| `--provider <name>` | LLM provider: `openai` or `anthropic` (chosen from the API key that is set; OpenAI when both are). Another word is refused, and so is a provider whose API key is not set                                                                                                                |
-| `--model <name>`    | The model, as the provider names it, for every agent step that names none. Needed when an agent step names none and the workflow has no `defaults.model`: realm has no default model (not given with `--provider-module`, which picks its own). `realm listen` takes it by the same rule |
-| `--base-url <url>`  | Base URL for OpenAI-compatible endpoints                                                                                                                                                                                                                                                 |
-| `--run-id <id>`     | Attach to an existing run                                                                                                                                                                                                                                                                |
-| `--params <json>`   | Initial run parameters as JSON                                                                                                                                                                                                                                                           |
-| `--register`        | Store the workflow definition in the Realm home's store, as `realm workflow register` does                                                                                                                                                                                               |
+| Flag                | Description                                                                                                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--workflow <path>` | Path to workflow directory or `workflow.yaml` file                                                                                                                                                                                                                  |
+| `--provider <name>` | LLM provider: `openai` or `anthropic` (chosen from the API key that is set; OpenAI when both are). Another word is refused, and so is a provider whose API key is not set                                                                                           |
+| `--model <name>`    | The model, as the provider names it, for every agent step that names none. Needed when an agent step names none and the workflow has no `defaults.model`: realm has no default model (not given with `--provider-module`). `realm listen` takes it by the same rule |
+| `--base-url <url>`  | Base URL for OpenAI-compatible endpoints                                                                                                                                                                                                                            |
+| `--run-id <id>`     | Attach to an existing run                                                                                                                                                                                                                                           |
+| `--params <json>`   | Initial run parameters as JSON                                                                                                                                                                                                                                      |
+| `--register`        | Store the workflow definition in the Realm home's store, as `realm workflow register` does                                                                                                                                                                          |
 
 **DeepSeek / Qwen / other OpenAI-compatible providers:**
 
@@ -98,6 +98,10 @@ realm agent --workflow ./my-workflow --provider-module ./my-ollama-provider.mjs
 The module must export an **instance** (not a class) as its default export. The instance must
 extend `LlmProvider` (for basic steps) or `ToolCapableLlmProvider` (for tool-enabled steps),
 both exported from `@sensigo/realm-cli/agent`.
+
+When the workflow names a model for a step, `callStep` is given it as `opts.model`, its fourth
+parameter. Return `stepModel: true` from `capabilities()` when you use it; a module that doesn't is
+refused when the steps ask for different models.
 
 Custom provider modules are user-supplied code executed in the same process as `realm agent`.
 Only use modules you trust.

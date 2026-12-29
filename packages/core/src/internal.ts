@@ -1396,13 +1396,14 @@ export type {
 // Which model each agent step of a run gets, or why the run must not start.
 export {
   isO1Model,
+  moduleVendor,
   namesAModel,
   readModelValue,
   stepModels,
   MODEL_VENDORS,
   STEP_MODEL_SOURCES,
 } from './workflow/step-models.js';
-export type { ModelVendor, StepModelRefusal } from './workflow/step-models.js';
+export type { ModelVendor, ProviderModule, StepModelRefusal } from './workflow/step-models.js';
 
 // Handler primitives
 export { resolveResource } from './handlers/primitives/resolve-resource.js';

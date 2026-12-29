@@ -568,3 +568,130 @@ it('listen, check 3: the printed command asks for a model only when a step still
   // (1) red when that command does not go on by itself; (2) prints the code and the requests.
   expect({ code, sent }).toEqual({ code: 0, sent: [`decide ${SONNET}`] });
 }, 60_000);
+
+it('validate, check 1: each step is judged by its own model and its minimum, and named beside no step on another model', async () => {
+  // One prompt for the three: long enough for Sonnet, too short for Haiku.
+  const long = 'x'.repeat(6500);
+  const steps = [step('sort', '', `model: ${HAIKU}`), step('check', 'sort'), step('write', 'sort')];
+  write(defaults(SONNET!), ...steps.map((text) => text.replace(/STEP \w+/, long)));
+  writeFileSync(join(h.root, 'package.json'), '{}');
+  writeFileSync(
+    join(h.root, 'realm.yaml'),
+    'version: 1\nrunner:\n  cache:\n    economics: prices.json\n',
+  );
+  const prices = [{ per_million_tokens: { input: 3, output: 15 } }];
+  const minimum = (min_cacheable_tokens: number) => ({ min_cacheable_tokens, prices });
+  const models = { [HAIKU!]: minimum(4096), [SONNET!]: minimum(1024) };
+  const file = { version: 1, currency: 'USD', models };
+  writeFileSync(join(h.root, 'prices.json'), JSON.stringify(file));
+  const { said } = await realm(['workflow', 'validate', 'refund.yaml', '--provider', 'anthropic']);
+  const verdicts = lines(said, 'cache: ').map((line) => line.replace(/— .* \(estimate\)[^—]*/, ''));
+  const above = `above the floor for ${SONNET} (1,024, your economics file): long enough to cache when the drive asks for caching — shares its whole fixed part with`;
+  // (1) red when one model judges all, or steps on two models are said to share; (2) prints the lines.
+  expect(verdicts).toEqual([
+    `cache: sort — below the floor for ${HAIKU} (4,096, your economics file): this step cannot cache on it`,
+    `cache: check — ${above} write`,
+    `cache: write — ${above} check`,
+  ]);
+}, 60_000);
+
+/** Writes a provider module that notes the model it is given; `says` is in its capabilities. */
+const writeModule = (says: string): void => {
+  const base = new URL('../../dist/agent/providers/llm-provider.js', import.meta.url).href;
+  writeFileSync(
+    join(h.root, 'own.mjs'),
+    `import { appendFileSync } from 'node:fs';
+import { ToolCapableLlmProvider } from '${base}';
+const told = (prompt, { model }) => {
+  appendFileSync('told.log', /STEP (\\w+)/.exec(prompt)[1] + ' ' + model + '\\n');
+  return { done: true };
+};
+export default new (class extends ToolCapableLlmProvider {
+  capabilities() { return { jsonMode: false${says} }; }
+  async callStep(prompt, schema, profile, opts) { return told(prompt, opts); }
+  async callStepWithTools(prompt, tools, call, opts) { return { output: told(prompt, opts), toolCalls: [] }; }
+})();
+`,
+  );
+};
+/** What the module was told, as \`<step> <model>\`. */
+const told = (): string[] => readFileSync(join(h.root, 'told.log'), 'utf8').trim().split('\n');
+const byModule = () =>
+  realm(['agent', '--provider-module', 'own.mjs', '--workflow', 'refund.yaml', '--register']);
+
+it("a provider module, check 2: one that says `stepModel: true` is given each step's model, also with tools, and the record says so", async () => {
+  writeModule(', stepModel: true');
+  const from = (path: string): string => import.meta.resolve(`@modelcontextprotocol/sdk/${path}`);
+  writeFileSync(
+    join(h.root, 'shop.mjs'),
+    `import { McpServer } from '${from('server/mcp.js')}';
+import { StdioServerTransport } from '${from('server/stdio.js')}';
+const shop = new McpServer({ name: 'shop', version: '1' });
+shop.tool('look_up', async () => ({ content: [] }));
+await shop.connect(new StdioServerTransport());
+`,
+  );
+  const answer =
+    'input_schema: { type: object, properties: { done: { type: boolean } }, required: [done], additionalProperties: false }';
+  write(
+    'mcp_servers: [{ id: shop, transport: stdio, command: node, args: [shop.mjs] }]\n',
+    step('sort', '', `model: ${HAIKU}`),
+    step('find', 'sort', `model: ${OPUS}`, "tools: ['shop:look_up']", answer),
+    step('check', 'find', `model: ${SONNET}`, 'structured_output: strict', answer),
+    step('write', 'check'),
+  );
+  const { code, said } = await byModule();
+  const run = await only();
+  // (1) red when one of the three calls lacks the model, the base class drops it, or the record keeps
+  //     none; (2) prints the start line, what the module was told, and what the record says.
+  expect(
+    {
+      code,
+      start: lines(said, 'Models:'),
+      told: told(),
+      inspect: await models(run),
+      sort: choices(await stateOf(run))['sort'],
+    },
+    said,
+  ).toEqual({
+    code: 0,
+    start: [`Models: ${HAIKU} (sort), ${OPUS} (find), ${SONNET} (check), the module's own (write)`],
+    told: [`sort ${HAIKU}`, `find ${OPUS}`, `check ${SONNET}`, 'write undefined'],
+    inspect: [HAIKU, OPUS, SONNET].map((model) => `Model: ${model} (the step's own)`),
+    sort: [{ choice: { ...chosen(HAIKU, 'step', HAIKU), vendor: 'module:own.mjs' } }],
+  });
+}, 60_000);
+
+it.each([
+  [
+    'two models: refused',
+    [step('sort', '', `model: ${HAIKU}`), step('write', 'sort')],
+    `Error: The steps ask for different models (sort: ${HAIKU}, write: no model), and the provider module 'own.mjs' doesn't say that it uses them. Return 'stepModel: true' from its capabilities() and use the 'model' it is given, or start the run without --provider-module. Nothing was started.`,
+    0,
+  ],
+  [
+    'one model for all: it runs, and Realm says that it may be another',
+    [step('sort', '', `model: ${HAIKU}`), step('write', 'sort', `model: ${HAIKU}`)],
+    `⚠ The workflow asks for the model ${HAIKU}. The provider module 'own.mjs' doesn't say that it uses it, so the steps can run on another one.`,
+    1,
+  ],
+  [
+    'a model with its vendor: refused',
+    [step('sort', '', 'model: openai:gpt-6.2')],
+    `Error: Step 'sort' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends everything to the provider module 'own.mjs'. Write the model as the module names it, or start the run without --provider-module. Nothing was started.`,
+    0,
+  ],
+])(
+  "a provider module, check 3: one that doesn't say so. %s",
+  async (_, steps, why, runs) => {
+    writeModule('');
+    write('', ...steps);
+    const { code, said } = await byModule();
+    // (1) red when it goes on without a word, or refuses after the run is made; (2) prints what was said.
+    expect(
+      { code, said: lines(said, 'Error', '⚠'), runs: (await runIds(h.home.runStore)).length },
+      said,
+    ).toEqual({ code: 1 - runs, said: [why], runs });
+  },
+  60_000,
+);

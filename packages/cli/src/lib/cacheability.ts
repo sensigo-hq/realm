@@ -12,6 +12,8 @@ import {
   discloseSplitSize,
   isSizeBlock,
   minCacheableTokensFor,
+  namesAModel,
+  readModelValue,
   renderStepPromptWithBoundary,
   type CacheabilityStep,
   type CacheNotJudgedCause,
@@ -43,7 +45,7 @@ export const CACHE_FLAG_HELP = {
   provider:
     "The provider the runner uses, anthropic or openai: the cache lines then describe that provider's request alone",
   model:
-    'The model the runner uses (needs --provider): its minimum is read from your economics file (runner.cache.economics)',
+    'The model of the steps that name none (needs --provider): its minimum is read from your economics file (runner.cache.economics)',
   floor: "A minimum to judge each agent step against, in tokens (the author's own test)",
   ratio:
     'Characters per token from your own count of one step, in place of the default 2.5–5 range',
@@ -117,7 +119,7 @@ export interface CacheContext {
 
 type Floor = { tokens: number; basis: 'flag' | 'economics'; economics_tokens?: number };
 
-/** What the economics file says of `--model`, or why it says nothing. */
+/** What the economics file says of a model, or why it says nothing. */
 type EconomicsAnswer =
   | { tokens: number }
   | {
@@ -152,36 +154,103 @@ interface LayoutResult {
   };
 }
 
+/** What a step's fixed part is judged against: the request its model is sent, and that model's minimum. */
+interface StepJudge {
+  /** Absent: both built-in ones are described, as Realm guesses no vendor. */
+  provider?: ProviderName;
+  model?: string;
+  adapters: RequestAdapter[];
+  floor?: Floor;
+  /** Why no minimum is known (rows 5–12). */
+  cause?: { cause: CacheNotJudgedCause; detail?: string };
+}
+
 interface StepResult {
   step: string;
+  judge: StepJudge;
   kind: 'tools' | 'profile_unavailable' | 'prompt_unrenderable' | 'sized';
   layouts: LayoutResult[];
-  /** The clause after the sizes, for rows 5–11 (the same on every layout). */
-  cause?: { cause: CacheNotJudgedCause; detail?: string };
 }
 
 /** What `realm workflow validate | register | watch` know of each agent step's fixed part. */
 export interface CacheabilityReport {
   flags: CacheFlags;
-  adapters: RequestAdapter[];
+  /** What the flags alone say: the minimum of a step that names no model. */
   floor?: Floor;
+  /** Whether the workflow names a model somewhere, so that its steps can be judged apart. */
+  namesAModel: boolean;
   steps: StepResult[];
 }
 
-/** The layouts the flags name: both built-in ones with no provider; the provider's own with one. */
-function adaptersFor(flags: CacheFlags): RequestAdapter[] {
-  if (flags.provider === undefined) return ['anthropic', 'openai'];
-  return [chooseAdapter(flags.provider, flags.model ?? '')];
+/** The layouts a step's vendor names: both built-in ones with none; the vendor's own with one. */
+function adaptersFor({ provider, model }: Pick<StepJudge, 'provider' | 'model'>): RequestAdapter[] {
+  if (provider === undefined) return ['anthropic', 'openai'];
+  return [chooseAdapter(provider, model ?? '')];
 }
 
-/** What the economics file says of the model, read once (uncached: watch reads it on each save). */
-async function economicsFor(model: string, path: string | undefined): Promise<EconomicsAnswer> {
-  if (path === undefined) return { cause: 'no_economics_file' };
-  const { readCacheEconomics } = await import('@sensigo/realm-mcp');
-  const read = await readCacheEconomics(path);
-  if ('cause' in read) return { cause: read.cause, detail: read.detail };
-  const min = minCacheableTokensFor(read.economics, model);
-  return 'tokens' in min ? { tokens: min.tokens } : { cause: min.absent };
+/**
+ * What the economics file says of a model. The file is read once, when a model first asks for it, and
+ * kept for this report only: watch reads it on each save.
+ */
+function economicsOnce(path: string | undefined): (model: string) => Promise<EconomicsAnswer> {
+  let reading: ReturnType<typeof import('@sensigo/realm-mcp').readCacheEconomics> | undefined;
+  return async (model) => {
+    if (path === undefined) return { cause: 'no_economics_file' };
+    reading ??= import('@sensigo/realm-mcp').then((mcp) => mcp.readCacheEconomics(path));
+    const read = await reading;
+    if ('cause' in read) return { cause: read.cause, detail: read.detail };
+    const min = minCacheableTokensFor(read.economics, model);
+    return 'tokens' in min ? { tokens: min.tokens } : { cause: min.absent };
+  };
+}
+
+/**
+ * The judge of each step, one for the steps of one model at one vendor: a step's own `model`, else
+ * `--model`, else `defaults.model`, at the vendor its value names, else `--provider`.
+ */
+function judgesOf(
+  definition: WorkflowDefinition,
+  flags: CacheFlags,
+  ctx: CacheContext,
+): (step?: string) => Promise<StepJudge> {
+  const economicsOf = economicsOnce(ctx.cacheEconomicsPath);
+  const judge = async (of: Pick<StepJudge, 'provider' | 'model'>): Promise<StepJudge> => {
+    const { provider, model } = of;
+    // D1 (G-3): only a model whose vendor is known asks for the economics.
+    const asks = provider !== undefined && model !== undefined;
+    const economics: EconomicsAnswer | { cause: CacheNotJudgedCause; detail?: string } = !asks
+      ? { cause: 'no_model' }
+      : ctx.economicsNotRun !== undefined
+        ? { cause: 'economics_not_checked' }
+        : await economicsOf(model);
+    const fromFile = 'tokens' in economics ? economics.tokens : undefined;
+    const at = { ...of, adapters: adaptersFor(of) };
+    if (flags.floor !== undefined) {
+      const differs = fromFile !== undefined && fromFile !== flags.floor;
+      const more = differs ? { economics_tokens: fromFile } : {};
+      return { ...at, floor: { tokens: flags.floor, basis: 'flag', ...more } };
+    }
+    return 'tokens' in economics
+      ? { ...at, floor: { tokens: economics.tokens, basis: 'economics' } }
+      : { ...at, cause: economics };
+  };
+  const judges = new Map<string, Promise<StepJudge>>();
+  return (step) => {
+    const byDefault = flags.model === undefined ? definition.defaults?.model : undefined;
+    const wrote = step === undefined ? undefined : (definition.steps[step]?.model ?? byDefault);
+    const read = wrote === undefined ? undefined : readModelValue(wrote);
+    const model = read === undefined ? flags.model : 'id' in read ? read.id : read.name;
+    const vendor = read !== undefined && 'vendor' in read ? read.vendor : undefined;
+    const provider = vendor ?? flags.provider;
+    const of = {
+      ...(provider !== undefined ? { provider } : {}),
+      ...(model !== undefined ? { model } : {}),
+    };
+    const key = JSON.stringify([of.provider, of.model]);
+    const made = judges.get(key) ?? judge(of);
+    judges.set(key, made);
+    return made;
+  };
 }
 
 /**
@@ -207,53 +276,27 @@ export function shareClauses(step: CacheabilityStep, sizeCounted: boolean): Shar
 
 /**
  * Builds the report: for each agent step, the first row of the decision table that applies decides
- * its clause on every layout (C3.2). Rows 1 and 2 are the step's own; rows 3–12 are the flags' and
- * the economics file's, the same for every step.
+ * its clause on every layout (C3.2). Rows 1 and 2 are the step's own; rows 3–12 are its judge's: the
+ * flags' and the economics file's, the same for every step of one model.
  */
 export async function buildCacheabilityReport(
   definition: WorkflowDefinition,
   flags: CacheFlags,
   ctx: CacheContext = {},
 ): Promise<CacheabilityReport> {
-  const adapters = adaptersFor(flags);
-  const economics =
-    flags.model !== undefined && ctx.economicsNotRun === undefined
-      ? await economicsFor(flags.model, ctx.cacheEconomicsPath)
-      : undefined;
-  const fromFile = economics !== undefined && 'tokens' in economics ? economics.tokens : undefined;
-  let floor: Floor | undefined;
-  if (flags.floor !== undefined) {
-    floor = {
-      tokens: flags.floor,
-      basis: 'flag',
-      ...(fromFile !== undefined && fromFile !== flags.floor ? { economics_tokens: fromFile } : {}),
-    };
-  } else if (fromFile !== undefined) {
-    floor = { tokens: fromFile, basis: 'economics' };
-  }
-  // Rows 5–12: the clause after the sizes when no floor applies.
-  let cause: StepResult['cause'];
-  if (floor === undefined) {
-    // D1 (G-3): the economics file is read only with --model, so only --model asks for the
-    // economics; without it a copy whose project folder is gone gets the no-model cause, as a
-    // healthy copy does.
-    if (ctx.economicsNotRun !== undefined && flags.model !== undefined)
-      cause = { cause: 'economics_not_checked' };
-    else if (economics !== undefined && 'cause' in economics)
-      cause = {
-        cause: economics.cause,
-        ...(economics.detail !== undefined ? { detail: economics.detail } : {}),
-      };
-    else cause = { cause: 'no_model' };
-  }
-
+  const judgeOf = judgesOf(definition, flags, ctx);
+  const { floor } = await judgeOf();
   const agentSteps = Object.entries(definition.steps).filter(([, s]) => s.execution === 'agent');
-  const results: StepResult[] = agentSteps.map(([name, step]) => {
+  const judges: StepJudge[] = [];
+  for (const [name] of agentSteps) judges.push(await judgeOf(name));
+  const results: StepResult[] = agentSteps.map(([name, step], i) => {
+    const judge = judges[i]!;
     if (step.tools !== undefined && step.tools.length > 0) {
       return {
         step: name,
+        judge,
         kind: 'tools',
-        layouts: adapters.map((adapter) => ({
+        layouts: judge.adapters.map((adapter) => ({
           adapter,
           verdict: 'not_judged',
           cause: 'tools_step',
@@ -269,15 +312,16 @@ export async function buildCacheabilityReport(
     ) {
       return {
         step: name,
+        judge,
         kind: 'profile_unavailable',
-        layouts: adapters.map((adapter) => ({
+        layouts: judge.adapters.map((adapter) => ({
           adapter,
           verdict: 'not_judged',
           cause: 'profile_unavailable',
         })),
       };
     }
-    return { step: name, kind: 'sized', layouts: [], ...(cause !== undefined ? { cause } : {}) };
+    return { step: name, judge, kind: 'sized', layouts: [] };
   });
 
   // Caching 3-B (F2; MA1-3B-01, MA 2's rulings of 2026-11-04): each sized step's prompt head, by
@@ -305,10 +349,13 @@ export async function buildCacheabilityReport(
         if (prompt !== undefined && typeof prompt !== 'string') throw new TypeError('not text');
         rendered = await renderStepPromptWithBoundary(definition, name, new Date());
       } catch {
-        results[agentSteps.findIndex(([n]) => n === name)] = {
+        const at = agentSteps.findIndex(([n]) => n === name);
+        const judge = judges[at]!;
+        results[at] = {
           step: name,
+          judge,
           kind: 'prompt_unrenderable',
-          layouts: adapters.map((adapter) => ({
+          layouts: judge.adapters.map((adapter) => ({
             adapter,
             verdict: 'not_judged',
             cause: 'prompt_unrenderable',
@@ -330,8 +377,15 @@ export async function buildCacheabilityReport(
     }
   }
 
-  for (const adapter of adapters) {
-    const sized = agentSteps.filter((_, i) => results[i]!.kind === 'sized');
+  // One judge at a time: steps on two models share no cache entry, so no line says that they do.
+  const sizedBy = (judge: StepJudge) =>
+    agentSteps.filter((_, i) => results[i]!.kind === 'sized' && judges[i] === judge);
+  const layouts = [...new Set(judges)].flatMap((judge) =>
+    judge.adapters.map((adapter) => ({ judge, adapter })),
+  );
+  for (const { judge, adapter } of layouts) {
+    const { floor } = judge;
+    const sized = sizedBy(judge);
     const inputs = sized.map(([name, step]) => {
       const schema = (step.output_schema ?? step.input_schema) as
         Record<string, unknown> | undefined;
@@ -379,7 +433,7 @@ export async function buildCacheabilityReport(
         verdict === 'near_floor'
           ? 'near_floor'
           : verdict === 'not_judged'
-            ? (result.cause?.cause ?? 'no_model')
+            ? (judge.cause?.cause ?? 'no_model')
             : undefined;
       result.layouts.push({
         adapter,
@@ -400,8 +454,8 @@ export async function buildCacheabilityReport(
 
   return {
     flags,
-    adapters,
     ...(floor !== undefined ? { floor } : {}),
+    namesAModel: namesAModel(definition),
     steps: results,
   };
 }
@@ -432,8 +486,11 @@ function sizeText(layout: LayoutResult): string {
 
 const NO_SCHEMA = ' (no schema: realm sends no tool)';
 
-function floorName(report: CacheabilityReport): string {
-  return report.flags.model !== undefined ? `the floor for ${report.flags.model}` : 'the floor';
+/** The model a minimum is of; a bare id with no vendor is none's. */
+function floorName({ provider, model }: StepJudge): string {
+  return provider !== undefined && model !== undefined
+    ? `the floor for ${safeText(model)}`
+    : 'the floor';
 }
 
 function basisText(floor: Floor): string {
@@ -444,9 +501,14 @@ function basisText(floor: Floor): string {
 }
 
 /** ` — <verdict> <floor> (<n>, <basis>)[: <tail>]`; `short` leaves near's tail out (two layouts). */
-function verdictText(report: CacheabilityReport, layout: LayoutResult, short: boolean): string {
-  const floor = report.floor!;
-  const head = `${floorName(report)} (${n(floor.tokens)}, ${basisText(floor)})`;
+function verdictText(
+  report: CacheabilityReport,
+  judge: StepJudge,
+  layout: LayoutResult,
+  short: boolean,
+): string {
+  const floor = judge.floor!;
+  const head = `${floorName(judge)} (${n(floor.tokens)}, ${basisText(floor)})`;
   switch (layout.verdict) {
     case 'below_floor':
       // `on it` speaks for the model: only when the minimum is the one the runner's economics file
@@ -481,9 +543,10 @@ function verdictText(report: CacheabilityReport, layout: LayoutResult, short: bo
   }
 }
 
-/** The clause rows 5–11 put after the sizes. */
-function causeText(report: CacheabilityReport, cause: NonNullable<StepResult['cause']>): string {
-  const model = report.flags.model ?? '';
+/** The clause rows 5–11 put after the sizes; '' for a step with a minimum. */
+function causeText({ provider, model: id, cause }: StepJudge): string {
+  if (cause === undefined) return '';
+  const model = safeText(id ?? '');
   switch (cause.cause) {
     case 'no_economics_file':
       return ' — no economics file named in realm.yaml (runner.cache.economics); --floor tests a minimum';
@@ -500,9 +563,7 @@ function causeText(report: CacheabilityReport, cause: NonNullable<StepResult['ca
       return ' — economics not checked (no project folder to read it from)';
     default:
       // no_model: printed when a provider is named; the default two-layout line has no clause.
-      return report.flags.provider !== undefined
-        ? ' — the floor was not judged: no --model named'
-        : '';
+      return provider !== undefined ? ' — the floor was not judged: no --model named' : '';
   }
 }
 
@@ -541,7 +602,7 @@ function stepLine(report: CacheabilityReport, result: StepResult): string {
   if (result.kind === 'prompt_unrenderable') {
     return `cache: ${result.step} — its prompt cannot be rendered when the file is checked: sizes not computed`;
   }
-  const layouts = result.layouts;
+  const { layouts, judge } = result;
   const ratio = report.flags.ratio;
   let body: string;
   if (layouts.length === 1) {
@@ -552,20 +613,16 @@ function stepLine(report: CacheabilityReport, result: StepResult): string {
         ? ` (estimate: ${String(ratio)} chars/token ±15%, your --ratio)`
         : ' (estimate)') +
       (layout.sized!.noSchemaAnthropic ? NO_SCHEMA : '') +
-      (report.floor !== undefined
-        ? verdictText(report, layout, false)
-        : result.cause !== undefined
-          ? causeText(report, result.cause)
-          : '');
+      (judge.floor !== undefined ? verdictText(report, judge, layout, false) : causeText(judge));
   } else {
     const sizes = layouts.map(
       (l) => `${l.adapter} ${sizeText(l)}${l.sized!.noSchemaAnthropic ? NO_SCHEMA : ''}`,
     );
-    if (report.floor !== undefined) {
+    if (judge.floor !== undefined) {
       // The ratio the numbers come from closes the layouts, as on every other line (correction 1,
       // C-5).
       body =
-        layouts.map((l, i) => `${sizes[i]!}${verdictText(report, l, true)}`).join(' · ') +
+        layouts.map((l, i) => `${sizes[i]!}${verdictText(report, judge, l, true)}`).join(' · ') +
         (ratio !== undefined
           ? ` (estimates: ${String(ratio)} chars/token ±15%, your --ratio)`
           : '');
@@ -575,7 +632,7 @@ function stepLine(report: CacheabilityReport, result: StepResult): string {
         (ratio !== undefined
           ? ` (estimates: ${String(ratio)} chars/token ±15%, your --ratio)`
           : ' (estimates: 2.5–5 chars/token, with margin)') +
-        (result.cause !== undefined ? causeText(report, result.cause) : '');
+        causeText(judge);
     }
   }
   return `cache: ${result.step} — ${body}${sharingText(layouts)}`;
@@ -645,6 +702,8 @@ export function cacheabilityJson(report: CacheabilityReport): Record<string, unk
       : {}),
     steps: report.steps.map((s) => ({
       step: s.step,
+      ...(report.namesAModel && s.judge.model !== undefined ? { model: s.judge.model } : {}),
+      ...(report.namesAModel && s.judge.floor !== undefined ? { floor: s.judge.floor } : {}),
       layouts: s.layouts.map((l) => {
         const sized = l.sized;
         return {

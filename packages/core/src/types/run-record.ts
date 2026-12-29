@@ -1322,8 +1322,8 @@ export interface EvidenceSnapshot {
   model_attempts?: ModelAttempt[];
   /**
    * Which model this try of the step was sent to, and why that one ({@link ModelChoice}). `realm agent`
-   * and `realm listen` write it for an agent step, except with `--provider-module`; a program that
-   * embeds the engine can pass its own in `StepMeta.modelChoice`. Absent when it was not recorded: an
+   * and `realm listen` write it for an agent step, with `--provider-module` only when the module says
+   * that it uses the model it is given (`stepModel`); a program that embeds the engine can pass its own in `StepMeta.modelChoice`. Absent when it was not recorded: an
    * assistant over MCP did the step, or a Realm before this field wrote the entry. The default answer
    * of a step whose model failed has none: the failed try before it does.
    */
@@ -2136,7 +2136,8 @@ export interface DriveFailureRecord {
   model_attempts?: ModelAttempt[];
   /**
    * The model of the step this failure names, and why that one ({@link ModelChoice}). Absent when no
-   * model was about to be asked, with `--provider-module`, and on entries before this field.
+   * model was about to be asked, with a provider module that doesn't say it uses the model it is given,
+   * and on entries before this field.
    */
   model_choice?: ModelChoice;
 }
@@ -2210,7 +2211,10 @@ export type ModelFailureKind = (typeof MODEL_FAILURE_KINDS)[number];
 export interface ModelChoice {
   /** The model's id, as it was asked for. */
   model: string;
-  /** Whose service it was sent to: `anthropic`, `openai`, or a word a later Realm adds. */
+  /**
+   * Whose service it was sent to: `anthropic`, `openai`, `module:<file>` for a company's own provider
+   * module, or a word a later Realm adds.
+   */
   vendor: 'anthropic' | 'openai' | (string & {});
   /** Where the model came from: the step itself, the run's `--model`, or the workflow's `defaults`. */
   source: 'step' | 'run' | 'workflow_default';

@@ -3287,7 +3287,11 @@ export const DOOR_FACTS = {
     typeof STEP_CODE_SOURCE_TABLE,
     Merged<StepCodeSource>
   >,
-  model_choice: { vendor: 'enum' } satisfies FactProducers<typeof MODEL_CHOICE_TABLE, ModelChoice>,
+  // A vendor's word, or `module:` and the file name of the provider module the runner was given.
+  model_choice: { vendor: 'author_literal' } satisfies FactProducers<
+    typeof MODEL_CHOICE_TABLE,
+    ModelChoice
+  >,
   model_choice_view: { absent_cause: 'enum' } satisfies FactProducers<
     typeof MODEL_CHOICE_VIEW_TABLE,
     Merged<ModelChoiceView>
