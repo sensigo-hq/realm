@@ -3540,16 +3540,16 @@ async function driveRun(
                 : result.error_code === 'ENGINE_HANDLER_NOT_REGISTERED'
                   ? 'the missing handler'
                   : 'the missing adapter';
+            // A reply held since an earlier step is older than what the drive has done after it.
+            const now = latest.record.version > currentRun.version ? latest : currentSnap;
             console.error(
               `\n⚠ Step '${stoppedStep}'${ranAfter} is blocked: ${need} is not registered in this runner. ` +
                 `The run is NOT ${writerCtx().word('failed', RUN_PHASE_WORDS)}` +
                 // For a run that keeps its code, the lines below say what brings it the handler.
                 (keepsItsCode(currentRun)
                   ? '.'
-                  : ` — add ${need} and re-attach (\`${writerCtx().cmd(`realm agent --run-id ${runId} ${deps.reattachFlags ?? drivePlaceholders(definition, currentRun)}`)}\`).`),
+                  : ` — add ${need} and re-attach (\`${writerCtx().cmd(`realm agent --run-id ${runId} ${deps.reattachFlags ?? drivePlaceholders(definition, now.record)}`)}\`).`),
             );
-            // A reply held since an earlier step is older than what the drive has done after it.
-            const now = latest.record.version > currentRun.version ? latest : currentSnap;
             const blocked = composeWaysAt(now.record, now.at, {
               definition,
               registry: deps.registry,

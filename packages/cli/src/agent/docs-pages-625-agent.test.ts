@@ -429,7 +429,7 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
         const STOP =
           kind === 'input_schema'
             ? stopLine('input_schema', 'file')
-            : "error: \n⚠ Step 'file' is blocked: handler 'file_ticket' is not registered in this runner. The run is NOT failed — add handler 'file_ticket' and re-attach (`realm agent --run-id <run> --provider <provider> --model <model>`).";
+            : "error: \n⚠ Step 'file' is blocked: handler 'file_ticket' is not registered in this runner. The run is NOT failed — add handler 'file_ticket' and re-attach (`realm agent --run-id <run> --provider <provider>`).";
         const at = d.lines.indexOf('log: \n→ [agent] classify');
         // (a) red when the agent step is not said as completed before the step is named, the step is
         //     named twice, the ready agent step does not run, or the stop names the agent step;
