@@ -10,7 +10,8 @@ import {
   workspaceClientOptions,
   workspaceRefusal,
 } from './providers/anthropic-provider.js';
-import { OPENAI_MODELS_URL, endpointOf, readProviderKeys } from './providers/llm-provider.js';
+import { OPENAI_MODELS_URL, endpointOf } from './providers/llm-provider.js';
+import { makeClient, type OwnPlace } from './providers/own-place.js';
 import { OPENAI_DEFAULT_BASE_URL } from './providers/openai-provider.js';
 
 /** The longest a look takes, whatever the number of models. */
@@ -108,19 +109,22 @@ function readRefusal(vendor: ModelVendor, id: string, err: unknown): Answer {
 }
 
 /** The client the steps' own requests go through, without a second try. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function clientOf(vendor: ModelVendor, baseUrl: string | undefined): Promise<any> {
+async function clientOf(
+  vendor: ModelVendor,
+  baseUrl: string | undefined,
+  own: OwnPlace | undefined,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any> {
   const sdk: string = VENDORS[vendor].sdk;
   // An optional package.
   const { default: Client } = await import(sdk);
-  const keys = readProviderKeys();
-  return new Client({
-    apiKey: vendor === 'anthropic' ? keys.ANTHROPIC_API_KEY : keys.OPENAI_API_KEY,
+  const options = {
     maxRetries: 0,
     timeout: LOOK_SECONDS * 1000,
     ...(baseUrl !== undefined ? { baseURL: baseUrl } : {}),
-    ...(vendor === 'anthropic' ? workspaceClientOptions() : {}),
-  });
+    ...(vendor === 'anthropic' && own === undefined ? workspaceClientOptions() : {}),
+  };
+  return makeClient(Client, vendor, options, own);
 }
 
 function endOf(vendor: ModelVendor, id: string, day: string | null | undefined, users: string) {
@@ -146,7 +150,11 @@ function endOf(vendor: ModelVendor, id: string, day: string | null | undefined, 
 export async function lookAtModels(
   vendor: ModelVendor,
   uses: ReadonlyMap<string, readonly string[]>,
-  { baseUrl, signal }: { baseUrl?: string | undefined; signal?: AbortSignal } = {},
+  {
+    baseUrl,
+    signal,
+    own,
+  }: { baseUrl?: string | undefined; signal?: AbortSignal; own?: OwnPlace | undefined } = {},
 ): Promise<ModelLook> {
   const ids = [...uses.keys()];
   const gone = new Map<string, string>();
@@ -158,7 +166,7 @@ export async function lookAtModels(
   let why = `the installed ${VENDORS[vendor].sdk} package can't ask`;
   try {
     // OpenAI's o1 models never go to `--base-url`.
-    client = await clientOf(vendor, ids.every(isO1Model) ? undefined : baseUrl);
+    client = await clientOf(vendor, ids.every(isO1Model) ? undefined : baseUrl, own);
     if (endpointOf(client, VENDORS[vendor].address) === 'custom') {
       return { gone, ending, unanswered, isElsewhere: true };
     }

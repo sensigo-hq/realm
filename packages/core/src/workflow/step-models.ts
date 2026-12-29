@@ -25,7 +25,7 @@ export interface ProviderModule {
 export const moduleVendor = (file: string): `module:${string}` => `module:${file}`;
 
 /** A model value, read: a model's id, at the vendor it names or the run's own; or a name. */
-export type ModelValue = { id: string; vendor?: ModelVendor } | { name: string };
+export type ModelValue = { id: string; vendor?: ModelVendor | undefined } | { name: string };
 
 /**
  * Reads a step's `model` or `defaults.model`. Only a vendor's own word before the first colon is a
@@ -42,6 +42,55 @@ export function readModelValue(value: string): ModelValue {
  * adapter of its own, which can't call tools and always talks to OpenAI's own address.
  */
 export const isO1Model = (id: string): boolean => /^o1(-|$)/i.test(id);
+
+/** What a name in `realm.yaml` stands for. With an `address`, `provider` only says how it is spoken to. */
+export interface NamedModel {
+  provider: ModelVendor;
+  /** Always an id. */
+  model: string;
+  address?: string;
+  /** One `${secret:NAME}`, never a value. */
+  key?: string;
+}
+
+/** What `runner` in `realm.yaml` says about models. */
+export interface RunnerModels {
+  /** By name: what it stands for. By id: the model value that takes its place. */
+  models?: Readonly<Record<string, string | NamedModel>>;
+  /** The only vendors that may receive data. */
+  vendors?: readonly ModelVendor[];
+}
+
+/** The line under `runner.models` that decided a step's model, and the name it is sent to, if any. */
+export interface RunnerLine {
+  line: string;
+  name?: string;
+}
+
+const lineAt = (runner: RunnerModels | undefined, key: string): string | NamedModel | undefined =>
+  runner?.models !== undefined && Object.hasOwn(runner.models, key)
+    ? runner.models[key]
+    : undefined;
+
+/**
+ * The vendor that a line under `runner.models` sends to; `undefined` for a name (its own line says it),
+ * a name's own address, and an id in place of a bare one, which goes to the run's own vendor.
+ */
+export function vendorOfLine(key: string, to: string | NamedModel): ModelVendor | undefined {
+  if (typeof to !== 'string') return to.address === undefined ? to.provider : undefined;
+  const [target, from] = [readModelValue(to), readModelValue(key)];
+  if ('name' in target) return undefined;
+  return target.vendor ?? ('id' in from ? from.vendor : undefined);
+}
+
+/** The vendors that lines under `runner.models` send to: whoever wrote such a line let its vendor in. */
+export const vendorsOfLines = ({ models = {} }: RunnerModels): ModelVendor[] => [
+  ...new Set(Object.entries(models).flatMap(([key, to]) => vendorOfLine(key, to) ?? [])),
+];
+
+/** The way out of a model that a line of `realm.yaml` brought. */
+export const changeLine = ({ line, name }: RunnerLine): string =>
+  `realm.yaml sends it there: change '${capText(name ?? line)}' under runner.models.`;
 
 /** Whether the workflow names a model anywhere: on a step, or for every step that names none. */
 export const namesAModel = (definition: Pick<WorkflowDefinition, 'steps' | 'defaults'>): boolean =>
@@ -83,72 +132,146 @@ export type StepModelRefusal =
       vendor: ModelVendor;
       message: string;
     }
-  | { code: 'models_not_used'; step?: undefined; message: string };
+  | { code: 'models_not_used'; step?: undefined; message: string }
+  /** `realm.yaml` would send it to another model, but a provider module gets everything. */
+  | { code: 'replaced_for_module'; step?: string; value: string; message: string };
 
 /**
  * The model of each agent step of a run, or every reason it must not start. A step's own `model` wins
- * over the run's `--model`, which wins over `defaults.model`. A provider module may have a model of its
- * own, so a step that names none is no refusal there: it has no entry.
+ * over the run's `--model`, which wins over `defaults.model`; then `realm.yaml` can put another in its
+ * place, once. A provider module may have a model of its own, so a step that names none is no refusal
+ * there: it has no entry. `via` has the steps whose model a line of `realm.yaml` decided.
  */
 export function stepModels(run: {
   definition: Pick<WorkflowDefinition, 'steps' | 'defaults'>;
   /** The run's `--model`: always an id, never read as a model value. */
   model?: string;
-  /** The vendor the run sends to, or the provider module. */
+  /** Whose a bare id is, or the provider module. */
   vendor: ModelVendor | ProviderModule;
   /** The run was given another address than the vendor's own (`--base-url`). */
   hasOtherAddress?: boolean;
   /** The steps to look at: all of them when absent. */
   steps?: readonly string[];
-}): { models: Record<string, ModelChoice> } | { refusals: StepModelRefusal[] } {
-  const { definition, model: runModel, hasOtherAddress, steps } = run;
-  const module = typeof run.vendor === 'string' ? undefined : run.vendor;
-  const ours = typeof run.vendor === 'string' ? run.vendor : moduleVendor(run.vendor.module);
+  /** What `realm.yaml` says. Absent for a caller that doesn't read it. */
+  runner?: RunnerModels;
+}):
+  | { models: Record<string, ModelChoice>; via: Record<string, RunnerLine> }
+  | { refusals: StepModelRefusal[] } {
+  const { definition, model: runModel, hasOtherAddress, steps, runner } = run;
+  const module = typeof run.vendor === 'object' ? run.vendor : undefined;
+  const ours = typeof run.vendor === 'object' ? moduleVendor(run.vendor.module) : run.vendor;
+  const listed = module === undefined ? runner?.vendors : undefined;
+  const allowed: readonly string[] = listed ?? [
+    ours,
+    ...(module === undefined ? vendorsOfLines(runner ?? {}) : []),
+  ];
   const models: Record<string, ModelChoice> = {};
+  const via: Record<string, RunnerLine> = {};
   const refusals: StepModelRefusal[] = [];
-  /** A value of the file, as the run's vendor takes it; what refuses it is kept, once for each place. */
-  const take = (value: string, step?: string): Omit<ModelChoice, 'source'> | undefined => {
-    const read = readModelValue(value);
-    const vendor = 'name' in read ? undefined : (read.vendor ?? ours);
-    // A value that goes to OpenAI itself whatever address the run was given.
-    const isOpenAis =
-      'id' in read && ours === 'openai' && (read.vendor === 'openai' || isO1Model(read.id));
-    const goesElsewhere = hasOtherAddress === true && isOpenAis;
-    if ('id' in read && vendor === ours && !goesElsewhere) return { model: read.id, vendor };
+  /**
+   * A value of the file, or the run's own id, as it is sent: to which model, whose, and by which line
+   * of `realm.yaml`. What refuses it is kept, once for each place.
+   */
+  const take = (
+    value: string,
+    step?: string,
+    isRuns = false,
+  ): (Omit<ModelChoice, 'source'> & { by?: RunnerLine }) | undefined => {
     const at = step === undefined ? {} : { step };
-    const where = step === undefined ? `'defaults.model'` : `Step '${capText(step)}'`;
-    const shown = capText(value);
-    if (vendor === ours) {
-      const isO1 = 'id' in read && isO1Model(read.id);
-      const always = isO1 ? ' always goes to OpenAI' : '';
-      const other = isO1 ? 'Name another model' : 'Write the model as that service names it';
+    const place = isRuns ? '--model' : `'defaults.model'`;
+    const where = step === undefined ? place : `Step '${capText(step)}'`;
+    const asked: ModelValue = isRuns ? { id: value } : readModelValue(value);
+    let read = asked;
+    let by: RunnerLine | undefined;
+    if ('id' in asked) {
+      // At another address a bare id is that service's, so a line for a vendor's model is not for it.
+      const vendor = asked.vendor ?? (hasOtherAddress === true ? undefined : ours);
+      const line = [`${vendor}:${asked.id}`, asked.id].find(
+        (key) => typeof lineAt(runner, key) === 'string',
+      );
+      const to = line === undefined ? asked : readModelValue(lineAt(runner, line) as string);
+      read = 'id' in to ? { vendor: asked.vendor, ...to } : to;
+      const isSame = 'id' in read && read.id === asked.id && (read.vendor ?? vendor) === vendor;
+      if (line !== undefined && !isSame) by = { line };
+    }
+    const replaced = by === undefined ? {} : { replaced: value };
+    const entry = 'name' in read ? lineAt(runner, read.name) : undefined;
+    const named = typeof entry === 'object' ? entry : undefined;
+    if ('name' in read && named !== undefined) by = { line: read.name, ...by, name: read.name };
+    if (by !== undefined && module !== undefined) {
       const message =
-        `${where} asks for OpenAI itself (model '${shown}'${always}), but --base-url sends this run ` +
-        `to another service. ${other}, or start the run without --base-url.`;
-      refusals.push({ code: 'other_address', ...at, value, message });
-    } else if (vendor === undefined) {
+        `${where} asks for '${capText(value)}', which realm.yaml sends to another model, but this run ` +
+        `sends everything to the provider module '${capText(module.module)}'. Start it without ` +
+        `--provider-module, or name the model as the module does.`;
+      refusals.push({ code: 'replaced_for_module', ...at, value, message });
+      return undefined;
+    }
+    if ('name' in read && named === undefined) {
+      const shown = capText(read.name);
+      const names = Object.entries(runner?.models ?? {}).flatMap(([name, to]) =>
+        typeof to === 'object' ? [capText(name)] : [],
+      );
       const message =
         `${where}: '${shown}' is not read as a model id, because a value of only letters and ` +
         `underscores is a name, and no such name is defined. Write the full id, for example ` +
-        `'${shown}:latest' for a model on Ollama.`;
+        `'${shown}:latest' for a model on Ollama.` +
+        (names.length > 0 ? ` realm.yaml defines: ${names.join(', ')}.` : '');
       refusals.push({ code: 'unknown_name', ...at, value, message });
-    } else {
-      const asked = vendor as ModelVendor;
-      const asks = `${where} asks for ${VENDOR_NAMES[asked]} (model '${shown}'), and this run sends`;
-      const mine = VENDOR_NAMES[ours as ModelVendor];
-      const change = step === undefined ? 'change the default' : `give the step a model of ${mine}`;
-      const message =
-        module !== undefined
-          ? `${asks} everything to the provider module '${capText(module.module)}'. Write the model as ` +
-            `the module names it, or start the run without --provider-module.`
-          : `${asks} data only to ${mine}. Start the run with --provider ${asked}, or ${change}.`;
-      refusals.push({ code: 'vendor_not_allowed', ...at, value, vendor: asked, message });
+      return undefined;
     }
+    const model = named?.model ?? (read as { id: string }).id;
+    const done = { model, ...replaced, ...(by !== undefined ? { by } : {}) };
+    if (named?.address !== undefined) return { ...done, vendor: `name:${by!.name!}` };
+    const itsOwn = named?.provider ?? (read as { vendor?: ModelVendor }).vendor;
+    const vendor = itsOwn ?? ours;
+    // The run's own `--model` goes where the run goes.
+    if (isRuns && by === undefined) return { ...done, vendor };
+    // A value that goes to OpenAI itself whatever address the run was given.
+    const isO1 = vendor === 'openai' && isO1Model(model);
+    if (hasOtherAddress === true && (itsOwn === 'openai' || isO1) && named?.key === undefined) {
+      const always = isO1 ? ' always goes to OpenAI' : '';
+      const other = isO1 ? 'Name another model' : 'Write the model as that service names it';
+      const message =
+        `${where} asks for OpenAI itself (model '${capText(by === undefined ? value : model)}'${always}), ` +
+        `but --base-url sends this run to another service. ` +
+        (by !== undefined ? changeLine(by) : `${other}, or start the run without --base-url.`);
+      refusals.push({ code: 'other_address', ...at, value, message });
+      return undefined;
+    }
+    if (allowed.includes(vendor)) return { ...done, vendor };
+    const refused = vendor as ModelVendor;
+    const asks = `${where} asks for ${VENDOR_NAMES[refused]} (model '${capText(value)}'), and this run sends`;
+    const mine = MODEL_VENDORS.find((one) => allowed.includes(one));
+    const other = isRuns ? 'name another model' : 'change the default';
+    const instead = step === undefined ? other : `give the step a model of ${VENDOR_NAMES[mine!]}`;
+    const message =
+      module !== undefined
+        ? `${asks} everything to the provider module '${capText(module.module)}'. Write the model as ` +
+          `the module names it, or start the run without --provider-module.`
+        : `${asks} data only to ${VENDOR_NAMES[mine!]}. Start the run with --provider ${refused}, or ${instead}.`;
+    refusals.push({ code: 'vendor_not_allowed', ...at, value, vendor: refused, message });
     return undefined;
   };
+  /** Keeps a step's model; `by` stays beside the record's own members. */
+  const keep = (
+    step: string,
+    got: ReturnType<typeof take>,
+    source: ModelChoice['source'],
+    wrote?: string,
+  ): void => {
+    if (got === undefined) return;
+    const { by, replaced, ...sent } = got;
+    models[step] = {
+      ...sent,
+      source,
+      ...(wrote !== undefined ? { wrote } : {}),
+      ...(replaced !== undefined ? { replaced } : {}),
+    };
+    if (by !== undefined) via[step] = by;
+  };
   const byDefault = definition.defaults?.model;
-  let theDefault: ReturnType<typeof take>;
-  let isDefaultRead = false;
+  /** What the steps that name no model get, read once. */
+  let shared: { got: ReturnType<typeof take> } | undefined;
   let hasNoModel = false;
   /** What each step asks for, as the file says it. */
   const asked: (readonly [step: string, model: string | undefined])[] = [];
@@ -157,25 +280,26 @@ export function stepModels(run: {
     const wrote = stepDef.model;
     asked.push([name, wrote ?? byDefault]);
     if (wrote !== undefined) {
-      const own = take(wrote, name);
-      if (own !== undefined) models[name] = { ...own, source: 'step', wrote };
+      keep(name, take(wrote, name), 'step', wrote);
     } else if (runModel !== undefined) {
-      models[name] = { model: runModel, vendor: ours, source: 'run' };
+      shared ??= { got: take(runModel, undefined, true) };
+      keep(name, shared.got, 'run');
     } else if (byDefault !== undefined) {
-      if (!isDefaultRead) theDefault = take(byDefault);
-      isDefaultRead = true;
-      if (theDefault !== undefined) models[name] = { ...theDefault, source: 'workflow_default' };
+      shared ??= { got: take(byDefault) };
+      keep(name, shared.got, 'workflow_default');
     } else if (!hasNoModel && module === undefined) {
       hasNoModel = true;
       refusals.push({ code: 'no_model', step: name });
     }
     const got = models[name];
     const cannotCallTools = got?.vendor === 'openai' && isO1Model(got.model);
+    const by = via[name];
+    const isJudged = namesAModel(definition) || by !== undefined;
     // Of a workflow that names no model, the drive says it itself, as it always has.
-    if (cannotCallTools && (stepDef.tools?.length ?? 0) > 0 && namesAModel(definition)) {
+    if (cannotCallTools && (stepDef.tools?.length ?? 0) > 0 && isJudged) {
       const message =
         `Step '${capText(name)}' uses tools, and its model '${capText(got.model)}' can't call ` +
-        `tools. Give the step another model.`;
+        `tools. ${by !== undefined ? changeLine(by) : 'Give the step another model.'}`;
       refusals.push({ code: 'no_tool_calls', step: name, model: got.model, message });
     }
   }
@@ -196,5 +320,5 @@ export function stepModels(run: {
       `capabilities() and use the 'model' it is given, or start the run without --provider-module.`;
     refusals.push({ code: 'models_not_used', message });
   }
-  return refusals.length > 0 ? { refusals } : { models };
+  return refusals.length > 0 ? { refusals } : { models, via };
 }

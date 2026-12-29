@@ -539,6 +539,7 @@ interface ModelChoice {
     vendor: 'anthropic' | 'openai' | (string & {});
     source: 'step' | 'run' | 'workflow_default';
     wrote?: string;
+    replaced?: string;
 }
 ```
 

@@ -279,6 +279,10 @@ function withoutErrorPrefix(text: string): string {
   return text.startsWith('Error: ') ? text.slice('Error: '.length) : text;
 }
 
+/** The workflow file `--workflow` names: itself, or the one in the folder. */
+const workflowFileOf = (path: string): string =>
+  path.endsWith('.yaml') || path.endsWith('.yml') ? path : join(path, 'workflow.yaml');
+
 export const agentCommand = new Command('agent')
   .description('Run a workflow autonomously using an LLM provider')
   .option('--workflow <path>', 'Path to workflow directory or workflow.yaml file')
@@ -533,8 +537,26 @@ export const agentCommand = new Command('agent')
           const toCome = run === undefined ? undefined : new Set(stillToCome(definition, run));
           return agentStepsOf(definition).filter((step) => toCome?.has(step) !== false);
         };
-        // Caching 3-M (D-2): under `auto`, the provider's rule for each step's choice, by model.
-        const autoRules = new Map<string, AutoStepRule>();
+        // `realm agent` is operator-launched: cwd is a legitimate deployment-root default.
+        const projectDir = resolve(opts.project ?? process.cwd());
+        // The run as it stands, and its version of the workflow. Reads only: a read that fails leaves
+        // the judgement to resolveRunAttach, which raises its own error.
+        const begun =
+          opts.runId === undefined
+            ? undefined
+            : await store.get(opts.runId).then(
+                ({ record }) => record,
+                () => undefined,
+              );
+        const itsVersion =
+          begun === undefined
+            ? undefined
+            : await getWorkflowForRun(workflowStore, begun, {
+                retryVerb: 're-attach',
+                verb: 're-attach',
+              }).catch(() => undefined);
+        // Caching 3-M (D-2): under `auto`, the provider's rule for each step's choice.
+        const autoRules = new Map<LlmProvider, AutoStepRule>();
         // issue #898 (C.1): whether the provider applies --prompt-cache: every built-in one does.
         let appliesPromptCache = true;
         // issue #313: a third-party provider cannot declare a `providerId` capability (realm
@@ -677,7 +699,7 @@ export const agentCommand = new Command('agent')
               );
             }
             adapters.set(model, provider);
-            if (autoRule !== undefined) autoRules.set(model, autoRule);
+            if (autoRule !== undefined) autoRules.set(provider, autoRule);
             return provider;
           };
           const model = hasText(opts.model) ? opts.model : undefined;
@@ -767,7 +789,7 @@ export const agentCommand = new Command('agent')
             const modelChoices = got.models;
             // The adapters first: one that can't be made is refused before anyone is asked.
             const byModel = names
-              ? await stepsByModel(steps, got.models, (id) => adapterFor(id!))
+              ? await stepsByModel(steps, got.models, (step) => adapterFor(got.models[step]!.model))
               : undefined;
             const provider = byModel?.[0]!.provider ?? (await adapterFor(model!));
             const gone = await refusedByVendor(modelChoices, run);
@@ -801,14 +823,15 @@ export const agentCommand = new Command('agent')
           earlier: { earlierRuns?: EarlierRuns },
           economicsPath: string | undefined,
           byModel: readonly StepsOfModel[] | undefined,
+          provider: LlmProvider | undefined,
         ): Promise<{ stepCacheChoices: StepCacheChoices | undefined }> => {
           const readFile = priceFileOnce();
           const choices = new Map<string, CallCacheChoice>();
           const warnings = new Set<string>();
           // A workflow that names no model has one for all its steps.
-          const models = byModel ?? [{ model: opts.model ?? '', steps: undefined }];
-          for (const { model, steps } of models) {
-            const rule = model === undefined ? undefined : autoRules.get(model);
+          const models = byModel ?? [{ model: opts.model ?? '', steps: undefined, provider }];
+          for (const { model, steps, provider: its } of models) {
+            const rule = its === undefined ? undefined : autoRules.get(its);
             if (rule === undefined || model === undefined) continue;
             const outcome = await chooseStepCaches({
               definition: steps === undefined ? definition : onlySteps(definition, steps),
@@ -835,8 +858,6 @@ export const agentCommand = new Command('agent')
           const earlierRuns = await readEarlierRuns(store, definition, ownRunId);
           return earlierRuns !== undefined ? { earlierRuns } : {};
         };
-        // `realm agent` is operator-launched: cwd is a legitimate deployment-root default.
-        const projectDir = resolve(opts.project ?? process.cwd());
         const extensionOpts = {
           ...(opts.extensionsModule !== undefined ? { overrideModule: opts.extensionsModule } : {}),
           projectDir,
@@ -859,6 +880,7 @@ export const agentCommand = new Command('agent')
             earlierRuns,
             loaded.cacheEconomicsPath,
             byModel,
+            provider,
           );
           const gateHandler = buildManifestGateHandler(loaded.notifiers, {
             store,
@@ -941,20 +963,8 @@ export const agentCommand = new Command('agent')
 
         if (opts.runId !== undefined) {
           // issue #600 PR 2 (C3e), BEFORE resolveRunAttach, which can write (it re-opens a run that
-          // ended with extensions_load_failed). Reads only. A read that fails leaves the judgement to
-          // resolveRunAttach, which raises its own error, so an unreadable run or definition fails
-          // exactly as it does without the flag; the models are then judged by `--model` alone.
-          const begun = await store.get(opts.runId).then(
-            ({ record }) => record,
-            () => undefined,
-          );
-          const itsVersion =
-            begun !== undefined
-              ? await getWorkflowForRun(workflowStore, begun, {
-                  retryVerb: 're-attach',
-                  verb: 're-attach',
-                }).catch(() => undefined)
-              : undefined;
+          // ended with extensions_load_failed). An unreadable run or definition fails there exactly as
+          // it does without the flag; the models are then judged by `--model` alone.
           await refuseWithoutModels(await modelsFor(itsVersion, begun));
           if (itsVersion !== undefined) {
             refuseInertPromptCache(itsVersion);
@@ -1007,11 +1017,7 @@ export const agentCommand = new Command('agent')
 
           // Resolve and load workflow definition before starting a run.
           const inputPath = opts.workflow!;
-          const filePath =
-            inputPath.endsWith('.yaml') || inputPath.endsWith('.yml')
-              ? inputPath
-              : join(inputPath, 'workflow.yaml');
-          const definition = loadWorkflowFromFile(filePath);
+          const definition = loadWorkflowFromFile(workflowFileOf(inputPath));
           await refuseWithoutModels(await modelsFor(definition, undefined));
           // issue #600 PR 2 (C3e): before params, extensions and the run.
           refuseInertPromptCache(definition);

@@ -782,7 +782,8 @@ const TCK_MODEL_CHOICE: ModelChoice = {
   model: 'tck-model',
   vendor: 'openai',
   source: 'step',
-  wrote: 'openai:tck-model',
+  wrote: 'tck-model-asked',
+  replaced: 'tck-model-asked',
 };
 
 /**

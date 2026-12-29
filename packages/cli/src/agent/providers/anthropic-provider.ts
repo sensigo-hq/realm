@@ -60,6 +60,7 @@ import {
   toolErrorForModel,
 } from './agent-utils.js';
 import { SUBMIT_TOOL_NAME, buildSubmitTool } from './request-layout.js';
+import { makeClient, type OwnPlace } from './own-place.js';
 import { anthropicEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import {
   anthropicAnsweredText,
@@ -798,6 +799,8 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
   private readonly cacheChoice: CacheChoice;
   /** Caching 3-B (D1, E1): `default` or `custom`, resolved once (`resolveProvider`). */
   private readonly endpoint: RequestEndpoint;
+  /** The address and key of a name in `realm.yaml`, when it has its own. */
+  private readonly own: OwnPlace | undefined;
   /** Caching 3-B (E3): this drive's memory of a gateway's refusal of the cache fields. */
   private readonly cacheFields: CacheFieldMemory = {};
   /** Caching 3-M (B2a): this drive's state of asking why a request missed. */
@@ -824,9 +827,11 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       /** Caching 3-M (B2a): ask Anthropic why a request's cache read fell short, at its own address
        *  only. Absent, no request carries the question and every body is byte-identical. */
       cacheDiagnostics?: boolean;
+      own?: OwnPlace | undefined;
     },
   ) {
     super();
+    this.own = opts?.own;
     this.endpoint = opts?.endpoint ?? 'default';
     this.cacheAsk = {
       asking: opts?.cacheDiagnostics === true && this.endpoint === 'default',
@@ -908,6 +913,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     return {
       jsonMode: false,
       toolArgsStrict: true,
+      ...(this.own?.address !== undefined ? { strictGate: 'compat_endpoint' as const } : {}),
       providerId: 'anthropic',
       promptCache:
         choice === 'off' ? 'off' : { lifetime_s: ANTHROPIC_CACHE_TIERS[choice].lifetime_s },
@@ -992,8 +998,10 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
   override explainFailure(err: unknown): string | undefined {
     try {
       // Issue #1122: a workspace refusal (W1–W3) comes first; its 404 never names a model.
-      const workspace = workspaceRefusal(err);
+      const workspace = this.own === undefined ? workspaceRefusal(err) : undefined;
       if (workspace !== undefined) return WORKSPACE_REFUSAL_LINES[workspace];
+      // Another service's models are not Anthropic's to name.
+      if (this.own?.address !== undefined) return undefined;
       const { status, type, message } = apiErrorParts(err);
       if (status !== 404) return undefined;
       if (type !== 'not_found_error') return undefined;
@@ -1025,9 +1033,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       (err as any).driveCall = { error_class: 'sdk_missing', attempts_sdk: 0, elapsed_ms: 0 };
       throw err;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return new (mod.default as new (opts: Record<string, unknown>) => any)({
-      apiKey: process.env['ANTHROPIC_API_KEY'],
+    const options = {
       // issue #401: realm's own bound on every model request. `timeout` is the PER-ATTEMPT
       // ceiling the SDK enforces; `maxRetries` is stated explicitly because the ceiling formula
       // in deriveLlmClock multiplies by it (A4-5) — realm's arithmetic must not be hostage to an
@@ -1038,8 +1044,9 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
       // Issue #1122: `anthropic-workspace-id` on every request, when ANTHROPIC_WORKSPACE_ID is set.
-      ...workspaceClientOptions(),
-    });
+      ...(this.own === undefined ? workspaceClientOptions() : {}),
+    };
+    return makeClient(mod.default, 'anthropic', options, this.own);
   }
 
   /**
@@ -1397,9 +1404,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       throw err;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = new (mod.default as new (opts: Record<string, unknown>) => any)({
-      apiKey: process.env['ANTHROPIC_API_KEY'],
+    const clientOptions = {
       // issue #401: realm's own bound on every model request. `timeout` is the PER-ATTEMPT
       // ceiling the SDK enforces; `maxRetries` is stated explicitly because the ceiling formula
       // in deriveLlmClock multiplies by it (A4-5) — realm's arithmetic must not be hostage to an
@@ -1410,8 +1415,9 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
       // Issue #1122: `anthropic-workspace-id` on every request, when ANTHROPIC_WORKSPACE_ID is set.
-      ...workspaceClientOptions(),
-    });
+      ...(this.own === undefined ? workspaceClientOptions() : {}),
+    };
+    const client = makeClient(mod.default, 'anthropic', clientOptions, this.own);
     assertMaxTokensCoherent(resolveMaxTokens(this.model), clock);
 
     // Caching 3-M (B2a): this call's last checked answer id; `null` opts the call's first turn in.
