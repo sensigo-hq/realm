@@ -23,7 +23,7 @@ runner:
 `runner.cache.economics` is a path from the folder of `realm.yaml`, or a full path. A `${secret:…}` is not allowed here:
 
 ```text
-runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config'.
+runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.
 ```
 
 Upgrade every realm that reads this folder before adding `runner:`. Older realms refuse the key.

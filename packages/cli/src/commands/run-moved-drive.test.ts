@@ -215,7 +215,7 @@ it('step models, check 4: the version asks for the other vendor: her answer is o
   await moveWhileAsked(undefined, () => approveInSlack(1), undefined, write);
   const run = (await runNow())!;
   const why =
-    "Step 'write' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends data only to Anthropic. Start the run with --provider openai, or give the step a model of Anthropic.";
+    "Step 'write' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends data only to Anthropic. To allow both, write 'vendors: [anthropic, openai]' under 'runner' in realm.yaml. Or start the run with --provider openai, or give the step a model of Anthropic.";
   // (1) red when the listener's own reading of the version throws on the refusal (her answer is lost),
   //     or when the refused drive goes on and claims `write`; (2) prints the run and the screen.
   expect({

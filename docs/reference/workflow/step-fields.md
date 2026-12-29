@@ -146,15 +146,15 @@ steps:
 
 A value is read in one of three ways:
 
-| Written                                                | Read as                                                                                                                                                    |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openai:gpt-6.2`, `anthropic:claude-haiku-5-5`         | That vendor's model. Only these two words before the first colon name a vendor. A run sends data to one vendor, so a step that names the other is refused. |
-| `claude-haiku-5-5`, `llama3.2:3b`, `ft:gpt-4.1:org::x` | A model id, for the vendor of the run.                                                                                                                     |
-| `mistral` (only letters and underscores)               | A name. No names can be defined yet, so the run is refused. Write the full id, such as `mistral:latest`.                                                   |
+| Written                                                | Read as                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openai:gpt-6.2`, `anthropic:claude-haiku-5-5`         | That vendor's model. Only these two words before the first colon name a vendor. A run sends data only to the vendors that [whoever runs it lets in](../deployment-manifest.md#vendors): the one it was started with, unless the project's `realm.yaml` says more. A step that names another is refused. |
+| `claude-haiku-5-5`, `llama3.2:3b`, `ft:gpt-4.1:org::x` | A model id, for the vendor of the run.                                                                                                                                                                                                                                                                  |
+| `local_small` (only letters and underscores)           | A name that the project's `realm.yaml` defines under [`runner.models`](../deployment-manifest.md#models): a model with an address or a key of its own. One it doesn't define is refused when the run starts. For a model on Ollama, write the full id, such as `mistral:latest`.                        |
 
 The value must be written out: an empty one, a vendor with nothing after it, and one with a `{{ … }}` placeholder left in it are refused when the file is loaded. A parameter of a [template](top-level-fields.md#templates) is filled in first.
 
-Loading a file doesn't tell whether the vendor has such a model. `realm agent` and `realm listen` [ask the vendor](../cli/realm-agent.md#what-it-checks-before-the-first-step) before the first step: a model it doesn't have is refused there, and one whose end is announced gets a warning with the day. Realm never puts another model in its place.
+Loading a file doesn't tell whether the vendor has such a model. `realm agent` and `realm listen` [ask the vendor](../cli/realm-agent.md#what-it-checks-before-the-first-step) before the first step: a model it doesn't have is refused there, and one whose end is announced gets a warning with the day. Realm never puts another model in its place by itself. Whoever runs the workflow can, with a line in the project's [`realm.yaml`](../deployment-manifest.md#models), and the run's record keeps what was replaced.
 
 With [your own provider module](../cli/realm-agent.md#your-own-provider), the module is given the value; whether it uses it, the module says.
 

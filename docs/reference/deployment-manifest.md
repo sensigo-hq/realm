@@ -2,7 +2,7 @@
 
 <!-- description: Reference for realm.yaml, a project's settings file: its top-level keys and their rules, where Realm looks for the file, and what a run records about it. -->
 
-`realm.yaml` holds a project's settings: how each adapter, handler and processor is built, where secrets come from, and how gates are posted to Slack. This page lists its 8 top-level keys, the rules for each, where Realm looks for the file, and what a run records about it. Every message shown came from a run of `realm` against a project at `/srv/shop`.
+`realm.yaml` holds a project's settings: how each adapter, handler and processor is built, where secrets come from, how gates are posted to Slack, and which models the steps go to. This page lists its 8 top-level keys, the rules for each, where Realm looks for the file, and what a run records about it. Every message shown came from a run of `realm` against a project at `/srv/shop`.
 
 For a walk through a first `realm.yaml`, see [Deploy a project](../guides/deploy.md).
 
@@ -57,20 +57,22 @@ notifiers:
       app_token: '${secret:SLACK_APP_TOKEN}'
 
 runner:
+  models:
+    claude-sonnet-4-6: openai:gpt-6.1
   cache:
     economics: config/economics.yaml
 ```
 
-| Key          | Required | Holds                                                                           |
-| ------------ | -------- | ------------------------------------------------------------------------------- |
-| `version`    | Yes      | `1`.                                                                            |
-| `secrets`    | No       | Where secret values come from.                                                  |
-| `adapters`   | No       | The adapters to build, by name.                                                 |
-| `handlers`   | No       | The handlers to build, by name.                                                 |
-| `processors` | No       | The processors to build, by name.                                               |
-| `notifiers`  | No       | One notifier, `slack_gate`, which posts gates to Slack.                         |
-| `runner`     | No       | The prices the runner pays. Added after version 0.47.0.                         |
-| `disclosure` | No       | The environment variables whose values Realm shows. Added after version 0.47.1. |
+| Key          | Required | Holds                                                                                                                        |
+| ------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `version`    | Yes      | `1`.                                                                                                                         |
+| `secrets`    | No       | Where secret values come from.                                                                                               |
+| `adapters`   | No       | The adapters to build, by name.                                                                                              |
+| `handlers`   | No       | The handlers to build, by name.                                                                                              |
+| `processors` | No       | The processors to build, by name.                                                                                            |
+| `notifiers`  | No       | One notifier, `slack_gate`, which posts gates to Slack.                                                                      |
+| `runner`     | No       | Which models the steps are sent to (added after version 0.51.0), and the prices the runner pays. Added after version 0.47.0. |
+| `disclosure` | No       | The environment variables whose values Realm shows. Added after version 0.47.1.                                              |
 
 Any other key is refused, at every level except inside a `config` block:
 
@@ -170,15 +172,15 @@ With `SHOP_TOKEN=tok_from_dotenv` in `.env`:
 
 `$$` gives one `$`, so `$${secret:NAME}` is kept as text.
 
-A reference is allowed only in a string under `config`: in an adapter, handler or processor entry, or in `notifiers.slack_gate.config`.
+A reference is allowed in a string under `config`: in an adapter, handler or processor entry, or in `notifiers.slack_gate.config`. It is also allowed as the whole [`key` of a name](#a-name-with-its-own-address-and-key) under `runner.models` (added after version 0.51.0).
 
-| The reference                  | Message                                                                                                                             |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Is in `use`                    | `handlers.show.use: '${secret:FILE}' is not allowed here — secret references are legal only inside string values under 'config'.`   |
-| Is in `secrets.dotenv`         | `secrets.dotenv: '${secret:WHERE}' is not allowed here — secret references are legal only inside string values under 'config'.`     |
-| Is in `runner.cache.economics` | `runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config'.` |
-| Has a name in small letters    | `malformed secret reference '${secret:lower}' at handlers.show.config.a — the form is ${secret:NAME} with NAME = [A-Z0-9_]+.`       |
-| Is not closed                  | `malformed secret reference '${secret:OPEN' at handlers.show.config.b — the form is ${secret:NAME} with NAME = [A-Z0-9_]+.`         |
+| The reference                  | Message                                                                                                                                                                             |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is in `use`                    | `handlers.show.use: '${secret:FILE}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.`   |
+| Is in `secrets.dotenv`         | `secrets.dotenv: '${secret:WHERE}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.`     |
+| Is in `runner.cache.economics` | `runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.` |
+| Has a name in small letters    | `malformed secret reference '${secret:lower}' at handlers.show.config.a — the form is ${secret:NAME} with NAME = [A-Z0-9_]+.`                                                       |
+| Is not closed                  | `malformed secret reference '${secret:OPEN' at handlers.show.config.b — the form is ${secret:NAME} with NAME = [A-Z0-9_]+.`                                                         |
 
 ## `secrets`
 
@@ -224,6 +226,8 @@ Error loading extensions: Deployment manifest: 1 secret(s) unresolved:
 Searched sources (in precedence order): dotenv (/srv/shop/.env).
 Fix: add the missing name(s) to your dotenv file, or declare 'env' in secrets.sources and export them in the daemon's environment.
 ```
+
+The key of a name under `runner.models` is not in that list: only a run that sends a step to the name needs it, and `realm agent` refuses such a run (added after version 0.51.0).
 
 `realm workflow validate`, `realm workflow register` and `realm workflow watch` print the same text as a warning, add one line, and go on with a stand-in value, `<sentinel:NAME>`, for each secret:
 
@@ -300,15 +304,105 @@ A block with `bot_token` and no `channel_id`, and a block with an empty `config`
 
 ## `runner`
 
-`runner` has one key, `cache`, which has one key, `economics`: the file of prices the runner pays. Realm reads it to put a figure in US dollars on each model call a run made, when the run is read. The path is from the folder of `realm.yaml`, or a full path. See [Cache economics file](cache-economics.md) for its format. Added after version 0.47.0.
+`runner` has three keys. `models` and `vendors` say which model each agent step is sent to under `realm agent`, and who may receive the run's data. `cache` names the runner's file of prices.
 
-| The block                  | Message                                                                                                                             |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Has another key in `cache` | `manifest/runner/cache: unknown key 'foo'`                                                                                          |
-| Has another key            | `manifest/runner: unknown key 'concurrency'`                                                                                        |
-| Holds a secret reference   | `runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config'.` |
+### `models`
 
-Upgrade every realm that reads this folder before adding `runner:`. Older realms refuse the key.
+A shop wants the step that writes to the customer to run on OpenAI, and the step that sorts the e-mails on its own machine. The workflow stays as it is. Added after version 0.51.0:
+
+```yaml
+runner:
+  models:
+    claude-sonnet-4-6: openai:gpt-6.1
+    claude-haiku-5-5: local_small
+    local_small:
+      provider: openai
+      model: qwen3:8b
+      address: http://localhost:11434/v1
+```
+
+The key of a line says what the line is:
+
+| The key                                                                              | What stands under it                                                                                  |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| A model's id: `claude-sonnet-4-6`, or with its vendor, `anthropic:claude-sonnet-4-6` | The model that takes its place everywhere: an id, an id with its vendor, or a name.                   |
+| A name, of letters and underscores only: `local_small`                               | A block that says what the name stands for. A step can also [name it](workflow/step-fields.md#model). |
+
+- A line replaces the model of a step, the one under `defaults` and the one given with `--model`. It replaces once: the model it brings is not looked up again.
+- An id without a vendor is replaced whoever's model it is. A line with the vendor replaces only that one, and wins over the other.
+- An id that takes the place of another, and names no vendor, goes to the same vendor.
+- The run's record keeps both: `realm run inspect` says `Model: gpt-6.1 (realm.yaml replaces the step's own claude-sonnet-4-6)`.
+- With `--base-url`, a line for `openai:…` or `anthropic:…` doesn't touch an id that names no vendor: that is a model of the service at that address.
+
+`realm agent` reads these lines when it starts and keeps to them for the whole drive. `realm listen` doesn't show them at its start yet, and refuses a workflow that uses a name. An assistant that works over MCP does the steps itself, so they change nothing there.
+
+### A name with its own address and key
+
+| Key        | Required | Holds                                                                                                |
+| ---------- | -------- | ---------------------------------------------------------------------------------------------------- |
+| `provider` | Yes      | `openai` or `anthropic`: how the model is spoken to. With an `address`, nothing goes to that vendor. |
+| `model`    | Yes      | The model's id, as the service names it.                                                             |
+| `address`  | No       | Where requests go, `http` or `https`. Without it, to the vendor.                                     |
+| `key`      | No       | One secret, `${secret:NAME}`, and nothing else. It is looked for where [`secrets`](#secrets) says.   |
+
+What a name is sent with depends on what it has of its own:
+
+| It has       | Its requests go to                                                      | With                                                                                                                                  |
+| ------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Neither      | The vendor, or the address in `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` | What the environment says of the vendor: its key, and its workspace, organization, project and headers.                               |
+| Only a `key` | The same                                                                | That key, and nothing else of the environment.                                                                                        |
+| An `address` | That address                                                            | Its own `key`, or none. No `ANTHROPIC_…` or `OPENAI_…` variable goes there, and no login to Anthropic that is stored on the computer. |
+
+The address must be the final one. When it answers that the service has moved, the step fails with that answer (`307 …`), and the customer's text is not sent on: write the new address. Realm doesn't ask such an address whether it has the model, and doesn't ask it to enforce [`structured_output: strict`](workflow/agent-step-controls.md#structured_output); the step's schema is still checked when the answer comes. What it costs is looked up by the model's id; a figure from the price list then says `list price, your endpoint may bill differently`.
+
+A key that isn't set stops only a run that sends a step to that name, before anything is sent. Answering a question, `realm run inspect`, `realm serve` and `realm mcp` don't need it:
+
+```text
+Error: Step 'sort' uses 'local_small' of realm.yaml, and its key ${secret:SHOP_LLM_KEY} is not set. Searched sources (in precedence order): dotenv (/srv/shop/.env). Add it to your dotenv file, or declare 'env' in secrets.sources and export it. Nothing was started.
+```
+
+### `vendors`
+
+A run may send data to:
+
+- the vendor it was started with: `--provider`, or the one whose key is set;
+- each vendor that a line under `models` sends to. Whoever wrote the line let it in. A name with its own address lets in only that address.
+
+A workflow can't let a vendor in. A step that asks for another one is refused before anything is written or sent. To let one in for every workflow of the project, list it. Added after version 0.51.0:
+
+```yaml
+runner:
+  vendors: [anthropic, openai]
+```
+
+Once `vendors` is written, only the vendors in it receive data, whatever `--provider` or a line under `models` says. A name's own address is no vendor's, so it needs no place in the list.
+
+### `cache`
+
+`cache` has one key, `economics`: the file of prices the runner pays. Realm reads it to put a figure in US dollars on each model call a run made, when the run is read. The path is from the folder of `realm.yaml`, or a full path. See [Cache economics file](cache-economics.md) for its format. Added after version 0.47.0.
+
+### Refusals
+
+| The block                                                | Message                                                                                                                                                                             |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Has another key in `cache`                               | `manifest/runner/cache: unknown key 'foo'`                                                                                                                                          |
+| Has another key                                          | `manifest/runner: unknown key 'concurrency'`                                                                                                                                        |
+| Holds a secret reference elsewhere than in a `key`       | `runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config', and as the 'key' of a name under runner.models.` |
+| Has a name with a model as text                          | `runner.models.small: a value of only letters and underscores is a name, and a name needs a block with 'provider' and 'model'. To replace a model, write its full id.`              |
+| Has an id with a block, or with a value that is no model | `runner.models.claude-haiku-5-5 is a model's id, so its value is the model that takes its place, as text: an id, or a name. A name has only letters and underscores.`               |
+| Sends to a name that isn't there                         | `runner.models.claude-haiku-5-5: no name 'local_smal' is defined under runner.models.`                                                                                              |
+| Has another key under a name                             | `runner.models.local_small: unknown key 'effort'.`                                                                                                                                  |
+| Has another `provider`, or none                          | `runner.models.local_small.provider must be anthropic or openai: how the model is spoken to.`                                                                                       |
+| Has no `model`                                           | `runner.models.local_small.model must be the model's id, written out.`                                                                                                              |
+| Has an `address` that is no web address                  | `runner.models.local_small.address must be an http or https address, such as 'http://localhost:11434/v1'.`                                                                          |
+| Has an `address` with a user name or a password          | `runner.models.local_small.address must not hold a user name or a password; a key goes in 'key'.`                                                                                   |
+| Has a `key` that isn't one secret                        | `runner.models.local_small.key must be one secret and nothing else: ${secret:NAME}.`                                                                                                |
+| Sends to a vendor that `vendors` leaves out              | `runner.models.claude-sonnet-4-6 sends to openai, and runner.vendors lists only anthropic. Add openai to the list, or remove the line.`                                             |
+| Has an empty `vendors`                                   | `manifest/runner/vendors: must NOT have fewer than 1 items`                                                                                                                         |
+
+What `realm agent` refuses when it starts is in [its exit codes](cli/realm-agent.md#exit-codes).
+
+Upgrade every realm that reads this folder before adding `runner:`, or `models` or `vendors` under it. Older realms refuse the key: version 0.51.0 says `manifest/runner: unknown key 'models'`.
 
 ## `disclosure`
 
