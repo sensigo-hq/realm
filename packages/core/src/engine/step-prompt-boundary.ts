@@ -1,8 +1,7 @@
 // step-prompt-boundary.ts — caching 3-B (A5, D4.6-12): one narrow export for PR 5's describer
 // (`realm workflow validate`, `register`, `watch`). It renders a step's `prompt` the way a run's first
 // brief does — against the workflow's static context and no run — and returns the text with its stable
-// boundary, so the describer can size the head a provider caches. `renderTemplate` and
-// `loadWorkflowContext` stay private to core.
+// boundary, so the describer can size the head a provider caches. `renderTemplate` stays private to core.
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import type { ContextWrapperFormat } from '../types/workflow-definition.js';
 import { loadWorkflowContext } from './workflow-context-loader.js';

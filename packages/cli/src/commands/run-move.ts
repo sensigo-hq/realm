@@ -37,14 +37,22 @@ import {
   type WorkflowDefinition,
   contextTextsOf,
   keepCopies,
+  loadWorkflowContext,
   missingTexts,
   readNewTexts,
+  usesOf,
   withNewTexts,
 } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
 import { dayWords } from '../lib/run-version.js';
 import { drivePlaceholders, stillToCome } from '../lib/steps-to-come.js';
-import { cannotKeep, codeChanges } from '../extensions/code-change.js';
+import {
+  cannotKeep,
+  codeChanges,
+  listedChanges,
+  quoted,
+  type CodeChange,
+} from '../extensions/code-change.js';
 import { keepListedFiles, keepTodays } from '../extensions/keep-project-code.js';
 import type { ProjectCode } from '../extensions/project-code.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
@@ -327,6 +335,7 @@ async function judge(
   dropped: ReadonlySet<string>,
   given: Renamed,
   codeChange: ReturnType<typeof codeChanges>,
+  take: readonly string[],
 ): Promise<Judged> {
   const { record: stored } = snap;
   const { id } = stored;
@@ -339,11 +348,12 @@ async function judge(
   if (phase === 'completed' || phase === 'aborted') {
     return line('refused', `has ended (${word}), so it can't be moved. Nothing was changed.`);
   }
-  if (run.definition?.follows === true) {
+  const isFollowing = run.definition?.follows === true;
+  if (isFollowing && take.length === 0) {
     return line('nothing', 'follows the newest version by itself (open_runs: follow).');
   }
   const hash = heldVersionHash(run);
-  const isNewest = hash === workflowVersionOf(target).hash;
+  const isNewest = isFollowing || hash === workflowVersionOf(target).hash;
   let held: WorkflowDefinition | undefined;
   let own: WorkflowDefinition | undefined;
   try {
@@ -362,11 +372,8 @@ async function judge(
   if (held === undefined) {
     return line('nothing', "isn't held to a version: it takes the newest one at its next step.");
   }
-  const code = await codeChange(stored, isNewest);
-  if (isNewest && code.brings === undefined && code.refused === undefined) {
-    const withCode = code.isTodays === true ? ", with today's code" : '';
-    return line('nothing', `is already on the newest version${withCode}.`);
-  }
+  // A run that follows the newest version uses today's code by itself: only files are brought to it.
+  const code: CodeChange = isFollowing ? { lines: [] } : await codeChange(stored, isNewest);
   // A pair for a step this run doesn't have is no part of its move. When its version can't be read, it
   // can't be told which steps it had, so every pair is.
   const known = [...namedBy(stored), ...Object.keys(own?.steps ?? given)];
@@ -380,6 +387,21 @@ async function judge(
     ),
   });
   run = withStepsRenamed(stored, renamed);
+  // The files the newest version lists and this run has not read. What it has stays as it is, but for
+  // what `--take` names.
+  const read = await readNewTexts(target, run, stillToCome(target, run, run), snap.at);
+  const before = withNewTexts(run, read);
+  const changed = await listedChanges(before, target);
+  const taken = take.filter((name) => changed.some((one) => one.name === name));
+  const todays = await loadWorkflowContext(target, snap.at, taken);
+  const texts = { ...read, ...todays };
+  const files = listedLines(changed, taken);
+  if (isNewest && !code.brings && !code.refused && taken.length === 0) {
+    const withCode = code.isTodays === true ? ", with today's code" : '';
+    const asKept = take.length > 0 ? `, and its ${quoted(take)} ${isOrAre(take)} today's` : '';
+    const nothing = line('nothing', `is already on the newest version${withCode}${asKept}.`);
+    return { ...nothing, lines: [...nothing.lines, ...files] };
+  }
   const gone = goneFrom(run, target);
   const state =
     stored.pending_gate !== undefined
@@ -387,9 +409,7 @@ async function judge(
       : word;
   const head = `Run ${id} (${run.workflow_id}, ${state}):`;
   const wrong = renameReasons(stored, own, target, renamed);
-  // The files the newest version lists and this run has not read. What it has stays as it is.
   const coming = stillToCome(target, run, run);
-  const texts = await readNewTexts(target, run, coming, snap.at);
   const missing = missingTexts(target, contextTextsOf(withNewTexts(run, texts)) ?? {}, coming);
   const reasons =
     wrong.length > 0
@@ -414,6 +434,7 @@ async function judge(
     ...(Object.keys(renamed).length > 0 ? { renamed } : {}),
     ...(code.brings !== undefined ? { project_code: code.brings } : {}),
     ...(Object.keys(texts).length > 0 ? { workflow_context: texts } : {}),
+    ...(taken.length > 0 ? { taken } : {}),
   };
   const moved = applySettlement(stored, delta, target, { at: snap.at, cascadeGuards: true });
   if (!moved.applied) throw new Error(`move_run was refused: ${moved.reason}`);
@@ -428,10 +449,48 @@ async function judge(
       target,
     ),
     ...code.lines,
+    ...files,
   ];
   const keeps = stored.project_code?.kept === true;
   const copy = code.code !== undefined ? { code: code.code, keeps } : {};
   return { id, kind: 'fits', lines, gone, known, delta, ...copy };
+}
+
+const isOrAre = (names: readonly unknown[]): string => (names.length === 1 ? 'is' : 'are');
+
+/** The listed files that differ from today's: those the run gets, and those it keeps as they are. */
+function listedLines(
+  changed: Awaited<ReturnType<typeof listedChanges>>,
+  taken: readonly string[],
+): string[] {
+  const stays = changed.filter(({ name }) => !taken.includes(name));
+  const canTake = stays.filter((one) => one.canTake).map(({ name }) => name);
+  const names = stays.map(({ name }) => name);
+  const [first] = canTake;
+  return [
+    ...(taken.length > 0 ? [`  It gets today's ${quoted(taken)}.`] : []),
+    ...(names.length > 0
+      ? [
+          `  ${quoted(names)} ${names.length === 1 ? 'has' : 'have'} changed since. This run keeps its own.` +
+            (first !== undefined
+              ? ` To give it today's ${quoted(canTake)}, add ${writerCtx().cmd(canTake.map((name) => `--take ${name}`).join(' '))}`
+              : ''),
+        ]
+      : []),
+  ];
+}
+
+/** Why today's file can't be brought to a run by the name `--take` gives; `undefined` when it can. */
+function cannotTake(name: string, target: WorkflowDefinition): string | undefined {
+  const listed = Object.keys(target.workflow_context ?? {});
+  if (!listed.includes(name))
+    return `The newest version lists no '${name}' under workflow_context, so --take can't name it.${didYouMean(name, listed)}`;
+  const { text, place } = usesOf(target, name);
+  if (text)
+    return `The text of '${name}' is shown to a person or a model, or sent, so a run keeps the one it began with. For a new one, start a new run.`;
+  return place
+    ? undefined
+    : `No step is handed the place of '${name}', so there is nothing to take.`;
 }
 
 /** What comes next for a run that was moved, as the other commands say it for such a run. */
@@ -467,6 +526,7 @@ interface MoveOptions {
   force?: boolean;
   dropped: string[];
   renamed: string[];
+  take: string[];
 }
 
 /** The pairs of `--renamed`, or the reason they are refused, whatever the runs: nothing was read yet. */
@@ -527,6 +587,11 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
   });
   const dropped = new Set(opts.dropped);
   const renamed = renamedPairs(opts.renamed, target);
+  const take = [...new Set(opts.take)];
+  for (const name of take) {
+    const why = cannotTake(name, target);
+    if (why !== undefined) throw new Error(`${why} Nothing was changed.`);
+  }
   const chosen = await chosenRuns(home, runId, workflow);
   if (chosen.length === 0) {
     console.log(`Workflow '${workflow}' has no open run.`);
@@ -538,7 +603,7 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
   for (const id of chosen) {
     try {
       judged.push(
-        await judge(home, await home.runStore.get(id), target, dropped, renamed, codeChange),
+        await judge(home, await home.runStore.get(id), target, dropped, renamed, codeChange, take),
       );
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
@@ -566,6 +631,7 @@ async function runMove(runId: string | undefined, opts: MoveOptions): Promise<bo
     `realm run move ${runId ?? `--workflow ${shellWord(workflow)}`}`,
     ...opts.renamed.map((pair) => `--renamed ${shellWord(pair)}`),
     ...opts.dropped.map((step) => `--dropped ${shellWord(step)}`),
+    ...take.map((name) => `--take ${name}`),
     '--force',
   ].join(' ');
   let good = 0;
@@ -657,6 +723,12 @@ export const runMoveCommand = new Command('move')
     '--renamed <old=new>',
     'A step that has a new name in the newest version: its old name, then the new one (repeat for each)',
     (pair: string, all: string[]) => [...all, pair],
+    [] as string[],
+  )
+  .option(
+    '--take <name>',
+    "A file or folder the workflow lists (workflow_context) whose place a step is handed: the run gets today's in place of its own (repeat for each)",
+    (name: string, all: string[]) => [...all, name],
     [] as string[],
   )
   .action(async (runId: string | undefined, opts: MoveOptions) => {

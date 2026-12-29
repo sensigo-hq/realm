@@ -1904,8 +1904,9 @@ export type SealDoor = (typeof SEAL_DOORS)[number];
  * there, the old name first. History keeps the old names: `entries_before` and
  * `failures_before` say how many history entries and drive failures the run had then, and a pair counts
  * only for those (`evidenceToday`). `project_code` is there when the run got other project code with the
- * move: `RunRecord.project_code` before it and since, each absent when the run named none; `from` and
- * `to` are the same hash when only the code changed. Added after version 0.51.0.
+ * move: `RunRecord.project_code` before it and since, each absent when the run named none. `taken` names
+ * the `workflow_context` entries whose files of that day it got. `from` and `to` are the same hash when
+ * the version stayed. Added after version 0.51.0.
  * @public
  */
 export interface RunMove {
@@ -1919,6 +1920,7 @@ export interface RunMove {
   entries_before?: number;
   failures_before?: number;
   project_code?: { from?: RunProjectCode; to?: RunProjectCode };
+  taken?: string[];
 }
 
 /**
@@ -2409,8 +2411,8 @@ export interface RunRecord {
   /**
    * The same for files read later: a newer version of the workflow, which the run was moved to or
    * follows, lists a file that the version it began with did not. An entry here is the one the run goes
-   * by, also when `workflow_context_snapshots` has one of that name (a file that could not be read then, and
-   * that a step needed later). Added after version 0.51.0.
+   * by, also when `workflow_context_snapshots` has one of that name: a file that could not be read then, and
+   * that a step needed later, or today's script that `realm run move --take` brought. Added after version 0.51.0.
    */
   workflow_context_added?: Record<string, WorkflowContextSnapshot>;
   /**

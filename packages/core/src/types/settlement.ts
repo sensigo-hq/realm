@@ -290,14 +290,18 @@ export interface SealRunDelta {
  *   it when absent. The version may then be the one the run is held to already. Without it, the run's
  *   code stays.
  * - `workflow_context` holds the texts of files the new version lists and the run has not read yet, by
- *   entry name. The run keeps them, beside the texts it has.
+ *   entry name, and the copies `taken` names, which win over the run's own. The run keeps them. With
+ *   `taken` the version may be the one the run is held to, or the one a run with `open_runs: follow` follows.
  * - `RunRecord.capability_blocks` loses each step whose handler or adapter is another one in the new
  *   version, and all steps when `project_code` is given.
  *
  * Added after version 0.51.0.
  * @public
  */
-export interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed'> {
+export interface MoveRunDelta extends Pick<
+  RunMove,
+  'by' | 'door' | 'dropped' | 'renamed' | 'taken'
+> {
   kind: 'move_run';
   expected_version: number;
   project_code?: { to?: RunProjectCode };

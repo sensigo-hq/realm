@@ -287,6 +287,14 @@ Node 24 as it is installed here can't be kept with a run, so open runs of refund
 
 None of these lines stops the registration, and none is printed for a workflow with `open_runs: follow`, whose runs keep no code.
 
+When the workflow lists files under [`workflow_context`](../workflow/services-profiles-and-context.md#send-the-text-that-was-approved), a line names what each run will keep of them, a folder with its size:
+
+```text
+Kept with each run: letter.txt, scripts (2 files, 71 B)
+```
+
+A file that only prompts and questions use, and that is missing, is marked `(not there now)`. Added after version 0.51.0.
+
 A version is a text and the folder it was registered from. The same file registered from another folder is a new version, so open runs stay on the earlier one.
 
 When the copy it replaces came from another folder that still exists, `register` stores the new copy and prints a warning that names both folders:

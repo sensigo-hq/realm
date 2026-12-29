@@ -188,6 +188,8 @@ This run uses the code kept on 28 Dec, 09:24. The project's code has changed sin
 Stopped: the run has ended (failed) — to make 'pay' runnable again: realm run resume 727df288-3c5b-4837-ae05-3e5dc7880d03 --from pay
 ```
 
+A step can also be handed the place of [the run's own copy of a file or folder](../workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with), a script for example. When today's is different, the same line says so: `This run uses its own copy of 'scripts', kept on 28 Dec, 09:24. Today's is different.` The command then has `--take scripts`. When the code has changed too, it is one line, with one command for both.
+
 The preview's `project code` words compare the code this program loaded with what the run last recorded:
 
 | Words                                                       | Means                                                                                                                                                                             |
@@ -291,7 +293,7 @@ It goes on with an earlier version of refund. To use the newest: realm run move 
 To run the step the engine owes ('pay') without a model, from a program that has handler 'picky': realm run advance f9b2993d-8b47-4614-b0ed-91efe6241a77
 ```
 
-A run also keeps [the project code it was started with](../project-extensions.md#which-code-a-run-runs). When the project's code has changed since, a line under the first names up to three of the files that differ, and the same command. When the workflow has a newer version too, only the line above is printed: the move brings both. Added after version 0.51.0:
+A run also keeps [the project code it was started with](../project-extensions.md#which-code-a-run-runs). When the project's code has changed since, a line under the first names up to three of the files that differ, and the same command. The line also names the [listed files and folders](../workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with) whose place the step is handed, when today's are different, and the command has `--take` for each. When the workflow has a newer version too, only the line above is printed, with those names in it (`It goes on with an earlier version of refund and its own copy of 'scripts'.`): the move brings all of it. Added after version 0.51.0:
 
 ```text
 Resumed run '727df288-3c5b-4837-ae05-3e5dc7880d03': step 'pay' re-enabled and run reset to 'running'.
@@ -327,8 +329,8 @@ Run 729eaab3-6203-46cb-9c5c-3714070723a8 stays open (phase 'running'): for 'a', 
 ## `move`
 
 ```text
-realm run move <run-id> [--renamed <old>=<new>]... [--dropped <step>]... [--force]
-realm run move --workflow <id> [--renamed <old>=<new>]... [--dropped <step>]... [--force]
+realm run move <run-id> [--renamed <old>=<new>]... [--dropped <step>]... [--take <name>]... [--force]
+realm run move --workflow <id> [--renamed <old>=<new>]... [--dropped <step>]... [--take <name>]... [--force]
 ```
 
 An open run stays on one version of its workflow, and on the project code of that time: the one it began with, or the one it was last moved to. `move` brings it to the newest registered version and to today's code. Without `--force` it shows what would change and writes nothing. A failed or abandoned run can be moved too, by its ID: it stays ended, and [`resume`](#resume) goes on from there. Added after version 0.51.0.
@@ -339,8 +341,9 @@ An open run stays on one version of its workflow, and on the project code of tha
 | `--force`               | Moves. Without it nothing is written.                                                                                                             |
 | `--renamed <old>=<new>` | A step that has a new name in the newest version: its old name, then the new one. Repeat it for each step. It is kept on the run.                 |
 | `--dropped <step>`      | A finished or failed step that the newest version removed on purpose. Repeat it for each step. It is kept on the run.                             |
+| `--take <name>`         | A file or folder the workflow lists whose place a step is handed: the run gets today's in place of its own. Repeat it for each.                   |
 
-`--workflow`, `--renamed` and `--dropped` refuse a value that starts with `-`, except a lone `-`; write `--option=value` for one.
+`--workflow`, `--renamed`, `--dropped` and `--take` refuse a value that starts with `-`, except a lone `-`; write `--option=value` for one.
 
 Here a refund waits for the manager's answer, and the newest version no longer asks finance:
 
@@ -376,7 +379,7 @@ It fits. Nothing was changed. To move it:
   realm run move c6c58673-4747-401b-b0b2-0e0bdf6d5d78 --force
 ```
 
-A run of a workflow with [`open_runs: follow`](../workflow/top-level-fields.md#open_runs) has nothing to move, and the command says so: `Run <id> follows the newest version by itself (open_runs: follow).`
+A run of a workflow with [`open_runs: follow`](../workflow/top-level-fields.md#open_runs) has nothing to move, and the command says so: `Run <id> follows the newest version by itself (open_runs: follow).` Only `--take` brings such a run something: its listed files stay as they were too.
 
 **Its code.** When the project's code is no longer [the code the run keeps](../project-extensions.md#which-code-a-run-runs), the preview lists the files that differ, up to 10 of each kind (`changed`, `new`, `gone`, `packages`):
 
@@ -393,7 +396,16 @@ A run that began on another major version of Node moves to the one this command 
 
 The copy is made at the move. A run that has the newest version, today's code and this Node already has nothing to move: `Run <id> is already on the newest version, with today's code.` When the old copy is gone, the files can't be compared and the preview says so. When today's code is over the limit of 50,000 files or 500 MB, the run is moved without a copy: from then on it uses the code in the folder on that day. When today's code cannot be read or copied, the run is left as it was: `Today's code of the project can't be kept: <why> The run keeps the code it has, and nothing was changed.`
 
-**Its texts.** A run keeps the text of each [`workflow_context`](../workflow/services-profiles-and-context.md#when-the-files-are-read) file it has read. At the move it reads the files that only the newest version lists. The others stay as they were: a letter that was approved is not changed by a move, also when the file was edited since.
+**Its listed files.** A run keeps the text or [the copy](../workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with) of each [`workflow_context`](../workflow/services-profiles-and-context.md#when-the-files-are-read) file it has read. At the move it reads the files that only the newest version lists. The others stay as they were: a letter that was approved is not changed by a move, also when the file was edited since. The preview names those that are different today.
+
+Here a refund's step starts a script that had a bug. You corrected the script in `scripts`, and somebody edited the letter that the manager is reading:
+
+```text
+Run 1ff206c1-1dc4-4a7d-bd32-d48bf9dbd13f is already on the newest version, with today's code.
+  'scripts', 'letter' have changed since. This run keeps its own. To give it today's 'scripts', add --take scripts
+```
+
+`--take scripts` gives this run today's folder. Without `--force` it shows what would change, as for any move. The letter can't be taken: `The text of 'letter' is shown to a person or a model, or sent, so a run keeps the one it began with. For a new one, start a new run. Nothing was changed.` Only an entry that steps are handed by its place (`.path`) and nothing else can be taken, and only while [Realm can keep a copy](../workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with) of what is there today. A name the newest version doesn't list is refused as well.
 
 What a move leaves as it is: finished steps and their results, the run's history, and an open question with its choices and deadline. Steps skipped earlier stay skipped. The steps still to come follow the newest version. Under `Will run now`, a step whose `when` cannot be decided yet says so: `pay_refund (only if its condition holds)`. When a step is skipped, one that comes after it can be skipped too. When the newest version has nothing left for the run to do, the run ends in the same write, and the preview says so. When a program had recorded that it could not run a step because it lacked the step's handler or adapter, and the newest version names another one, that record is removed. A `realm agent` that is driving the run goes on with the newest version by itself. The run records each move in [`moves`](../run-record-and-export.md).
 

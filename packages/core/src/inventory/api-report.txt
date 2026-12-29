@@ -2586,7 +2586,7 @@ Money · type · internal
 MoneySource · type · internal
 MoneySourceTotal · type · internal
 MoveRunDelta · type · public
-  interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed'> {
+  interface MoveRunDelta extends Pick<RunMove, 'by' | 'door' | 'dropped' | 'renamed' | 'taken'> {
       kind: 'move_run';
       expected_version: number;
       project_code?: {
@@ -3474,6 +3474,7 @@ RunMove · type · public
           from?: RunProjectCode;
           to?: RunProjectCode;
       };
+      taken?: string[];
   }
 
 RunPhase · type · public
@@ -5357,6 +5358,7 @@ findCapabilityBlockedSteps · value · internal
 findEligibleSteps · value · public
   function findEligibleSteps(definition: WorkflowDefinition, run: ListedRecord): string[];
 
+findListed · value · internal
 findSecretRefSites · value · internal
 findTrustRoot · value · internal
 findUnknownKeys · value · internal
@@ -5487,6 +5489,7 @@ listWorkflowsDiagnosed · value · internal
 listedFilesKeeperOf · value · internal
 listedSnapshotOf · value · internal
 loadSnapshot · value · internal
+loadWorkflowContext · value · internal
 loadWorkflowFromFile · value · public
   function loadWorkflowFromFile(filePath: string, registry?: ExtensionRegistry): WorkflowDefinition;
 
@@ -5610,6 +5613,7 @@ readFailureWords · value · internal
 readGateClaimVerdict · value · internal
 readIfExists · value · internal
 readInstant · value · internal
+readModelValue · value · internal
 readNewTexts · value · internal
 readRunForFence · value · internal
 readStatedAnswerer · value · internal
@@ -5779,6 +5783,7 @@ unreadableRunFilesOf · value · public
   function unreadableRunFilesOf(err: unknown): UnreadableRunFilesFacts | undefined;
 
 unwatchedSet · value · internal
+usesOf · value · internal
 validateAgentSubmission · value · internal
 validateDeploymentManifest · value · internal
 validateDeprecations · value · internal

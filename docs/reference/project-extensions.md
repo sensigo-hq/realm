@@ -217,7 +217,7 @@ The copy holds the code files in the project's folder, the files and packages th
 - **a program that a step starts,** such as a Python script. Started as `node`, it is today's Node; started as `process.execPath`, the one the run began with;
 - **Realm's own packages.**
 
-To keep a script or a file with the run, list it under `workflow_context` and hand the step its place: see [Run the script, and send the file, that the run began with](workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with).
+To keep a script or a file with the run, list it under `workflow_context` and hand the step its place: see [Run the script, and send the file, that the run began with](workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with). `realm run move` then brings today's only when you name it, with [`--take`](cli/realm-run-acting.md#move).
 
 What works differently for a run that goes on in its older code, in a process of its own:
 

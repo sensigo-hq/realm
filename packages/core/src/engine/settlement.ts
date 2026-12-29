@@ -1767,16 +1767,18 @@ function applyMoveRun(
   if (fresh.terminal_state && !RESUMABLE_PHASES.has(deriveRunPhase(fresh))) {
     return { applied: false, reason: 'already_terminal', run: fresh };
   }
-  const from = heldVersionHash(fresh);
   const to = workflowVersionOf(given).hash;
-  const { renamed, project_code, workflow_context } = delta;
+  const { renamed, project_code, workflow_context, taken } = delta;
+  // A run that follows the newest version is on it already: only listed files can be brought to it.
+  const isFollowing = fresh.definition?.follows === true && taken !== undefined;
+  const from = isFollowing ? to : heldVersionHash(fresh);
   if (
     from === undefined ||
-    (from === to && project_code === undefined) ||
+    (from === to && project_code === undefined && taken === undefined) ||
     given.id !== fresh.workflow_id
   ) {
     throw new Error(
-      `applySettlement contract violation: move_run needs a run held to another version of the workflow given, or other project code`,
+      `applySettlement contract violation: move_run needs a run held to another version of the workflow given, other project code, or files taken`,
     );
   }
   // What a program lacked for a step says nothing of the code the new version names for it, nor of
@@ -1819,6 +1821,7 @@ function applyMoveRun(
               },
             }
           : {}),
+        ...(taken !== undefined ? { taken } : {}),
       },
     ],
   };

@@ -1206,19 +1206,22 @@ export {
   inboundMarkerWarning,
 } from './utils/redaction.js';
 // Caching 3-B (A5, D4.6-12): the describer's one narrow way to a step's rendered prompt and its
-// stable boundary; `renderTemplate` and `loadWorkflowContext` stay off this index.
+// stable boundary; `renderTemplate` stays off this index.
 export { renderStepPromptWithBoundary } from './engine/step-prompt-boundary.js';
 // The files a workflow lists: read when a run is started, and by a run whose newer version lists more.
+// `loadWorkflowContext` is for telling a run's files from today's, never for a prompt.
 export {
   checkInputTexts,
   keepCopies,
   keepNewTexts,
+  loadWorkflowContext,
   missingTexts,
   readNewTexts,
+  usesOf,
   workflowContextToStart,
 } from './engine/workflow-context-loader.js';
 export { contextTextsOf, entriesHandedTo, withNewTexts } from './engine/input-map.js';
-export { hashOfFile, noCopy } from './engine/listed-files.js';
+export { findListed, hashOfFile, noCopy } from './engine/listed-files.js';
 export type { ListedFiles } from './engine/listed-files.js';
 export type { StableBoundary } from './engine/render-template.js';
 // #872 (b1) correction 1 (H1): the one producer of a bounded list in words.
