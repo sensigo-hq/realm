@@ -171,9 +171,9 @@ it("check 2: on this machine's Python: the packages are kept, no line of them is
     execFileSync('python3', ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])']),
   ).trim();
   const packages = `shop/.venv/lib/python${version}/site-packages`;
-  const venv = (v: string): void => {
+  const venv = (v: string, by = 'python3'): void => {
     fs.rmSync(join(shop, '.venv'), { recursive: true, force: true });
-    execFileSync('python3', ['-m', 'venv', '--without-pip', join(shop, '.venv')]);
+    execFileSync(by, ['-m', 'venv', '--without-pip', join(shop, '.venv')]);
     put(`${packages}/fees.py`, `V = ${v}\n`);
     put(`${packages}/run.pth`, `import fees, pathlib; pathlib.Path('${join(T, 'ran')}').touch()\n`);
     put(
@@ -185,12 +185,14 @@ it("check 2: on this machine's Python: the packages are kept, no line of them is
   venv('1');
   const said = await register(h);
   put('shop/uv.lock', '');
+  // Its links in `bin/` have other names when it is made by `python3.12` than by `python3`.
+  venv('1', `python${version}`);
   const inUv = await register(h);
   const program = fs.realpathSync(join(shop, '.venv/bin/python'));
   const notKept = `Python itself is not kept: .venv uses this machine's ${version} (${program}), and an open run uses it as it is that day. To keep it too: `;
   const linked = `Linked into .venv, so an open run uses today's: mine (${T}/mine).`;
-  // (1) red when a sentence is missing, or a command is that of the other kind of project; (2) prints what
-  //     register said, without and with a `uv.lock`.
+  // (1) red when a sentence is missing, a folder is named in the program's place, or a command is that of
+  //     the other kind of project; (2) prints what register said, without and with a `uv.lock`.
   expect([said, inUv]).toEqual([
     expect.stringContaining(
       `${notKept}uv venv --clear --managed-python --python ${version} .venv, then install your packages again\n${linked}\n`,
