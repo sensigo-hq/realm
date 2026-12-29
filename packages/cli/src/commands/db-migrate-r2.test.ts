@@ -402,7 +402,7 @@ describe('#616 R2 — realm db migrate --to, on the built CLI', { timeout: 120_0
     for (const [version, letters] of [
       [2, 'k'],
       [3, 'knmr'],
-      [4, 'wfjwknmr'],
+      [4, 'wfjwwknmr'],
     ] as const) {
       // (1) red when a word of a step's `loses` and its paragraph differ; (2) prints the sentence.
       for (const [i, { words, none }] of REALM_STORE_VERSIONS.get(version)!.loses!.entries()) {

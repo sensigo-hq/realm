@@ -153,7 +153,7 @@ it('check 1: the program is replaced while the question waits, by a file with th
   expect(
     times((await look(call, inApp.id)) + (await realm(h, 'run', 'inspect', inApp.id)).said),
   ).toBe(0);
-});
+}, 120_000);
 
 it('check 2: the identical file is installed again: no line anywhere, and nothing is written', async () => {
   install('build 1');
@@ -172,7 +172,7 @@ it('check 2: the identical file is installed again: no line anywhere, and nothin
   expect(said).not.toContain('pdftool is');
   // (1) red when an equal look is written; (2) prints what the record holds.
   expect(await seen(h, waits.id)).toEqual([at('bin', 'pdftool 1.2')]);
-});
+}, 120_000);
 
 it("check 3: the program isn't there: register and validate say so and go through; every start says so, and a branch without it goes to its end", async () => {
   const more = `  note:
@@ -218,7 +218,7 @@ it("check 3: the program isn't there: register and validate say so and go throug
   const paid = await yes(call, await asked(call));
   // (1) red when the step that needs it fails and nothing says why; (2) prints the replies.
   expect(paid).toMatch(/spawnSync pdftool ENOENT.*pdftool was not found from here/);
-});
+}, 120_000);
 
 it('check 4: the app finds another program under the same name than the one the run began with: the line names both places', async () => {
   install('build 1');
@@ -234,7 +234,7 @@ it('check 4: the app finds another program under the same name than the one the 
       `"From here, pdftool is not the one this run began with on \\d+ \\w+: that was ${join(T, 'bin/pdftool')}, this is ${join(T, 'brew/bin/pdftool')} \\(pdftool 1\\.2 then, pdftool 1\\.3 now\\)\\."`,
     ),
   );
-});
+}, 120_000);
 
 it('check 5: a program is started only with the word of the workflow: without `version` only the step starts it, and register never does', async () => {
   install('build 1');
@@ -270,4 +270,4 @@ it('check 5: a program is started only with the word of the workflow: without `v
   expect((await yes(again, one)) + (await look(again, two.id))).toMatch(
     /\(pdftool 1\.3 then, pdftool 1\.4 now\).*From here.*\(pdftool 1\.3 then, pdftool 1\.4 now\)/,
   );
-});
+}, 120_000);

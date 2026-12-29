@@ -325,14 +325,14 @@ export const CENSUS: Record<string, Entry> = {
   // Reading in turns: how long this one has read, so that the others wait 20 ms at most.
   'core/src/engine/in-turns.ts#inTurns#performance.now()': [3, 'duration', MONOTONIC],
   'core/src/engine/workflow-context-loader.ts#keepNewTexts#clock.now()': [
-    1,
+    2,
     'event',
-    "a text's loaded_at, when a file the run had not read is read, written with the run (A.9)",
+    "a text's loaded_at, when a file the run had not read is read, and the moment a listed program was looked at after that, written with the run (A.9)",
   ],
   'core/src/engine/workflow-context-loader.ts#workflowContextToStart#clock.now()': [
-    1,
+    2,
     'event',
-    "a text's loaded_at, when a run is about to be created, written with the run (A.9)",
+    "a text's loaded_at, when a run is about to be created, and the moment a listed program was looked at after that, written with the run (A.9)",
   ],
   'core/src/store/take-reading.ts#takeRawReading#clock.now()': [
     1,
