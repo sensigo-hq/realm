@@ -1,7 +1,9 @@
 // model-look.ts — before a run's first step: whether the vendor has each model a run will use, and
-// whether it has announced the model's end. One question for each model, about its name and nothing of
-// the run. Only the vendor's own "no such model" says that a model is gone: any other answer, or none,
-// says nothing about it, and the first real request tells.
+// whether it has announced the model's end. The question is about the model's name and holds nothing of
+// the run. OpenAI's list leaves out names that its chat takes and keeps models that were shut down, so
+// where the list says no, or the end has passed, the chat is asked too, with two words of our own, and
+// has the last word. Only the vendor's own "no such model" says that a model is gone: any other answer,
+// or none, says nothing about it, and the first real request tells.
 import { capText, isO1Model, type ModelChoice, type ModelVendor } from '@sensigo/realm';
 import {
   ANTHROPIC_DEFAULT_BASE_URL,
@@ -63,6 +65,9 @@ export const moveCommand = (run: string): string => `realm run move ${run} --for
 export const notAsked = (vendor: ModelVendor, ids: readonly string[] = []): string =>
   `Models not checked: requests${ids.length > 0 ? ` for ${few(ids)}` : ''} go to another address than ${vendorName(vendor)}'s own.`;
 
+/** Whether the day a vendor plans to stop a model has passed. */
+const hasPassed = (day: string): boolean => day < new Date().toISOString().slice(0, 10);
+
 /** The day of a date the vendor gave, in UTC. */
 function dayOf(date: unknown): string | null | undefined {
   if (date === undefined || date === null) return null;
@@ -83,6 +88,13 @@ function readModel(vendor: ModelVendor, id: string, body: unknown): Answer {
   return model['lifecycle'] === 'deprecated'
     ? { is: 'ending', day: dayOf(model['retires_at']) }
     : { is: 'there' };
+}
+
+/** What an answer of OpenAI's chat says of the model that was asked: that it is there. */
+function readChat(body: unknown): Answer {
+  return Array.isArray((body as { choices?: unknown } | null | undefined)?.choices)
+    ? { is: 'there' }
+    : { is: 'unknown', why: "an answer Realm can't read" };
 }
 
 function readRefusal(vendor: ModelVendor, id: string, err: unknown): Answer {
@@ -144,7 +156,7 @@ function endOf(vendor: ModelVendor, id: string, day: string | null | undefined, 
       'fail from that day on. Choose another model.'
     );
   }
-  return day < new Date().toISOString().slice(0, 10)
+  return hasPassed(day)
     ? `${by} planned to retire ${model} on ${day}: it can stop at any moment, and the steps that ` +
         `use it (${users}) will fail then. Choose another model.`
     : `${by} retires ${model} on ${day}, and the steps that use it (${users}) will fail from then ` +
@@ -200,18 +212,46 @@ export async function lookAtModels(
     const stop = (): void => end.abort();
     const timer = setTimeout(stop, LOOK_SECONDS * 1000);
     signal?.addEventListener('abort', stop);
-    const ask = async (id: string): Promise<Answer> => {
-      const options = { signal: end.signal };
-      try {
-        const body: unknown = await (vendor === 'anthropic'
-          ? client.models.retrieve(id, {}, options)
-          : client.models.retrieve(id, options));
-        return readModel(vendor, id, body);
-      } catch (err) {
-        return end.signal.aborted ? late : readRefusal(vendor, id, err);
-      }
+    const options = { signal: end.signal };
+    const answerOf = (
+      id: string,
+      question: () => Promise<unknown>,
+      read: (body: unknown) => Answer,
+    ): Promise<Answer> => {
+      const asked = async (): Promise<Answer> => {
+        try {
+          return read(await question());
+        } catch (err) {
+          return end.signal.aborted ? late : readRefusal(vendor, id, err);
+        }
+      };
+      return Promise.race([asked(), late]);
     };
-    answers = await Promise.all(ids.map((id) => Promise.race([ask(id), late])));
+    const ask = async (id: string): Promise<Answer> => {
+      const listed = await answerOf(
+        id,
+        () =>
+          vendor === 'anthropic'
+            ? client.models.retrieve(id, {}, options)
+            : client.models.retrieve(id, options),
+        (body) => readModel(vendor, id, body),
+      );
+      const hasEnded =
+        listed.is === 'ending' && typeof listed.day === 'string' && hasPassed(listed.day);
+      if (vendor !== 'openai' || !(listed.is === 'gone' || hasEnded)) return listed;
+      const messages = [{ role: 'user', content: 'Say yes.' }];
+      const said = await answerOf(
+        id,
+        () =>
+          client.chat.completions.create(
+            { model: id, messages, max_completion_tokens: 16 },
+            options,
+          ),
+        readChat,
+      );
+      return said.is === 'gone' || !hasEnded ? said : listed;
+    };
+    answers = await Promise.all(ids.map(ask));
     clearTimeout(timer);
     signal?.removeEventListener('abort', stop);
   }

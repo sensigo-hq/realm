@@ -34,6 +34,29 @@ const info = (id: string, more: object) => ({
   retires_at: null,
   ...more,
 });
+// OpenAI's own answers of 2026-12-29, the ID made up (plans/openai-tools/probe/out-2026-12-29T12-47-14-488Z, 07 to 20).
+const LISTED = (id: string, shutdown_date: string | null = null) => ({
+  id,
+  object: 'model',
+  created: 1754425928,
+  owned_by: 'system',
+  shutdown_date,
+});
+const YES = (model: string, content = 'Yes.') => ({
+  id: 'chatcmpl-0000',
+  object: 'chat.completion',
+  created: 1798548442,
+  model,
+  choices: [
+    { index: 0, message: { role: 'assistant', content, refusal: null }, finish_reason: 'stop' },
+  ],
+  usage: { prompt_tokens: 9, completion_tokens: 5, total_tokens: 14 },
+});
+const NO_MODEL = (message: string, param: string | null = null) =>
+  [
+    404,
+    { error: { message, type: 'invalid_request_error', param, code: 'model_not_found' } },
+  ] as const;
 const retiring = { lifecycle: 'deprecated', deprecated_at: '2026-11-20T00:00:00Z' };
 
 let h: TempHome & { readonly root: string };
@@ -44,12 +67,14 @@ let asked: string[];
 let sent: string[];
 /** What the vendor says of a model, where it isn't simply there. */
 let vendor: Record<string, 'gone' | 'error' | 'silent' | object>;
+/** What OpenAI answers about a model, `<list or chat> <id>`; any other has its first answer below. */
+let openai: Record<string, readonly [status: number, body: object] | 'silent'>;
 /** The step whose request fails, so that the drive stops there. */
 let failing: string | undefined;
 beforeEach(async () => {
   h = await makeTempHome();
   writeFileSync(join(h.root, 'preload.mjs'), PRELOAD);
-  [asked, sent, vendor, failing] = [[], [], {}, undefined];
+  [asked, sent, vendor, openai, failing] = [[], [], {}, {}, undefined];
   service = createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk: Buffer) => (raw += String(chunk)));
@@ -60,6 +85,20 @@ beforeEach(async () => {
       };
       const refuse = (status: number, type: string, message: string): void =>
         reply(status, { type: 'error', error: { type, message }, request_id: 'req_1' });
+      const question =
+        req.method === 'GET' ? 'list' : raw.includes('Say yes.') ? 'chat' : undefined;
+      if (question !== undefined && req.headers.authorization === 'Bearer fake-openai-0000') {
+        const id =
+          question === 'list'
+            ? req.url!.split('/').at(-1)!
+            : (JSON.parse(raw) as { model: string }).model;
+        asked.push(`${question} ${id}`);
+        const answer = openai[`${question} ${id}`] ?? [
+          200,
+          question === 'list' ? LISTED(id) : YES(id),
+        ];
+        return answer === 'silent' ? undefined : reply(...answer);
+      }
       if (req.method === 'GET') {
         const id = decodeURIComponent(req.url!.split('/').at(-1)!);
         asked.push(id);
@@ -74,6 +113,9 @@ beforeEach(async () => {
       const { model } = JSON.parse(raw) as { model: string };
       const step = /STEP (\w+)/.exec(raw)![1]!;
       sent.push(`${step} ${model}`);
+      if (req.url!.includes('chat/completions')) {
+        return reply(200, YES(model, '{"done":true}'));
+      }
       if (step === failing) return refuse(400, 'invalid_request_error', 'no');
       const content = [{ type: 'text', text: '{"done":true}' }];
       const usage = { input_tokens: 1, output_tokens: 1 };
@@ -100,6 +142,7 @@ async function realm(args: string[], until?: (said: string, stop: () => void) =>
       NO_COLOR: '1',
       REALM_OPERATOR: 'dana',
       ANTHROPIC_API_KEY: 'fake-anthropic-0000',
+      OPENAI_API_KEY: 'fake-openai-0000',
       STAND_IN: address,
       NODE_OPTIONS: `--import ${pathToFileURL(join(h.root, 'preload.mjs')).href}`,
     },
@@ -250,3 +293,106 @@ it('check 5: an end announced while `realm listen` serves is logged at the next 
   // (1) red when the start already said it, so no daily look is seen; (2) prints the log.
   expect(said.indexOf('realm listen on')).toBeLessThan(said.indexOf(end));
 }, 60_000);
+
+const NONE_AT_OPENAI = (id: string): string =>
+  `OpenAI offers no model named ${id} to this API key. Check the name, given with --model or in the workflow; models are listed at https://developers.openai.com/api/docs/models, and retired ones at https://developers.openai.com/api/docs/deprecations.`;
+/** What OpenAI's list says: it doesn't know a name its chat takes, and has a model that was shut down. */
+const LIST = {
+  'list gpt-5.6': NO_MODEL("The model 'gpt-5.6' does not exist", 'model'),
+  'list gpt-5-mini': [200, LISTED('gpt-5-mini', '2026-12-11')],
+  'list gpt-9-none': NO_MODEL("The model 'gpt-9-none' does not exist", 'model'),
+} as const;
+const withOpenAi = async (first: string, second: string) => {
+  write('', step('sort', '', first), step('answer', 'sort', second));
+  const { code, said } = await realm([
+    'agent',
+    '--provider',
+    'openai',
+    '--workflow',
+    'refund.yaml',
+  ]);
+  return {
+    code,
+    said: lines(said, '⚠', 'Error', 'not checked', 'Nothing'),
+    asked: asked.sort(),
+    sent,
+  };
+};
+
+it("piece 6c, checks 1 and 4: a name that only OpenAI's chat knows runs, with no word about it; a listed model gets one question", async () => {
+  openai = LIST;
+  // (1) red when the list's no refuses, or the chat is asked about each model; (2) prints what was
+  //     said, asked and sent.
+  expect(await withOpenAi('gpt-4.1', 'gpt-5.6')).toEqual({
+    code: 0,
+    said: [],
+    asked: ['chat gpt-5.6', 'list gpt-4.1', 'list gpt-5.6'],
+    sent: ['sort gpt-4.1', 'answer gpt-5.6'],
+  });
+}, 60_000);
+
+it('piece 6c, check 2: a name nobody knows, and a model that was shut down but is listed: both refused, nothing sent', async () => {
+  openai = {
+    ...LIST,
+    'chat gpt-9-none': NO_MODEL(
+      'The model `gpt-9-none` does not exist or you do not have access to it.',
+    ),
+    'chat gpt-5-mini': NO_MODEL(
+      'The model `gpt-5-mini` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations',
+    ),
+  };
+  const { said, ...rest } = await withOpenAi('gpt-9-none', 'gpt-5-mini');
+  // (1) red when either isn't asked for at the chat; (2) prints what was said, asked, sent and made.
+  expect({ said, ...rest, runs: await runIds(h.home.runStore) }).toEqual({
+    code: 1,
+    said: [
+      `Error: Step 'sort': ${NONE_AT_OPENAI('gpt-9-none')}`,
+      `Error: Step 'answer': ${NONE_AT_OPENAI('gpt-5-mini')}`,
+      'Nothing was started.',
+    ],
+    asked: ['chat gpt-5-mini', 'chat gpt-9-none', 'list gpt-5-mini', 'list gpt-9-none'],
+    sent: [],
+    runs: [],
+  });
+}, 60_000);
+
+const NOT_CHECKED = (why: string): string =>
+  `Models not checked: OpenAI gave no usable answer about gpt-5.6 (${why}).`;
+it.each<[string, (typeof openai)[string] | undefined, string[]]>([
+  [
+    'too many requests',
+    [
+      429,
+      {
+        error: {
+          message: 'Rate limit reached',
+          type: 'requests',
+          param: null,
+          code: 'rate_limit_exceeded',
+        },
+      },
+    ],
+    [NOT_CHECKED('HTTP 429')],
+  ],
+  ['silence', 'silent', [NOT_CHECKED('no answer in 5 seconds')]],
+  ['an answer to both', undefined, []],
+])(
+  'piece 6c, check 3: the chat says %s: the run goes on, and Realm says what it knows',
+  async (_, answer, unknown) => {
+    openai = {
+      ...LIST,
+      ...(answer !== undefined ? { 'chat gpt-5.6': answer, 'chat gpt-5-mini': answer } : {}),
+    };
+    // (1) red when it refuses or waits on, or a passed end is no longer said; (2) prints what was said.
+    const { code, said, sent: steps } = await withOpenAi('gpt-5.6', 'gpt-5-mini');
+    expect({ code, said: said.sort(), steps }).toEqual({
+      code: 0,
+      said: [
+        ...unknown,
+        '⚠ OpenAI planned to retire the model gpt-5-mini on 2026-12-11: it can stop at any moment, and the steps that use it (answer) will fail then. Choose another model.',
+      ],
+      steps: ['sort gpt-5.6', 'answer gpt-5-mini'],
+    });
+  },
+  60_000,
+);

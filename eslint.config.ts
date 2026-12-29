@@ -215,7 +215,7 @@ const HOME_OPEN_CLOCK_RESTRICTIONS = TEST_CLOCK_RESTRICTIONS.map((restriction) =
 const CLOCK_OUTSIDE_SITES = [
   'cli/src/agent/auto-prices.ts#settleAutoFromPriceFile',
   'cli/src/agent/gate/slack-gate-server.ts#startSlackGateServer',
-  'cli/src/agent/model-look.ts#endOf',
+  'cli/src/agent/model-look.ts#hasPassed',
   'cli/src/agent/providers/agent-utils.ts#parseRetryAfterMs',
   'cli/src/agent/providers/agent-utils.ts#trySendTime',
   'cli/src/agent/providers/anthropic-provider.ts#bounded',
