@@ -296,12 +296,13 @@ describe('#625 PR-2a, C82 (5) — the drive’s blocked arm never prints ✓', (
     //     drive's own held claim is read as another program's (the line then names this drive as
     //     the holder and the drive waits on it), or the claim is not given back (class (c): the
     //     give-back line before the reason); (b) prints the screen.
-    expect({ result: d.result, calls: d.calls, tail: d.lines.slice(-3) }).toEqual({
+    expect({ result: d.result, calls: d.calls, tail: d.lines.slice(-4) }).toEqual({
       result: 'failed',
       calls: 1,
       tail: [
         'log:   An agent step.',
         "log: • Step 'ask': this drive let its claim go (the engine refused the step's result), so the step can run again.",
+        'log: The run stays open. Go on with: realm agent --run-id <run> --provider <provider> --model <model>',
         "error: \n✗ Precondition failed for step 'ask'.",
       ],
     });

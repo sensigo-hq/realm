@@ -537,6 +537,8 @@ export const agentCommand = new Command('agent')
           | 'moduleModels'
           | 'modelWarning'
         >;
+        /** The addresses that have answered in this drive, the start's look for models included. */
+        const answered = new Set<string>();
         let modelsFor: (
           definition: WorkflowDefinition | undefined,
           run: RunRecord | undefined,
@@ -757,7 +759,7 @@ export const agentCommand = new Command('agent')
             const looks = await Promise.all(
               [...asks.values()].map(async ({ place, uses }) => {
                 const { vendor: by, own, baseUrl } = place;
-                return { by, uses, look: await lookAtModels(by, uses, { baseUrl, own }) };
+                return { by, uses, look: await lookAtModels(by, uses, { baseUrl, own, answered }) };
               }),
             );
             // Beside a refusal, only what stops the start is said.
@@ -1010,6 +1012,9 @@ export const agentCommand = new Command('agent')
             schemaRetries: opts.schemaRetries,
             llmTimeoutSeconds: opts.llmTimeout,
             reattachFlags,
+            ...(loaded.waitForModel !== undefined
+              ? { modelWaits: { ...loaded.waitForModel, answered } }
+              : {}),
             // Gap 1, unit A1: `--no-record-model-text` keeps no model text.
             recordModelText: opts.recordModelText !== false,
             ...promptCacheFor(),

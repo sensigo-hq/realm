@@ -31,6 +31,7 @@ import {
 } from '@sensigo/realm';
 import { stripMarks, writerSetFor } from '../../output/writer.js';
 import { toolCallEnd } from '../mcp/mcp-client.js';
+import { answeredUnder, isOutage, waitOf, type ModelWait } from '../model-wait.js';
 
 const SYSTEM_PROMPT_BASE =
   'You are an AI agent executing a step in a structured workflow.\n' +
@@ -467,6 +468,9 @@ export function extractApiErrorFields(err: unknown): {
 /** Realm's own retry count, passed EXPLICITLY to every SDK client. */
 export const MAX_RETRIES = 2;
 
+/** The longest pause a model client makes on its own between its tries. */
+const CLIENT_LONGEST_PAUSE_MS = 8_000;
+
 /** The download allowance the derived ceiling adds on top of the retry budget. */
 const DOWNLOAD_ALLOWANCE_MS = 60_000;
 
@@ -493,6 +497,10 @@ export interface DriveCallPayload {
 /** What one client's fetch wrapper has seen. Per-invocation, minted beside the client. */
 export interface WireCounters {
   attempts: number;
+  /** The origin of the address the last request went to. */
+  origin?: string | undefined;
+  /** The step waits for its model: Realm, not the model client, follows a long `Retry-After` of it. */
+  isWaiting?: boolean;
   lastStatus?: number;
   lastRetryAfterMs?: number;
 }
@@ -695,6 +703,10 @@ function parseRetryAfterMs(headers: Headers): number | undefined {
   return Math.max(0, at - Date.now());
 }
 
+/** The origin of the address a request goes to; `undefined` when it can't be read. */
+export const originOf = (input: RequestInfo | URL): string | undefined =>
+  URL.parse(input instanceof Request ? input.url : input)?.origin;
+
 /**
  * Wraps `fetch` so realm can SEE what the SDK's retry ladder did — how many attempts it made, the
  * last status, and any Retry-After the server asked for, in all three of its legal forms
@@ -709,12 +721,24 @@ export function makeCountingFetch(
   innerFetch: typeof fetch = globalThis.fetch,
 ): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    counters.origin = originOf(input);
     try {
       const res = await innerFetch(input, init);
       counters.attempts++;
       counters.lastStatus = res.status;
       const retryAfter = parseRetryAfterMs(res.headers);
       if (retryAfter !== undefined) counters.lastRetryAfterMs = retryAfter;
+      // The client would sleep through it unseen, up to Realm's limit on the request.
+      if (
+        counters.isWaiting &&
+        isOutage(res.status) &&
+        (retryAfter ?? 0) > CLIENT_LONGEST_PAUSE_MS
+      ) {
+        const headers = new Headers(res.headers);
+        headers.delete('retry-after');
+        headers.delete('retry-after-ms');
+        return new Response(res.body, { status: res.status, headers });
+      }
       return res;
     } catch (err) {
       // A rejection is still an attempt — it just carries no status to observe.
@@ -835,18 +859,21 @@ export async function driveCreate<T>(
   // before; one that declares it goes through the loop below. Gap 2, unit (ii-b1): a failed send
   // here keeps its kind beside it, for `decideModelFailure` (the error is thrown as it is).
   if (clock.retry === undefined) {
-    return createOnce(
-      rawCreate,
-      body,
-      clock,
-      counters,
-      clock.ceilingMs,
-      clock.ceilingMs,
-      levers(clock),
-    ).catch((err: unknown) => {
-      keepNoRetryKind(err, options);
-      throw err;
-    });
+    const send = (): Promise<T> =>
+      createOnce(
+        rawCreate,
+        body,
+        clock,
+        counters,
+        clock.ceilingMs,
+        clock.ceilingMs,
+        levers(clock),
+      ).catch((err: unknown) => {
+        keepNoRetryKind(err, options);
+        throw err;
+      });
+    const wait = waitOf(clock);
+    return wait === undefined ? send() : sendWaiting(wait, options, () => counters.origin, send);
   }
   const policy = clock.retry;
   const lever =
@@ -856,6 +883,33 @@ export async function driveCreate<T>(
   return tryModelRequest(policy, options, clock, (left) =>
     createOnce(rawCreate, body, clock, counters, left, policy.capMs, lever),
   );
+}
+
+/**
+ * One request of a step that waits for its model (`runner.wait_for_model`): `send` is made again after
+ * each failure that `wait` waits for, until it is answered. Any other failure is thrown as it is.
+ */
+export async function sendWaiting<T>(
+  wait: ModelWait,
+  options: DriveCreateOptions,
+  address: () => string | undefined,
+  send: () => Promise<T>,
+): Promise<T> {
+  wait.begins(options.resend);
+  const started = performance.now();
+  for (;;) {
+    const sentAt = trySendTime();
+    try {
+      const answer = await send();
+      wait.answered();
+      return answer;
+    } catch (err) {
+      const isLadders = options.toLadder?.(err) === true;
+      const attempt = attemptOf(err, wait.request, options, sentAt);
+      if (!(await wait.failed(attempt, address(), isLadders)))
+        throw tookInAll(err, Math.round(performance.now() - started));
+    }
+  }
 }
 
 /**
@@ -892,6 +946,7 @@ async function createOnce<T>(
   // the payload if and only if THIS create saw them.
   delete counters.lastStatus;
   delete counters.lastRetryAfterMs;
+  counters.isWaiting = waitOf(clock) !== undefined;
   // issue #715 (a) (D6-23): a monotonic start mark — `elapsed_ms` is a duration, never a wall difference.
   const started = performance.now();
   const controller = new AbortController();
@@ -957,6 +1012,9 @@ async function createOnce<T>(
     throw err;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    if (counters.lastStatus !== undefined && counters.origin !== undefined) {
+      answeredUnder(clock)?.add(counters.origin);
+    }
   }
 }
 

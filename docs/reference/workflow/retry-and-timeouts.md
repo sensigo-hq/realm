@@ -159,6 +159,30 @@ A provider module (`--provider-module`) that says it handles retries is given th
 
 A run an assistant drives over MCP makes no model call through Realm, so `retry` on an agent step does nothing there.
 
+## Wait for an overloaded model
+
+`runner.wait_for_model` in [`realm.yaml`](../deployment-manifest.md#wait_for_model) makes a step wait when its model is overloaded, for up to 24 hours. Use it for an outage: it is one line for the whole project, and the run goes on by itself when the vendor is back. Use `retry` when one step needs its own number of tries within seconds or minutes, or must fail soon so that another step can take over. A step that declares `retry` or `on_model_failure` never waits. Added after version 0.51.0.
+
+```yaml
+runner:
+  wait_for_model: 1h
+```
+
+```text
+⏳ Step 'answer': claude-sonnet-5-5 is not answering (HTTP 529). Next try in 40 s; Realm waits until 14:32. Ctrl+C stops it.
+✓ Step 'answer': claude-sonnet-5-5 answers again, after 41 min.
+```
+
+A step waits after a 5xx or 408 answer, after no answer in time, and after a lost connection when the address has already answered in this drive. When nothing has answered there yet, the address may be wrong, so the drive stops as before and says so. A rate limit (429), a wrong key, used-up credit, a missing model, a refused request and an answer that could not be used end as they do without the key.
+
+The pauses are 5 seconds, then twice as long each time, up to 5 minutes, each shortened at random by up to a quarter. A longer `Retry-After` from the provider is followed; when it asks for more than what is left, the step is given back at once. The time is the total one step may wait in one drive, over all its requests, from the first failed try. A last try is made when it runs out. A try that has begun is never cut, so a step can take one request's time limit longer.
+
+Only the request that failed is sent again: a tool the model already called never runs again. With a provider module, Realm sends the whole call of a step without tools again, and does not wait for a step with tools, nor for a module that says it handles retries; the drive then says so once.
+
+When the time runs out, the step is given back, the run stays open, and the drive prints the command that goes on. The tries that were waited after are kept in `model_attempts`, as for `retry`; the one that ended the wait has `exhausted_by: wait_limit`.
+
+Under `realm listen`, every message that needs the model while it is down starts a run that waits too. Realm has no limit on how many wait at once, so choose the time with that in mind.
+
 ## Advice the loader prints
 
 These are accepted, with a warning:

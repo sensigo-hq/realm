@@ -46,6 +46,7 @@ import {
   resolveSeverity,
   buildDisclosureSet,
   manifestSecretsBlockHash,
+  modelWaitOf,
   disclose,
   unmaskableWarning,
   noteFailureWords,
@@ -175,6 +176,14 @@ export interface LoadedProjectExtensions {
    * here: a price-source host reads it.
    */
   cacheEconomicsPath?: string;
+  /** How long a step may wait for a model that doesn't answer (`runner.wait_for_model`). Absent: not at all. */
+  waitForModel?: ModelWaitTime;
+}
+
+/** `runner.wait_for_model`, in milliseconds and as `realm.yaml` writes it. */
+export interface ModelWaitTime {
+  readonly limitMs: number;
+  readonly said: string;
 }
 
 /** Registration surfaces of a declarative extension module, keyed by export map name. */
@@ -530,7 +539,7 @@ function namesOf(
   for (const { kind, name } of named)
     registry.register(kind as 'handler', name, { id: name } as never);
   const manifestCtx = loadManifestContext(definition, opts?.projectDir);
-  return { registry, manifest: emptyManifest(), ...cacheEconomicsPathOf(manifestCtx) };
+  return { registry, manifest: emptyManifest(), ...runnerSettingsOf(manifestCtx) };
 }
 
 /** Loads from the project's folder, or from `kept`. */
@@ -784,7 +793,7 @@ async function loadFrom(
           },
         }
       : {}),
-    ...cacheEconomicsPathOf(manifestCtx),
+    ...runnerSettingsOf(manifestCtx),
   };
   cache.set(cacheKey, { result, ...(freshness !== undefined ? { freshness } : {}) });
   emitReleaseLineWarnings(result, opts);
@@ -792,13 +801,22 @@ async function loadFrom(
 }
 
 /**
- * Issue #600 caching PR P: `runner.cache.economics`, resolved against the manifest's folder (the
- * `secrets.dotenv` precedent); an absolute path stays as given.
+ * What `realm.yaml` says under `runner`. Issue #600 caching PR P: `cache.economics` is resolved against
+ * the manifest's folder (the `secrets.dotenv` precedent); an absolute path stays as given.
  */
-function cacheEconomicsPathOf(ctx: ManifestContext | undefined): { cacheEconomicsPath?: string } {
-  const named = ctx?.document.runner?.cache?.economics;
-  if (ctx === undefined || named === undefined) return {};
-  return { cacheEconomicsPath: isAbsolute(named) ? named : join(ctx.dir, named) };
+function runnerSettingsOf(
+  ctx: ManifestContext | undefined,
+): Pick<LoadedProjectExtensions, 'cacheEconomicsPath' | 'waitForModel'> {
+  const runner = ctx?.document.runner;
+  if (ctx === undefined || runner === undefined) return {};
+  const named = runner.cache?.economics;
+  const limitMs = modelWaitOf(runner.wait_for_model) ?? 0;
+  return {
+    ...(named !== undefined
+      ? { cacheEconomicsPath: isAbsolute(named) ? named : join(ctx.dir, named) }
+      : {}),
+    ...(limitMs > 0 ? { waitForModel: { limitMs, said: String(runner.wait_for_model) } } : {}),
+  };
 }
 
 /** Resolves every manifest `use:` module ref (realpathed + containment-checked). */

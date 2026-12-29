@@ -950,7 +950,8 @@
                               "type": "string",
                               "enum": [
                                 "attempts",
-                                "total_timeout"
+                                "total_timeout",
+                                "wait_limit"
                               ]
                             },
                             {

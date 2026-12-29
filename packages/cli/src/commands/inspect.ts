@@ -1373,7 +1373,17 @@ function failedTriesLine(tries: readonly ModelAttempt[] | undefined): string | u
     const what = t.status !== null ? String(t.status) : t.error_class;
     return what === null ? (t.kind ?? 'unplaced') : `${t.kind ?? 'unplaced'} ${what}`;
   });
-  return `Failed tries: ${String(tries.length)} (${each.join(', ')})`;
+  // A step that waited for its model can have hundreds, mostly the same: `transient 529 ×20`.
+  const groups: Array<{ what: string; times: number }> = [];
+  for (const what of each) {
+    const last = groups.at(-1);
+    if (last?.what === what) last.times += 1;
+    else groups.push({ what, times: 1 });
+  }
+  const shown = groups.map(({ what, times }) =>
+    times > 3 ? `${what} ×${times}` : Array(times).fill(what).join(', '),
+  );
+  return `Failed tries: ${String(tries.length)} (${shown.join(', ')})`;
 }
 
 /**

@@ -2373,6 +2373,13 @@ LookAtProgram · type · internal
 MCP_FORM_RENDERER · value · internal
 MINT_WITNESS_PATTERN · value · internal
 MIN_PART_CHARS_LEAST · value · internal
+MODEL_ATTEMPT_EXHAUSTED_BY_WORDS · value · public
+  const MODEL_ATTEMPT_EXHAUSTED_BY_WORDS: readonly [
+      "attempts",
+      "total_timeout",
+      "wait_limit"
+  ];
+
 MODEL_ATTEMPT_THEN_WORDS · value · public
   const MODEL_ATTEMPT_THEN_WORDS: readonly [
       "gateway",
@@ -2516,7 +2523,7 @@ ModelAttempt · type · public
       status: number | null;
       wait_ms: number | null;
       retry_after_ms: number | null;
-      exhausted_by?: 'attempts' | 'total_timeout';
+      exhausted_by?: 'attempts' | 'total_timeout' | 'wait_limit';
       then?: 'gateway' | 'cache_probe' | 'strict_ladder';
   }
 
@@ -5567,6 +5574,7 @@ missingTexts · value · internal
 modelChoiceOf · value · internal
 modelRetryScheduleMs · value · internal
 modelRetryWaitMs · value · internal
+modelWaitOf · value · internal
 moduleVendor · value · internal
 momentWords · value · internal
 moreOf · value · internal

@@ -61,18 +61,19 @@ runner:
     claude-sonnet-4-6: openai:gpt-6.1
   cache:
     economics: config/economics.yaml
+  wait_for_model: 1h
 ```
 
-| Key          | Required | Holds                                                                                                                        |
-| ------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `version`    | Yes      | `1`.                                                                                                                         |
-| `secrets`    | No       | Where secret values come from.                                                                                               |
-| `adapters`   | No       | The adapters to build, by name.                                                                                              |
-| `handlers`   | No       | The handlers to build, by name.                                                                                              |
-| `processors` | No       | The processors to build, by name.                                                                                            |
-| `notifiers`  | No       | One notifier, `slack_gate`, which posts gates to Slack.                                                                      |
-| `runner`     | No       | Which models the steps are sent to (added after version 0.51.0), and the prices the runner pays. Added after version 0.47.0. |
-| `disclosure` | No       | The environment variables whose values Realm shows. Added after version 0.47.1.                                              |
+| Key          | Required | Holds                                                                                                                                                                     |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`    | Yes      | `1`.                                                                                                                                                                      |
+| `secrets`    | No       | Where secret values come from.                                                                                                                                            |
+| `adapters`   | No       | The adapters to build, by name.                                                                                                                                           |
+| `handlers`   | No       | The handlers to build, by name.                                                                                                                                           |
+| `processors` | No       | The processors to build, by name.                                                                                                                                         |
+| `notifiers`  | No       | One notifier, `slack_gate`, which posts gates to Slack.                                                                                                                   |
+| `runner`     | No       | Which models the steps are sent to and how long a step waits for its model (both added after version 0.51.0), and the prices the runner pays. Added after version 0.47.0. |
+| `disclosure` | No       | The environment variables whose values Realm shows. Added after version 0.47.1.                                                                                           |
 
 Any other key is refused, at every level except inside a `config` block:
 
@@ -304,7 +305,7 @@ A block with `bot_token` and no `channel_id`, and a block with an empty `config`
 
 ## `runner`
 
-`runner` has three keys. `models` and `vendors` say which model each agent step is sent to under `realm agent`, and who may receive the run's data. `cache` names the runner's file of prices.
+`runner` has four keys. `models` and `vendors` say which model each agent step is sent to under `realm agent`, and who may receive the run's data. `cache` names the runner's file of prices. `wait_for_model` says how long a step waits for a model that doesn't answer.
 
 ### `models`
 
@@ -381,6 +382,14 @@ Once `vendors` is written, only the vendors in it receive data, whatever `--prov
 
 `cache` has one key, `economics`: the file of prices the runner pays. Realm reads it to put a figure in US dollars on each model call a run made, when the run is read. The path is from the folder of `realm.yaml`, or a full path. See [Cache economics file](cache-economics.md) for its format. Added after version 0.47.0.
 
+### `wait_for_model`
+
+How long one step may wait for a model that is overloaded or does not answer. It is a whole number and `m` or `h`, from `1m` to `24h`. `0`, or no key, means that a step does not wait. Added after version 0.51.0.
+
+Maria asks for her money back, and Anthropic is overloaded for forty minutes. Without the key, Realm sends the request three times in about a second and a half, then gives the step up, and somebody has to start the run again. With `wait_for_model: 1h`, `realm agent` and the runs `realm listen` starts wait and ask the same model again until it answers. Realm never goes to another model by itself.
+
+Which failures are waited for, and when to use `retry` in its place, is in [Wait for an overloaded model](workflow/retry-and-timeouts.md#wait-for-an-overloaded-model).
+
 ### Refusals
 
 | The block                                                | Message                                                                                                                                                                             |
@@ -399,10 +408,11 @@ Once `vendors` is written, only the vendors in it receive data, whatever `--prov
 | Has a `key` that isn't one secret                        | `runner.models.local_small.key must be one secret and nothing else: ${secret:NAME}.`                                                                                                |
 | Sends to a vendor that `vendors` leaves out              | `runner.models.claude-sonnet-4-6 sends to openai, and runner.vendors lists only anthropic. Add openai to the list, or remove the line.`                                             |
 | Has an empty `vendors`                                   | `manifest/runner/vendors: must NOT have fewer than 1 items`                                                                                                                         |
+| Has another value for `wait_for_model`                   | `runner.wait_for_model: must be a whole number and 'm' or 'h', from 1m to 24h (30m, 2h), or 0 to not wait.`                                                                         |
 
 What `realm agent` refuses when it starts is in [its exit codes](cli/realm-agent.md#exit-codes).
 
-Upgrade every realm that reads this folder before adding `runner:`, or `models` or `vendors` under it. Older realms refuse the key: version 0.51.0 says `manifest/runner: unknown key 'models'`.
+Upgrade every realm that reads this folder before adding `runner:`, or `models`, `vendors` or `wait_for_model` under it. Older realms refuse the key: version 0.51.0 says `manifest/runner: unknown key 'models'`.
 
 ## `disclosure`
 

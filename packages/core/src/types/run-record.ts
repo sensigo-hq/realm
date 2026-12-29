@@ -2274,11 +2274,37 @@ export interface ModelAttempt {
   wait_ms: number | null;
   /** The provider's `Retry-After`, as observed, in milliseconds, or `null`. */
   retry_after_ms: number | null;
-  /** On the entry that ended a request's tries: why they ended, its tries or its time cap used up. */
-  exhausted_by?: 'attempts' | 'total_timeout';
+  /**
+   * On the entry that ended a request's tries: why they ended. Its tries or its time cap were used up
+   * (the step's `retry`), or, with `wait_limit`, the time `runner.wait_for_model` in `realm.yaml` gives
+   * a step to wait for its model.
+   */
+  exhausted_by?: 'attempts' | 'total_timeout' | 'wait_limit';
   /** Where a re-send answered this try: the gateway rule, the cache-question probe or the strict ladder. */
   then?: 'gateway' | 'cache_probe' | 'strict_ladder';
 }
+
+/**
+ * Every word a failed model attempt's `exhausted_by` can hold. More than an evidence entry's: a step
+ * whose wait ran out is given back, never failed.
+ * Compile-checked both ways, like {@link MODEL_ATTEMPT_THEN_WORDS}.
+ * @public
+ */
+export const MODEL_ATTEMPT_EXHAUSTED_BY_WORDS = [
+  'attempts',
+  'total_timeout',
+  'wait_limit',
+] as const satisfies readonly NonNullable<ModelAttempt['exhausted_by']>[];
+type MissingModelAttemptExhaustedByWords = Exclude<
+  NonNullable<ModelAttempt['exhausted_by']>,
+  (typeof MODEL_ATTEMPT_EXHAUSTED_BY_WORDS)[number]
+>;
+const _everyModelAttemptExhaustedByWordsListed: [MissingModelAttemptExhaustedByWords] extends [
+  never,
+]
+  ? true
+  : MissingModelAttemptExhaustedByWords = true;
+void _everyModelAttemptExhaustedByWordsListed;
 
 /**
  * Every word a failed model attempt's `then` can hold: the re-send that followed it, in the type's order.

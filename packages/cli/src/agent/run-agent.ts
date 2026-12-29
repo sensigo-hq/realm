@@ -105,7 +105,9 @@ import {
   deriveRetryCap,
   makeModelRetryPolicy,
   modelAttemptsOf,
+  sendWaiting,
   tryModelRequest,
+  extractHttpStatus,
   type ModelRetryPolicy,
   decideModelFailure,
   type ModelFailureMember,
@@ -166,6 +168,7 @@ import {
 } from './drive-failure.js';
 import type { ResolvedPromptCache } from './prompt-cache.js';
 import { moveCommand } from './model-look.js';
+import { mayWait, ModelWait, waitStartLine, waitUnder, type ModelWaits } from './model-wait.js';
 import { modelLines, type StepsOfModel } from './step-providers.js';
 import { terminalRunRefusal } from './run-attach.js';
 import {
@@ -361,6 +364,8 @@ export interface AgentDeps {
    * claims no step.
    */
   modelRefusals?: readonly string[];
+  /** How long a step may wait for a model that doesn't answer (`runner.wait_for_model`). Absent: not at all. */
+  modelWaits?: ModelWaits | undefined;
   /**
    * Issue #313: the provenance identity for a third-party `--provider-module` provider, which
    * cannot declare a `providerId` capability of its own. Typed as the template literal so the
@@ -847,6 +852,11 @@ async function driveRun(
   };
   sentBy();
 
+  /** Whether Realm never sends the step's failed request again: a provider module with tools, or that tries again itself. */
+  const isNeverSentAgain = (step: StepDefinition): boolean =>
+    deps.providerId !== undefined &&
+    ((step.tools?.length ?? 0) > 0 || sentBy().caps.handlesRetries === true);
+
   // Load or use provided definition.
   const definition: WorkflowDefinition =
     options.definition !== undefined
@@ -969,15 +979,19 @@ async function driveRun(
   // Gap 2, unit (i-b): the current step's retry policy, which records its failed model tries
   // (`undefined` for a step without `retry`); reset where each step begins.
   let retryForStep: ModelRetryPolicy | undefined;
+  // The current step's waits for its model, on a step that may wait; reset beside `retryForStep`.
+  let waitForStep: ModelWait | undefined;
   // The write-ahead: what the current agent step's try has done so far, saved while it works. Set once
   // the step is claimed; `undefined` for any other step, and on a store that keeps no such copy.
   let stepTry: StepTry | undefined;
   // Gap 2, unit (i-b), Words 2: the steps whose `retry` this drive has said it cannot apply.
   const retryNotApplied = new Set<string>();
+  /** The same for `runner.wait_for_model`. */
+  const waitNotApplied = new Set<string>();
   // Gap 2, unit (i-b): the step's failed tries as an entry keeps them, closed as the evidence entry's
-  // are; `undefined` when it recorded none (a step without `retry` records none).
+  // are; `undefined` when it recorded none (a step without `retry` records those it waited after).
   const triesOf = (policy: ModelRetryPolicy | undefined) => {
-    const tries = policy === undefined ? [] : modelAttemptsOf(policy);
+    const tries = policy === undefined ? (waitForStep?.attempts ?? []) : modelAttemptsOf(policy);
     return tries.length > 0 ? closeModelAttempts(tries) : undefined;
   };
   // Gap 1, unit A2b: a drive-failure entry's `model_text`, from the texts of exactly the requests
@@ -1248,6 +1262,13 @@ async function driveRun(
       closeHold(record);
       if (answer.kind === 'released') {
         console.log(giveBackLine(h.step, { kind: 'released', cause: stopCause ?? h.cause }));
+        if (record.terminal_state !== true) {
+          console.log(
+            `The run stays open. Go on with: ${writerCtx().cmd(
+              `realm agent --run-id ${runId} ${deps.reattachFlags ?? drivePlaceholders(definition, record)}`,
+            )}`,
+          );
+        }
       } else if (
         answer.kind === 'not_ours' &&
         (record.completed_steps.includes(h.step) || record.failed_steps.includes(h.step))
@@ -1379,6 +1400,17 @@ async function driveRun(
     const saidOfModels = modelsSaid ? [] : modelLines(deps, definition);
     modelsSaid ||= saidOfModels.length > 0;
     for (const line of saidOfModels) console.log(line);
+    const ofWaits = waitStartLine(
+      deps.modelWaits,
+      Object.values(definition.steps).filter((step) => mayWait(step) && !isNeverSentAgain(step)),
+      // A provider module keeps its own time.
+      deps.providerId !== undefined
+        ? undefined
+        : (step) =>
+            deriveLlmClock((step.llm_timeout_seconds ?? fallbackLlmTimeoutSeconds) * 1000)
+              .ceilingMs,
+    );
+    if (saidOfModels.length > 0 && ofWaits !== undefined) console.log(ofWaits);
     if (modelWarning !== undefined && modelWarning !== soFar?.modelWarning) {
       console.warn(`⚠ ${modelWarning}`);
     }
@@ -2163,6 +2195,35 @@ async function driveRun(
                 mayResend,
               });
         const stepRetry = retryForStep;
+        const { modelWaits } = deps;
+        waitForStep = undefined;
+        if (modelWaits !== undefined && mayWait(stepDef)) {
+          if (isNeverSentAgain(stepDef)) {
+            if (!waitNotApplied.has(stepName)) {
+              waitNotApplied.add(stepName);
+              console.log(
+                `• Step '${stepName}': wait_for_model is not applied: ${
+                  stepHasTools
+                    ? 'a step with tools on a provider module is never sent again whole.'
+                    : 'the provider module says it handles retries itself.'
+                }`,
+              );
+            }
+          } else {
+            waitForStep = new ModelWait({
+              waits: modelWaits,
+              step: stepName,
+              model: deps.modelChoices?.[stepName]?.model ?? deps.moduleModels?.[stepName],
+              mayTry: async () => {
+                if (stopCause !== undefined) await halt();
+                return mayResend();
+              },
+              at: () => deps.store.clock.now(),
+              say: (line) => console.log(line),
+              isTerminal: process.stdout.isTTY === true,
+            });
+          }
+        }
         const moduleRetries = fromModule && caps.handlesRetries !== true;
         if (stepRetry !== undefined && moduleRetries && stepHasTools) {
           if (!retryNotApplied.has(stepName)) {
@@ -2175,6 +2236,26 @@ async function driveRun(
         // The module's whole call, tried again here (a step without tools, the module silent).
         const wholeCallRetry =
           stepRetry !== undefined && moduleRetries && !stepHasTools ? stepRetry : undefined;
+        /** One call of a step without tools; a provider module's whole call is tried again here. */
+        const sendBare = async <T>(call: () => Promise<T>): Promise<T> => {
+          if (wholeCallRetry !== undefined)
+            return tryModelRequest(wholeCallRetry, {}, llmClock, call);
+          if (!fromModule || modelWaits === undefined) return call();
+          const itself = `the provider module '${deps.providerId!.slice('module:'.length)}'`;
+          const noted = async (): Promise<T> => {
+            try {
+              const answer = await call();
+              modelWaits.answered.add(itself);
+              return answer;
+            } catch (err) {
+              if (extractHttpStatus(err) !== undefined) modelWaits.answered.add(itself);
+              throw err;
+            }
+          };
+          return waitForStep === undefined
+            ? noted()
+            : sendWaiting(waitForStep, {}, () => itself, noted);
+        };
         // Gap 2, unit (ii-b2): what this step's failed model request becomes, read by both provider
         // catches. A step that declares `on_model_failure` takes #1300's decision, and goes through
         // `executeChain`'s `modelFailure` when it says `fail`: core fails the step (`fail`) or
@@ -2210,6 +2291,7 @@ async function driveRun(
             : {}),
           ...(stepRetry !== undefined && !moduleRetries ? { retry: stepRetry } : {}),
         };
+        if (modelWaits !== undefined) waitUnder(llmClock, modelWaits, waitForStep);
 
         // issue #217: the in-drive schema-feedback repair loop. `stepInput`/`toolCallsForMeta`/
         // `result` are re-assigned on every attempt inside the `for` loop below; `repairsUsed`/
@@ -2788,6 +2870,8 @@ async function driveRun(
                 // issue #676: the provider's own one-sentence explanation, when it has one.
                 const explainedTools = safeExplainFailure(provider, err);
                 if (explainedTools !== undefined) console.error(`  ${explainedTools}`);
+                if (waitForStep?.notWaited !== undefined)
+                  console.error(`  ${waitForStep.notWaited}`);
                 // issue #401, CHOKEPOINT (1): recorded AFTER the original line, never instead of
                 // it. Returns rather than throws, which is what makes double-minting structurally
                 // impossible — the last-resort catch below never sees this path.
@@ -2947,10 +3031,7 @@ async function driveRun(
                         ...stepModel,
                       },
                     );
-                  const { output, meta, usage, modelText } =
-                    wholeCallRetry !== undefined
-                      ? await tryModelRequest(wholeCallRetry, {}, llmClock, callOnce)
-                      : await callOnce();
+                  const { output, meta, usage, modelText } = await sendBare(callOnce);
                   stepInput = output;
                   // issue #600 PR 1a: `?? []` is load-bearing. A model call HAPPENED, so the
                   // record must say `unobservable`, not stay silent. A provider that reports
@@ -3017,10 +3098,7 @@ async function driveRun(
                       agentProfileInstructions,
                       { llmClock, ...cachePrefix, ...stepCache, ...stepModel },
                     );
-                  const { output, usage, modelText } =
-                    wholeCallRetry !== undefined
-                      ? await tryModelRequest(wholeCallRetry, {}, llmClock, callOnce)
-                      : await callOnce();
+                  const { output, usage, modelText } = await sendBare(callOnce);
                   stepInput = output;
                   // issue #600 PR 1a: `?? []` is load-bearing. A model call HAPPENED, so the
                   // record must say `unobservable`, not stay silent. A provider that reports
@@ -3047,6 +3125,8 @@ async function driveRun(
                 // issue #676: the provider's own one-sentence explanation, when it has one.
                 const explained = safeExplainFailure(provider, err);
                 if (explained !== undefined) console.error(`  ${explained}`);
+                if (waitForStep?.notWaited !== undefined)
+                  console.error(`  ${waitForStep.notWaited}`);
                 // issue #600: `buildEntry` sees only the THROWING call's own `driveCall.usage`, so
                 // the calls this step's earlier schema-repair passes already billed are put in
                 // front of it (wire order). `err` itself is never mutated.

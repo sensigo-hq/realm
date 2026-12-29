@@ -937,7 +937,8 @@
       },
       "drive_failures.entries[].model_attempts[].exhausted_by": {
         "attempts": "0.50.0",
-        "total_timeout": "0.50.0"
+        "total_timeout": "0.50.0",
+        "wait_limit": "0.51.0"
       },
       "drive_failures.entries[].model_attempts[].then": {
         "gateway": "0.50.0",

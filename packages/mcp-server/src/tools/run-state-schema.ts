@@ -32,7 +32,7 @@ import {
   CODE_FROM_ABSENCES,
   CODE_FROM_SOURCES,
   CODE_SOURCE_ABSENT_CAUSES,
-  EXHAUSTED_BY,
+  MODEL_ATTEMPT_EXHAUSTED_BY_WORDS,
   MODEL_ATTEMPT_THEN_WORDS,
   MODEL_FAILURE_KINDS,
   NOT_PRICED_CAUSES,
@@ -218,6 +218,8 @@ export const RUN_STATE_ADDED_AFTER: Record<
       'basis.enactor.error_code': ERROR_CODES_ADDED_AFTER_050,
       // Versions piece 4: a person moves the run to its workflow's newest version.
       'elsewhere[].verb': { move: '0.51.0' },
+      // `runner.wait_for_model`: a try that ended a wait for the model.
+      'drive_failures.entries[].model_attempts[].exhausted_by': { wait_limit: '0.51.0' },
       // Watcher W2: why values were withheld.
       'disclosure.values_cause': Object.fromEntries(WITHHELD_CAUSES.map((w) => [w, '0.50.0'])),
       'steps.*.attempts[].started_at_absent': {
@@ -594,7 +596,7 @@ const modelAttempt = z.looseObject({
   status: z.number().nullable(),
   wait_ms: z.number().nullable(),
   retry_after_ms: z.number().nullable(),
-  exhausted_by: openWord(EXHAUSTED_BY).optional(),
+  exhausted_by: openWord(MODEL_ATTEMPT_EXHAUSTED_BY_WORDS).optional(),
   then: openWord(MODEL_ATTEMPT_THEN_WORDS).optional(),
 });
 
