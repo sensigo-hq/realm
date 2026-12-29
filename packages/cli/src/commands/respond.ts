@@ -49,6 +49,7 @@ import {
   recordedArrival,
   stepsTakenBack,
 } from '../lib/holder-render.js';
+import { drivePlaceholders } from '../lib/steps-to-come.js';
 import {
   CLI_COMMANDS,
   cannotGoOnLines,
@@ -110,7 +111,8 @@ function nextLines(
   // decisions C62, C64: when the answer leaves nothing that can run from here, each engine step
   // that cannot run and the way out — the renderer's lines, never a copy.
   const cannotGoOn = cannotGoOnLines(ways, runId, derivePhase(run), writerCtx());
-  const ready = agentReadyReason(runId, pending.agent_steps);
+  const drive = drivePlaceholders(workflow, run);
+  const ready = agentReadyReason(runId, pending.agent_steps, undefined, drive);
   const advance = ways.ways.find((w) => w.verb === 'advance');
   const commands = [
     ...(advance !== undefined && advance.verb === 'advance'
@@ -143,9 +145,12 @@ function nextLines(
     // the way back in ends the reply's own sentence, printed above by `describeAnswerEnding`.)
     ...(commands.length === 0 && cannotGoOn.length === 0
       ? // #729 CW-5c: with the steps a `realm agent` drive takes back, from this read.
-        inFlightReasons(ways, undefined, stepsTakenBack(run, workflow, heldEntriesOf(ways))).map(
-          (reason) => sentenceEnd(reason),
-        )
+        inFlightReasons(
+          ways,
+          undefined,
+          stepsTakenBack(run, workflow, heldEntriesOf(ways)),
+          drive,
+        ).map((reason) => sentenceEnd(reason))
       : []),
   ];
 }

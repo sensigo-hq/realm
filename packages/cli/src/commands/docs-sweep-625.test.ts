@@ -316,7 +316,7 @@ describe(
     it('operate-runs.md: realm run resume on a failed auto step prints the guide’s two lines (decision C205: no Drive it lines for a step only the engine runs); on an agent step, the Drive it lines', async () => {
       claim(
         'docs/guides/operate-runs.md',
-        '`fetch` is a step only the engine runs, so the second line names the call that runs it, with no model. When the step that is ready again is an agent step, the second line is `Drive it with: realm agent --run-id <run-id> --provider <provider> --model <model>` instead, with `<provider>` and `<model>` to fill in as above, and a third line names the other flags to add. The `realm run advance` line was added after version 0.46.0, which prints the `Drive it with:` lines for every step.',
+        '`fetch` is a step only the engine runs, so the second line names the call that runs it, with no model. When the step that is ready again is an agent step, the second line is `Drive it with: realm agent --run-id <run-id> --provider <provider> --model <model>` instead, with `<provider>` and `<model>` to fill in as above (without `--model <model>` when every step still to come has a model in the workflow, added after version 0.51.0), and a third line names the other flags to add. The `realm run advance` line was added after version 0.46.0, which prints the `Drive it with:` lines for every step.',
       );
       const def = wf(
         [

@@ -8,6 +8,7 @@
 import { Command } from 'commander';
 import { cliCommandOf, heldEntriesOf, heldWayLines, writerHost } from './ways-renderer.js';
 import { stepsTakenBack } from '../lib/holder-render.js';
+import { drivePlaceholders } from '../lib/steps-to-come.js';
 import type {
   ClaimState,
   ComposedWays,
@@ -277,6 +278,7 @@ export function reclaimDryRunLines(
   composed: ComposedWays,
   // #729 CW-5c: the steps a `realm agent` drive takes back (the caller's `stepsTakenBack`).
   takesBack?: ReadonlySet<string>,
+  drive?: string,
 ): string[] {
   const held = new Map(heldEntriesOf(composed).map((e) => [e.facts.step, e]));
   const lines: string[] = [];
@@ -301,7 +303,7 @@ export function reclaimDryRunLines(
         `      open gate — answer it, not reclaim: ${cliCommandOf(respondWayOfGate(run.id, gate), undefined, writerHost())}`,
       );
     } else if (entry !== undefined) {
-      const under = heldWayLines(entry, writerCtx(), takesBack);
+      const under = heldWayLines(entry, writerCtx(), takesBack, drive);
       if (under.length > 0) listed = true;
       for (const line of under) lines.push(`      ${line}`);
     }
@@ -676,7 +678,14 @@ export const reclaimCommand = new Command('reclaim')
         // #922 P2-2 (item 5): each held step from the run's composed ways.
         const { composed, definition } = await reclaimWaysOf(home.workflowStore, read, true);
         const takesBack = stepsTakenBack(run, definition, heldEntriesOf(composed));
-        for (const line of reclaimDryRunLines(run, infos, composed, takesBack)) console.log(line);
+        for (const line of reclaimDryRunLines(
+          run,
+          infos,
+          composed,
+          takesBack,
+          drivePlaceholders(definition, run),
+        ))
+          console.log(line);
       } catch (err) {
         console.error(err instanceof Error ? err.message : String(err));
         process.exit(1);

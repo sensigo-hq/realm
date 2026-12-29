@@ -818,12 +818,12 @@ describe('#625 PR-2a, C174 lane C — realm-agent.md, from the drive', { timeout
       ['failed', bare(stopLine('precondition', 'x'))],
       [
         'failed',
-        "error: ⚠ Step 'x' is blocked: handler 'missing_h' is not registered in this runner. The run is NOT failed — add handler 'missing_h' and re-attach (`realm agent --run-id <run> --provider <provider> --model <model>`).",
+        "error: ⚠ Step 'x' is blocked: handler 'missing_h' is not registered in this runner. The run is NOT failed — add handler 'missing_h' and re-attach (`realm agent --run-id <run> --provider <provider>`).",
         'error: If the workflow names the wrong handler: correct it, register it again, then realm run move <run> --force and realm run advance <run>',
       ],
       [
         'failed',
-        "error: ⚠ Step 'x' is blocked: adapter 'salesforce' is not registered in this runner. The run is NOT failed — add adapter 'salesforce' and re-attach (`realm agent --run-id <run> --provider <provider> --model <model>`).",
+        "error: ⚠ Step 'x' is blocked: adapter 'salesforce' is not registered in this runner. The run is NOT failed — add adapter 'salesforce' and re-attach (`realm agent --run-id <run> --provider <provider>`).",
         'error: If the workflow names the wrong adapter: correct it, register it again, then realm run move <run> --force and realm run advance <run>',
       ],
     ]);

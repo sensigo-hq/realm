@@ -1,7 +1,9 @@
 // step-model-drive.test.ts — `realm agent` sends each step to its own model. The owner's case: most of a
 // refund runs on Sonnet 5.5, the step that sorts the e-mail on Haiku, one on Sonnet 4.6. A run whose
 // models can't be worked out is refused before anything is written or sent, and an open run keeps its
-// models until it is moved. The BUILT `realm` on a real home, with a stand-in for both model services.
+// models until it is moved. `realm listen` starts on the models its workflows name, and a printed
+// command asks for none that the run doesn't need. The BUILT `realm` on a real home, with a stand-in for
+// both model services.
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
 import { spawn } from 'node:child_process';
@@ -14,7 +16,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { RunRecord } from '@sensigo/realm';
 import { createRealmMcpServer, type RealmMcpServerOptions } from '@sensigo/realm-mcp';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { makeTempHome, runIds, type TempHome } from '../test-support/temp-home.js';
 
 const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
@@ -68,8 +70,11 @@ afterEach(async () => {
   await h.cleanup();
 });
 
-/** Runs the built `realm` to its end, or until `until` answers yes to what it has said. */
-async function realm(args: string[], until?: (said: string) => Promise<void> | undefined) {
+/** Runs the built `realm` to its end; `until` is asked at each thing it says, and can stop it. */
+async function realm(
+  args: string[],
+  until?: (said: string, stop: () => void) => Promise<void> | undefined,
+) {
   const child = spawn(process.execPath, [CLI, ...args], {
     cwd: h.root,
     env: {
@@ -89,7 +94,9 @@ async function realm(args: string[], until?: (said: string) => Promise<void> | u
   for (const stream of [child.stdout, child.stderr])
     stream.on('data', (chunk: Buffer) => {
       said += String(chunk);
-      meanwhile ??= until?.(said)?.finally(() => setTimeout(() => child.kill(), 30_000).unref());
+      meanwhile ??= until?.(said, () => child.kill())?.finally(() =>
+        setTimeout(() => child.kill(), 30_000).unref(),
+      );
     });
   const code = await new Promise((done) => child.on('close', done));
   await meanwhile;
@@ -455,4 +462,109 @@ it('the record, check 3: an entry that does not say reads why, and a caller who 
       { choice: { ...said, model: hidden, wrote: `‹string, ${said.wrote!.length} characters›` } },
     ],
   });
+}, 60_000);
+
+const WEBHOOK = 'trigger: { type: webhook, path: /refund, auth: { mode: none } }\n';
+/** Runs the built `realm listen` on the refund workflow, and stops it when it has answered `mail`. */
+const listen = (flags: string[], mail: (address: string) => Promise<void>) =>
+  realm(['listen', 'refund.yaml', '--port', '0', ...flags], (said, stop) => {
+    const at = /realm listen on (\S+) /.exec(said)?.[1];
+    return at === undefined ? undefined : mail(`http://${at}/refund`).finally(stop);
+  });
+
+it('listen, check 1: started without `--model`, each step of a run goes to the model the workflow names; beside it, a workflow that asks no model', async () => {
+  write(WEBHOOK + defaults(SONNET!), step('sort', '', `model: ${HAIKU}`), step('decide', 'sort'));
+  const audit = 'id: audit\nname: Audit\nversion: 1\n' + WEBHOOK.replace('/refund', '/audit');
+  const question = MANAGER.replace('    depends_on: [sort]\n', '');
+  writeFileSync(join(h.root, 'audit.yaml'), `${audit}steps:\n${question}`);
+  const { said } = await listen(['audit.yaml', '--provider', 'anthropic'], async (at) => {
+    const start = async (path: string): Promise<string> => {
+      const headers = { 'content-type': 'application/json' };
+      const answer = await fetch(new URL(path, at), { method: 'POST', headers, body: '{}' });
+      return ((await answer.json()) as { run_id: string }).run_id;
+    };
+    const until = (check: () => Promise<void>) => vi.waitFor(check, 30_000);
+    const ended = async (id: string) => expect((await read(id)).terminal_state).toBe(true);
+    const refund = await start('/refund');
+    await until(() => ended(refund));
+    const asked = await start('/audit');
+    // Its drive asks the question, so it started without a model.
+    await until(async () => expect((await read(asked)).pending_gate).toBeDefined());
+    const gate = (await read(asked)).pending_gate!.gate_id;
+    await realm(['run', 'respond', asked, '--gate', gate, '--choice', 'approve']);
+    await until(() => ended(asked));
+  });
+  // (1) red when listen demands `--model` or passes one, or an agent demands it where no step asks a
+  //     model; (2) prints what was sent and said.
+  expect(sent, said).toEqual([`sort ${HAIKU}`, `decide ${SONNET}`]);
+}, 120_000);
+
+it.each([
+  [
+    'a step without a model',
+    [step('sort', '', `model: ${HAIKU}`), step('decide', 'sort')],
+    `Step 'decide' of 'refund' names no model. --model is required: realm has no default model, and realm listen starts realm agent --provider anthropic for every run. Name an Anthropic model; Anthropic lists them at https://platform.claude.com/docs/en/models/overview. Or name one in the workflow: 'defaults:' with 'model:' under it.`,
+  ],
+  [
+    'a step of the other vendor',
+    [step('sort', '', 'model: openai:gpt-6.2')],
+    `workflow 'refund': Step 'sort' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends data only to Anthropic. Start the run with --provider openai, or give the step a model of Anthropic.`,
+  ],
+])(
+  'listen, check 2: refused at its start, with nothing registered: %s',
+  async (_, steps, why) => {
+    write(WEBHOOK, ...steps);
+    const { code, said } = await listen(['--provider', 'anthropic'], () => Promise.resolve());
+    const registered = await h.home.workflowStore.get('refund').catch(() => 'no copy');
+    // (1) red when the check comes after the registration, or is left to the first webhook; (2) prints
+    //     the code, what was said and the copy.
+    expect({ code, said, registered }).toEqual({
+      code: 1,
+      said: `Error: ${why} Nothing was started.\n`,
+      registered: 'no copy',
+    });
+  },
+  60_000,
+);
+
+it('listen, check 3: the printed command asks for a model only when a step still to come has none, by the version the run is held to', async () => {
+  const command = async (id: string): Promise<string | undefined> =>
+    /drive it with realm (agent .*)/.exec((await realm(['run', 'inspect', id])).said)?.[1];
+  // `sort` is done, on the model given at the start; `decide` names its own and is still to come.
+  write('', step('sort', ''), step('decide', 'sort', `model: ${SONNET}`));
+  failing = `decide ${SONNET}`;
+  await agent('--workflow', 'refund.yaml', '--register', '--model', HAIKU!);
+  const run = await only();
+  // The newest version names no model, the one before it a default.
+  write(defaults(SONNET!), step('sort', ''), step('decide', 'sort'));
+  const byDefault = await begin();
+  write('', step('sort', ''), step('decide', 'sort'));
+  const unnamed = await begin();
+  // A run held to a version that this store doesn't have, where the newest one names a model again.
+  write(defaults(SONNET!), step('sort', ''), step('decide', 'sort'));
+  const unread = await begin();
+  const record = await read(unread);
+  await h.home.runStore.update({
+    ...record,
+    definition: { ...record.definition!, hash: 'f'.repeat(64) },
+  });
+  const printed = await command(run);
+  // (1) red when the newest version is read, a finished step counts, or a default doesn't; (2) prints
+  //     the commands.
+  expect([
+    printed,
+    await command(byDefault),
+    await command(unnamed),
+    await command(unread),
+  ]).toEqual([
+    `agent --run-id ${run} --provider <provider>`,
+    `agent --run-id ${byDefault} --provider <provider>`,
+    `agent --run-id ${unnamed} --provider <provider> --model <model>`,
+    `agent --run-id ${unread} --provider <provider> --model <model>`,
+  ]);
+
+  [sent, failing] = [[], undefined];
+  const { code } = await realm(printed!.replace('<provider>', 'anthropic').split(' '));
+  // (1) red when that command does not go on by itself; (2) prints the code and the requests.
+  expect({ code, sent }).toEqual({ code: 0, sent: [`decide ${SONNET}`] });
 }, 60_000);

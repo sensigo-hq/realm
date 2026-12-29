@@ -79,11 +79,11 @@ describe('C2c — the words, each held to its page', () => {
       '`--callback-allow-private` refuses a value that starts with `-`, except a lone `-`; write `--callback-allow-private=value` for one.',
     );
   });
-  it('9. 2. Checks each --callback-allow and --callback-allow-private entry, an', () => {
+  it('9. 1. Checks each --callback-allow and --callback-allow-private entry, an', () => {
     // Pinned by: listen-switch-c2c 'two bad entries: the first, public list first; a repeated entry once; the two that can never work'.
     claim(
       LISTEN,
-      '2. Checks each `--callback-allow` and `--callback-allow-private` entry, and refuses to start at the first that is not one or can never be used (added after version 0.50.0).',
+      '1. Checks each `--callback-allow` and `--callback-allow-private` entry, and refuses to start at the first that is not one or can never be used (added after version 0.50.0).',
     );
   });
   it('10. 7. Starts listening, logs what the agents it starts ask each provider', () => {

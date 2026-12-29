@@ -382,6 +382,14 @@ export type ProviderFlagsCheck =
 
 const NO_DEFAULT_MODEL = '--model is required: realm has no default model.';
 
+/** The other way out where a workflow is about to start: `realm agent --workflow`, `realm listen`. */
+export const NAME_ONE_IN_THE_WORKFLOW =
+  "Or name one in the workflow: 'defaults:' with 'model:' under it.";
+
+/** `--model` was given empty where no step needs it: the person meant to choose one. */
+export const EMPTY_MODEL =
+  '--model was given without a name. Name a model, or leave --model out: the workflow names one for every step that needs it.';
+
 /**
  * Issue #600 caching PR 5 — which built-in request shape a provider and model take: the o1 rule in
  * one place. o1, o1-mini and o1-preview take the reasoning shape (no tool support, the system prompt
@@ -504,32 +512,31 @@ export function missingModelMessage(flags: Omit<ProviderFlags, 'model'>): string
 }
 
 /**
- * Issue #676 — the whole line `realm listen` prints, `Error: ` included, when it was started
- * without `--model`. Listen passes the model to every `realm agent` it starts, and each of those
- * refuses without one. It checks no API key: each child runs in the workflow's folder and adds
- * that folder's `.env` to its environment only for keys listen's own environment does not set,
- * unless `DOTENV_CONFIG_OVERRIDE` reaches it (with `DOTENV_CONFIG_PATH` set to a full path, that
- * file instead; #748).
+ * Issue #676 — why `realm listen` does not start without `--model`: a workflow it would mount has an
+ * agent step without a model, so every `realm agent` it starts for that workflow would refuse. `of`
+ * names that step, where another step or workflow does name a model. The caller adds `Error: ` and the
+ * closing sentence. No API key is checked: each child runs in the workflow's folder and adds that
+ * folder's `.env` to its environment only for keys listen's own environment does not set, unless
+ * `DOTENV_CONFIG_OVERRIDE` reaches it (with `DOTENV_CONFIG_PATH` set to a full path, that file
+ * instead; #748).
  */
-export function listenModelRefusal(provider: ProviderName | undefined): string {
+export function listenModelRefusal(
+  provider: ProviderName | undefined,
+  of?: { step: string; workflow: string },
+): string {
   const lead =
     '--model is required: realm has no default model, and realm listen starts realm agent';
-  if (provider === 'anthropic') {
-    return (
-      `Error: ${lead} --provider anthropic for every run. ` +
-      `Name an Anthropic model; Anthropic lists them at ${ANTHROPIC_MODELS_URL}. Nothing was started.`
-    );
-  }
-  if (provider === 'openai') {
-    return (
-      `Error: ${lead} --provider openai for every run. ` +
-      `Name an OpenAI model; OpenAI lists them at ${OPENAI_MODELS_URL}. Nothing was started.`
-    );
-  }
+  const flag = provider === undefined ? '' : ` --provider ${provider}`;
+  const which = {
+    anthropic: `Name an Anthropic model; Anthropic lists them at ${ANTHROPIC_MODELS_URL}.`,
+    openai: `Name an OpenAI model; OpenAI lists them at ${OPENAI_MODELS_URL}.`,
+    none:
+      'Each one picks its provider from the API key it finds (OpenAI when both are set; choose one with --provider). ' +
+      `Anthropic lists its models at ${ANTHROPIC_MODELS_URL}; OpenAI at ${OPENAI_MODELS_URL}.`,
+  }[provider ?? 'none'];
   return (
-    `Error: ${lead} for every run. ` +
-    'Each one picks its provider from the API key it finds (OpenAI when both are set; choose one with --provider). ' +
-    `Anthropic lists its models at ${ANTHROPIC_MODELS_URL}; OpenAI at ${OPENAI_MODELS_URL}. Nothing was started.`
+    (of === undefined ? '' : `Step '${of.step}' of '${of.workflow}' names no model. `) +
+    `${lead}${flag} for every run. ${which} ${NAME_ONE_IN_THE_WORKFLOW}`
   );
 }
 

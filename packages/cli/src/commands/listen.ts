@@ -51,11 +51,13 @@ import { Command, InvalidArgumentError } from 'commander';
 import { parseLlmTimeout, parseProvider } from './agent.js';
 import {
   hasText,
-  listenModelRefusal,
+  readProviderKeys,
   openAiExplicitCacheModel,
   resolveOpenAiEndpoint,
   type ProviderName,
 } from '../agent/providers/llm-provider.js';
+import { judgeListenModels, openAiModelsOf } from '../lib/listen-models.js';
+import { agentStepsOf } from '../lib/steps-to-come.js';
 // issue #600 PR 2: the SAME parser `realm agent --prompt-cache` uses.
 import {
   autoFallbackWindowText,
@@ -2163,7 +2165,8 @@ export function startListen(
 /** What listen passes to each `realm agent` it starts (issue #676: an options object, so the
  *  next flag does not change `buildAgentArgv`'s signature again). */
 export type AgentArgvOptions = {
-  model: string;
+  /** Absent when each mounted workflow names the models its steps need. */
+  model?: string;
   provider?: ProviderName;
   llmTimeoutSeconds?: number;
   /** Issue #600 PR 2: listen's `--prompt-cache`, only when the operator stated it. */
@@ -2180,9 +2183,9 @@ export type AgentArgvOptions = {
  * Pure and exported so the passthrough is pinnable without spawning anything: the deps seam that
  * listen's own tests double sits ABOVE this, so nothing else would notice the flag going missing.
  *
- * MODEL FLAGS (issue #676): realm has no default model, so listen ALWAYS passes `--model`. It
- * passes the operator's `--provider` only when one was given; without it the child picks the
- * provider from the API keys it finds, as `realm agent` does.
+ * MODEL FLAGS (issue #676): listen passes `--model` and `--provider` only when each was given.
+ * Without a model the child uses the ones its workflow names; without a provider it picks one from the
+ * API keys it finds, as `realm agent` does.
  *
  * PROVENANCE: a listen-passed value makes the child derive `perAttemptSource: 'flag'` for its
  * in-memory clock, which is true — the operator did set it. That label is never persisted; what
@@ -2199,7 +2202,7 @@ export type AgentArgvOptions = {
 export function buildAgentArgv(runId: string, opts: AgentArgvOptions): string[] {
   const argv = ['agent', '--run-id', runId];
   if (opts.provider !== undefined) argv.push('--provider', opts.provider);
-  argv.push('--model', opts.model);
+  if (opts.model !== undefined) argv.push('--model', opts.model);
   if (opts.llmTimeoutSeconds !== undefined) {
     argv.push('--llm-timeout', String(opts.llmTimeoutSeconds));
   }
@@ -2293,14 +2296,14 @@ export function defaultSpawnAgent(
  *
  * issue #409: the operator's fallback clock reaches every drive listen spawns. The deps SIGNATURE is
  * unchanged — the value is closed over here rather than threaded through it.
- * issue #676: and the model (always) and the provider (when given), the same way.
+ * issue #676: and the model and the provider (each when given), the same way.
  * issue #744: an error the agent process reports after it started is logged, never fatal.
  * issue #600 PR 2: and a stated `--prompt-cache`, the same way. Caching 3-M D-3: it measures
  * nothing; each agent's `auto` reads its steps' own earlier runs.
  */
 export function makeAgentSpawner(
   listenOpts: {
-    model: string;
+    model?: string | undefined;
     provider?: ProviderName;
     llmTimeout?: number;
     promptCache?: PromptCacheSetting;
@@ -2311,7 +2314,7 @@ export function makeAgentSpawner(
   spawnFn: typeof nodeSpawn = nodeSpawn,
 ): (runId: string, cwd: string) => Promise<SpawnResult> {
   const agentOpts: AgentArgvOptions = {
-    model: listenOpts.model,
+    ...(listenOpts.model !== undefined ? { model: listenOpts.model } : {}),
     ...(listenOpts.provider !== undefined ? { provider: listenOpts.provider } : {}),
     ...(listenOpts.llmTimeout !== undefined ? { llmTimeoutSeconds: listenOpts.llmTimeout } : {}),
     ...(listenOpts.promptCache !== undefined ? { promptCache: listenOpts.promptCache } : {}),
@@ -2346,14 +2349,12 @@ export function listenCachingFacts(
   // Caching 3-B (MA 1's wording list): the endpoint each OpenAI agent will resolve (realm listen
   // passes no --base-url, so only OPENAI_BASE_URL can make it custom).
   openaiEndpoint: RequestEndpoint,
-  // #896: listen's --model, which every agent it starts is given.
-  model: string,
-): Record<string, string> {
+  // #896: the model its OpenAI agents use, or each one they can use.
+  models: string | readonly string[],
+): Record<string, string | Record<string, string>> {
+  const openai = openaiCachingFacts(promptCache, openaiEndpoint, [models].flat());
   if (provider === 'openai') {
-    return {
-      openai: openaiCachingWords(promptCache, openaiEndpoint, model),
-      anthropic: 'not used',
-    };
+    return { ...openai, anthropic: 'not used' };
   }
   const words: Record<PromptCacheSetting, string> = {
     auto: "auto: off, 5 minutes or 1 hour for each step without tools, by that step's own earlier runs and the prices in runner.cache.economics; 5 minutes for a step that calls tools",
@@ -2365,9 +2366,23 @@ export function listenCachingFacts(
     anthropic: words[promptCache ?? 'auto'],
     set_by: promptCache === undefined ? "realm listen's default" : `--prompt-cache ${promptCache}`,
   };
-  return provider === 'anthropic'
-    ? anthropic
-    : { ...anthropic, openai: openaiCachingWords(promptCache, openaiEndpoint, model) };
+  return provider === 'anthropic' ? anthropic : { ...anthropic, ...openai };
+}
+
+/** The line's `openai` part: one text when every model gets the same, else each model with its own. */
+function openaiCachingFacts(
+  promptCache: PromptCacheSetting | undefined,
+  endpoint: RequestEndpoint,
+  models: readonly string[],
+): { openai?: string | Record<string, string> } {
+  const words = models.map((model) => openaiCachingWords(promptCache, endpoint, model));
+  if (words.length === 0) return {};
+  return {
+    openai:
+      new Set(words).size === 1
+        ? words[0]!
+        : Object.fromEntries(models.map((model, i) => [model, words[i]!])),
+  };
 }
 
 /**
@@ -2554,7 +2569,7 @@ export const listenCommand = new Command('listen')
   )
   .option(
     '--model <model>',
-    'The model passed to each realm agent it starts, as the provider names it. Required.',
+    "The model for every agent step that names none, passed to each realm agent it starts. Needed when a step names none and the workflow has no 'defaults.model'.",
   )
   // issue #409. NO Commander default, and here that is not style. A defaulted flag would make
   // listen pass `--llm-timeout 600` to every child, and every spawned drive would then persist
@@ -2653,27 +2668,6 @@ export const listenCommand = new Command('listen')
         callbackAllowPrivate?: string[];
       },
     ) => {
-      // issue #676: first, before any workflow is loaded, registered or mounted. Every run listen
-      // creates is driven by a `realm agent` that refuses without a model. No API key is checked
-      // here. Every agent starts with listen's environment, which includes the keys listen loaded
-      // from the `.env` of the folder it is started in (or from the file `DOTENV_CONFIG_PATH`
-      // names). Those win over a workflow folder's `.env`, which only adds unset keys, unless
-      // `DOTENV_CONFIG_OVERRIDE` is set. `DOTENV_CONFIG_OVERRIDE` and `DOTENV_CONFIG_PATH` are read
-      // from the environment a process starts with: set in the shell that starts listen, they apply
-      // to listen and to every agent; written as a line in the `.env` listen loads, they leave
-      // listen's own load alone but apply to every agent, which inherits them. With
-      // `DOTENV_CONFIG_PATH` set to a full path in the shell that starts listen, no workflow
-      // folder's `.env` reaches the environment (a relative path is read from each agent's own
-      // folder; as a line in listen's `.env`, it applies only to the agents). By default a
-      // `${secret:NAME}` in `realm.yaml` is read from the `.env` beside it either way; with `env`
-      // listed before `dotenv` in `secrets.sources` (or alone), the agent's environment — listen's,
-      // plus what its folder's `.env` added — comes first (#748).
-      const model = opts.model;
-      if (!hasText(model)) {
-        console.error(listenModelRefusal(opts.provider));
-        process.exit(1);
-        return;
-      }
       // R1.2: a `--max-waiting` given must leave one `--max-concurrent` place for a new event; a
       // derived one never is refused. Before any workflow is loaded or the home is opened.
       const maxConcurrent = opts.maxConcurrent ?? 20;
@@ -2734,6 +2728,41 @@ export const listenCommand = new Command('listen')
           return;
         }
       }
+
+      // issue #676: the models, once the files are read and before anything is mounted, registered
+      // or opened: a workflow with a step that has none would have each of its runs refused by the
+      // `realm agent` it starts. No API key is needed here. Every agent starts with listen's
+      // environment, which includes the keys listen loaded from the `.env` of the folder it is
+      // started in (or from the file `DOTENV_CONFIG_PATH` names). Those win over a workflow
+      // folder's `.env`, which only adds unset keys, unless `DOTENV_CONFIG_OVERRIDE` is set.
+      // `DOTENV_CONFIG_OVERRIDE` and `DOTENV_CONFIG_PATH` are read from the environment a process
+      // starts with: set in the shell that starts listen, they apply to listen and to every agent;
+      // written as a line in the `.env` listen loads, they leave listen's own load alone but apply
+      // to every agent, which inherits them. With `DOTENV_CONFIG_PATH` set to a full path in the
+      // shell that starts listen, no workflow folder's `.env` reaches the environment (a relative
+      // path is read from each agent's own folder; as a line in listen's `.env`, it applies only to
+      // the agents). By default a `${secret:NAME}` in `realm.yaml` is read from the `.env` beside
+      // it either way; with `env` listed before `dotenv` in `secrets.sources` (or alone), the
+      // agent's environment — listen's, plus what its folder's `.env` added — comes first (#748).
+      const mounted = inputs
+        .map((input) => input.definition)
+        .filter((of) => of.trigger !== undefined);
+      const model = hasText(opts.model) ? opts.model : undefined;
+      const { refusals, warnings } = judgeListenModels(mounted, {
+        provider: opts.provider,
+        model: opts.model,
+        env: readProviderKeys(),
+      });
+      if (mounted.length > 0 && refusals.length > 0) {
+        const lines = refusals.map((why) => `Error: ${why}`);
+        const closing = 'Nothing was started.';
+        console.error(
+          lines.length === 1 ? `${lines[0]} ${closing}` : [...lines, closing].join('\n'),
+        );
+        process.exit(1);
+        return;
+      }
+      for (const warning of warnings) logger.warn(warning);
 
       let routes: Map<string, WorkflowEntry>;
       try {
@@ -2843,10 +2872,19 @@ export const listenCommand = new Command('listen')
       // Caching 3-B: the endpoint the OpenAI agents will resolve (nothing is sent to read it).
       const openaiEndpoint: RequestEndpoint =
         opts.provider === 'anthropic' ? 'default' : await resolveOpenAiEndpoint();
-      logger.info(
-        'listen: caching',
-        listenCachingFacts(opts.provider, opts.promptCache, openaiEndpoint, model),
-      );
+      // Without an agent step its agents ask nobody to cache anything, as `realm agent` says of itself.
+      const hasAgentSteps = mounted.some((definition) => agentStepsOf(definition).length > 0);
+      if (hasAgentSteps || model !== undefined) {
+        logger.info(
+          'listen: caching',
+          listenCachingFacts(
+            opts.provider,
+            opts.promptCache,
+            openaiEndpoint,
+            hasAgentSteps ? openAiModelsOf(mounted, model) : model!,
+          ),
+        );
+      }
       // R1.3 C2c: what is on, with callbacks only (`start-lines.ts`): each line printed here, a
       // pair with no usable key with its command built inside the print call.
       if (callbackLists !== undefined && master !== undefined) {

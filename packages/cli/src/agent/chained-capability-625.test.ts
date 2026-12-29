@@ -34,7 +34,7 @@ function claimDoc625(page: string, sentence: string): void {
 const BLOCKED_LINE =
   "log: • Step 'compute' cannot run here (capability): handler 'missing_h' is not registered here — load the missing extension, or run the step on a runner that has it";
 const EXIT_LINE =
-  "error: \n⚠ Step 'compute' is blocked: handler 'missing_h' is not registered in this runner. The run is NOT failed — add handler 'missing_h' and re-attach (`realm agent --run-id <run> --provider <provider> --model <model>`).";
+  "error: \n⚠ Step 'compute' is blocked: handler 'missing_h' is not registered in this runner. The run is NOT failed — add handler 'missing_h' and re-attach (`realm agent --run-id <run> --provider <provider>`).";
 /** The way on when it is the workflow that is wrong. */
 const WRONG_NAME_LINE =
   'error: If the workflow names the wrong handler: correct it, register it again, then realm run move <run> --force and realm run advance <run>';

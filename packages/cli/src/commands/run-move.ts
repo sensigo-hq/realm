@@ -43,7 +43,7 @@ import {
 } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
 import { dayWords } from '../lib/run-version.js';
-import { stillToCome } from '../lib/steps-to-come.js';
+import { drivePlaceholders, stillToCome } from '../lib/steps-to-come.js';
 import { cannotKeep, codeChanges } from '../extensions/code-change.js';
 import { keepListedFiles, keepTodays } from '../extensions/keep-project-code.js';
 import type { ProjectCode } from '../extensions/project-code.js';
@@ -455,8 +455,8 @@ function nextLines(
   const cleanup = pendingCleanupLine(run, at);
   return [
     ...describeGuardLines(settled),
-    ...stopReasons(ways, run.id, phase, ctx).map((reason) =>
-      sentenceEnd(reason.charAt(0).toUpperCase() + reason.slice(1)),
+    ...stopReasons(ways, run.id, phase, ctx, undefined, drivePlaceholders(target, run)).map(
+      (reason) => sentenceEnd(reason.charAt(0).toUpperCase() + reason.slice(1)),
     ),
     ...(cleanup !== undefined ? [cleanup] : []),
   ];

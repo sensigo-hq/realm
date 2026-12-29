@@ -324,6 +324,7 @@ export const resumeCommand = new Command('resume')
       } = await resumeRun(runId, opts.from, runStore, workflowStore, {
         ...(opts.force !== undefined ? { force: opts.force } : {}),
       });
+      const { DRIVE_PLACEHOLDERS, drivePlaceholders } = await import('../lib/steps-to-come.js');
       // issue #625 PR-2a (D7.5): the resumed run's engine work, and the call that runs it without a
       // model. A JSON read of the registered copy; nothing is added when it cannot be read.
       let view:
@@ -331,6 +332,7 @@ export const resumeCommand = new Command('resume')
             owedLine: string | undefined;
             stuck: boolean;
             agentReady: boolean;
+            drive: string;
             cannotGoOn: string[];
           }
         | undefined;
@@ -374,6 +376,7 @@ export const resumeCommand = new Command('resume')
               : undefined,
           stuck: cannotGoOnHere(resumed, pending),
           agentReady: pending.agent_steps.length > 0,
+          drive: drivePlaceholders(wf, resumed),
           // decision C64: the resumed run cannot go on from here — the steps and the way out,
           // rendered by the CLI's renderer.
           cannotGoOn: cannotGoOnLines(composed, runId, deriveRunPhase(resumed), writerCtx()),
@@ -389,12 +392,13 @@ export const resumeCommand = new Command('resume')
         (await earlierVersionLine(written.record, workflowStore)) ??
         (await olderCodeLine(written.record, workflowStore));
       const noDrive = view !== undefined && (view.stuck || !view.agentReady);
+      const drive = view?.drive ?? DRIVE_PLACEHOLDERS;
       console.log(
         `Resumed run '${runId}': step '${opts.from}' re-enabled and run reset to '${writerCtx().word('running', RUN_PHASE_WORDS)}'.` +
           (earlier === undefined ? '' : `\n${earlier}`) +
           (noDrive
             ? ''
-            : `\nDrive it with: realm agent --run-id ${runId} --provider <provider> --model <model>\n` +
+            : `\nDrive it with: realm agent --run-id ${runId} ${drive}\n` +
               `Add the other flags the run was driven with, such as --extensions-module, --project or --prompt-cache (realm run inspect ${runId} shows the extension module the run loaded, and, where it recorded them, the model and caching setting of each request).`),
       );
       for (const { disclosure } of voided) {

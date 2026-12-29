@@ -1,12 +1,13 @@
 // drive-command-witness-625.test.ts — issue #625 PR-2a, fold round 13, decision C89.
 //
-// Since #676, `realm agent` refuses to start without a model, so a `realm agent --run-id …` command
-// realm prints for a person to run must carry the model flags (`--provider <provider> --model
-// <model>`, or the drive's own flags, which `buildReattachFlags` builds with `--model` or
-// `--provider-module`). `realm run advance`'s ready line printed the bare command until C89.
+// Since #676, `realm agent` refuses to start when a step has no model, so a `realm agent --run-id …`
+// command realm prints for a person to run must carry the model flags: the drive's own, which
+// `buildReattachFlags` builds, or placeholders. Those come from the one helper `drivePlaceholders`
+// (as `drive`), which leaves `--model <model>` out when no step still to come needs it. `realm run
+// advance`'s ready line printed the bare command until C89.
 //
 // The witness reads every non-test source file of the CLI: each line that prints `realm agent
-// --run-id` (comment lines aside) carries `--model`. The four printers of today must be found
+// --run-id` (comment lines aside) carries one of the two, and none writes the placeholders itself. The four printers of today must be found
 // (non-vacuity: a pattern that stops matching would otherwise pass with nothing checked); a fifth is
 // checked by the same rule.
 import { describe, it, expect } from 'vitest';
@@ -33,7 +34,7 @@ function sourceFiles(dir: string): string[] {
 const isComment = (line: string): boolean => /^\s*(\/\/|\*|\/\*)/.test(line);
 
 describe('#625 PR-2a, C89 — every printed `realm agent --run-id` carries the model flags', () => {
-  it('each line of non-test CLI source that prints the command names --model; the four printers are found', () => {
+  it('each line of non-test CLI source that prints the command carries the flags of the drive or of the helper; the four printers are found', () => {
     const printers: string[] = [];
     const bare: string[] = [];
     for (const file of sourceFiles(SRC)) {
@@ -43,7 +44,8 @@ describe('#625 PR-2a, C89 — every printed `realm agent --run-id` carries the m
           if (!line.includes('realm agent --run-id') || isComment(line)) return;
           const where = `${relative(SRC, file)}:${i + 1}`;
           printers.push(relative(SRC, file));
-          if (!line.includes('--model')) bare.push(where);
+          if (!/reattachFlags|drivePlaceholders|DRIVE_PLACEHOLDERS|\$\{drive\}/.test(line))
+            bare.push(where);
         });
     }
     // (a) a printer that drops the flags (C89's mutant on run-advance.ts) → listed here. (b) prints

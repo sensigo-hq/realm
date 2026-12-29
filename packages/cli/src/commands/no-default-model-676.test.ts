@@ -29,13 +29,14 @@ const IN_THE_FILE = "Or name one in the workflow: 'defaults:' with 'model:' unde
 const ANTHROPIC_KEY_MISSING =
   '--provider anthropic was given, but ANTHROPIC_API_KEY is not set or is empty (only OPENAI_API_KEY is set). ' +
   'Set ANTHROPIC_API_KEY, or use --provider openai with an OpenAI model.';
+const WORKFLOW_WAY = "Or name one in the workflow: 'defaults:' with 'model:' under it.";
 const LISTEN_ANTHROPIC =
   'Error: --model is required: realm has no default model, and realm listen starts realm agent --provider anthropic for every run. ' +
-  `Name an Anthropic model; Anthropic lists them at ${ANTHROPIC_LIST}. Nothing was started.`;
+  `Name an Anthropic model; Anthropic lists them at ${ANTHROPIC_LIST}. ${WORKFLOW_WAY} Nothing was started.`;
 const LISTEN_NO_PROVIDER =
   'Error: --model is required: realm has no default model, and realm listen starts realm agent for every run. ' +
   'Each one picks its provider from the API key it finds (OpenAI when both are set; choose one with --provider). ' +
-  `Anthropic lists its models at ${ANTHROPIC_LIST}; OpenAI at ${OPENAI_LIST}. Nothing was started.`;
+  `Anthropic lists its models at ${ANTHROPIC_LIST}; OpenAI at ${OPENAI_LIST}. ${WORKFLOW_WAY} Nothing was started.`;
 
 /** One agent step behind a webhook trigger (no auth: a test on loopback only). */
 const WORKFLOW = [

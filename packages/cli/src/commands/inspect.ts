@@ -146,6 +146,7 @@ import {
   stepsTakenBack,
   viewSetFor,
 } from '../lib/holder-render.js';
+import { drivePlaceholders } from '../lib/steps-to-come.js';
 import {
   RUN_PHASE_WORDS,
   digestSpan,
@@ -1818,7 +1819,12 @@ export async function inspectRun(
     }
     // decision C205: an agent step ready — the drive, in the words `realm run advance` and `realm
     // run respond` print.
-    const ready = agentReadyReason(run.id, pending.agent_steps);
+    const ready = agentReadyReason(
+      run.id,
+      pending.agent_steps,
+      undefined,
+      drivePlaceholders(definition, run),
+    );
     if (ready !== undefined) lines.push(`${ready.charAt(0).toUpperCase()}${ready.slice(1)}`);
     for (const entry of cannotRunEntries(ways)) {
       const e = cannotRunParts(entry);
@@ -1959,6 +1965,7 @@ export async function inspectRun(
   );
   // #729 CW-5c: the held steps a `realm agent` drive takes back, from this read.
   const takesBack = stepsTakenBack(run, definition, [...heldSteps.values()]);
+  const drive = drivePlaceholders(definition, run);
   // issue #625 (holder slice): one line per in-progress step — the program that took it, how its
   // name is known, the door it came through, how long ago; or why there is no name. A step whose
   // question is open or answered reads "question opened through": that claim names the program
@@ -1991,7 +1998,8 @@ export async function inspectRun(
     const lease = held === undefined && described.lease !== undefined ? leaseTail(described) : '';
     lines.push(`  ${step}: ${body}${age}${lease}`);
     if (held !== undefined) {
-      for (const line of heldWayLines(held, writerCtx(), takesBack)) lines.push(`    ${line}`);
+      for (const line of heldWayLines(held, writerCtx(), takesBack, drive))
+        lines.push(`    ${line}`);
     }
   }
   // #922 P2-2 (m-I): with no definition read, the dry run lists each held step's command.

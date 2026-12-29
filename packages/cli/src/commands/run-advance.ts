@@ -59,6 +59,7 @@ import {
   takenLine,
   takenPhrase,
 } from '../lib/holder-render.js';
+import { drivePlaceholders } from '../lib/steps-to-come.js';
 import {
   agentReadyLine,
   cannotGoOnWithRefusal,
@@ -181,11 +182,12 @@ export function inFlightReasons(
   composed: Pick<ComposedWays, 'unavailable'>,
   ctx: RenderCtx = writerCtx(),
   takesBack?: ReadonlySet<string>,
+  drive?: string,
 ): string[] {
   // #729 PR-0: the words are the CLI renderer's one line. #729 PR-3: a print helper, so its
   // commands carry the writer's marks by default. #729 CW-5c: `takesBack`, the steps a `realm agent`
   // drive takes back (the caller's `stepsTakenBack`).
-  return heldEntriesOf(composed).map((held) => heldLine(held, ctx, takesBack));
+  return heldEntriesOf(composed).map((held) => heldLine(held, ctx, takesBack, drive));
 }
 
 /**
@@ -198,9 +200,10 @@ export function agentReadyReason(
   runId: string,
   agentSteps: readonly string[],
   ctx: RenderCtx = writerCtx(),
+  drive?: string,
 ): string | undefined {
   // #729 PR-0: the words are the CLI renderer's one line. #729 PR-3: a print helper.
-  return agentReadyLine(runId, agentSteps, ctx);
+  return agentReadyLine(runId, agentSteps, ctx, drive);
 }
 
 /**
@@ -530,8 +533,9 @@ export async function advanceRunFromShell(
     // #625 A1b-2: a run that had ended before this read says how it ended.
     // #729 CW-5c: the steps a `realm agent` drive takes back, from this read.
     const takesBack = stepsTakenBack(run, workflow, heldEntriesOf(ways));
+    const drive = drivePlaceholders(workflow, run);
     const reasons = withResumeWay(
-      stopReasons(ways, runId, deriveRunPhase(run), writerCtx(), takesBack),
+      stopReasons(ways, runId, deriveRunPhase(run), writerCtx(), takesBack, drive),
       run,
       workflow,
       run.terminal_state === true,
@@ -550,7 +554,7 @@ export async function advanceRunFromShell(
     // decision C181: the ready line for an agent step is followed by the line `realm run respond`
     // prints after its commands — a `realm workflow run` or `realm agent` waiting on the run goes on
     // by itself.
-    const readyPreview = agentReadyReason(runId, pending.agent_steps);
+    const readyPreview = agentReadyReason(runId, pending.agent_steps, undefined, drive);
     if (readyPreview !== undefined && reasons.includes(readyPreview)) print(attendingLine(1));
     if (cannotGoOnWithRefusal(ways)) {
       print(cannotRunWayOut(ways, runId, deriveRunPhase(run), writerCtx()));
@@ -773,9 +777,10 @@ export async function advanceRunFromShell(
   const oldCode = await oldCodeSentence(registry, workflow, run, after, inTerminal);
   if (oldCode !== undefined) reasons.push(oldCode);
   const takesBack = stepsTakenBack(after, workflow, heldEntriesOf(afterWays));
+  const drive = drivePlaceholders(workflow, after);
   reasons.push(
     ...withResumeWay(
-      stopReasons(afterWays, runId, deriveRunPhase(after), writerCtx(), takesBack),
+      stopReasons(afterWays, runId, deriveRunPhase(after), writerCtx(), takesBack, drive),
       after,
       workflow,
       sayEnding,
@@ -802,7 +807,7 @@ export async function advanceRunFromShell(
       : undefined;
   // decision C181: right after the ready line for an agent step, the line `realm run respond` prints
   // after its commands.
-  const ready = agentReadyReason(runId, afterView.agent_steps);
+  const ready = agentReadyReason(runId, afterView.agent_steps, undefined, drive);
   for (const reason of reasons.filter((r) => r !== completedEnding)) {
     print(reason === oldCode ? reason : `Stopped: ${reason}`);
     if (reason === ready) print(attendingLine(1));

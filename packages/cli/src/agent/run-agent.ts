@@ -155,6 +155,7 @@ import {
   terminalRespondLines,
   viewSetFor,
 } from '../lib/holder-render.js';
+import { drivePlaceholders } from '../lib/steps-to-come.js';
 import {
   recordDriveFailure,
   buildEntry,
@@ -447,8 +448,8 @@ export interface AgentDeps {
    * `buildReattachFlags`), already quoted for a shell. The in-drive "re-attach" line repeats them,
    * so following it continues the same drive: realm has no default model, and a step blocked on a
    * missing handler is usually fixed through `--extensions-module`. Set by `realm agent`. Absent (a
-   * host that calls `runAgent` itself) ⇒ the line prints `--provider <provider> --model <model>`
-   * for the operator to fill in.
+   * host that calls `runAgent` itself) ⇒ the line prints placeholders for the operator to fill in
+   * (`drivePlaceholders`).
    */
   reattachFlags?: string;
   /**
@@ -1534,7 +1535,7 @@ async function driveRun(
           "\n✗ The drive stops: this run was moved to a version whose models it can't use.\n" +
             refusals.map((refusal) => `  ${refusal}\n`).join('') +
             `  The run stays open. Change what is named above, then go on with: ${writerCtx().cmd(
-              `realm agent --run-id ${runId} ${deps.reattachFlags ?? '--provider <provider> --model <model>'}`,
+              `realm agent --run-id ${runId} ${deps.reattachFlags ?? drivePlaceholders(definition, currentRun)}`,
             )}`,
         );
         const why = new Error(refusals.join('\n'));
@@ -2054,7 +2055,7 @@ async function driveRun(
                 held,
                 runId,
                 writerCtx().cmd(
-                  `realm agent --run-id ${runId} ${deps.reattachFlags ?? '--provider <provider> --model <model>'}`,
+                  `realm agent --run-id ${runId} ${deps.reattachFlags ?? drivePlaceholders(definition, currentRun)}`,
                 ),
                 writerCtx(),
               ),
@@ -3545,7 +3546,7 @@ async function driveRun(
                 // For a run that keeps its code, the lines below say what brings it the handler.
                 (keepsItsCode(currentRun)
                   ? '.'
-                  : ` — add ${need} and re-attach (\`${writerCtx().cmd(`realm agent --run-id ${runId} ${deps.reattachFlags ?? '--provider <provider> --model <model>'}`)}\`).`),
+                  : ` — add ${need} and re-attach (\`${writerCtx().cmd(`realm agent --run-id ${runId} ${deps.reattachFlags ?? drivePlaceholders(definition, currentRun)}`)}\`).`),
             );
             // A reply held since an earlier step is older than what the drive has done after it.
             const now = latest.record.version > currentRun.version ? latest : currentSnap;
@@ -3909,7 +3910,14 @@ async function driveRun(
     // #729 PR-3 (L-2): the writer's context only inside the print call.
     console.error(
       `\n✗ The drive stops — run ${runId} stays open (phase '${writerCtx().word(currentRun.run_phase, RUN_PHASE_WORDS)}'):\n` +
-        stopReasons(stopWays, runId, derivePhaseOf(currentRun), writerCtx())
+        stopReasons(
+          stopWays,
+          runId,
+          derivePhaseOf(currentRun),
+          writerCtx(),
+          undefined,
+          drivePlaceholders(definition, currentRun),
+        )
           .map((reason) => `  ${sentenceEnd(reason)}`)
           .join('\n') +
         (inspectWay !== undefined
