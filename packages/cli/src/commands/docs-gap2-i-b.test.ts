@@ -136,7 +136,7 @@ describe('gap 2, unit (i-b) — check 13: the words', () => {
       check(
         RECORD,
         [
-          '`realm agent` and `realm listen` write it for a step that declares `retry`, and a program that embeds the engine can still pass its own in `StepMeta.modelAttempts`.',
+          '`realm agent` and `realm listen` write it for a step that declares `retry` and for one that [waited for its model](workflow/retry-and-timeouts.md#wait-for-an-overloaded-model) (`exhausted_by: wait_limit` on the try that ended the wait; added after version 0.51.0), and a program that embeds the engine can still pass its own in `StepMeta.modelAttempts`.',
           '| `model_attempts` | No | The failed tries of the model requests this failure covers, as on an evidence entry: written by `realm agent` and `realm listen` for a step that declares `retry`. |',
         ],
         [

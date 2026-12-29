@@ -59,18 +59,19 @@ notifiers:
 runner:
   cache:
     economics: config/economics.yaml
+  wait_for_model: 1h
 ```
 
-| Key          | Required | Holds                                                                           |
-| ------------ | -------- | ------------------------------------------------------------------------------- |
-| `version`    | Yes      | `1`.                                                                            |
-| `secrets`    | No       | Where secret values come from.                                                  |
-| `adapters`   | No       | The adapters to build, by name.                                                 |
-| `handlers`   | No       | The handlers to build, by name.                                                 |
-| `processors` | No       | The processors to build, by name.                                               |
-| `notifiers`  | No       | One notifier, `slack_gate`, which posts gates to Slack.                         |
-| `runner`     | No       | The prices the runner pays. Added after version 0.47.0.                         |
-| `disclosure` | No       | The environment variables whose values Realm shows. Added after version 0.47.1. |
+| Key          | Required | Holds                                                                                            |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------ |
+| `version`    | Yes      | `1`.                                                                                             |
+| `secrets`    | No       | Where secret values come from.                                                                   |
+| `adapters`   | No       | The adapters to build, by name.                                                                  |
+| `handlers`   | No       | The handlers to build, by name.                                                                  |
+| `processors` | No       | The processors to build, by name.                                                                |
+| `notifiers`  | No       | One notifier, `slack_gate`, which posts gates to Slack.                                          |
+| `runner`     | No       | The prices the runner pays, and how long a step waits for its model. Added after version 0.47.0. |
+| `disclosure` | No       | The environment variables whose values Realm shows. Added after version 0.47.1.                  |
 
 Any other key is refused, at every level except inside a `config` block:
 
@@ -300,7 +301,7 @@ A block with `bot_token` and no `channel_id`, and a block with an empty `config`
 
 ## `runner`
 
-`runner` has one key, `cache`, which has one key, `economics`: the file of prices the runner pays. Realm reads it to put a figure in US dollars on each model call a run made, when the run is read. The path is from the folder of `realm.yaml`, or a full path. See [Cache economics file](cache-economics.md) for its format. Added after version 0.47.0.
+`runner` has two keys, `cache` and `wait_for_model`. `cache` has one key, `economics`: the file of prices the runner pays. Realm reads it to put a figure in US dollars on each model call a run made, when the run is read. The path is from the folder of `realm.yaml`, or a full path. See [Cache economics file](cache-economics.md) for its format. Added after version 0.47.0.
 
 | The block                  | Message                                                                                                                             |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -309,6 +310,16 @@ A block with `bot_token` and no `channel_id`, and a block with an empty `config`
 | Holds a secret reference   | `runner.cache.economics: '${secret:X}' is not allowed here — secret references are legal only inside string values under 'config'.` |
 
 Upgrade every realm that reads this folder before adding `runner:`. Older realms refuse the key.
+
+### `wait_for_model`
+
+How long one step may wait for a model that is overloaded or does not answer. It is a whole number and `m` or `h`, from `1m` to `24h`. `0`, or no key, means that a step does not wait. Added after version 0.51.0.
+
+Maria asks for her money back, and Anthropic is overloaded for forty minutes. Without the key, Realm sends the request three times in about a second and a half, then gives the step up, and somebody has to start the run again. With `wait_for_model: 1h`, `realm agent` and the runs `realm listen` starts wait and ask the same model again until it answers. Realm never goes to another model by itself.
+
+Any other value is refused when the file is read: `runner.wait_for_model: must be a whole number and 'm' or 'h', from 1m to 24h (30m, 2h), or 0 to not wait.` Which failures are waited for, and when to use `retry` in its place, is in [Wait for an overloaded model](workflow/retry-and-timeouts.md#wait-for-an-overloaded-model).
+
+Version 0.51.0 and earlier refuse a `realm.yaml` that has this key.
 
 ## `disclosure`
 

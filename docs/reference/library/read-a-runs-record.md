@@ -105,6 +105,7 @@ Where the docs teach it: [Run record and export bundle format](../run-record-and
 | [`CACHE_STATES`](#cache_states) | const | The words a step's cache state takes (`StepCacheDetail.state`). |
 | [`CODE_SOURCE_ABSENT_CAUSES`](#code_source_absent_causes) | const | Why an evidence entry gives no code source (`codeSourceOf`'s `absent_cause`). |
 | [`GATE_ON_EXPIRY_WORDS`](#gate_on_expiry_words) | const | Every word a pending gate's `on_expiry` can hold, in the type's order. |
+| [`MODEL_ATTEMPT_EXHAUSTED_BY_WORDS`](#model_attempt_exhausted_by_words) | const | Every word a failed model attempt's `exhausted_by` can hold. |
 | [`MODEL_ATTEMPT_THEN_WORDS`](#model_attempt_then_words) | const | Every word a failed model attempt's `then` can hold: the re-send that followed it, in the type's order. |
 | [`MODEL_FAILURE_KINDS`](#model_failure_kinds) | const | What a failed model request can need before it succeeds: another try (`transient`), an operator's fix first (`setup`), or nothing, because it will fail the same way again (`permanent`). |
 | [`NOT_REMEMBERED_REASONS`](#not_remembered_reasons) | const | Why a step with `remember:` remembered nothing on its entry (`NotRemembered.not_remembered`). |
@@ -521,7 +522,7 @@ interface ModelAttempt {
     status: number | null;
     wait_ms: number | null;
     retry_after_ms: number | null;
-    exhausted_by?: 'attempts' | 'total_timeout';
+    exhausted_by?: 'attempts' | 'total_timeout' | 'wait_limit';
     then?: 'gateway' | 'cache_probe' | 'strict_ladder';
 }
 ```
@@ -2010,6 +2011,22 @@ and so does a word in the list the type does not have (Q1, #592, unit d1b).
 const GATE_ON_EXPIRY_WORDS: readonly [
     "settle_default",
     "abort"
+];
+```
+
+### MODEL_ATTEMPT_EXHAUSTED_BY_WORDS
+
+const · public
+
+Every word a failed model attempt's `exhausted_by` can hold. More than an evidence entry's: a step
+whose wait ran out is given back, never failed.
+Compile-checked both ways, like `MODEL_ATTEMPT_THEN_WORDS`.
+
+```ts
+const MODEL_ATTEMPT_EXHAUSTED_BY_WORDS: readonly [
+    "attempts",
+    "total_timeout",
+    "wait_limit"
 ];
 ```
 

@@ -189,6 +189,26 @@ describe('collectManifestSecretRefs', () => {
   });
 });
 
+describe('runner.wait_for_model', () => {
+  const said = (wait: unknown) =>
+    validateDeploymentManifest({ version: 1, runner: { wait_for_model: wait } });
+
+  it.each(['1m', '30m', '24h', '1440m', 0, '0'])('accepts %j', (wait) => {
+    // (1) red when a value the docs name is refused; (2) prints the refusal.
+    expect(said(wait)).toEqual([]);
+  });
+
+  it.each(['0m', '25h', '1441m', '30s', '1.5h', '1h30m', 60, true, null])(
+    'refuses %j, and says what is accepted',
+    (wait) => {
+      // (1) red when the limits, the unit or the type are not checked; (2) prints what was said.
+      expect(said(wait)).toEqual([
+        "runner.wait_for_model: must be a whole number and 'm' or 'h', from 1m to 24h (30m, 2h), or 0 to not wait.",
+      ]);
+    },
+  );
+});
+
 // issue #600 caching PR P (G6): `runner.cache.economics` names the runner's price file. Each cell
 // prints the validation errors: test values only.
 describe('runner.cache.economics (issue #600 caching PR P, G6)', () => {

@@ -62,8 +62,10 @@ export interface DeploymentManifest {
    * Issue #600 caching PR P — what the runner of this deployment configures for itself.
    * `cache.economics`: the runner's price file (format v1, `cache-economics.ts`), a path relative to
    * this manifest's folder, or absolute. No `${secret:…}`.
+   * `wait_for_model`: how long one step may wait for a model that does not answer, `1m` to `24h`;
+   * `0`, or absent, waits not at all ({@link modelWaitOf}).
    */
-  runner?: { cache?: { economics?: string } };
+  runner?: { cache?: { economics?: string }; wait_for_model?: string | 0 };
   /**
    * #729 PR-3 (the owner's Q1) — what realm's disclosure law may show. `not_secret`: environment
    * variable NAMES whose values are shown on every surface. A name is exempt only when every loaded
@@ -162,6 +164,8 @@ export const DEPLOYMENT_MANIFEST_JSON_SCHEMA = {
             economics: { type: 'string', minLength: 1 },
           },
         },
+        // Any value here: `validateDeploymentManifest` refuses a wrong one in one sentence.
+        wait_for_model: {},
       },
     },
     disclosure: {
@@ -177,6 +181,17 @@ export const DEPLOYMENT_MANIFEST_JSON_SCHEMA = {
     },
   },
 };
+
+/**
+ * The time `runner.wait_for_model` gives a step to wait for its model, in milliseconds: a whole number
+ * and `m` or `h`, from `1m` to `24h`; 0 for `0`. `undefined` for anything else.
+ */
+export function modelWaitOf(value: unknown): number | undefined {
+  if (value === 0 || value === '0') return 0;
+  const [, number, unit] = (typeof value === 'string' && /^(\d+)([mh])$/.exec(value)) || [];
+  const minutes = Number(number) * (unit === 'h' ? 60 : 1);
+  return minutes >= 1 && minutes <= 24 * 60 ? minutes * 60_000 : undefined;
+}
 
 function formatAjvError(err: ErrorObject): string {
   const where = err.instancePath === '' ? 'manifest' : `manifest${err.instancePath}`;
@@ -201,6 +216,13 @@ export function validateDeploymentManifest(raw: unknown): string[] {
     return errors;
   }
   const manifest = raw as DeploymentManifest;
+
+  const wait = manifest.runner?.wait_for_model;
+  if (wait !== undefined && modelWaitOf(wait) === undefined) {
+    errors.push(
+      `runner.wait_for_model: must be a whole number and 'm' or 'h', from 1m to 24h (30m, 2h), or 0 to not wait.`,
+    );
+  }
 
   // Notifier combo validation (the reborn checkSlackBidirectionalConfig, as hard schema):
   const slack = manifest.notifiers?.slack_gate?.config;

@@ -1004,6 +1004,7 @@ export {
   parseDeploymentManifest,
   collectManifestSecretRefs,
   manifestSecretsBlockHash,
+  modelWaitOf,
   DEPLOYMENT_MANIFEST_JSON_SCHEMA,
 } from './manifest/deployment-manifest.js';
 export type {

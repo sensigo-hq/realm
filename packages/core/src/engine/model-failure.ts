@@ -13,7 +13,11 @@
 // time in `request_start`'s shape. A program can pass any value there, so the type is not the
 // guarantee; this is.
 import type { DriveFailureRecord, ModelAttempt, ModelFailureKind } from '../types/run-record.js';
-import { CLAIMABLE_ERROR_CLASSES, EXHAUSTED_BY, MODEL_FAILURE_KINDS } from '../types/run-record.js';
+import {
+  CLAIMABLE_ERROR_CLASSES,
+  MODEL_ATTEMPT_EXHAUSTED_BY_WORDS,
+  MODEL_FAILURE_KINDS,
+} from '../types/run-record.js';
 import { normalizeRequestStart } from './request-facts.js';
 
 /**
@@ -189,7 +193,7 @@ export function closeModelAttempts(value: unknown): ModelAttempt[] | undefined {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;
     const entry = raw as Record<string, unknown>;
     if (!isCount(entry['request'])) continue;
-    const exhaustedBy = wordOf(EXHAUSTED_BY, entry['exhausted_by']);
+    const exhaustedBy = wordOf(MODEL_ATTEMPT_EXHAUSTED_BY_WORDS, entry['exhausted_by']);
     const then = wordOf(MODEL_ATTEMPT_THEN, entry['then']);
     const sentAt = normalizeRequestStart(entry['sent_at']);
     closed.push({
