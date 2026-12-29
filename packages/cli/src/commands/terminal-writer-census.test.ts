@@ -176,6 +176,13 @@ const EXPECTED: Record<string, CensusEntry> = {
     reason: '#729 PR-3: no terminal write; the entry authorizes its two prose disables.',
     suppression: 'Two prose lines that name `realm listen --prompt-cache` (L-2); no seal on them.',
   },
+  'packages/cli/src/agent/model-look.ts': {
+    count: 0,
+    classes: [],
+    reason: 'The look at a run’s models: no terminal write; the entry authorizes its one disable.',
+    suppression:
+      'The move command that a kept refusal names, without marks; its printers mark it (L-2). No seal on it.',
+  },
   'packages/cli/src/agent/providers/llm-provider.ts': {
     count: 0,
     classes: [],
@@ -464,7 +471,8 @@ describe('#367 — the terminal-writer census', () => {
     // Q1 (#592) unit c: +1, startup-failure.ts's two prose disables.
     // Q1 (#592) d2a: +1, run-state-schema.ts's ok arm (a schema, not a write).
     // Gap 2 (ii-b3): +1, run-agent.ts's one prose disable (the closing line after a failed step).
-    expect(claimed).toHaveLength(16);
+    // The look at a run's models: +1, model-look.ts's move command.
+    expect(claimed).toHaveLength(17);
   });
 
   it("turbo.json globalDependencies matches the sweep table's join-list", () => {

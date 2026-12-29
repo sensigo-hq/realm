@@ -92,6 +92,7 @@ describe('#586 schema admission — the CLI surfaces', () => {
     await h.cleanup();
     rmSync(dir, { recursive: true, force: true });
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   const out = (spy: ReturnType<typeof vi.spyOn>): string =>
@@ -267,6 +268,8 @@ describe('#586 schema admission — the CLI surfaces', () => {
   });
 
   async function runAgentCell(): Promise<void> {
+    // The model is asked about before the params are checked: here nowhere.
+    vi.stubEnv('OPENAI_BASE_URL', 'http://127.0.0.1:9/v1');
     const file = write(PARAMS_WF);
     await expect(
       agentCommand.parseAsync(

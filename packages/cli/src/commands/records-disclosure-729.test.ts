@@ -29,6 +29,7 @@ import { inspectReceiptLine, type InspectSurfaceReceipt } from './inspect.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
 import { letGoOfVersion } from '../test-support/run-version.js';
 import { openForeignConnection } from '@sensigo/realm-store-sqlite/test-support';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 const SECRET = 'FAKE-RECORD-SECRET-0729';
@@ -1039,7 +1040,7 @@ describe('#729 PR-3 correction 2 (C4) — a drive refused at the extension load 
         'fake-model',
         '--log-mode',
       ],
-      { HOME: home, REALM_NOT_SECRET: 'HOME', ANTHROPIC_API_KEY: 'fake-key-0729' },
+      { HOME: home, REALM_NOT_SECRET: 'HOME', ANTHROPIC_API_KEY: 'fake-key-0729', ...MODELS_THERE },
       project,
     );
     const out = `${r.stdout}${r.stderr}`;
@@ -1071,7 +1072,12 @@ describe('#729 PR-3 correction 2 (C5) — a misspelt name in a manifest’s `dis
     const runId = (await runs.create({ workflowId: 'c5', workflowVersion: 1, params: {} })).record
       .id;
     await abandonRun(runs, runId, 'Held.');
-    const env = { HOME: home, REALM_NOT_SECRET: 'HOME', ANTHROPIC_API_KEY: 'fake-key-0729' };
+    const env = {
+      HOME: home,
+      REALM_NOT_SECRET: 'HOME',
+      ANTHROPIC_API_KEY: 'fake-key-0729',
+      ...MODELS_THERE,
+    };
     const warning =
       `Warning: the manifest ${join(project, 'realm.yaml')} lists 'FAKE_MISSPELT_0729' under disclosure.not_secret, which is not set in this environment, ` +
       `so listing it has no effect. Fix the name, or remove it from disclosure.not_secret in ${join(project, 'realm.yaml')}. ` +
@@ -1317,6 +1323,7 @@ describe("#729 PR-3 correction 3 (H-8'') — realm's fixed words print whole at 
       HOME: home,
       REALM_NOT_SECRET: 'HOME',
       ANTHROPIC_API_KEY: 'fake-key-0729',
+      ...MODELS_THERE,
       STATUS_X: 'abandoned',
     });
     // (a) red when the CLI's carrier passes no writer context (`([REDACTED])`); (b) prints the
@@ -1406,7 +1413,12 @@ describe('#729 PR-3 correction 3 (H-10) — the receipt says why the declared pa
           'fake-model',
           '--log-mode',
         ],
-        { HOME: home, REALM_NOT_SECRET: 'HOME', ANTHROPIC_API_KEY: 'fake-key-0729' },
+        {
+          HOME: home,
+          REALM_NOT_SECRET: 'HOME',
+          ANTHROPIC_API_KEY: 'fake-key-0729',
+          ...MODELS_THERE,
+        },
         project,
       );
       const out = `${r.stdout}${r.stderr}`;
@@ -2319,6 +2331,7 @@ describe('#729 PR-3 correction 4 — the read commands and the two un-read surfa
         HOME: home,
         REALM_NOT_SECRET: 'HOME',
         ANTHROPIC_API_KEY: 'fake-key-0729',
+        ...MODELS_THERE,
       });
     // #625 A1b-2: an abandoned run's reason is inside the refusal's sentence, its polarity kept.
     const reasonOf = (stderr: string) =>

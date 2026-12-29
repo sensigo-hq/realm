@@ -21,6 +21,7 @@ import {
 } from '@sensigo/realm';
 import { startAnthropicStub } from '../agent/test-support/anthropic-stub.js';
 import { makeTempHome, type TempHome, runIds } from '../test-support/temp-home.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 const CLOSED_PORT = 'http://127.0.0.1:9';
@@ -568,7 +569,7 @@ describe('the re-attach command and a listen child (issue #600 PR 2, C6, G22)', 
 });
 
 describe('realm agent --cache-diagnostics: a flag that cannot act is refused at load (caching 3-M B2b)', () => {
-  const KEY = () => env({ ANTHROPIC_API_KEY: 'k-600' });
+  const KEY = () => env({ ANTHROPIC_API_KEY: 'k-600', ...MODELS_THERE });
   const BOTH_KEYS = () =>
     env({
       ANTHROPIC_API_KEY: 'k-600',
@@ -830,6 +831,7 @@ const FETCH_STAND_IN = [
   "const { appendFileSync } = require('node:fs');",
   'let n = 0;',
   'globalThis.fetch = async (url, init) => {',
+  "  if (String(url).includes('/v1/models/')) return Response.json({ id: 'there' });",
   '  n += 1;',
   "  appendFileSync(process.env.FETCH_STAND_IN_LOG, JSON.stringify({ url: String(url), body: String(init.body) }) + '\\n');",
   '  return new Response(',

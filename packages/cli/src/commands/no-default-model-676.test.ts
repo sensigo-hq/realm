@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startAnthropicStub } from '../agent/test-support/anthropic-stub.js';
 import { makeTempHome, type TempHome, runIds } from '../test-support/temp-home.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 const ANTHROPIC_LIST = 'https://platform.claude.com/docs/en/models/overview';
@@ -586,7 +587,7 @@ describe('realm listen --prompt-cache reaches the agent it starts (issue #600 PR
           '--dedup-store',
           'memory',
         ],
-        env({ OPENAI_API_KEY: 'sk-fake-not-a-key', ...extra }),
+        env({ OPENAI_API_KEY: 'sk-fake-not-a-key', ...MODELS_THERE, ...extra }),
       );
       listen.child.kill('SIGKILL');
       out.push(listen.output());

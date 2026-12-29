@@ -62,6 +62,7 @@ import {
   clearProjectExtensionsCache,
   loadProjectExtensions,
 } from '../extensions/load-project-extensions.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..', '..');
@@ -2990,6 +2991,7 @@ describe('#729 PR-3 correction 5 — the new sentences, executed on the built re
       proj,
       {
         ANTHROPIC_API_KEY: 'fake-c5-key',
+        ...MODELS_THERE,
       },
     );
     const [id] = await runIds((await c5Handle(home)).home.runStore);
@@ -3039,6 +3041,7 @@ describe('#729 PR-3 correction 5 — the new sentences, executed on the built re
       proj,
       {
         ANTHROPIC_API_KEY: 'fake-c5-key',
+        ...MODELS_THERE,
       },
     );
     // (a) red when either phase prints as plain text (`[REDACTED]`); (b) prints the two lines' ends.

@@ -1,0 +1,210 @@
+// model-look.ts — before a run's first step: whether the vendor has each model a run will use, and
+// whether it has announced the model's end. One question for each model, about its name and nothing of
+// the run. Only the vendor's own "no such model" says that a model is gone: any other answer, or none,
+// says nothing about it, and the first real request tells.
+import { capText, isO1Model, type ModelChoice, type ModelVendor } from '@sensigo/realm';
+import {
+  ANTHROPIC_DEFAULT_BASE_URL,
+  apiErrorParts,
+  noSuchAnthropicModel,
+  workspaceClientOptions,
+  workspaceRefusal,
+} from './providers/anthropic-provider.js';
+import { OPENAI_MODELS_URL, endpointOf, readProviderKeys } from './providers/llm-provider.js';
+import { OPENAI_DEFAULT_BASE_URL } from './providers/openai-provider.js';
+
+/** The longest a look takes, whatever the number of models. */
+const LOOK_SECONDS = 5;
+
+const VENDORS = {
+  anthropic: { name: 'Anthropic', sdk: '@anthropic-ai/sdk', address: ANTHROPIC_DEFAULT_BASE_URL },
+  openai: { name: 'OpenAI', sdk: 'openai', address: OPENAI_DEFAULT_BASE_URL },
+} as const satisfies Record<ModelVendor, unknown>;
+
+export const vendorName = (vendor: ModelVendor): string => VENDORS[vendor].name;
+
+/** What the vendor said of one model. `day`: `null` when it gave none, `undefined` when it can't be read. */
+type Answer =
+  | { is: 'there' }
+  | { is: 'ending'; day: string | null | undefined }
+  | { is: 'gone'; why: string }
+  | { is: 'unknown'; why: string };
+
+/** What a look found, as sentences: the models that are gone, by id; the ends announced; what is not known. */
+export interface ModelLook {
+  gone: ReadonlyMap<string, string>;
+  ending: string[];
+  unanswered: string[];
+  /** Requests go to another address than the vendor's own, so nothing was asked. */
+  isElsewhere?: true;
+}
+
+/** At most three of `items`, then how many more. */
+export const few = (items: readonly string[]): string =>
+  items.slice(0, 3).join(', ') + (items.length > 3 ? ` and ${items.length - 3} more` : '');
+
+/** Where the workflow names the model `id`, for a refusal to begin with; nothing when it doesn't. */
+export function placesOf(models: Readonly<Record<string, ModelChoice>>, id: string): string {
+  const of = (source: ModelChoice['source']): string[] =>
+    Object.keys(models).filter((s) => models[s]!.model === id && models[s]!.source === source);
+  const steps = of('step').map((step) => `'${capText(step)}'`);
+  return [
+    ...(steps.length === 0 ? [] : [`${steps.length === 1 ? 'Step' : 'Steps'} ${few(steps)}`]),
+    ...(of('workflow_default').length === 0 ? [] : [`'defaults.model'`]),
+  ].join(' and ');
+}
+
+/** What brings an open run to the newest version, as a refusal kept on its record has it. */
+// eslint-disable-next-line no-restricted-syntax -- kept without marks; where it is printed, `withCommand` marks it (#729 PR-3, L-2).
+export const moveCommand = (run: string): string => `realm run move ${run} --force`;
+
+export const notAsked = (vendor: ModelVendor): string =>
+  `Models not checked: requests go to another address than ${vendorName(vendor)}'s own.`;
+
+/** The day of a date the vendor gave, in UTC. */
+function dayOf(date: unknown): string | null | undefined {
+  if (date === undefined || date === null) return null;
+  const at = typeof date === 'string' ? Date.parse(date) : NaN;
+  return Number.isNaN(at) ? undefined : new Date(at).toISOString().slice(0, 10);
+}
+
+function readModel(vendor: ModelVendor, id: string, body: unknown): Answer {
+  const model = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+  if (typeof model['id'] !== 'string') return { is: 'unknown', why: "an answer Realm can't read" };
+  if (vendor === 'openai') {
+    const day = dayOf(model['shutdown_date']);
+    return day === null ? { is: 'there' } : { is: 'ending', day };
+  }
+  if (model['lifecycle'] === 'retired') {
+    return { is: 'gone', why: `Anthropic has retired the model ${capText(id)}.` };
+  }
+  return model['lifecycle'] === 'deprecated'
+    ? { is: 'ending', day: dayOf(model['retires_at']) }
+    : { is: 'there' };
+}
+
+function readRefusal(vendor: ModelVendor, id: string, err: unknown): Answer {
+  const { status, type, message } = apiErrorParts(err);
+  if (vendor === 'anthropic') {
+    const workspace = workspaceRefusal(err);
+    if (workspace !== undefined) {
+      const why =
+        workspace === 'missing' ? 'the key needs a workspace ID' : 'the workspace ID was refused';
+      return { is: 'unknown', why };
+    }
+    if (status === 404 && type === 'not_found_error' && message === `model: ${id}`) {
+      return { is: 'gone', why: noSuchAnthropicModel(id) };
+    }
+  } else if (status === 404 && (err as { code?: unknown }).code === 'model_not_found') {
+    const why =
+      `OpenAI offers no model named ${capText(id)} to this API key. Check the name, given with ` +
+      `--model or in the workflow; models are listed at ${OPENAI_MODELS_URL}, and retired ones at ` +
+      'https://developers.openai.com/api/docs/deprecations.';
+    return { is: 'gone', why };
+  }
+  if (typeof status === 'number') return { is: 'unknown', why: `HTTP ${status}` };
+  const isUnreadable = err instanceof SyntaxError;
+  return { is: 'unknown', why: isUnreadable ? "an answer Realm can't read" : 'no connection' };
+}
+
+/** The client the steps' own requests go through, without a second try. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function clientOf(vendor: ModelVendor, baseUrl: string | undefined): Promise<any> {
+  const sdk: string = VENDORS[vendor].sdk;
+  // An optional package.
+  const { default: Client } = await import(sdk);
+  const keys = readProviderKeys();
+  return new Client({
+    apiKey: vendor === 'anthropic' ? keys.ANTHROPIC_API_KEY : keys.OPENAI_API_KEY,
+    maxRetries: 0,
+    timeout: LOOK_SECONDS * 1000,
+    ...(baseUrl !== undefined ? { baseURL: baseUrl } : {}),
+    ...(vendor === 'anthropic' ? workspaceClientOptions() : {}),
+  });
+}
+
+function endOf(vendor: ModelVendor, id: string, day: string | null | undefined, users: string) {
+  const [by, model] = [vendorName(vendor), `the model ${capText(id)}`];
+  if (typeof day !== 'string') {
+    const date = day === null ? 'with no date yet' : "with a date Realm can't read";
+    return (
+      `${by} has announced the end of ${model}, ${date}. The steps that use it (${users}) will ` +
+      'fail from that day on. Choose another model.'
+    );
+  }
+  return day < new Date().toISOString().slice(0, 10)
+    ? `${by} planned to retire ${model} on ${day}: it can stop at any moment, and the steps that ` +
+        `use it (${users}) will fail then. Choose another model.`
+    : `${by} retires ${model} on ${day}, and the steps that use it (${users}) will fail from then ` +
+        'on. Choose another model before that day.';
+}
+
+/**
+ * Asks `vendor` about each model of `uses` (its id, and the steps that use it as a warning names them),
+ * all at the same time. Never throws. `signal` ends it early.
+ */
+export async function lookAtModels(
+  vendor: ModelVendor,
+  uses: ReadonlyMap<string, readonly string[]>,
+  { baseUrl, signal }: { baseUrl?: string | undefined; signal?: AbortSignal } = {},
+): Promise<ModelLook> {
+  const ids = [...uses.keys()];
+  const gone = new Map<string, string>();
+  const ending: string[] = [];
+  const unanswered: string[] = [];
+  if (ids.length === 0) return { gone, ending, unanswered };
+  let client: Awaited<ReturnType<typeof clientOf>>;
+  let answers: Answer[];
+  let why = `the installed ${VENDORS[vendor].sdk} package can't ask`;
+  try {
+    // OpenAI's o1 models never go to `--base-url`.
+    client = await clientOf(vendor, ids.every(isO1Model) ? undefined : baseUrl);
+    if (endpointOf(client, VENDORS[vendor].address) === 'custom') {
+      return { gone, ending, unanswered, isElsewhere: true };
+    }
+  } catch {
+    why = `the ${VENDORS[vendor].sdk} package can't be loaded`;
+  }
+  if (typeof client?.models?.retrieve !== 'function') {
+    answers = ids.map(() => ({ is: 'unknown', why }));
+  } else {
+    const end = new AbortController();
+    const late = new Promise<Answer>((resolve) =>
+      end.signal.addEventListener('abort', () =>
+        resolve({ is: 'unknown', why: `no answer in ${LOOK_SECONDS} seconds` }),
+      ),
+    );
+    const stop = (): void => end.abort();
+    const timer = setTimeout(stop, LOOK_SECONDS * 1000);
+    signal?.addEventListener('abort', stop);
+    const ask = async (id: string): Promise<Answer> => {
+      const options = { signal: end.signal };
+      try {
+        const body: unknown = await (vendor === 'anthropic'
+          ? client.models.retrieve(id, {}, options)
+          : client.models.retrieve(id, options));
+        return readModel(vendor, id, body);
+      } catch (err) {
+        return end.signal.aborted ? late : readRefusal(vendor, id, err);
+      }
+    };
+    answers = await Promise.all(ids.map((id) => Promise.race([ask(id), late])));
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+  const byReason = new Map<string, string[]>();
+  answers.forEach((answer, i) => {
+    const id = ids[i]!;
+    if (answer.is === 'gone') gone.set(id, answer.why);
+    if (answer.is === 'ending') ending.push(endOf(vendor, id, answer.day, few(uses.get(id)!)));
+    if (answer.is === 'unknown') {
+      byReason.set(answer.why, [...(byReason.get(answer.why) ?? []), capText(id)]);
+    }
+  });
+  for (const [reason, about] of byReason) {
+    unanswered.push(
+      `Models not checked: ${vendorName(vendor)} gave no usable answer about ${few(about)} (${reason}).`,
+    );
+  }
+  return { gone, ending, unanswered };
+}

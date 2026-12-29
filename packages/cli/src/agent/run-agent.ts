@@ -146,6 +146,7 @@ import {
   questionSpan,
   recordWalk,
   stdoutAudience,
+  withCommand,
   writerCtx,
   writerMode,
   writerSetFor,
@@ -164,6 +165,7 @@ import {
   stampRequestProvider,
 } from './drive-failure.js';
 import type { ResolvedPromptCache } from './prompt-cache.js';
+import { moveCommand } from './model-look.js';
 import { modelLines, type StepsOfModel } from './step-providers.js';
 import { terminalRunRefusal } from './run-attach.js';
 import {
@@ -1552,7 +1554,9 @@ async function driveRun(
       const stopOnModels = async (refusals: readonly string[]): Promise<'failed'> => {
         console.error(
           "\n✗ The drive stops: this run was moved to a version whose models it can't use.\n" +
-            refusals.map((refusal) => `  ${refusal}\n`).join('') +
+            refusals
+              .map((why) => `  ${withCommand(why, moveCommand(runId), writerCtx())}\n`)
+              .join('') +
             `  The run stays open. Change what is named above, then go on with: ${writerCtx().cmd(
               `realm agent --run-id ${runId} ${deps.reattachFlags ?? drivePlaceholders(definition, currentRun)}`,
             )}`,

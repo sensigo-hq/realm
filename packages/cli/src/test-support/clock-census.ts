@@ -24,6 +24,11 @@ export const CENSUS: Record<string, Entry> = {
     'outside',
     'Amendment 6: the price row in force on the UTC day the next request is billed on; reads no RunRecord instant; nothing is stored with it; a price file is a real-world fact',
   ],
+  'cli/src/agent/model-look.ts#endOf#new Date()': [
+    1,
+    'outside',
+    "whether the day a vendor plans to stop a model has passed: compared with the vendor's day, never with a run's instant; nothing is stored with it",
+  ],
   'cli/src/agent/drive-failure.ts#buildEntry#performance.now()': [1, 'duration', MONOTONIC],
   'cli/src/agent/drive-failure.ts#buildEntryUnsafe#performance.now()': [1, 'duration', MONOTONIC],
   'cli/src/agent/earlier-runs.ts#readEarlierRuns#clock.now()': [

@@ -62,6 +62,7 @@ import { createCallbackKeySealer } from '@sensigo/realm-store-sqlite';
 import type { ChildExit } from '../agent/startup-failure.js';
 import { parseCallbackEntry, type CallbackLists } from '../lib/callback/allow-list.js';
 import { http } from '../test-support/listen-read-r11.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const OPENED = '2033-01-01T00:00:00.000Z';
@@ -1728,7 +1729,12 @@ describe('#597 D3b — the built CLI', { timeout: 90_000 }, () => {
         [CLI, 'listen', '.', '--model', 'm', '--provider', 'anthropic', '--port', '0', ...extra],
         {
           cwd: wf,
-          env: { PATH: process.env['PATH'] ?? '', HOME: home, ANTHROPIC_API_KEY: 'k-fake-d3b' },
+          env: {
+            PATH: process.env['PATH'] ?? '',
+            HOME: home,
+            ANTHROPIC_API_KEY: 'k-fake-d3b',
+            ...MODELS_THERE,
+          },
           stdio: ['ignore', 'pipe', 'pipe'],
         },
       );

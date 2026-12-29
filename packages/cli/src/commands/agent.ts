@@ -29,12 +29,14 @@ import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { agentStepsOf, stillToCome } from '../lib/steps-to-come.js';
 import { priceFileOnce } from '../agent/auto-prices.js';
 import { onlySteps, stepsByModel, type StepsOfModel } from '../agent/step-providers.js';
+import { lookAtModels, moveCommand, notAsked, placesOf } from '../agent/model-look.js';
 import type {
   RunStore,
   RunRecord,
   WorkflowDefinition,
   ExtensionRegistry,
   Attributed,
+  ModelChoice,
   PromptCacheSetting,
 } from '@sensigo/realm';
 import {
@@ -80,6 +82,7 @@ import {
   receiptIsTheRelays,
   valuesWithheldFor,
   valuesWithheldLine,
+  withCommand,
   withholdUnlessAccepted,
   writerCtx,
   writerMode,
@@ -493,8 +496,15 @@ export const agentCommand = new Command('agent')
         const refuseStart = async (reasons: readonly string[]): Promise<never> => {
           // Q1 (#592) unit c: with --run-id the closing sentence says what the mark did.
           const closing = (await markStartup(reasons.join('\n'))) ?? tail;
-          if (reasons.length === 1) console.error(`Error: ${reasons[0]} ${closing}`);
-          else console.error([...reasons.map((why) => `Error: ${why}`), closing].join('\n'));
+          const move = opts.runId !== undefined ? moveCommand(opts.runId) : undefined;
+          const said = reasons.map((why) => `Error: ${why}`);
+          console.error(
+            withCommand(
+              reasons.length === 1 ? `${said[0]} ${closing}` : [...said, closing].join('\n'),
+              move,
+              writerCtx(),
+            ),
+          );
           exitProcess(1);
         };
         /** The models of the steps a drive can still run, each with its adapter; or why it must not go on. */
@@ -673,6 +683,41 @@ export const agentCommand = new Command('agent')
           const model = hasText(opts.model) ? opts.model : undefined;
           // Given, but empty: `--model "$REALM_MODEL"` with the variable unset.
           const isModelEmpty = opts.model !== undefined && model === undefined;
+          /** The models the vendor was already asked about; a run moved to others has those asked. */
+          const asked = new Set<string>();
+          let isElsewhereSaid = false;
+          /** Why these steps can't have their models, as the vendor says it; warns of an announced end. */
+          const refusedByVendor = async (
+            models: Readonly<Record<string, ModelChoice>>,
+            run: RunRecord | undefined,
+            isRefused = false,
+          ): Promise<string[]> => {
+            const uses = new Map<string, string[]>();
+            for (const [step, { model: id }] of Object.entries(models)) {
+              if (!asked.has(id)) uses.set(id, [...(uses.get(id) ?? []), step]);
+            }
+            for (const id of uses.keys()) asked.add(id);
+            const look = await lookAtModels(vendor, uses, { baseUrl: opts.baseUrl });
+            // Beside a refusal, only what stops the start is said.
+            if (look.gone.size === 0 && !isRefused) {
+              for (const end of look.ending) console.warn(`⚠ ${end}`);
+              for (const line of look.unanswered) console.warn(line);
+              if (look.isElsewhere && !isElsewhereSaid) console.warn(notAsked(vendor));
+              isElsewhereSaid ||= look.isElsewhere === true;
+            }
+            const wayOn = (of: RunRecord): string => {
+              if (heldVersionHash(of) === undefined) {
+                return ' Name another model in the workflow and register it: this run takes the newest version.';
+              }
+              return ` This run keeps its version: name another model in the workflow, register it, then ${moveCommand(of.id)}.`;
+            };
+            return [...look.gone].map(([id, why]) => {
+              const places = placesOf(models, id);
+              return places === ''
+                ? why
+                : `${places}: ${why}${run === undefined ? '' : wayOn(run)}`;
+            });
+          };
           modelsFor = async (definition, run) => {
             const names = definition !== undefined && namesAModel(definition);
             const steps = definition === undefined ? [] : agentStepsToCome(definition, run);
@@ -687,13 +732,14 @@ export const agentCommand = new Command('agent')
                 ? { modelRefusals: [missingModelMessage(flags)] }
                 : { provider: await adapterFor(model) };
             }
-            const got = stepModels({
+            const judged = {
               definition,
               vendor,
               steps,
               ...(model !== undefined ? { model } : {}),
               hasOtherAddress: opts.baseUrl !== undefined,
-            });
+            };
+            const got = stepModels(judged);
             if ('refusals' in got || isModelEmpty) {
               const refusals = 'refusals' in got ? got.refusals : [];
               const isOnAStep = Object.values(definition.steps).some(
@@ -710,12 +756,23 @@ export const agentCommand = new Command('agent')
               if (isModelEmpty && !refusals.some(({ code }) => code === 'no_model')) {
                 modelRefusals.push(EMPTY_MODEL);
               }
+              // The steps that do have a model are asked about too: every reason is said at once.
+              const others = steps.map((step) => stepModels({ ...judged, steps: [step] }));
+              const found = others.map((one) => ('models' in one ? one.models : {}));
+              modelRefusals.push(
+                ...(await refusedByVendor(Object.assign({}, ...found), run, true)),
+              );
               return { modelRefusals };
             }
             const modelChoices = got.models;
-            if (!names) return { provider: await adapterFor(model!), modelChoices };
-            const byModel = await stepsByModel(steps, got.models, (id) => adapterFor(id!));
-            return { stepModels: byModel, provider: byModel[0]!.provider, modelChoices };
+            // The adapters first: one that can't be made is refused before anyone is asked.
+            const byModel = names
+              ? await stepsByModel(steps, got.models, (id) => adapterFor(id!))
+              : undefined;
+            const provider = byModel?.[0]!.provider ?? (await adapterFor(model!));
+            const gone = await refusedByVendor(modelChoices, run);
+            if (gone.length > 0) return { modelRefusals: gone };
+            return { provider, modelChoices, ...(byModel ? { stepModels: byModel } : {}) };
           };
           // caching 3-B (row 4): every built-in provider applies the setting (Anthropic asks for a
           // lifetime; OpenAI decides by it whether to send the cache key), so no stated setting is

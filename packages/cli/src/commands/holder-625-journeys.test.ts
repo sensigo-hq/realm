@@ -26,6 +26,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { resolveMcpServerEntry } from '../agent/test-support/mcp-server-entry.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 /** The built CLI. THREE `..`: commands → src → cli. */
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
@@ -209,7 +210,11 @@ describe('HOST ROWS — each program that serves the MCP tools names itself on t
       process.execPath,
       [CLI_ENTRY, 'agent', '--workflow', file, '--provider', 'openai', '--model', 'test-model'],
       {
-        env: childEnv({ REALM_OPERATOR: 'agent-row', OPENAI_API_KEY: 'not-a-real-key' }),
+        env: childEnv({
+          REALM_OPERATOR: 'agent-row',
+          OPENAI_API_KEY: 'not-a-real-key',
+          ...MODELS_THERE,
+        }),
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );

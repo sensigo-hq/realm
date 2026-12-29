@@ -86,11 +86,11 @@ describe('C2c — the words, each held to its page', () => {
       '1. Checks each `--callback-allow` and `--callback-allow-private` entry, and refuses to start at the first that is not one or can never be used (added after version 0.50.0).',
     );
   });
-  it('10. 7. Starts listening, logs what the agents it starts ask each provider', () => {
+  it('10. 8. Starts listening, logs what the agents it starts ask each provider', () => {
     // Pinned by: listen-switch-c2c 'stale keys (one; six), a workflow without result_map that holds keys (not named), no workflow that takes callbacks, the order of the lines'. C3c-2: the sender, listen-callback-c3b2 'off means off: no allow-list flag, or a store without callbacks, gives no timer, no pass and no key read; the lines are the base’s'.
     claim(
       LISTEN,
-      '7. Starts listening, logs what the agents it starts ask each provider to cache (`listen: caching`, added after version 0.47.0), with an allow-list flag logs the callback lines (below, added after version 0.50.0), with an allow-list flag starts the callback sender (below), and logs the address.',
+      '8. Starts listening, logs what the agents it starts ask each provider to cache (`listen: caching`, added after version 0.47.0), with an allow-list flag logs the callback lines (below, added after version 0.50.0), with an allow-list flag starts the callback sender (below), and logs the address.',
     );
   });
   it('11. With --callback-allow or --callback-allow-private, realm listen reads', () => {

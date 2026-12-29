@@ -668,6 +668,7 @@ describe('agentCommand — `Error loading extensions:` (issue #465)', () => {
     if (savedKey === undefined) delete process.env['OPENAI_API_KEY'];
     else process.env['OPENAI_API_KEY'] = savedKey;
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -695,6 +696,8 @@ steps:
       'utf8',
     );
 
+    // Its models are asked about before its code is loaded: here nowhere.
+    vi.stubEnv('OPENAI_BASE_URL', 'http://127.0.0.1:9/v1');
     await expect(
       agentCommand.parseAsync(['node', 'realm', '--workflow', file, '--model', 'test-model']),
     ).rejects.toThrow('process.exit');

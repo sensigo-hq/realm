@@ -56,7 +56,13 @@ import {
   resolveOpenAiEndpoint,
   type ProviderName,
 } from '../agent/providers/llm-provider.js';
-import { judgeListenModels, openAiModelsOf } from '../lib/listen-models.js';
+import {
+  eachRunRefused,
+  judgeListenModels,
+  lookAtListenModels,
+  openAiModelsOf,
+  type ListenLook,
+} from '../lib/listen-models.js';
 import { agentStepsOf } from '../lib/steps-to-come.js';
 // issue #600 PR 2: the SAME parser `realm agent --prompt-cache` uses.
 import {
@@ -241,7 +247,15 @@ export interface ListenDeps {
   callbackLists?: CallbackLists;
   /** R1.3 C2: this process's master key fingerprint, `null` when it has none; absent: unknown. */
   callbackMasterFp?: string | null;
+  /** Asks the vendors about the mounted workflows' models and logs what they say: once a day. */
+  lookAtModels?: (signal: AbortSignal) => Promise<void>;
 }
+
+/** The start was refused before the vendors were asked. */
+const NOT_LOOKED: ListenLook = { gone: [], warnings: [], notChecked: [] };
+
+/** How often a server that runs on asks about its models again. */
+const MODEL_LOOK_MS = 24 * 60 * 60 * 1000;
 
 /** R1.3 C2: no callback address is allowed until a later unit gives the lists. */
 const NO_CALLBACK_LISTS: CallbackLists = { public: [], private: [] };
@@ -2022,6 +2036,11 @@ export function startListen(
         })
       : undefined;
   let reminderTimer: NodeJS.Timeout | undefined;
+  const { lookAtModels } = deps;
+  const modelTimer =
+    lookAtModels !== undefined
+      ? setInterval(() => void lookAtModels(stop.signal), MODEL_LOOK_MS).unref()
+      : undefined;
 
   // Issue #960: the stop. From the first signal `/health` answers 503 (U2); with `--shutdown-drain`
   // the server then goes on serving for that many seconds; then requests being answered get the
@@ -2044,6 +2063,7 @@ export function startListen(
     sweeper?.stop();
     if (reminderTimer !== undefined) clearInterval(reminderTimer);
     if (callbackTimer !== undefined) clearInterval(callbackTimer);
+    if (modelTimer !== undefined) clearInterval(modelTimer);
     // #597 D3b: a reminder pass under way starts no new lease or probe; it is waited for at the same
     // time as the grace, and no longer (the drain and the grace from this signal), or until a second
     // signal. R1.3 C3b2: a callback pass under way finishes the row it is on and starts no other;
@@ -2751,11 +2771,18 @@ export const listenCommand = new Command('listen')
         .map((input) => input.definition)
         .filter((of) => of.trigger !== undefined);
       const model = hasText(opts.model) ? opts.model : undefined;
-      const { refusals, warnings } = judgeListenModels(mounted, {
-        provider: opts.provider,
-        model: opts.model,
-        env: readProviderKeys(),
-      });
+      const modelFlags = { provider: opts.provider, model: opts.model, env: readProviderKeys() };
+      const { refusals, warnings } = judgeListenModels(mounted, modelFlags);
+      // What the vendors say of them: only a listen that was given its vendor knows where every run
+      // goes; without `--provider` a workflow's folder can bring another key.
+      const { gone, ...said } =
+        refusals.length > 0 ? NOT_LOOKED : await lookAtListenModels(mounted, modelFlags);
+      if (opts.provider !== undefined) {
+        refusals.push(...gone.map(({ workflow, why }) => `workflow '${workflow}': ${why}`));
+      } else {
+        warnings.push(...gone.map(({ workflow, why }) => eachRunRefused(workflow, why)));
+      }
+      warnings.push(...said.warnings, ...said.notChecked);
       if (mounted.length > 0 && refusals.length > 0) {
         const lines = refusals.map((why) => `Error: ${why}`);
         const closing = 'Nothing was started.';
@@ -2819,6 +2846,12 @@ export const listenCommand = new Command('listen')
         spawnAgent: makeAgentSpawner({ ...opts, model }, logger),
         logger,
         home: home.path,
+        lookAtModels: async (signal) => {
+          const found = await lookAtListenModels(mounted, modelFlags, signal);
+          if (signal.aborted) return;
+          for (const { workflow, why } of found.gone) logger.warn(eachRunRefused(workflow, why));
+          for (const warning of found.warnings) logger.warn(warning);
+        },
         callbackMasterFp: masterFp,
         ...(callbackLists !== undefined ? { callbackLists } : {}),
       };

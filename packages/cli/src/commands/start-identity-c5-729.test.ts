@@ -29,6 +29,7 @@ import { EventEmitter } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { makeTempHome, type TempHome, runsOf } from '../test-support/temp-home.js';
 import { letGoOfVersion } from '../test-support/run-version.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const CLI_ENTRY = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 /** The manifest's one declared secret: a fake canary. */
@@ -163,7 +164,7 @@ describe('#729 PR-3 correction 5 (J-5) — each creator writes the start entry w
     project({ manifest: true });
     realm(['agent', '--workflow', 'workflows/wf/workflow.yaml', '--model', 'anthropic:fake-c5'], {
       cwd: proj,
-      env: { ANTHROPIC_API_KEY: 'fake-c5-key' },
+      env: { ANTHROPIC_API_KEY: 'fake-c5-key', ...MODELS_THERE },
     });
     // (b) prints each record's entries (origins and manifest paths).
     expect((await records()).map(entriesOf)).toEqual([['start:<proj>/realm.yaml']]);
@@ -208,7 +209,7 @@ describe('#729 PR-3 correction 5 (J-5) — round 5 W1: a run that never executed
     const inspected = realm(['run', 'inspect', runId]);
     const again = realm(['run', 'abandon', runId]);
     const attached = realm(['agent', '--run-id', runId, '--model', 'anthropic:fake-c5'], {
-      env: { ANTHROPIC_API_KEY: 'fake-c5-key' },
+      env: { ANTHROPIC_API_KEY: 'fake-c5-key', ...MODELS_THERE },
     });
     const state = await door((call) => call('get_run_state', { run_id: runId }));
     renameSync(off, join(proj, 'realm.yaml'));

@@ -71,6 +71,7 @@ const REPLY = ${JSON.stringify(JSON.stringify(REPLY))};
 globalThis.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   if (!url.startsWith('https://api.openai.com/v1/')) throw new Error('the 896b hook sends nothing to ' + url);
+  if (url.includes('/v1/models/')) return Response.json({ id: 'there' });
   fs.appendFileSync(bodyLog, String(init && init.body) + '\\n');
   return new Response(REPLY, { status: 200, headers: { 'content-type': 'application/json' } });
 };

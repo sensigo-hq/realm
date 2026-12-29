@@ -295,6 +295,8 @@ A step's own `model` wins over the run's `--model`, and `--model` wins over `def
 
 Under MCP the assistant's own model does the steps; `defaults` changes nothing there. A workflow without an agent step has no use for it, so there it is refused. When every agent step names its own model, it is there for the next step someone adds.
 
+Before the first step, `realm agent` and `realm listen` [ask the vendor](../cli/realm-agent.md#what-it-checks-before-the-first-step) whether it has this model, when a step still to come runs on it.
+
 To say which model a workflow uses, write `defaults`, not `model` at the top of the file: that field is one [Realm writes](#fields-that-realm-writes), and it says which model created the workflow.
 
 Added after version 0.51.0.

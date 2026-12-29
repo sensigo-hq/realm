@@ -34,6 +34,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { changelogAbove } from '../test-support/changelog.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..', '..');
@@ -454,7 +455,7 @@ describe(
         const s = scratch();
         const p = await started([CLI, ...args], {
           cwd: s.project,
-          env: env(s.home, { ANTHROPIC_API_KEY: 'k-fake-store-close' }),
+          env: env(s.home, { ANTHROPIC_API_KEY: 'k-fake-store-close', ...MODELS_THERE }),
           ready: (t) => ready.test(t),
         });
         const during = sideFiles(s.store);

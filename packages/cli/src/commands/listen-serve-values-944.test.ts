@@ -23,6 +23,7 @@ import {
 import { sweepIntervalMs } from './listen.js';
 import { serveStartLine } from './serve.js';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', '..', 'dist', 'index.js');
@@ -80,6 +81,7 @@ const env = (): Record<string, string> => ({
   PATH: process.env['PATH'] ?? '',
   HOME: home,
   ANTHROPIC_API_KEY: 'k-fake-944',
+  ...MODELS_THERE,
   RES_OPTIONS: 'timeout:1 attempts:1',
 });
 

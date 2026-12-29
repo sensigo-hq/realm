@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { CURRENT_WORKFLOW_SCHEMA_VERSION } from '@sensigo/realm';
 import type { WorkflowDefinition } from '@sensigo/realm';
 import { makeTempHome, type TempHome } from '../test-support/temp-home.js';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 // The compiled CLI entry — turbo runs test after build, so dist/ exists.
 const DIST_CLI = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist', 'index.js');
@@ -31,6 +32,7 @@ function spawnAgentChild(
           // the extension load fails first.
           OPENAI_API_KEY: 'test-key-never-used',
           ANTHROPIC_API_KEY: '',
+          ...MODELS_THERE,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       },

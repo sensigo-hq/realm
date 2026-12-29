@@ -2,6 +2,7 @@
 // Requires @anthropic-ai/sdk >= 0.20.0 as an optional peer dependency (npm install @anthropic-ai/sdk).
 import {
   WorkflowError,
+  capText,
   validateAgentSubmission,
   chooseAutoLifetime,
   normalizeCacheAuto,
@@ -562,7 +563,7 @@ function anthropicWorkspaceId(): string | undefined {
  * Anthropic's own documented `defaultHeaders` (present since SDK 0.20.0). The SDK merges
  * `ANTHROPIC_CUSTOM_HEADERS` under it, so this value wins over the same header given there.
  */
-function workspaceClientOptions(): Record<string, unknown> {
+export function workspaceClientOptions(): Record<string, unknown> {
   const workspace = anthropicWorkspaceId();
   return workspace === undefined ? {} : { defaultHeaders: { 'anthropic-workspace-id': workspace } };
 }
@@ -643,6 +644,12 @@ const WORKSPACE_REFUSAL_LINES = {
   unknown:
     'Anthropic has no workspace with the ID in ANTHROPIC_WORKSPACE_ID that this API key can use. Check the ID in the Claude Console (Settings → Workspaces, the ID column).',
 } as const;
+
+/** Said of a model Anthropic answers that it doesn't have: before a run's first step, or at a step. */
+export const noSuchAnthropicModel = (model: string): string =>
+  `Anthropic offers no model named ${capText(model)} to this API key. Check the name, given with --model or in the workflow; ` +
+  `current models are listed at ${ANTHROPIC_MODELS_URL} and retired ones at ` +
+  'https://platform.claude.com/docs/en/about-claude/model-deprecations.';
 
 /**
  * Caching 3-M (piece B2a): one drive's state of asking Anthropic why a request's cache read fell
@@ -991,11 +998,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       if (status !== 404) return undefined;
       if (type !== 'not_found_error') return undefined;
       if (message !== 'model: ' + this.model) return undefined;
-      return (
-        `Anthropic offers no model named ${this.model} to this API key. Check the name, given with --model or in the workflow; ` +
-        `current models are listed at ${ANTHROPIC_MODELS_URL} and retired ones at ` +
-        'https://platform.claude.com/docs/en/about-claude/model-deprecations.'
-      );
+      return noSuchAnthropicModel(this.model);
     } catch {
       return undefined;
     }

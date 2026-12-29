@@ -136,7 +136,7 @@ The run remembers it. Later, `realm run inspect <run-id>` says under each step w
      Model: claude-sonnet-5-5 (the workflow's default)
 ```
 
-A step that names no model, in a workflow without `defaults` and a run without `--model`, is refused before anything starts. So is a model of the other provider: one run sends data to one provider.
+A step that names no model, in a workflow without `defaults` and a run without `--model`, is refused before anything starts. So is a model of the other provider: one run sends data to one provider. A model that the provider doesn't have, such as a mistyped name, is refused before the first step too, and one whose end the provider has announced [gets a warning with the day](../reference/cli/realm-agent.md#what-it-checks-before-the-first-step).
 
 A run that is open keeps the models it began with when you change the workflow. [`realm run move`](../reference/cli/realm-run-acting.md#move) shows which steps would get another model, and brings the run to the new version.
 
@@ -288,7 +288,7 @@ After `--run-id`, each refusal below that ends `Nothing was started.` is recorde
 - **`Error: --workflow and --run-id are mutually exclusive`** To continue a run, give `--run-id` alone.
 - **`Error: Workflow 'triage' is not registered in this workflow store, and the store does not know the file it came from, so no path to it is recorded.`** You tried to continue a run that version 0.51.0 or an earlier one started from a file that was never registered. Run `realm workflow register ./`, then try again. A run started by a later version keeps the file's text, and can be continued without registering.
 - **`✗ Step 'classify' LLM call failed: Connection error.`** The provider could not be reached. The run is not ended; fix the connection and continue it with `--run-id`.
-- **`✗ Step 'classify' LLM call failed: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-sonnet-4-5"}, …`**, followed by the line `Anthropic offers no model named claude-sonnet-4-5 to this API key. …` Anthropic has no model by the name you gave. The run stays open, so continue it with `realm agent --run-id <run-id> --provider anthropic --model <the right name>`; running the `--workflow` command again starts a second run. The second line was added in 0.46.0.
+- **`✗ Step 'classify' LLM call failed: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-sonnet-4-5"}, …`**, followed by the line `Anthropic offers no model named claude-sonnet-4-5 to this API key. …` Anthropic has no model by the name you gave. The run stays open, so continue it with `realm agent --run-id <run-id> --provider anthropic --model <the right name>`; running the `--workflow` command again starts a second run. The second line was added in 0.46.0. After version 0.51.0 Realm asks Anthropic before the first step, so a wrong name is refused there with `Error: Anthropic offers no model named …`, and no run is created.
 
 ## See also
 

@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { MODELS_THERE } from '../test-support/models-there.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', '..', 'dist', 'index.js');
@@ -53,6 +54,7 @@ const env = (): Record<string, string> => ({
   PATH: process.env['PATH'] ?? '',
   HOME: home,
   ANTHROPIC_API_KEY: 'k-fake-u2',
+  ...MODELS_THERE,
   WH_SECRET: SECRET,
 });
 const round = (n: number | undefined): number | undefined =>
