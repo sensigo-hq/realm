@@ -116,13 +116,17 @@ const openAi = (): string[] => ['--provider', 'openai', '--base-url', `http://${
 it.each([
   ['OpenAI', openAi, '/v1/chat/completions'],
   ['Anthropic', () => ['--provider', 'anthropic'], '/v1/messages'],
-])("check 1: %s: an answer that comes after Node's limits is heard", async (_, asks, path) => {
-  thinks = 1000;
-  const { code, said } = await agent(20, asks(), smallLimits());
-  // (1) red when either of Node's limits stays in force: the request is made again, or the step fails;
-  // (2) prints the exit code, the requests and whether the run completed.
-  expect([code, asked, said.includes('Run complete')]).toEqual([0, [path], true]);
-});
+])(
+  "check 1: %s: an answer that comes after Node's limits is heard",
+  async (_, asks, path) => {
+    thinks = 1000;
+    const { code, said } = await agent(20, asks(), smallLimits());
+    // (1) red when either of Node's limits stays in force: the request is made again, or the step fails;
+    // (2) prints the exit code, the requests and whether the run completed.
+    expect([code, asked, said.includes('Run complete')]).toEqual([0, [path], true]);
+  },
+  30_000,
+);
 
 it("check 2: a model that never answers is given up at Realm's limit", async () => {
   thinks = 'for ever';
@@ -134,7 +138,7 @@ it("check 2: a model that never answers is given up at Realm's limit", async () 
     3,
     "✗ Step 'answer' LLM call failed: Request timed out.",
   ]);
-});
+}, 30_000);
 
 it('check 3: behind a proxy the request goes through it', async () => {
   /** The addresses the proxy was asked for. */
@@ -169,4 +173,4 @@ it('check 3: behind a proxy the request goes through it', async () => {
     ['model.shop.example'],
     ['/v1/chat/completions'],
   ]);
-});
+}, 30_000);

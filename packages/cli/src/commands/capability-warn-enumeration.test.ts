@@ -74,6 +74,8 @@ const N_A: Record<string, string> = {
   'unsaved-tries-contract.ts':
     'the unsaved-tries TCK — creates runs in a store under test to hold it to its laws; not a ' +
     'production run-creating path',
+  'model-look.ts':
+    "creates no run: its `.create({` is a request to OpenAI's chat, which asks whether a model exists",
 };
 
 describe('#134 pre-flight capability warning — create-site enumeration (Part B3)', () => {
