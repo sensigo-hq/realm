@@ -57,7 +57,12 @@ import { missingProgramWarnings } from '../extensions/program-look.js';
 import { slackAnswererWarnings } from '../lib/slack-answerer-warnings.js';
 import { parseProvider } from './agent.js';
 import type { ProviderName } from '../agent/providers/llm-provider.js';
-import { refusedRunLine, refusedRunsOf } from '../lib/runner-models.js';
+import {
+  readProjectRunner,
+  refusedRunLine,
+  refusedRunsOf,
+  stepLinesNotUsed,
+} from '../lib/runner-models.js';
 import {
   CACHE_FLAG_HELP,
   buildCacheabilityReport,
@@ -157,6 +162,10 @@ function printValidationOutcome(
 ): boolean {
   printLoaderWarnings(warnings);
   for (const why of runsRefused) console.warn(refusedRunLine(why));
+  // No warning: a run that began before a step was renamed still needs its line.
+  const project = definition.trust_root;
+  const { runner } = project === undefined ? { runner: {} } : readProjectRunner(project);
+  for (const line of stepLinesNotUsed(definition, runner)) console.warn(`ℹ ${line}`);
   for (const line of missingProgramWarnings(definition)) console.warn(line);
   const stepCount = Object.keys(definition.steps).length;
   const base = `Valid: ${definition.id} v${definition.version} (${stepCount} ${stepCount === 1 ? 'step' : 'steps'})`;

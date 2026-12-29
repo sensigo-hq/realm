@@ -127,6 +127,9 @@ export function vendorsOfLines(runner: RunnerModels, workflow?: string): ModelVe
   return [...new Set(lines.flatMap(([key, to]) => vendorOfLine(key, to) ?? []))];
 }
 
+const hasOwnAddress = ({ models = {} }: RunnerModels): boolean =>
+  Object.values(models).some((to) => typeof to === 'object' && to.address !== undefined);
+
 /** The way out of a model that a line of `realm.yaml`, or an option, brought. */
 export function changeLine({ line, name, from }: RunnerLine): string {
   if (from === 'bind' || from === 'force') {
@@ -385,6 +388,10 @@ export function stepModels(run: {
         ? `${given} sends to ${VENDOR_NAMES[refused]} (model '${capText(model)}'), and runner.vendors ` +
           `in realm.yaml lists only ${listed.join(', ')}. To allow it for this run, ${allowIt}.`
         : lineLeftOut(`runner.${by.from ?? 'models'}.${by.line}`, refused, listed);
+    } else if (mine === undefined && !hasOwnAddress(runner)) {
+      message =
+        `${where} asks for ${VENDOR_NAMES[refused]} (model '${capText(value)}'), and no API key is ` +
+        `set. Set ${refused.toUpperCase()}_API_KEY.`;
     } else if (mine === undefined) {
       const one = `write 'vendors: [${refused}]' under 'runner' in realm.yaml`;
       message =

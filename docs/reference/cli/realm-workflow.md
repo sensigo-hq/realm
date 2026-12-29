@@ -134,6 +134,14 @@ A step says `model: sonnet`, and nobody defined `sonnet` in the project's [`real
 
 `--json` has the same sentences in `runs_refused`. Added after version 0.51.0.
 
+`validate` also says when a line under [`runner.steps`](../deployment-manifest.md#steps) of `realm.yaml` is for a step that this workflow doesn't have, or that asks no model:
+
+```text
+ℹ realm.yaml: runner.steps.refund.anwser is not used: this workflow has no step 'anwser'. Did you mean 'answer'?
+```
+
+It is no warning, so `--strict` doesn't count it: after a step was renamed, a run that began before still needs the old line. It is not in `--json`. Added after version 0.51.0.
+
 ### The cache lines
 
 An agent step sends the same text ahead of its input on every call: its profile, Realm's instructions, its schema and the start of its prompt, up to the prompt's first placeholder whose value can differ between runs (the prompt's start added after version 0.48.0). A provider can cache that fixed part, but not when it is shorter than the model's minimum, and then it says nothing. `validate`, `register` and `watch` print one `cache:` line for each agent step: the size of its fixed part, the other steps that share it (none for a step below the minimum, except a `structured_output: strict` step on OpenAI with a model that is not an `o1` model), and, when a minimum is known, whether the step can be cached at all. No model is called, and no key is read. An `o1` model, on this page, is a model whose name is `o1` or starts with `o1-`, in any case (`o1`, `o1-mini`); `o1mini` and `openai/o1` are not. Realm looks only at the name: the one you give `--model`, or the one the workflow names. These lines were added after version 0.48.0. A loop or a condition of Realm's in the prompt ends that start too, at the line it begins on (added after version 0.50.0).

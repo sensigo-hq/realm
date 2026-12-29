@@ -42,8 +42,10 @@ import {
   placesOfSteps,
   questionsOf,
   readProjectRunner,
+  stepLinesNotUsed,
   unusedBinds,
   vendorOfRun,
+  workflowLinesNotUsed,
   type Place,
 } from '../lib/runner-models.js';
 import type {
@@ -615,6 +617,8 @@ export const agentCommand = new Command('agent')
         >;
         /** The run is being driven: what follows is no start any more. */
         let isUnderway = false;
+        /** The lines under `runner.steps` that were said not to be used. */
+        const saidOfLines = new Set<string>();
         /** The addresses that have answered in this drive, the start's look for models included. */
         const answered = new Set<string>();
         let modelsFor: (
@@ -1077,6 +1081,13 @@ export const agentCommand = new Command('agent')
         ): Promise<AgentDeps> => {
           const models = await modelsFor(definition, run);
           const { provider, stepModels: byModel, modelChoices, modelRefusals } = models;
+          for (const line of [
+            ...stepLinesNotUsed(definition, project.runner, 'this run'),
+            ...(await workflowLinesNotUsed(definition.id, project.runner, workflowStore)),
+          ]) {
+            if (!saidOfLines.has(line)) console.warn(`⚠ ${line}`);
+            saidOfLines.add(line);
+          }
           const { moduleModels, modelWarning } = models;
           const earlierRuns = await earlierRunsFor(definition, run?.id);
           const { stepCacheChoices } = await chooseFromPriceFile(
