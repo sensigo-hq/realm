@@ -29,6 +29,8 @@ export const CENSUS: Record<string, Entry> = {
     'outside',
     "whether the day a vendor plans to stop a model has passed: compared with the vendor's day, never with a run's instant; nothing is stored with it",
   ],
+  'cli/src/agent/model-wait.ts#ModelWait.answered#performance.now()': [1, 'duration', MONOTONIC],
+  'cli/src/agent/model-wait.ts#ModelWait.failed#performance.now()': [1, 'duration', MONOTONIC],
   'cli/src/agent/drive-failure.ts#buildEntry#performance.now()': [1, 'duration', MONOTONIC],
   'cli/src/agent/drive-failure.ts#buildEntryUnsafe#performance.now()': [1, 'duration', MONOTONIC],
   'cli/src/agent/earlier-runs.ts#readEarlierRuns#clock.now()': [
@@ -67,6 +69,12 @@ export const CENSUS: Record<string, Entry> = {
   ],
   'cli/src/agent/providers/agent-utils.ts#requestElapsed#performance.now()': [
     1,
+    'duration',
+    MONOTONIC,
+  ],
+  // Per-step models, piece 9: the time of one request with its pauses.
+  'cli/src/agent/providers/agent-utils.ts#sendWaiting#performance.now()': [
+    2,
     'duration',
     MONOTONIC,
   ],
@@ -109,6 +117,11 @@ export const CENSUS: Record<string, Entry> = {
     5,
     'event',
     "a drive failure's instant (drive_failures[].at), written with the entry (02 §D.2)",
+  ],
+  'cli/src/agent/run-agent.ts#at#clock.now()': [
+    1,
+    'read',
+    'per-step models, piece 9: the time of day until which a step waits for its model, for the line it says',
   ],
   'cli/src/agent/run-agent.ts#stopOnModels#clock.now()': [
     1,
