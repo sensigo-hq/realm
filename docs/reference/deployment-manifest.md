@@ -334,7 +334,7 @@ The key of a line says what the line is:
 - The run's record keeps both: `realm run inspect` says `Model: gpt-6.1 (realm.yaml replaces the step's own claude-sonnet-4-6)`.
 - With `--base-url`, a line for `openai:…` or `anthropic:…` doesn't touch an id that names no vendor: that is a model of the service at that address.
 
-`realm agent` reads these lines when it starts and keeps to them for the whole drive. `realm listen` doesn't show them at its start yet, and refuses a workflow that uses a name. An assistant that works over MCP does the steps itself, so they change nothing there.
+`realm agent` reads these lines when it starts and keeps to them for the whole drive. [`realm listen`](cli/realm-listen.md#when-realmyaml-decides-the-models) judges its workflows by them, and says at its start where each step goes. An assistant that works over MCP does the steps itself, so they change nothing there.
 
 ### A name with its own address and key
 

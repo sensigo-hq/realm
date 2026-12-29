@@ -93,17 +93,16 @@ steps:
 Start it with `realm agent`. Use `--register`, so that the gate can also be answered from the command line:
 
 ```bash
-realm agent --workflow ./ --register --provider anthropic --model claude-sonnet-5-5
+realm agent --workflow ./ --register
 ```
 
-This workflow's steps call no model, but `realm agent` still needs a model provider key. Up to version 0.51.0 it needs `--model` too; later versions need it only for a workflow with an agent step. The command uses Anthropic and the model `claude-sonnet-5-5`; with an OpenAI key, use `--provider openai --model <a model from OpenAI's list>` ([OpenAI's models](https://developers.openai.com/api/docs/models)). Version 0.45.0 has a default model, so `--model` can be left out there.
+This workflow's steps call no model, so `realm agent` needs no model provider key and no `--model`. Up to version 0.51.0 it needs both: set `ANTHROPIC_API_KEY` and add `--provider anthropic --model claude-sonnet-5-5`, or, with an OpenAI key, `--provider openai --model <a model from OpenAI's list>` ([OpenAI's models](https://developers.openai.com/api/docs/models)). Version 0.45.0 has a default model, so `--model` can be left out there.
 
 It prints:
 
 ```text
 Realm Agent — Slack gate test v1
 Run ID: 71b0ed55-f198-41b1-a6e2-e9234b1fab1c
-Caching: no step is cached; this workflow has no agent step.
 
 → [auto] review
 
@@ -203,7 +202,7 @@ Every Slack gate can also be answered with `realm run respond`. `realm agent` no
 
 ## If you see something else
 
-- **`Error: realm agent requires an LLM API key. Set OPENAI_API_KEY or ANTHROPIC_API_KEY. Nothing was started.`** `realm agent` needs a model provider key to start, even for a workflow whose steps need no model. Set one of the two variables.
+- **`Error: realm agent requires an LLM API key. Set OPENAI_API_KEY or ANTHROPIC_API_KEY. Nothing was started.`** Up to version 0.51.0, `realm agent` needs a model provider key to start, even for a workflow whose steps need no model; later versions start this one without it. Set one of the two variables.
 - **`Error: --model is required: realm has no default model. ANTHROPIC_API_KEY is set, so the provider is Anthropic; name one of its models (Anthropic lists them at https://platform.claude.com/docs/en/models/overview). Nothing was started.`** Up to version 0.51.0, `realm agent` needs `--model` to start, even for a workflow whose steps need no model; later versions start this one without it. Add `--model` with a model the provider lists. The message names the provider Realm chose; it reads differently when another key is set or `--provider` is given. Version 0.45.0 does not print it: it has a default model.
 - **`Workflow 'slack-test' is not registered in this workflow store, and the store does not know the file it came from, so no path to it is recorded.`** You answered with `realm run respond`, but version 0.51.0 or an earlier one started the workflow from a file, and it was never registered. Run `realm workflow register ./`, then answer again. A run started by a later version keeps the file's text, and can be answered without registering.
 - **`⚠  Slack did not answer within 30 s`** or **`⚠  Slack refused the post: invalid_blocks`.** Realm waits up to 30 seconds for each call to Slack and reads Slack's answer; after the colon is Slack's reason. When the gate's message could not be posted, Realm prints the commands to answer on the terminal, one `realm run respond` per choice, and the gate waits for one of them. No reminders are posted, since there is no thread.

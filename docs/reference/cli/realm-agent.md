@@ -78,7 +78,7 @@ With either key, each agent step needs a model: `--model`, or the ones the workf
 
 A key that is empty or holds only spaces counts as not set, both for choosing the provider and in the messages below. Version 0.45.0 counted it as set: with `OPENAI_API_KEY=` and an Anthropic key, it picked OpenAI.
 
-The key is needed even for a workflow in which no step calls a model: `realm agent` checks it before it reads the workflow. It needs no `--model`, and neither does a run whose agent steps are all done. The models are checked after the workflow is read, before a run is created or the workflow registered. Up to version 0.51.0 `--model` is needed for every run, and a missing one is refused before the workflow is read.
+A workflow in which no step calls a model needs no key and no `--model`, and neither does a run whose agent steps are all done. Both are checked after the workflow is read, before a run is created or the workflow registered. Up to version 0.51.0 every run needs both, and a missing one is refused before the workflow is read.
 
 ## What it checks before the first step
 

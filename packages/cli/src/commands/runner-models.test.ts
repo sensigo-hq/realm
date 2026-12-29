@@ -4,125 +4,26 @@
 // stand-ins for both vendors and for the shop's machine, which keep every request. All keys are made up.
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
-import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { makeTempHome, runIds, type TempHome } from '../test-support/temp-home.js';
+import {
+  BOTH_KEYS,
+  errors,
+  makeModelShop,
+  step,
+  type ModelShop,
+} from '../test-support/model-shop.js';
+import { runIds } from '../test-support/temp-home.js';
 
-const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
-/** Loaded before `realm`: the vendors' hosts are the stand-in's, and nothing else leaves the computer. */
-const PRELOAD = `const ask = globalThis.fetch;
-globalThis.fetch = (url, init) => {
-  const to = String(url).replace(/^https:\\/\\/api\\.(anthropic|openai)\\.com/, process.env.STAND_IN + '/$1');
-  return to.startsWith('http://127.0.0.1:') ? ask(to, init) : Promise.reject(new Error('not sent'));
-};
-`;
-const BOTH_KEYS = { ANTHROPIC_API_KEY: 'anthropic-key', OPENAI_API_KEY: 'openai-key' };
-/** What any request says that is nobody's in particular; every other header is shown. */
-const PLAIN =
-  /^(accept|accept-.*|anthropic-version|connection|content-length|content-type|host|sec-fetch-mode|user-agent|x-stainless-.*)$/;
-
-let h: TempHome & { readonly root: string };
-let service: Server;
-let address: string;
-/** Every request: `<who> <- <step or question> <model>`, and what it says of the sender. */
-let got: [string, Record<string, unknown>][];
+let shop: ModelShop;
 beforeEach(async () => {
-  h = await makeTempHome();
-  // The project is this folder: `realm.yaml` is looked for up to the repository's root.
-  mkdirSync(join(h.root, '.git'));
-  writeFileSync(join(h.root, 'preload.mjs'), PRELOAD);
-  got = [];
-  service = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk: Buffer) => (raw += String(chunk)));
-    req.on('end', () => {
-      const who = req.url!.split('/')[1]!;
-      const said = Object.fromEntries(
-        Object.entries(req.headers).filter(([header]) => !PLAIN.test(header)),
-      );
-      const reply = (body: object, status = 200, more = {}): void => {
-        res.writeHead(status, { 'content-type': 'application/json', ...more });
-        res.end(JSON.stringify(body));
-      };
-      if (req.method === 'GET') {
-        const id = decodeURIComponent(req.url!.split('/').at(-1)!);
-        got.push([`${who} <- is there ${id}?`, said]);
-        return reply({ id, type: 'model', lifecycle: 'active' });
-      }
-      const { model } = JSON.parse(raw) as { model: string };
-      got.push([`${who} <- ${/STEP (\w+)/.exec(raw)![1]} ${model}`, said]);
-      if (who === 'moved') return reply({}, 307, { location: `${address}/second/v1` });
-      const [text, usage] = ['{"done":true}', { input_tokens: 1, output_tokens: 1 }];
-      const anthropics = { id: 'm', type: 'message', role: 'assistant', model, usage };
-      return reply(
-        req.url!.includes('chat/completions')
-          ? { model, choices: [{ message: { content: text }, finish_reason: 'stop' }] }
-          : { ...anthropics, content: [{ type: 'text', text }], stop_reason: 'end_turn' },
-      );
-    });
-  });
-  await new Promise<void>((ready) => service.listen(0, '127.0.0.1', ready));
-  address = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+  shop = await makeModelShop();
 });
-afterEach(async () => {
-  service.closeAllConnections();
-  await new Promise((closed) => service.close(closed));
-  await h.cleanup();
-});
-
-/** Runs the built `realm` to its end; `stopAt` ends it when it says that. */
-async function realm(env: Record<string, string>, args: string[], stopAt?: string) {
-  const child = spawn(process.execPath, [CLI, ...args], {
-    cwd: h.root,
-    env: {
-      PATH: process.env['PATH'] ?? '',
-      HOME: h.root,
-      NO_COLOR: '1',
-      REALM_OPERATOR: 'dana',
-      STAND_IN: address,
-      NODE_OPTIONS: `--import ${pathToFileURL(join(h.root, 'preload.mjs')).href}`,
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let said = '';
-  for (const stream of [child.stdout, child.stderr])
-    stream.on('data', (chunk: Buffer) => {
-      said += String(chunk);
-      if (stopAt !== undefined && said.includes(stopAt)) child.kill();
-    });
-  const code = await new Promise((done) => child.on('close', done));
-  return { code, said };
-}
-const agent = (env: Record<string, string>, ...args: string[]) =>
-  realm(env, ['agent', '--workflow', 'refund.yaml', '--llm-timeout', '20', ...args]);
-
-const step = (name: string, after: string, model?: string): string =>
-  `  ${name}: { description: ${name}., execution: agent, prompt: STEP ${name}` +
-  `${after === '' ? '' : `, depends_on: [${after}]`}${model === undefined ? '' : `, model: '${model}'`} }\n`;
-const write = (top: string, ...steps: string[]): void =>
-  writeFileSync(
-    join(h.root, 'refund.yaml'),
-    `id: refund\nname: Refund\nversion: 1\n${top}steps:\n${steps.join('')}`,
-  );
-/** Writes `realm.yaml` with these lines under `runner.models`. */
-const swap = (...lines: string[]): void =>
-  writeFileSync(
-    join(h.root, 'realm.yaml'),
-    `version: 1\nrunner:\n  models:\n${lines.map((line) => `    ${line}\n`).join('')}`,
-  );
-/** The block of a name for the shop's machine. */
-const machine = (more = '', at = 'shop/v1', provider = 'openai'): string =>
-  `{ provider: ${provider}, model: 'qwen3:8b', address: '${address}/${at}'${more} }`;
-const errors = (said: string): string[] =>
-  said.split('\n').filter((line) => /^Error|^Nothing/.test(line));
+afterEach(() => shop.close());
 
 it('check 1: one line sends the Sonnet 4.6 step to OpenAI, one the sorting step to the shop’s machine, each with its own key', async () => {
+  const { agent, got, h, machine, realm, swap, write } = shop;
   const top = 'defaults: { model: claude-sonnet-4-6 }\n';
   write(
     top,
@@ -180,6 +81,7 @@ it('check 1: one line sends the Sonnet 4.6 step to OpenAI, one the sorting step 
 }, 60_000);
 
 it('check 2: the shop’s own machine, spoken to as OpenAI is, doesn’t let OpenAI in', async () => {
+  const { agent, got, h, machine, swap, write } = shop;
   write(
     '',
     step('sort', '', 'local_small'),
@@ -204,6 +106,7 @@ it('check 2: the shop’s own machine, spoken to as OpenAI is, doesn’t let Ope
 }, 60_000);
 
 it('check 3: the shop’s machine gets no key, organisation, header or login of ours, and can’t pass the text on', async () => {
+  const { agent, got, h, machine, swap, write } = shop;
   const login = (folder: string, content: object): void => {
     mkdirSync(join(h.root, '.config/anthropic', folder), { recursive: true });
     const file = join(h.root, '.config/anthropic', folder, 'default.json');
@@ -252,7 +155,7 @@ it('check 3: the shop’s machine gets no key, organisation, header or login of 
     moved: true,
   });
   // The same with only the login, which Anthropic's SDK looks for when it has no key.
-  got = [];
+  got.length = 0;
   write('', step('answer', '', 'as_anthropic'));
   await agent({});
   // Red if: the login goes along. On failure prints: who got what with which headers.
@@ -260,6 +163,7 @@ it('check 3: the shop’s machine gets no key, organisation, header or login of 
 }, 60_000);
 
 it('check 4: with both keys set and a line to OpenAI, a bare id could be either’s', async () => {
+  const { agent, got, h, swap, write } = shop;
   write('', step('answer', '', 'claude-sonnet-4-6'), step('close', 'answer', 'claude-opus-5-5'));
   swap('claude-sonnet-4-6: openai:gpt-6.1');
   const { code, said } = await agent(BOTH_KEYS);
@@ -278,6 +182,7 @@ it('check 4: with both keys set and a line to OpenAI, a bare id could be either�
 }, 60_000);
 
 it('check 5: the key of a name is gone: a person can still answer the run’s question, and no step is sent', async () => {
+  const { got, h, machine, realm, swap, write } = shop;
   const question =
     '  manager_ok: { description: Asks., execution: auto, depends_on: [sort], trust: human_confirmed, ' +
     "gate: { choices: [approve, refuse], message: 'Refund?' } }\n";
@@ -285,11 +190,13 @@ it('check 5: the key of a name is gone: a person can still answer the run’s qu
   writeFileSync(join(h.root, '.env'), 'SHOP_LLM_KEY=shop-key\n');
   swap(`local_small: ${machine(", key: '${secret:SHOP_LLM_KEY}'")}`);
   const drive = ['agent', '--workflow', 'refund.yaml', '--register'];
-  const { said: started } = await realm(BOTH_KEYS, drive, 'Waiting for approval');
+  const { said: started } = await realm(BOTH_KEYS, drive, (said, stop) => {
+    if (said.includes('Waiting for approval')) stop();
+  });
   const [run] = await runIds(h.home.runStore);
   const { record } = await h.home.runStore.get(run!);
   rmSync(join(h.root, '.env'));
-  got = [];
+  got.length = 0;
 
   const gate = record.pending_gate?.gate_id ?? started;
   const answered = await realm({}, ['run', 'respond', run!, '--gate', gate, '--choice', 'approve']);

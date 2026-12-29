@@ -1,17 +1,15 @@
-// listen-models.ts — the models of the workflows `realm listen` is about to mount, judged by core's one
-// rule before anything is registered: what every `realm agent` it starts would refuse is said here. And
-// what their vendors say of those models, at the start and once a day.
+// listen-models.ts — the models of the workflows `realm listen` mounts, judged by core's one rule and by
+// each workflow's own `realm.yaml`, before anything is registered: what every `realm agent` it starts
+// would refuse is said here. And what the vendors say of those models. Both at the start and once a day.
 import {
   capText,
   namesAModel,
-  readModelValue,
   stepModels,
   type ModelChoice,
-  type ModelVendor,
-  type StepModelRefusal,
+  type RunnerLine,
   type WorkflowDefinition,
 } from '@sensigo/realm';
-import { lookAtModels, notAsked, placesOf, vendorName } from '../agent/model-look.js';
+import { lookAtModels, notAsked, vendorName, type ModelLook } from '../agent/model-look.js';
 import {
   EMPTY_MODEL,
   checkProvider,
@@ -20,6 +18,22 @@ import {
   type ProviderKeys,
   type ProviderName,
 } from '../agent/providers/llm-provider.js';
+import { modelsText, replacedLines } from '../agent/step-providers.js';
+import {
+  askOf,
+  goneReasons,
+  messageOf,
+  notAskedAtOwn,
+  placesOfSteps,
+  questionsOf,
+  readProjectRunner,
+  refusedInAnyCase,
+  sentModels,
+  vendorOfRun,
+  type Place,
+  type ProjectRunner,
+  type SentModel,
+} from './runner-models.js';
 import { agentStepsOf } from './steps-to-come.js';
 
 /** What `realm listen` was started with, as far as models go. */
@@ -31,79 +45,153 @@ export interface ListenModelFlags {
   env: ProviderKeys;
 }
 
-const placeOf = (refusal: StepModelRefusal): string =>
-  refusal.step === undefined ? `'defaults.model'` : `step '${capText(refusal.step)}'`;
-
 export const eachRunRefused = (workflow: string, why: string): string =>
   `listen: with the API key set here, each run of '${workflow}' will be refused: ${why}`;
 
-/** Every reason listen must not start, and what it warns of: a key set here that a workflow can't use. */
+/** The same of a reason that no API key changes. */
+export const eachRunRefusedAnyway = (workflow: string, why: string): string =>
+  `listen: each run of '${workflow}' will be refused: ${why.replace(/\n\s*/g, ' ')}`;
+
+/** One workflow, by its project's `realm.yaml` as it is now. */
+interface ListenWorkflow {
+  id: string;
+  project: ProjectRunner;
+  /** Each agent step's model, with the keys that are set here. */
+  sent: Map<string, SentModel>;
+  models: Record<string, ModelChoice>;
+  via: Record<string, RunnerLine>;
+  /** Where a step goes, and those whose key isn't here. */
+  places: Record<string, Place>;
+  keyless: Record<string, Place>;
+}
+
+export interface ListenJudgement {
+  /** Why listen must not start; `workflow` is absent from what is no workflow's own. */
+  refusals: { workflow?: string; why: string }[];
+  /** What another key can mend. */
+  warnings: string[];
+  /** The projects whose `realm.yaml` can't be read: at the start their loader says so. */
+  broken: { workflow: string; why: string }[];
+  workflows: ListenWorkflow[];
+}
+
+/** Reads each workflow's `realm.yaml`, and judges its models by it. */
 export function judgeListenModels(
   workflows: readonly WorkflowDefinition[],
-  { provider, model, env }: ListenModelFlags,
-): { refusals: string[]; warnings: string[] } {
-  const refusals: string[] = [];
-  const warnings: string[] = [];
-  const isAnyNamed = workflows.some(namesAModel);
+  { provider, model: given, env }: ListenModelFlags,
+): ListenJudgement {
+  const found: ListenJudgement = { refusals: [], warnings: [], broken: [], workflows: [] };
+  const { refusals, warnings } = found;
+  const model = hasText(given) ? given : undefined;
+  const flags = { provider, baseUrl: undefined, env };
   let unnamed: { step: string; workflow: string } | undefined;
   for (const definition of workflows) {
     const id = capText(definition.id);
-    const judged = (vendor: ProviderName): StepModelRefusal[] => {
-      const got = stepModels({ definition, vendor, ...(hasText(model) ? { model } : {}) });
-      return 'refusals' in got ? got.refusals : [];
-    };
-    const messagesOf = (of: readonly StepModelRefusal[]): string[] =>
-      of.flatMap((refusal) => ('message' in refusal ? [refusal.message] : []));
-    const inAnyCase = judged(provider ?? 'openai');
-    const without = inAnyCase.find(({ code }) => code === 'no_model')?.step;
+    const project = readProjectRunner(definition.trust_root!);
+    if (project.broken !== undefined) {
+      found.broken.push({ workflow: id, why: project.broken });
+      continue;
+    }
+    const { runner, isUsed } = project;
+    const judged = { definition, runner, ...(model !== undefined ? { model } : {}) };
+    const steps = agentStepsOf(definition);
+    const inAnyCase = refusedInAnyCase(definition, project, { provider, env, model });
+    refusals.push(...inAnyCase.map((why) => ({ workflow: id, why })));
+
+    // From here, as a run with the keys that are set here has it.
+    const checked = isUsed ? vendorOfRun(flags, runner) : checkProvider(flags);
+    const vendor = checked.ok ? checked.provider : provider;
+    const sent = sentModels(steps, { ...judged, vendor });
+    const without = steps.find((step) => !sent.has(step));
     if (without !== undefined) unnamed ??= { step: capText(without), workflow: id };
-    if (provider !== undefined) {
-      refusals.push(...messagesOf(inAnyCase).map((why) => `workflow '${id}': ${why}`));
-      continue;
+    const [models, via]: [ListenWorkflow['models'], ListenWorkflow['via']] = [{}, {}];
+    for (const [step, one] of sent) {
+      if (one.choice !== undefined) models[step] = one.choice;
+      if (one.via !== undefined) via[step] = one.via;
     }
-    // Which vendor a run gets depends on the key its own folder has: only what no key helps is refused.
-    const unread = messagesOf(inAnyCase.filter(({ code }) => code === 'unknown_name'));
-    refusals.push(...unread.map((why) => `workflow '${id}': ${why}`));
-    const notHere = (vendor: ProviderName): StepModelRefusal | undefined =>
-      judged(vendor).find(({ code }) => code === 'vendor_not_allowed');
-    const [asksAnthropic, asksOpenAI] = [notHere('openai'), notHere('anthropic')];
-    if (asksAnthropic !== undefined && asksOpenAI !== undefined) {
-      refusals.push(
-        `workflow '${id}': ${placeOf(asksAnthropic)} asks for Anthropic and ${placeOf(asksOpenAI)} for ` +
-          `OpenAI, and a run sends data to one of them only. Give them models of one vendor.`,
+    const { places, keyless, refusals: withoutKey } = placesOfSteps(models, via, project, flags);
+    found.workflows.push({ id, project, sent, models, via, places, keyless });
+    if (inAnyCase.length > 0) continue;
+    if (hasText(env.ANTHROPIC_API_KEY) || hasText(env.OPENAI_API_KEY)) {
+      const got = provider === undefined ? stepModels({ ...judged, vendor }) : { models };
+      const here = 'refusals' in got ? got.refusals.flatMap(messageOf) : [];
+      if (here.length === 0 && isUsed) {
+        here.push(...withoutKey.flatMap(({ isVendors, why }) => (isVendors ? [why] : [])));
+      }
+      if (here.length > 0) warnings.push(eachRunRefused(id, here.join(' ')));
+    }
+    for (const { isVendors, inEnv, why } of withoutKey) {
+      if (isVendors) continue;
+      warnings.push(
+        inEnv === undefined
+          ? eachRunRefusedAnyway(id, why)
+          : `listen: a run of '${id}' will be refused unless the .env in its folder sets ${inEnv}: ${why}`,
       );
-      continue;
-    }
-    const byKey = checkProvider({ provider, baseUrl: undefined, env });
-    const withThatKey = byKey.ok ? messagesOf(judged(byKey.provider)) : [];
-    if (withThatKey.length > 0) {
-      warnings.push(eachRunRefused(id, withThatKey.join(' ')));
     }
   }
   if (unnamed !== undefined) {
-    refusals.push(listenModelRefusal(provider, isAnyNamed ? unnamed : undefined));
-  } else if (model !== undefined && !hasText(model)) {
-    refusals.push(EMPTY_MODEL);
+    const of = workflows.some(namesAModel) ? unnamed : undefined;
+    refusals.push({ why: listenModelRefusal(provider, of) });
+  } else if (given !== undefined && model === undefined) {
+    refusals.push({ why: EMPTY_MODEL });
   }
-  return { refusals, warnings };
+  return found;
 }
 
-/** The models that the OpenAI agents of these workflows can use, each once. */
-export function openAiModelsOf(
-  workflows: readonly WorkflowDefinition[],
-  model: string | undefined,
-): string[] {
-  const ids = workflows.flatMap((definition) =>
-    agentStepsOf(definition).flatMap((name) => {
-      const wrote =
-        definition.steps[name]!.model ??
-        (model === undefined ? definition.defaults?.model : undefined);
-      if (wrote === undefined) return model === undefined ? [] : [model];
-      const read = readModelValue(wrote);
-      return 'id' in read && read.vendor !== 'anthropic' ? [read.id] : [];
-    }),
-  );
-  return [...new Set(ids)];
+/** For each workflow whose `realm.yaml` decides a model: where its steps go, and what was replaced. */
+export function modelsSaid({
+  workflows,
+}: ListenJudgement): { workflow: string; models: string; replaced?: string }[] {
+  return workflows.flatMap(({ id, sent, models, via, places, keyless }) => {
+    if (Object.keys(via).length === 0) return [];
+    const groups = new Map<string, { model: string; at?: string; steps: string[] }>();
+    for (const [step, { model }] of sent) {
+      const place = places[step] ?? keyless[step];
+      const by = place?.id ?? model;
+      const at = place === undefined ? {} : { at: place.at };
+      const { steps } = groups.get(by) ?? groups.set(by, { model, ...at, steps: [] }).get(by)!;
+      steps.push(step);
+    }
+    const replaced = replacedLines([...sent.keys()], models).join('; ');
+    return [
+      {
+        workflow: id,
+        models: modelsText([...groups.values()]),
+        ...(replaced === '' ? {} : { replaced }),
+      },
+    ];
+  });
+}
+
+/** What the agents of these workflows are asked to cache for: the models, each at its place. */
+export interface CachedModels {
+  openai: string[];
+  /** Absent when no `realm.yaml` speaks of models: then `--provider` alone says which vendors are used. */
+  realmYaml?: { isAnthropicUsed: boolean; own: Map<string, SentModel> };
+}
+
+export function cachedModels(
+  { workflows }: ListenJudgement,
+  definitions: readonly WorkflowDefinition[],
+  { provider, model }: ListenModelFlags,
+): CachedModels {
+  const openai = new Set<string>();
+  const own = new Map<string, SentModel>();
+  let isAnthropicUsed = false;
+  for (const { id, project, sent: here, places, keyless } of workflows) {
+    const definition = definitions.find((of) => capText(of.id) === id)!;
+    // Where realm.yaml says nothing, a folder's own key can make a bare id the other vendor's.
+    const run = { definition, vendor: provider, ...(hasText(model) ? { model } : {}) };
+    const sent = project.isUsed ? here : sentModels(agentStepsOf(definition), run);
+    for (const [step, one] of sent) {
+      const name = project.isUsed ? (places[step] ?? keyless[step])?.ownAddress : undefined;
+      if (name !== undefined) own.set(name, one);
+      if (name === undefined && one.vendor !== 'anthropic') openai.add(one.model);
+      if (name === undefined && one.vendor !== 'openai') isAnthropicUsed = true;
+    }
+  }
+  const isUsed = workflows.some(({ project }) => project.isUsed);
+  return { openai: [...openai], ...(isUsed ? { realmYaml: { isAnthropicUsed, own } } : {}) };
 }
 
 /** What a look of listen's found. `gone` are reasons not to start, for a listen that was given its vendor. */
@@ -116,57 +204,45 @@ export interface ListenLook {
 
 /** Asks each vendor listen has a key for about the models of these workflows' agent steps. */
 export async function lookAtListenModels(
-  workflows: readonly WorkflowDefinition[],
-  { provider, model, env }: ListenModelFlags,
+  { workflows }: ListenJudgement,
   signal?: AbortSignal,
 ): Promise<ListenLook> {
-  const byKey = checkProvider({ provider, baseUrl: undefined, env });
-  const ours = provider ?? (byKey.ok ? byKey.provider : undefined);
   const found: ListenLook = { gone: [], warnings: [], notChecked: [] };
-  const uses = { anthropic: new Map<string, string[]>(), openai: new Map<string, string[]>() };
-  const choices = new Map<string, Record<string, ModelChoice>>();
-  let isVendorUnknown = false;
-  for (const definition of workflows) {
-    const id = capText(definition.id);
-    const models: Record<string, ModelChoice> = {};
-    for (const step of agentStepsOf(definition)) {
-      const own = definition.steps[step]!.model;
-      const wrote = own ?? (hasText(model) ? undefined : definition.defaults?.model);
-      const read = wrote === undefined ? { id: model! } : readModelValue(wrote);
-      if ('name' in read) continue;
-      const vendor = ('vendor' in read ? read.vendor : undefined) ?? ours;
-      if (vendor === undefined) {
-        isVendorUnknown = true;
-        continue;
-      }
-      const source = own !== undefined ? 'step' : wrote !== undefined ? 'workflow_default' : 'run';
-      models[step] = { model: read.id, vendor, source };
-      const users = uses[vendor].get(read.id) ?? [];
-      uses[vendor].set(read.id, [...users, `${capText(step)} of '${id}'`]);
-    }
-    choices.set(id, models);
+  const notChecked = new Set<string>();
+  if (workflows.some(({ sent }) => [...sent.values()].some((one) => one.vendor === undefined))) {
+    notChecked.add('listen: models not checked: no API key here');
   }
-  if (isVendorUnknown) found.notChecked.push('listen: models not checked: no API key here');
-  const look = async (vendor: ModelVendor, key: string | undefined): Promise<void> => {
-    if (uses[vendor].size === 0) return;
-    if (!hasText(key)) {
-      const why = `listen: models of ${vendorName(vendor)} not checked: no API key for it here`;
-      found.notChecked.push(why);
-      return;
-    }
-    const seen = await lookAtModels(vendor, uses[vendor], { ...(signal ? { signal } : {}) });
-    found.warnings.push(...[...seen.ending, ...seen.unanswered].map((line) => `listen: ${line}`));
-    if (seen.isElsewhere) found.notChecked.push(`listen: ${notAsked(vendor)}`);
-    for (const [workflow, models] of choices) {
-      const its = Object.values(models).filter((one) => one.vendor === vendor);
-      for (const id of new Set(its.map((one) => one.model))) {
-        const why = seen.gone.get(id);
-        const places = placesOf(models, id);
-        if (why !== undefined)
-          found.gone.push({ workflow, why: places === '' ? why : `${places}: ${why}` });
+  for (const place of workflows.flatMap(({ keyless }) => Object.values(keyless))) {
+    if (place.ownAddress !== undefined) continue;
+    notChecked.add(
+      `listen: models of ${vendorName(place.vendor)} not checked: no API key for it here`,
+    );
+  }
+  const users = workflows.flatMap(({ id, places }) =>
+    Object.entries(places).map(([step, place]) => [`${capText(step)} of '${id}'`, place] as const),
+  );
+  const looks = new Map<string, ModelLook>();
+  await Promise.all(
+    [...questionsOf(users)].map(async ([by, { place, uses }]) => {
+      const { vendor, own } = place;
+      const seen = await lookAtModels(vendor, uses, { own, ...(signal ? { signal } : {}) });
+      looks.set(by, seen);
+      found.warnings.push(...[...seen.ending, ...seen.unanswered].map((line) => `listen: ${line}`));
+      if (seen.isElsewhere) notChecked.add(`listen: ${notAsked(vendor)}`);
+    }),
+  );
+  const own = new Set(users.flatMap(([, { ownAddress }]) => ownAddress ?? []));
+  if (own.size > 0) notChecked.add(`listen: ${notAskedAtOwn([...own])}`);
+  for (const { id, places, ...its } of workflows) {
+    for (const { place, uses } of questionsOf(Object.entries(places)).values()) {
+      for (const [model, steps] of uses) {
+        const why = looks.get(askOf(place))!.gone.get(model);
+        if (why === undefined) continue;
+        const reasons = goneReasons(steps, model, why, its);
+        found.gone.push(...reasons.map((one) => ({ workflow: id, why: one })));
       }
     }
-  };
-  await Promise.all([look('anthropic', env.ANTHROPIC_API_KEY), look('openai', env.OPENAI_API_KEY)]);
+  }
+  found.notChecked.push(...notChecked);
   return found;
 }
