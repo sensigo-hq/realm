@@ -269,7 +269,7 @@ describe('Q1 (#592) unit c — check 2: no refusal outside the set marks the run
       flags: ['--provider-module', './not-a-provider.mjs', '--model', 'm-592c'],
       env: {},
       stderr: () =>
-        'Error: --provider-module cannot be combined with --provider, --model, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on\n',
+        'Error: --provider-module cannot be combined with --provider, --model, --effort, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on\n',
     },
     {
       name: '--prompt-cache on a workflow with no agent step',

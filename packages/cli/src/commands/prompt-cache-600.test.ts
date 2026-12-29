@@ -297,7 +297,7 @@ describe('realm agent refuses a setting that can never apply (issue #600 PR 2, C
     expect({ code: r.code, stderr: r.stderr.trim(), runs: await runFiles() }).toEqual({
       code: 1,
       stderr:
-        'Error: --provider-module cannot be combined with --provider, --model, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on',
+        'Error: --provider-module cannot be combined with --provider, --model, --effort, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on',
       runs: [],
     });
   }, 240_000);
@@ -737,7 +737,7 @@ describe('realm agent --cache-diagnostics: a flag that cannot act is refused at 
     }).toEqual({
       code: 1,
       message:
-        'Error: --provider-module cannot be combined with --provider, --model, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on',
+        'Error: --provider-module cannot be combined with --provider, --model, --effort, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on',
       runs: 0,
       offRefused: false,
     });

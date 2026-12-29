@@ -46,11 +46,11 @@ describe('caching 3-M B2b — realm-agent.md', () => {
     claim(AGENT, 'This page lists its 21 flags,');
     claim(
       AGENT,
-      'Cannot be combined with `--provider`, `--model`, `--base-url`, `--bind`, `--force-model`, `--allow-vendor`, `--strict-base-url`, `--prompt-cache` or `--cache-diagnostics on`.',
+      'Cannot be combined with `--provider`, `--model`, `--effort`, `--base-url`, `--bind`, `--force-model`, `--allow-vendor`, `--strict-base-url`, `--prompt-cache` or `--cache-diagnostics on`.',
     );
     claim(
       AGENT,
-      '`Error: --provider-module cannot be combined with --provider, --model, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on`',
+      '`Error: --provider-module cannot be combined with --provider, --model, --effort, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on`',
     );
   });
 
@@ -100,7 +100,7 @@ describe('caching 3-M B2b — realm-listen.md', () => {
       '| `--cache-diagnostics <on\\|off>` | not passed | Passed to each `realm agent` it starts, only when stated (added after version 0.48.0). An agent that cannot ask (another provider, another address) simply does not. |',
     );
     // Callback C2c adds `--callback-allow` and `--callback-allow-private`: the table's 21 rows.
-    claim(LISTEN, 'This page lists its argument and 21 flags (13 in version 0.49.0),');
+    claim(LISTEN, 'This page lists its argument and 22 flags (13 in version 0.49.0),');
   });
 
   it('the parser refusal', () => {
@@ -119,7 +119,7 @@ describe('caching 3-M B2b — realm-listen.md', () => {
     );
     claim(
       LISTEN,
-      'adding `--llm-timeout` if `realm listen` was given one, `--cache-diagnostics off` if it was given one (added after version 0.48.0), and `--prompt-cache` if it was given one (added after version 0.47.0; without it,',
+      'adding `--effort` and `--llm-timeout` if `realm listen` was given them, `--cache-diagnostics off` if it was given one (added after version 0.48.0), and `--prompt-cache` if it was given one (added after version 0.47.0; without it,',
     );
   });
 });

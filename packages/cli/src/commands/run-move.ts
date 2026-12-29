@@ -267,13 +267,19 @@ function changeLines(
       ? (def.model ?? definition?.defaults?.model ?? '')
       : undefined;
   };
-  const inWords = (model: string): string => (model === '' ? 'the one given at the start' : model);
-  const otherModel = then.flatMap((step) => {
-    const [was, is] = [now.includes(step) ? asks(held, step) : undefined, asks(target, step)];
-    return was === undefined || is === undefined || was === is
-      ? []
-      : [`${step} (${inWords(was)} → ${inWords(is)})`];
-  });
+  // And how hard that model is asked to think: the step's own word, or the one beside the shared model.
+  const asksEffort = (of: WorkflowDefinition | undefined, step: string): string | undefined => {
+    const def = of?.steps[step];
+    if (def?.execution !== 'agent') return undefined;
+    return def.effort ?? (def.model === undefined ? of?.defaults?.effort : undefined) ?? '';
+  };
+  const changed = (ask: typeof asks, none: string): string[] =>
+    then.flatMap((step) => {
+      const [was, is] = [now.includes(step) ? ask(held, step) : undefined, ask(target, step)];
+      return was === undefined || is === undefined || was === is
+        ? []
+        : [`${step} (${was || none} → ${is || none})`];
+    });
   // Skipped earlier, though this version, asked afresh, would not skip it.
   const afresh = propagateSkips({ ...moved.run, skipped_steps: [] }, target).skipped;
   const gone = goneFrom(run, target);
@@ -298,7 +304,8 @@ function changeLines(
           (step) => held && now.includes(step) && textOf(held, step) !== textOf(target, step),
         ),
       ],
-      ['Asks for another model', otherModel],
+      ['Asks for another model', changed(asks, 'the one given at the start')],
+      ['Asks for another effort', changed(asksEffort, 'none named')],
       [
         'Stays skipped',
         run.terminal_state

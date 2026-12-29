@@ -252,7 +252,7 @@ describe('R1.1 — realm-listen.md', () => {
     );
     // R1.1 adds no flag; R1.2 adds `--max-wait` and `--max-waiting` (the table's 17 rows).
     // Callback C2c adds `--callback-allow` and `--callback-allow-private`: the table's 21 rows.
-    claim(LISTEN, 'This page lists its argument and 21 flags (13 in version 0.49.0),');
+    claim(LISTEN, 'This page lists its argument and 22 flags (13 in version 0.49.0),');
   });
 });
 

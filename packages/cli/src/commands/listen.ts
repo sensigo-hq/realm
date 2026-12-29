@@ -48,7 +48,7 @@ import { join, resolve } from 'node:path';
 import { Command, InvalidArgumentError } from 'commander';
 // issue #409: the SAME parser `realm agent --llm-timeout` uses — never a second copy, so the two
 // flags cannot drift on what they accept. The listen→agent edge is one-way and cycle-free.
-import { parseLlmTimeout, parseModel, parseProvider } from './agent.js';
+import { parseEffort, parseLlmTimeout, parseModel, parseProvider } from './agent.js';
 import {
   hasText,
   readProviderKeys,
@@ -120,6 +120,7 @@ import type {
   CallbackRegistration,
   CallbackKeyListing,
   CallbackStore,
+  Effort,
 } from '@sensigo/realm';
 import {
   verifyGithub,
@@ -2195,6 +2196,7 @@ export function startListen(
 export type AgentArgvOptions = {
   /** Absent when each mounted workflow names the models its steps need. */
   model?: string;
+  effort?: string;
   provider?: ProviderName;
   llmTimeoutSeconds?: number;
   /** Issue #600 PR 2: listen's `--prompt-cache`, only when the operator stated it. */
@@ -2231,6 +2233,7 @@ export function buildAgentArgv(runId: string, opts: AgentArgvOptions): string[] 
   const argv = ['agent', '--run-id', runId];
   if (opts.provider !== undefined) argv.push('--provider', opts.provider);
   if (opts.model !== undefined) argv.push('--model', opts.model);
+  if (opts.effort !== undefined) argv.push('--effort', opts.effort);
   if (opts.llmTimeoutSeconds !== undefined) {
     argv.push('--llm-timeout', String(opts.llmTimeoutSeconds));
   }
@@ -2332,6 +2335,7 @@ export function defaultSpawnAgent(
 export function makeAgentSpawner(
   listenOpts: {
     model?: string | undefined;
+    effort?: string;
     provider?: ProviderName;
     llmTimeout?: number;
     promptCache?: PromptCacheSetting;
@@ -2343,6 +2347,7 @@ export function makeAgentSpawner(
 ): (runId: string, cwd: string) => Promise<SpawnResult> {
   const agentOpts: AgentArgvOptions = {
     ...(listenOpts.model !== undefined ? { model: listenOpts.model } : {}),
+    ...(listenOpts.effort !== undefined ? { effort: listenOpts.effort } : {}),
     ...(listenOpts.provider !== undefined ? { provider: listenOpts.provider } : {}),
     ...(listenOpts.llmTimeout !== undefined ? { llmTimeoutSeconds: listenOpts.llmTimeout } : {}),
     ...(listenOpts.promptCache !== undefined ? { promptCache: listenOpts.promptCache } : {}),
@@ -2615,6 +2620,11 @@ export const listenCommand = new Command('listen')
     "The model for every agent step that names none, passed to each realm agent it starts. Needed when a step names none and the workflow has no 'defaults.model'.",
     parseModel('runner.steps in realm.yaml'),
   )
+  .option(
+    '--effort <low|medium|high>',
+    "Passed to each realm agent it starts: how hard --model, or the workflow's 'defaults.model', is asked to think, on the steps that name neither a model nor an effort.",
+    parseEffort,
+  )
   // issue #409. NO Commander default, and here that is not style. A defaulted flag would make
   // listen pass `--llm-timeout 600` to every child, and every spawned drive would then persist
   // `declared_per_attempt_ms: 600000` — a declaration nobody made. Absent flag ⇒ no argv
@@ -2705,6 +2715,7 @@ export const listenCommand = new Command('listen')
         llmTimeout?: number;
         provider?: ProviderName;
         model?: string;
+        effort?: Effort;
         promptCache?: PromptCacheSetting;
         cacheDiagnostics?: CacheDiagnosticsSetting;
         recordModelText?: boolean;
@@ -2792,7 +2803,12 @@ export const listenCommand = new Command('listen')
         .map((input) => input.definition)
         .filter((of) => of.trigger !== undefined);
       const model = hasText(opts.model) ? opts.model : undefined;
-      const modelFlags = { provider: opts.provider, model: opts.model, env: readProviderKeys() };
+      const modelFlags = {
+        provider: opts.provider,
+        model: opts.model,
+        effort: opts.effort,
+        env: readProviderKeys(),
+      };
       const judged = judgeListenModels(mounted, modelFlags);
       const { warnings } = judged;
       const refusals = judged.refusals.map(({ workflow, why }) =>

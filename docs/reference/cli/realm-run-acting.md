@@ -369,7 +369,7 @@ Moved.
 A question is open — realm run respond ed60b977-444e-4456-8d45-7b9d566480f1 --gate 069d338c-e619-4df3-adc1-57e02ea3146c --choice <one of: approve, refuse>
 ```
 
-**Its models.** When a step still to come would be asked of another model, because the step or the workflow's `defaults` names another one now, a line says which. `the one given at the start` stands for `--model` (added after version 0.51.0):
+**Its models.** When a step still to come would be asked of another model, because the step or the workflow's `defaults` names another one now, a line says which. `the one given at the start` stands for `--model`. Another [`effort`](../workflow/step-fields.md#effort) is on a line of its own: `Asks for another effort: sort (none named → low)` (added after version 0.51.0):
 
 ```text
 Run c6c58673-4747-401b-b0b2-0e0bdf6d5d78 (refund, waiting for an answer to 'manager_ok'):

@@ -206,3 +206,36 @@ it('check 6: `validate` says that no run can start on `model: sonnet`, until `re
       'cache: answer — … — below the floor for gpt-6.1 (4,096, your economics file): this step cannot cache on it — realm.yaml puts gpt-6.1 in the place of claude-sonnet-4-6',
   });
 }, 90_000);
+
+it('`validate` says that no run can start when a step is refused each way, though for another reason: its model takes no effort, or can’t call tools', async () => {
+  const servers = "mcp_servers: [{ id: shop, transport: stdio, command: 'true' }]\n";
+  const tools = ", input_schema: { type: object }, tools: ['shop:look']";
+  const warned = async (top: string, ...steps: string[]): Promise<string[]> => {
+    shop.write(top, ...steps);
+    return lines((await shop.realm({}, ['workflow', 'validate', 'refund.yaml'])).said, '⚠ realm');
+  };
+  const low = ', effort: low';
+  const bare = step('sort', '', 'gpt-4.1', low);
+  // (1) red when a step counts only if it is refused for the same reason at OpenAI and at Anthropic,
+  // or when a provider module, which can take the bare id, is left out; (2) prints the warnings of each.
+  const warnings = {
+    effort: await warned('', step('sort', '', 'openai:gpt-4.1', low)),
+    default: await warned('defaults: { model: openai:gpt-4.1, effort: low }\n', step('sort', '')),
+    tools: await warned(servers, step('sort', '', 'openai:o1', tools)),
+    bare: await warned('', bare),
+  };
+  writeFileSync(join(shop.h.root, 'realm.yaml'), 'version: 1\nrunner: { vendors: [openai] }\n');
+  expect({ ...warnings, bareAtOpenAI: await warned('', bare) }).toEqual({
+    effort: [
+      "⚠ realm agent will refuse every run in this project: Step 'sort' asks for effort 'low', and its model gpt-4.1 takes none. Remove the effort, or name another model.",
+    ],
+    default: [
+      "⚠ realm agent will refuse every run in this project: 'defaults' asks for effort 'low', and its model gpt-4.1 takes none. Remove the effort, or name another model.",
+    ],
+    tools: [
+      "⚠ realm agent will refuse every run in this project: Step 'sort' uses tools, and its model 'o1' can't call tools. Give the step another model.",
+    ],
+    bare: [],
+    bareAtOpenAI: [],
+  });
+}, 60_000);
