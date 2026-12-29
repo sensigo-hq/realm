@@ -21,6 +21,7 @@ import {
   getWorkflowForRun,
   heldVersionHash,
   isModelValue,
+  judgeEfforts,
   lineOfStep,
   moduleVendor,
   MODEL_VENDORS,
@@ -32,12 +33,19 @@ import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { agentStepsOf, stillToCome } from '../lib/steps-to-come.js';
 import { priceFileOnce } from '../agent/auto-prices.js';
-import { onlySteps, stepsByModel, type StepsOfModel } from '../agent/step-providers.js';
+import {
+  effortsSent,
+  onlySteps,
+  stepsByModel,
+  type StepsOfModel,
+} from '../agent/step-providers.js';
 import { lookAtModels, moveCommand, notAsked } from '../agent/model-look.js';
 import {
+  askOf,
   forOneRun,
   forWorkflow,
   goneReasons,
+  messageOf as saidBy,
   notAskedAtOwn,
   noVendorMessage,
   placesOfSteps,
@@ -59,6 +67,7 @@ import type {
   ModelVendor,
   PromptCacheSetting,
   RunnerLine,
+  StepEffort,
   StepModelRefusal,
 } from '@sensigo/realm';
 import {
@@ -614,6 +623,7 @@ export const agentCommand = new Command('agent')
           | 'modelChoices'
           | 'modelRefusals'
           | 'moduleModels'
+          | 'efforts'
           | 'modelWarning'
         >;
         /** The run is being driven: what follows is no start any more. */
@@ -738,7 +748,7 @@ export const agentCommand = new Command('agent')
             exitProcess(1);
           }
           const provider = mod.default;
-          const { promptCache: itsCaching, stepModel } = provider.capabilities();
+          const { promptCache: itsCaching, stepModel, stepEffort } = provider.capabilities();
           appliesPromptCache = itsCaching !== undefined;
           const file = basename(modulePath);
           moduleProviderId = moduleVendor(file);
@@ -749,7 +759,7 @@ export const agentCommand = new Command('agent')
             const hasLine = steps.some((s) => lineOfStep(project.runner, definition.id, s));
             if (!namesAModel(definition) && !hasLine) return { provider };
             if (steps.length === 0) return { stepModels: [] };
-            const vendor = { module: file, usesStepModel, usesStepEffort: false };
+            const vendor = { module: file, usesStepModel, usesStepEffort: stepEffort === true };
             const got = stepModels({ definition, vendor, steps, runner: project.runner });
             if ('refusals' in got) {
               return {
@@ -759,17 +769,19 @@ export const agentCommand = new Command('agent')
             const moduleModels = Object.fromEntries(
               Object.entries(got.models).map(([step, { model }]) => [step, model]),
             );
+            const efforts = effortsSent(got.efforts);
             if (usesStepModel) {
               const byModel = await stepsByModel(steps, got.models, async () => provider);
-              return { provider, stepModels: byModel, modelChoices: got.models, moduleModels };
+              const modelChoices = got.models;
+              return { provider, stepModels: byModel, modelChoices, moduleModels, efforts };
             }
             // It may run something else: the steps ask for one model, or for none.
             const asked = got.models[steps[0]!]?.model;
-            if (asked === undefined) return { provider };
+            if (asked === undefined) return { provider, efforts };
             const modelWarning =
               `The workflow asks for the model ${capText(asked)}. The provider module ` +
               `'${capText(file)}' doesn't say that it uses it, so the steps can run on another one.`;
-            return { provider, moduleModels, modelWarning };
+            return { provider, moduleModels, efforts, modelWarning };
           };
         } else {
           // issue #676: the vendor and --base-url are checked before the workflow is read, the key and
@@ -842,28 +854,42 @@ export const agentCommand = new Command('agent')
           const isModelEmpty = opts.model !== undefined && model === undefined;
           /** The models the vendor was already asked about; a run moved to others has those asked. */
           const asked = new Set<string>();
+          /** The places whose model takes no effort, as the vendor says. */
+          const takeNoEffort = new Set<string>();
           const isElsewhereSaid = new Set<ModelVendor>();
           let areOwnSaid = false;
-          /** Why these steps can't have their models, as the vendor says it; warns of an announced end. */
-          const refusedByVendor = async (
-            models: Record<string, ModelChoice>,
-            via: Record<string, RunnerLine>,
+          /**
+           * Why these steps can't have their models, as the vendor says it, and the models with the
+           * effort that each really takes; warns of an announced end.
+           */
+          const judgeByVendor = async (
+            { models, via, efforts }: Parameters<typeof judgeEfforts>[0],
             places: Readonly<Record<string, Place>>,
             run: RunRecord | undefined,
             isRefused = false,
-          ): Promise<string[]> => {
+          ): Promise<{ reasons: string[]; models: Record<string, ModelChoice> }> => {
             const asks = questionsOf(
               Object.entries(places).filter(([, place]) => !asked.has(place.id)),
             );
             for (const place of Object.values(places)) asked.add(place.id);
             const looks = await Promise.all(
-              [...asks.values()].map(async ({ place, uses }) => {
+              [...asks].map(async ([of, { place, uses }]) => {
                 const { vendor: by, own, baseUrl } = place;
-                return { by, uses, look: await lookAtModels(by, uses, { baseUrl, own, answered }) };
+                const look = await lookAtModels(by, uses, { baseUrl, own, answered });
+                return { of, by, uses, look };
               }),
             );
+            for (const place of Object.values(places)) {
+              const { look } = looks.find(({ of }) => of === askOf(place)) ?? {};
+              if (look?.takeNoEffort.has(place.model)) takeNoEffort.add(place.id);
+            }
+            const judged = judgeEfforts({ models, via, efforts }, (step) =>
+              takeNoEffort.has(places[step]?.id ?? ''),
+            );
+            const together = judged.refusals.flatMap(saidBy);
             // Beside a refusal, only what stops the start is said.
-            if (!isRefused && looks.every(({ look }) => look.gone.size === 0)) {
+            const isStopped = isRefused || together.length > 0;
+            if (!isStopped && looks.every(({ look }) => look.gone.size === 0)) {
               for (const { by, uses, look } of looks) {
                 for (const end of look.ending) console.warn(`⚠ ${end}`);
                 for (const line of look.unanswered) console.warn(line);
@@ -882,11 +908,12 @@ export const agentCommand = new Command('agent')
               }
               return ` This run keeps its version: name another model in the workflow, register it, then ${moveCommand(of.id)}.`;
             };
-            return looks.flatMap(({ uses, look }) =>
+            const gone = looks.flatMap(({ uses, look }) =>
               [...look.gone].flatMap(([id, why]) =>
                 goneReasons(uses.get(id)!, id, why, { models, via }, run && wayOn(run)),
               ),
             );
+            return { reasons: [...gone, ...together], models: judged.models };
           };
           modelsFor = async (definition, run) => {
             // The loader says what is wrong with realm.yaml, before anything is sent.
@@ -948,6 +975,11 @@ export const agentCommand = new Command('agent')
               {},
               ...found.map((one) => one.via),
             );
+            const efforts: Record<string, StepEffort> = Object.assign(
+              {},
+              ...found.map((one) => one.efforts),
+            );
+            const toJudge = { models: modelChoices, via, efforts };
             const { places, refusals: noKeys } = placesOfSteps(modelChoices, via, project, flags);
             const keyless = noKeys.map(({ why }) => why);
             if ('refusals' in got || isModelEmpty || keyless.length > 0) {
@@ -976,9 +1008,7 @@ export const agentCommand = new Command('agent')
                 ({ code }) => code === 'no_vendor' || code === 'vendor_not_allowed',
               );
               if (!project.isUsed || !isOpenWhom) {
-                modelRefusals.push(
-                  ...(await refusedByVendor(modelChoices, via, places, run, true)),
-                );
+                modelRefusals.push(...(await judgeByVendor(toJudge, places, run, true)).reasons);
               }
               return { modelRefusals };
             }
@@ -989,7 +1019,7 @@ export const agentCommand = new Command('agent')
             const providerOf = (step: string): Promise<LlmProvider> => adapterFor(places[step]!);
             // The adapters first: one that can't be made is refused before anyone is asked.
             const byModel =
-              names || isAnyVia
+              names || isAnyVia || Object.keys(efforts).length > 0
                 ? await stepsByModel(steps, modelChoices, providerOf, placeOf)
                 : undefined;
             const provider = byModel?.[0]!.provider ?? (await providerOf(steps[0]!));
@@ -1003,9 +1033,14 @@ export const agentCommand = new Command('agent')
                 'Remove --cache-diagnostics.',
               );
             }
-            const gone = await refusedByVendor(modelChoices, via, places, run);
-            if (gone.length > 0) return { modelRefusals: gone };
-            return { provider, modelChoices, ...(byModel ? { stepModels: byModel } : {}) };
+            const { reasons, models } = await judgeByVendor(toJudge, places, run);
+            if (reasons.length > 0) return { modelRefusals: reasons };
+            return {
+              provider,
+              modelChoices: models,
+              efforts: effortsSent(models),
+              ...(byModel ? { stepModels: byModel } : {}),
+            };
           };
           // caching 3-B (row 4): every built-in provider applies the setting (Anthropic asks for a
           // lifetime; OpenAI decides by it whether to send the cache key), so no stated setting is
@@ -1091,7 +1126,7 @@ export const agentCommand = new Command('agent')
             if (!saidOfLines.has(line)) console.warn(`⚠ ${line}`);
             saidOfLines.add(line);
           }
-          const { moduleModels, modelWarning } = models;
+          const { moduleModels, efforts, modelWarning } = models;
           const earlierRuns = await earlierRunsFor(definition, run?.id);
           const { stepCacheChoices } = await chooseFromPriceFile(
             definition,
@@ -1117,6 +1152,7 @@ export const agentCommand = new Command('agent')
             stepModels: byModel,
             modelChoices,
             moduleModels,
+            efforts,
             modelWarning,
             ...(modelRefusals !== undefined ? { modelRefusals } : {}),
             ...(moduleProviderId !== undefined ? { providerId: moduleProviderId } : {}),

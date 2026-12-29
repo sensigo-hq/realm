@@ -17,6 +17,7 @@ import {
   boundRequestFacts,
   type DriveFailureRecord,
   type DriveFailuresField,
+  type Effort,
   type RunRecord,
   type RunStore,
   type UsageRecord,
@@ -192,9 +193,11 @@ export function buildEntry(
   // #715 (b) (02 §D.2; census class `event`): when the failure happened, on the run store's clock —
   // the caller reads `store.clock.now()`; the entry is written with it.
   at: Date,
+  /** What was asked of the model on the step's requests. */
+  effort?: Effort,
 ): DriveFailureRecord {
   try {
-    return buildEntryUnsafe(err, step, provider, attemptStartedAt, at);
+    return buildEntryUnsafe(err, step, provider, attemptStartedAt, at, effort);
   } catch {
     return {
       at: at.toISOString(),
@@ -213,6 +216,7 @@ function buildEntryUnsafe(
   provider: string,
   attemptStartedAt: number,
   at: Date,
+  effort: Effort | undefined,
 ): DriveFailureRecord {
   const classified = classifyDriveError(err);
   return {
@@ -228,7 +232,7 @@ function buildEntryUnsafe(
     // #715 (R): the usage a provider attached to the thrown error enters realm's records here, the
     // one funnel for all three chokepoints, so each of its requests gets its id once (D6-28). The
     // step's earlier requests the caller prepends were minted where they arrived.
-    ...(Array.isArray(classified.usage) ? { usage: mintRequestIds(classified.usage) } : {}),
+    ...(Array.isArray(classified.usage) ? { usage: mintRequestIds(classified.usage, effort) } : {}),
     elapsed_ms:
       classified.elapsed_ms ?? Math.max(0, Math.round(performance.now() - attemptStartedAt)),
   };

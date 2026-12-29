@@ -4,7 +4,13 @@
 // where the list says no, or the end has passed, the chat is asked too, with two words of our own, and
 // has the last word. Only the vendor's own "no such model" says that a model is gone: any other answer,
 // or none, says nothing about it, and the first real request tells.
-import { capText, isO1Model, type ModelChoice, type ModelVendor } from '@sensigo/realm';
+import {
+  capText,
+  isO1Model,
+  takesNoEffort,
+  type ModelChoice,
+  type ModelVendor,
+} from '@sensigo/realm';
 import {
   ANTHROPIC_DEFAULT_BASE_URL,
   apiErrorParts,
@@ -39,6 +45,8 @@ export interface ModelLook {
   gone: ReadonlyMap<string, string>;
   ending: string[];
   unanswered: string[];
+  /** The models that refuse to be told how hard to think. */
+  takeNoEffort: ReadonlySet<string>;
   /** Requests go to another address than the vendor's own, so nothing was asked. */
   isElsewhere?: true;
 }
@@ -89,6 +97,11 @@ function readModel(vendor: ModelVendor, id: string, body: unknown): Answer {
     ? { is: 'ending', day: dayOf(model['retires_at']) }
     : { is: 'there' };
 }
+
+/** Whether Anthropic's answer about a model says that it takes no effort. */
+const saysNoEffort = (body: unknown): boolean =>
+  (body as { capabilities?: { effort?: { supported?: unknown } } } | null | undefined)?.capabilities
+    ?.effort?.supported === false;
 
 /** What an answer of OpenAI's chat says of the model that was asked: that it is there. */
 function readChat(body: unknown): Answer {
@@ -187,7 +200,9 @@ export async function lookAtModels(
   const gone = new Map<string, string>();
   const ending: string[] = [];
   const unanswered: string[] = [];
-  if (ids.length === 0) return { gone, ending, unanswered };
+  const takeNoEffort = new Set<string>();
+  const look = { gone, ending, unanswered, takeNoEffort };
+  if (ids.length === 0) return look;
   let client: Awaited<ReturnType<typeof clientOf>>;
   let answers: Answer[];
   let why = `the installed ${VENDORS[vendor].sdk} package can't ask`;
@@ -195,11 +210,13 @@ export async function lookAtModels(
     // OpenAI's o1 models never go to `--base-url`.
     client = await clientOf(vendor, ids.every(isO1Model) ? undefined : baseUrl, own, answered);
     if (endpointOf(client, VENDORS[vendor].address) === 'custom') {
-      return { gone, ending, unanswered, isElsewhere: true };
+      return { ...look, isElsewhere: true };
     }
   } catch {
     why = `the ${VENDORS[vendor].sdk} package can't be loaded`;
   }
+  // OpenAI's answer about a model doesn't say it.
+  if (vendor === 'openai') ids.filter(takesNoEffort).forEach((id) => takeNoEffort.add(id));
   if (typeof client?.models?.retrieve !== 'function') {
     answers = ids.map(() => ({ is: 'unknown', why }));
   } else {
@@ -234,7 +251,10 @@ export async function lookAtModels(
           vendor === 'anthropic'
             ? client.models.retrieve(id, {}, options)
             : client.models.retrieve(id, options),
-        (body) => readModel(vendor, id, body),
+        (body) => {
+          if (vendor === 'anthropic' && saysNoEffort(body)) takeNoEffort.add(id);
+          return readModel(vendor, id, body);
+        },
       );
       const hasEnded =
         listed.is === 'ending' && typeof listed.day === 'string' && hasPassed(listed.day);
@@ -269,5 +289,5 @@ export async function lookAtModels(
       `Models not checked: ${vendorName(vendor)} gave no usable answer about ${few(about)} (${reason}).`,
     );
   }
-  return { gone, ending, unanswered };
+  return look;
 }

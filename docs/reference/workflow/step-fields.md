@@ -162,6 +162,44 @@ With [your own provider module](../cli/realm-agent.md#your-own-provider), the mo
 
 Under MCP the assistant's own model does the step; `model` changes nothing there. An assistant that makes a workflow with `create_workflow` can't name one: the field is left out, with a warning.
 
+### `effort`
+
+How hard the step's model is asked to think: `low`, `medium` or `high`. Added after version 0.51.0. Sorting Maria's e-mail needs no long thinking; deciding on her money does:
+
+```yaml
+steps:
+  sort:
+    description: Say what the customer asks for.
+    execution: agent
+    prompt: '{{ run.params.email }}'
+    model: claude-haiku-5-5
+    effort: low
+
+  decide:
+    description: Decide on the refund.
+    execution: agent
+    depends_on: [sort]
+    prompt: '{{ run.params.email }}'
+    model: claude-sonnet-5-5
+    effort: high
+```
+
+Every request of the step asks for it, also the one after a tool and the one after a wrong answer. Without the field Realm asks for nothing, and the model thinks as its vendor decided. [How hard a model thinks](../../guides/realm-agent.md#how-hard-a-model-thinks) says when `low` is enough.
+
+The effort belongs to the model it was written for:
+
+| The step's model                                     | What is sent                                                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Is the one it names, or the one all steps share      | The step's `effort`                                                                                                                        |
+| Is the shared one, and the step has no `effort`      | The one beside it, in [`defaults`](top-level-fields.md#defaults)                                                                           |
+| Was replaced by `realm.yaml` or an option of the run | The `effort` of the [name](../deployment-manifest.md#a-name-with-its-own-address-and-key) that took its place, if it has one; else nothing |
+
+What isn't sent is said when the run starts, and stands on the run's record.
+
+Some models take no effort. Where the step names both, `realm agent` refuses to start: `Step 'sort' asks for effort 'low', and its model claude-haiku-4-5 takes none. Remove the effort, or name another model.` Where the model comes from somewhere else, the step runs without the effort. Realm knows it from Anthropic's answer about the model, and at OpenAI for the models `gpt-3.5…`, `gpt-4…` and `chatgpt-…`; at another address it doesn't judge, and sends the effort.
+
+Under MCP the assistant's own model does the step; `effort` changes nothing there, and `create_workflow` leaves it out, with a warning.
+
 ## Human gates and display
 
 | Field     | Type                                          | Default | What it does                                                                                                         |
