@@ -23,6 +23,7 @@ import {
   capText,
   terminalReasonHidingFailureText,
   getWorkflowForRun,
+  missingProgramLines,
   type WorkflowDefinition,
   type RunRecord,
 } from '@sensigo/realm';
@@ -361,7 +362,9 @@ export async function handleStartRunBatch(
     );
     const shapedReason = hideFailureText ? terminalReasonHidingFailureText(run) : undefined;
     if (shapedReason !== undefined) shapedPaths.push(`started[${started.length}].terminal_reason`);
-    const contextHint = `${handBackHint({ run, current: handedBack, definition: own.definition, deduped })}${run.terminal_state ? '' : rendered.next_sentence}`;
+    const hint = handBackHint({ run, current: handedBack, definition: own.definition, deduped });
+    const missing = deduped ? [] : missingProgramLines(own.definition, run);
+    const contextHint = `${[hint, ...missing].join(' ')}${run.terminal_state ? '' : rendered.next_sentence}`;
     // Gap 2, unit (iv-a2-i), correction 1: a refused step's shaped precondition in the hint, listed.
     if (holdsShapedValue(contextHint, rendered.swapped)) {
       shapedPaths.push(`started[${started.length}].context_hint`);

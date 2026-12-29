@@ -53,6 +53,7 @@ import {
   admittedDefinitionOf,
   registryWarnings,
 } from '../lib/load-workflow-for-admission.js';
+import { missingProgramWarnings } from '../extensions/program-look.js';
 import { slackAnswererWarnings } from '../lib/slack-answerer-warnings.js';
 import { parseProvider } from './agent.js';
 import type { ProviderName } from '../agent/providers/llm-provider.js';
@@ -153,6 +154,7 @@ function printValidationOutcome(
   notes: readonly LoaderNote[] = [],
 ): boolean {
   printLoaderWarnings(warnings);
+  for (const line of missingProgramWarnings(definition)) console.warn(line);
   const stepCount = Object.keys(definition.steps).length;
   const base = `Valid: ${definition.id} v${definition.version} (${stepCount} ${stepCount === 1 ? 'step' : 'steps'})`;
   const strictFailing = strict && failsStrict(warnings);

@@ -216,5 +216,5 @@ jobs:
       - run: npm ci
       # The test task builds the five packages first (turbo.json), then runs this package's tests.
       - run: npx turbo run test --filter=@sensigo/realm-store-sqlite
-      - run: npx vitest run src/extensions/keep-project-code.test.ts src/extensions/old-code.test.ts src/extensions/run-code.test.ts src/extensions/old-code-files.test.ts src/extensions/jiti-check.test.ts src/extensions/old-copies.test.ts src/extensions/kept-node.test.ts src/extensions/run-python.test.ts src/commands/run-move-code.test.ts
+      - run: npx vitest run src/extensions/keep-project-code.test.ts src/extensions/old-code.test.ts src/extensions/run-code.test.ts src/extensions/old-code-files.test.ts src/extensions/jiti-check.test.ts src/extensions/old-copies.test.ts src/extensions/kept-node.test.ts src/extensions/run-python.test.ts src/extensions/program-look.test.ts src/commands/run-move-code.test.ts
         working-directory: packages/cli

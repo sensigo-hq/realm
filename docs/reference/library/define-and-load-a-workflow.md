@@ -543,6 +543,12 @@ A single named entry in the workflow_context section.
 interface WorkflowContextEntry {
     source: {
         path: string;
+        program?: undefined;
+        version?: undefined;
+    } | {
+        path?: undefined;
+        program: string;
+        version?: string;
     };
     description?: string;
 }

@@ -36,6 +36,9 @@ export {
   oldCodeSentence,
   projectCodeToStart,
   setListedFilesKeeper,
+  setLookAtProgram,
+  lookAtProgramOf,
+  programSentences,
   setOldCodeWords,
   setProjectCodeKeeper,
 } from './extensions/project-code.js';
@@ -1222,7 +1225,18 @@ export {
 } from './engine/workflow-context-loader.js';
 export { contextTextsOf, entriesHandedTo, withNewTexts } from './engine/input-map.js';
 export { inOneGo, inTurns } from './engine/in-turns.js';
-export { findListed, hashOfFile, noCopy } from './engine/listed-files.js';
+export {
+  missingProgramLines,
+  notFoundWords,
+  programFolders,
+  programLines,
+  programLinesNow,
+  programsOf,
+  type ListedProgram,
+  type LookAtProgram,
+} from './engine/programs.js';
+export { dayWords, momentWords } from './utils/moment-words.js';
+export { findListed, hashOfFile, hashOnce, noCopy } from './engine/listed-files.js';
 export type { ListedFiles } from './engine/listed-files.js';
 export { versionOfPython } from './engine/python-environment.js';
 export type { PythonEnvironment } from './engine/python-environment.js';

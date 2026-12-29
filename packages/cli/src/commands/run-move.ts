@@ -42,9 +42,9 @@ import {
   readNewTexts,
   usesOf,
   withNewTexts,
+  dayWords,
 } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
-import { dayWords } from '../lib/run-version.js';
 import { drivePlaceholders, stillToCome } from '../lib/steps-to-come.js';
 import {
   cannotKeep,
@@ -485,6 +485,8 @@ function cannotTake(name: string, target: WorkflowDefinition): string | undefine
   const listed = Object.keys(target.workflow_context ?? {});
   if (!listed.includes(name))
     return `The newest version lists no '${name}' under workflow_context, so --take can't name it.${didYouMean(name, listed)}`;
+  if (target.workflow_context![name]!.source.program !== undefined)
+    return `'${name}' is a program of this machine: every run uses today's, so there is nothing to take.`;
   const { text, place } = usesOf(target, name);
   if (text)
     return `The text of '${name}' is shown to a person or a model, or sent, so a run keeps the one it began with. For a new one, start a new run.`;

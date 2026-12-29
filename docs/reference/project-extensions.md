@@ -214,7 +214,7 @@ The copy holds the code files in the project's folder, the files and packages th
 
 - **what the code reads by itself:** a letter, a prompt, a `.env`, the settings in `realm.yaml`;
 - **a code file outside the project's folder whose name is only known while the code runs,** such as `import(name)`; [`realm workflow register`](cli/realm-workflow.md#register) names the line;
-- **a program that a step starts,** such as a Python script. Started as `node`, it is today's Node; started as `process.execPath`, the one the run began with;
+- **a program that a step starts,** such as a Python script ([list it](workflow/services-profiles-and-context.md#programs-on-your-machine), and Realm says when a program of the machine has changed). Started as `node`, it is today's Node; started as `process.execPath`, the one the run began with;
 - **Realm's own packages.**
 
 To keep a script or a file with the run, list it under `workflow_context` and hand the step its place: see [Run the script, and send the file, that the run began with](workflow/services-profiles-and-context.md#run-the-script-and-send-the-file-that-the-run-began-with), and [A Python script and its packages](workflow/services-profiles-and-context.md#a-python-script-and-its-packages). `realm run move` then brings today's only when you name it, with [`--take`](cli/realm-run-acting.md#move).

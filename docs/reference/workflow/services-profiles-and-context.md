@@ -166,10 +166,12 @@ workflow_context:
     description: Terms used in the notes.
 ```
 
-| Key           | Required | What it holds                                        |
-| ------------- | -------- | ---------------------------------------------------- |
-| `source.path` | Yes      | The file, relative to the workflow file.             |
-| `description` | No       | What the file contains. For readers of the workflow. |
+| Key              | Required                 | What it holds                                                                                                                |
+| ---------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `source.path`    | Yes, or `source.program` | The file, relative to the workflow file.                                                                                     |
+| `source.program` | No                       | In place of a file, a program of the machine: its name, or its full path.                                                    |
+| `source.version` | No                       | With `program`, the one word that makes it say its version, such as `--version`. Without it, Realm never starts the program. |
+| `description`    | No                       | What the file contains. For readers of the workflow.                                                                         |
 
 A prompt includes the text with `{{ workflow.context.glossary }}`. `context_wrapper` decides how it is marked off:
 
@@ -296,6 +298,46 @@ The refund runs with the packages and the Python it began with. The same holds f
 - **A conda environment is not kept right.** It has no `pyvenv.cfg`, so it is copied like any folder, and its commands lead back to the project's.
 - **A Realm home with a space in its path:** the commands in `bin/` can't start from there, because their first line can't hold one. `bin/python` can.
 
+### Programs on your machine
+
+A refund's step makes the invoice's PDF by starting `wkhtmltopdf`. The refund waits three days for the manager, and the computer updates itself meanwhile. Then the invoice looks different, or the step fails, and nothing says why. List the program, and Realm says so:
+
+```yaml
+workflow_context:
+  wkhtmltopdf: { source: { program: wkhtmltopdf, version: --version } }
+```
+
+```text
+wkhtmltopdf is not the one this run began with on 22 Dec: it was replaced on 23 Dec (wkhtmltopdf 0.12.5 then, wkhtmltopdf 0.12.6 now).
+```
+
+**Realm only tells you.** It keeps no copy of the program, stops nothing because of it, and doesn't hand it to a step: the step starts it by its name, as before. Added after version 0.51.0.
+
+- **`program` is a name,** looked for in the folders of `PATH` of the Realm that runs the steps, or a full path. A script of your project is a file: list it with `path`.
+- **It goes by the file, not by its number.** Realm compares the content. An update often leaves the number as it was, and the line then ends with `(it still calls itself jq-1.7)`. The same file installed again is no change.
+- **`version` starts the program.** It is the one word that makes it say its version, so it must be a word that the program answers without doing its work. The line has the first line of its answer with a number such as `1.7` in it. Realm starts it with that word alone, for 3 seconds at most, once for each new file. Without `version` Realm never starts the program, and `realm workflow validate` and `register` never do.
+
+Where you see it:
+
+| Where                                                                                                         | When                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `realm workflow validate` and `register`                                                                      | The program isn't there. The workflow is registered all the same.                                                                                                      |
+| Every way to start a run                                                                                      | The program isn't there: `wkhtmltopdf was not found from here (looked in /usr/bin, /bin).` The run starts, and a branch that doesn't need the program goes to its end. |
+| `realm run inspect` and `get_run_state`, on a run that can still go on                                        | Each time, also while a question waits. The line begins `From here,`: an app you opened from the Dock can find another program than your terminal.                     |
+| `realm run respond`, `realm run advance`, `realm workflow run`, `realm agent` and the replies to an assistant | Once, when it is first seen, and again when a step fails.                                                                                                              |
+
+The run's record holds each program that was found, with the time, the place, the content's hash and the version. For a run that has ended, `realm run export <run-id>` writes them to a file: look for `program` under `workflow_context_added`, or under `workflow_context_snapshots` when nothing changed.
+
+What is not noticed:
+
+- **A library that the program uses.** Only the program's own file is compared.
+- **A small start script in front of the real program.** With pyenv, asdf, mise or Volta, the `python` or `node` in `PATH` is one, and stays the same when the version behind it changes. Write the full path of the real program.
+- **A question that is in Slack already** gets no line. `realm run inspect` has it.
+
+**To keep a program the same for an open run,** give the project its own. A program inside an npm package is [kept with the project's code](../project-extensions.md#which-code-a-run-runs). One that is a single file can be put in a folder you list, and [handed to the step by its place](#run-the-script-and-send-the-file-that-the-run-began-with).
+
+`realm-mcp`, from the package `@sensigo/realm-mcp`, and a program that embeds Realm say nothing of programs, and nor does `realm workflow test`.
+
 ### When the files are read
 
 The files are read once for each run, when the run is started, and the text is kept with the run. Every prompt, question and step of that run uses the kept text, or the copy made at that moment. Up to version 0.51.0 they were read when the run's first step was executed.
@@ -335,7 +377,9 @@ A question to a person that needs the text stops its step, with `GATE_MESSAGE_UN
 
 - A name may contain letters, digits, underscores and dots: `workflow_context entry 'my-notes' must match [\w.]+ (underscores and dots only — no hyphens)`.
 - A name may not end in `.raw`: `workflow_context entry 'notes.raw' must not end with '.raw'`.
-- `source.path` is required: `workflow_context.notes.source.path is required`.
+- `source.path` is required: `workflow_context.notes.source.path is required`. For a [program](#programs-on-your-machine), `source.program` stands in its place, and both together are refused.
+- A `source.program` with a `/` in it must be a full path: `workflow_context.tool.source.program is 'bin/tool', which is neither a name nor a full path. List a script of the project as a file, with 'path: bin/tool'`. Beside `program`, any key but `version` is refused: `workflow_context.tool.source: unknown key 'versoin' — beside 'program' only 'version' is read. Did you mean 'version'?`
+- A program has no text and no copy, so `workflow.context.<name>`, `.raw` and `.path` of its entry are refused in a prompt, a question and an `input_map`.
 - A file named `schema.json` beside the workflow file is added as `workflow.context.schema`, unless you declare an entry of that name.
 - When more than half of the agent steps' prompts include the same entry, `realm workflow validate` prints a note:
 

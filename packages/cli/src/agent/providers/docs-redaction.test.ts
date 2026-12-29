@@ -752,7 +752,7 @@ describe(`${TOOLS_PAGE} — what realm agent replaces (GHSA-gxfq)`, () => {
     // model writes.
     claim(
       TOOLS_PAGE,
-      '- the values of three variables that npm sets (`npm_package_name`, `npm_package_version` and `npm_lifecycle_event`) and of three the shell sets to paths (`PWD`, `OLDPWD` and `_`);',
+      '- the values of three variables that npm sets (`npm_package_name`, `npm_package_version` and `npm_lifecycle_event`), of three the shell sets to paths (`PWD`, `OLDPWD` and `_`), and of three Homebrew sets to folders (`HOMEBREW_PREFIX`, `HOMEBREW_CELLAR` and `HOMEBREW_REPOSITORY`);',
     );
     claim(
       TOOLS_PAGE,

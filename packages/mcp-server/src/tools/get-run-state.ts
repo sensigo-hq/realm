@@ -60,6 +60,7 @@ import {
   type RunCost,
   type Attributed,
   type ActorAbsent,
+  programLinesNow,
   runReadError,
   type WorkflowRegistrar,
   type DisclosureSet,
@@ -194,6 +195,8 @@ export interface HandleRunStateStores {
    * (`createRealmMcpServer` does). A failure prices nothing: `economics_unreachable`, with its reason.
    */
   priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
+  /** The look at a program that a workflow lists. Absent ⇒ nothing is said of programs. */
+  lookAtProgram?: RealmMcpServerOptions['lookAtProgram'];
 }
 
 /** Issue #600 caching PR P: every answer the same not-priced cause, with its reason. */
@@ -1810,6 +1813,9 @@ export async function handleGetRunState(
       `this run has ${runHealth.length} active run-health finding(s) — see 'run_health' for detail.`,
     );
   }
+
+  if (viewDefinition !== undefined && stores?.lookAtProgram !== undefined)
+    warnings.push(...(await programLinesNow(viewDefinition, run, stores.lookAtProgram, now)));
 
   const runHealthShown = boundedRunHealth(runHealth);
 

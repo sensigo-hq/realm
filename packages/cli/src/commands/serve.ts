@@ -5,11 +5,18 @@ import { createServer, type Server } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { Command } from 'commander';
 import { GATE_ANSWERS_VALUES, realmHomePath } from '@sensigo/realm';
-import type { WorkflowDefinition, Attributed, Clock, PriceSource } from '@sensigo/realm';
+import type {
+  WorkflowDefinition,
+  Attributed,
+  Clock,
+  LookAtProgram,
+  PriceSource,
+} from '@sensigo/realm';
 import { createRealmMcpServer, type RealmMcpServerOptions } from '@sensigo/realm-mcp';
 import { cliOperatorRoute } from './ways-renderer.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { makeProjectProviders } from '../extensions/load-project-extensions.js';
+import { lookAtProgram } from '../extensions/program-look.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { hostRefusalLine } from '../lib/host-refusal-line.js';
 import { openCliHome, type CliHome } from '../lib/home.js';
@@ -101,6 +108,8 @@ export type StartServerOptions = ServeStores & {
   registryProvider?: RealmMcpServerOptions['registryProvider'];
   /** Issue #600 caching PR P: per-definition prices for `get_run_state` (`makeProjectProviders`). */
   priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
+  /** The look at a program that a workflow lists, for `get_run_state`. */
+  lookAtProgram?: LookAtProgram;
   /**
    * Issue #625 (holder slice): the program this server runs as (channel `mcp-http`) — made ONCE at
    * startup and handed to every per-request MCP server. One shared bearer secret authenticates a
@@ -150,6 +159,7 @@ export async function startHttpMcpServer(options: StartServerOptions): Promise<S
     token,
     registryProvider,
     priceSourceProvider,
+    lookAtProgram: look,
     driver,
     gateAnswersFlag,
     failureTextFlag,
@@ -170,6 +180,7 @@ export async function startHttpMcpServer(options: StartServerOptions): Promise<S
     failedAttemptStore: stores.failedAttemptStore,
     ...(registryProvider !== undefined ? { registryProvider } : {}),
     ...(priceSourceProvider !== undefined ? { priceSourceProvider } : {}),
+    ...(look !== undefined ? { lookAtProgram: look } : {}),
     ...(driver !== undefined ? { driver } : {}),
     // #729 PR-0 (P-6): the CLI's renderer as the operator route — an operator's command reaches
     // only the block addressed to the person.
@@ -562,6 +573,7 @@ async function serveAction(options: Record<string, unknown>, keyCommands: boolea
       token,
       registryProvider,
       priceSourceProvider,
+      lookAtProgram,
       ...(driver !== undefined ? { driver } : {}),
       ...(options.gateAnswers !== undefined
         ? { gateAnswersFlag: options.gateAnswers as string }

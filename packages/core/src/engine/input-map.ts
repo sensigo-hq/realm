@@ -97,6 +97,7 @@ export const isTextThere = (text: WorkflowContextSnapshot | undefined): boolean 
   text !== undefined &&
   text.error === undefined &&
   text.not_text !== true &&
+  text.program === undefined &&
   (text.kept === undefined || text.content_hash !== '');
 
 /** Whether the run has every text, and every copy, that `step`'s `input_map` hands over. */

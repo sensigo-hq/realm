@@ -53,6 +53,7 @@ import {
   noteRealmProvider,
   setOldCodeWords,
   setListedFilesKeeper,
+  setLookAtProgram,
   setProjectCodeKeeper,
   unmetCapabilities,
 } from '@sensigo/realm';
@@ -86,6 +87,7 @@ import {
 } from '@sensigo/realm-mcp/code-hashes';
 import { oldCodeWords } from './code-change.js';
 import { keepListedFiles, keepProjectCode, type KeptCode } from './keep-project-code.js';
+import { lookAtProgram } from './program-look.js';
 import { resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
 import { importOldCode } from './old-code.js';
 import { isModuleRef } from './project-code.js';
@@ -560,6 +562,7 @@ async function loadFrom(
     if (entry === undefined) {
       entry = { result: { registry: createDefaultRegistry(), manifest: emptyManifest() } };
       setListedFilesKeeper(entry.result.registry, keepListedFiles);
+      setLookAtProgram(entry.result.registry, lookAtProgram);
       setOldCodeWords(entry.result.registry, oldCodeWords());
       cache.set(DEFAULT_REGISTRY_CACHE_KEY, entry);
     }
@@ -596,6 +599,7 @@ async function loadFrom(
 
   const registry = createDefaultRegistry();
   setListedFilesKeeper(registry, keepListedFiles);
+  setLookAtProgram(registry, lookAtProgram);
   if (opts?.overrideModule === undefined) {
     setProjectCodeKeeper(registry, (started) => keepProjectCode(started, opts?.projectDir));
     setOldCodeWords(registry, oldCodeWords(opts?.projectDir));

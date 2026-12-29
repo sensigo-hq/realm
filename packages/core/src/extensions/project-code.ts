@@ -11,6 +11,7 @@ import type { RunProjectCode, RunRecord } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import { entriesHandedTo } from '../engine/input-map.js';
 import type { ListedFiles } from '../engine/listed-files.js';
+import { programLines, type LookAtProgram } from '../engine/programs.js';
 import type { ExtensionRegistry } from './registry.js';
 
 /** Finds the code a workflow's project has now, keeps a copy, and says which one it is. Never throws. */
@@ -36,6 +37,31 @@ export function setListedFilesKeeper(registry: ExtensionRegistry, keep: KeepList
 export const listedFilesKeeperOf = (
   registry: ExtensionRegistry | undefined,
 ): KeepListedFiles | undefined => registry && filesKeepers.get(registry);
+
+const programLooks = new WeakMap<ExtensionRegistry, LookAtProgram>();
+/** Says how the programs that a workflow lists are looked at. A program's own registry has no look. */
+export function setLookAtProgram(registry: ExtensionRegistry, look: LookAtProgram): void {
+  programLooks.set(registry, look);
+}
+export const lookAtProgramOf = (
+  registry: ExtensionRegistry | undefined,
+): LookAtProgram | undefined => registry && programLooks.get(registry);
+
+/**
+ * What a reply says of the programs that the workflow lists: of each that this call found to be another
+ * one, or gone; and when one of its steps failed, of each that is not the one the run began with.
+ * `before` is the run as the call found it, `after` as it left it.
+ */
+export function programSentences(
+  registry: ExtensionRegistry | undefined,
+  definition: WorkflowDefinition,
+  before: RunRecord,
+  after: RunRecord | undefined,
+): string[] {
+  if (lookAtProgramOf(registry) === undefined || after === undefined) return [];
+  const failed = after.evidence.slice(before.evidence.length).some((e) => e.status === 'error');
+  return programLines(definition, after, failed ? {} : { before });
+}
 
 /**
  * The part of a create's options that names the project code: `projectCode`, or nothing when the

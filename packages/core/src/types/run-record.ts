@@ -1637,6 +1637,29 @@ export interface WorkflowContextSnapshot {
    * that are not text were replaced; a step's `input_map` is refused it. Added after version 0.51.0.
    */
   not_text?: true;
+  /**
+   * Set when the entry is a program of the machine (`source: { program: … }`): its name in the workflow,
+   * and what was seen of it. The first is what the run began with; one is added when the next is another
+   * file, or when the program is gone or is back. Such an entry has no text. Added after version 0.51.0.
+   */
+  program?: { name: string; seen: ProgramSeen[] };
+}
+
+/**
+ * What Realm found when it looked for a program that a workflow lists.
+ * @public
+ */
+export interface ProgramSeen {
+  /** ISO timestamp of the look. */
+  at: string;
+  /** Where the program was found, before any link is followed. Absent: it was not found. */
+  path?: string;
+  /** SHA-256 hex hash of the file it leads to. Absent when that can't be read. */
+  sha?: string;
+  /** ISO timestamp of the day that file was put there: its ctime. */
+  since?: string;
+  /** What the program says its version is, when the workflow has the word that asks it. */
+  version?: string;
 }
 
 /**

@@ -36,6 +36,7 @@ import {
   type DisclosureSet,
   type WorkflowRegistrar,
   getWorkflowForRun,
+  missingProgramLines,
 } from '@sensigo/realm';
 import type { McpDoor } from '../door.js';
 import { withQuestionForm, type FormCall, type FormDeps } from '../form-path.js';
@@ -497,7 +498,7 @@ export async function handleStartRun(
       // read, judged at its own reading — #715 (b), B.1).
       const afterSnap =
         after === ranReply ? judged : await runStore.get(run.id).catch(() => judged);
-      const oldCode = await oldCodeTail(registry, definition, run, afterSnap?.record);
+      const oldCode = await oldCodeTail(registry, definition, run, afterSnap?.record, true);
       const tail =
         finalRun?.rerun_of !== undefined
           ? ` This run supersedes run '${finalRun.rerun_of}' under the same idempotency key (on_terminal_match).`
@@ -565,7 +566,10 @@ export async function handleStartRun(
     // issue #625 PR-2a (decisions C45, C57, C64): a run this call ran nothing on — created, or
     // matched by its key — says what comes next in its own hint, so a step that cannot run, and the
     // way out when the run cannot go on, are named on the reply that hands the run back.
-    context_hint: handBackHint({ run, current: handedBack, definition: own, deduped }),
+    context_hint: [
+      handBackHint({ run, current: handedBack, definition: own, deduped }),
+      ...(deduped ? [] : missingProgramLines(own, run)),
+    ].join(' '),
     run_phase: deriveRunPhase(createdRun),
     ...(run.rerun_of !== undefined ? { rerun_of: run.rerun_of } : {}),
     ...composeToolWays(runStore, own, handedBack, registry, disclosure),

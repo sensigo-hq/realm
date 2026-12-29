@@ -9,8 +9,13 @@ import type { StepDefinition, WorkflowDefinition } from '../types/workflow-defin
 import type { RunRecord, WorkflowContextSnapshot } from '../types/run-record.js';
 import { WorkflowError } from '../types/workflow-error.js';
 import { neverWords } from '../workflow/path-reasons.js';
-import { listedFilesKeeperOf, type KeepListedFiles } from '../extensions/project-code.js';
+import {
+  lookAtProgramOf,
+  listedFilesKeeperOf,
+  type KeepListedFiles,
+} from '../extensions/project-code.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
+import { lookAtPrograms } from './programs.js';
 import {
   contextTextsOf,
   entriesHandedTo,
@@ -66,7 +71,7 @@ function* readTexts(
   const texts: Texts = {};
   const found = new Map<string, FoundFiles>();
   for (const [name, { source }] of Object.entries(definition.workflow_context ?? {})) {
-    if (names !== undefined && !names.includes(name)) continue;
+    if (source.path === undefined || names?.includes(name) === false) continue;
     texts[name] = { source_path: source.path, content: '', content_hash: '', loaded_at };
     if (!usesOf(definition, name).place) continue;
     try {
@@ -156,6 +161,9 @@ const handedTo = (step: StepDefinition | undefined) =>
     entriesHandedTo(step, as).map((name) => ({ name, as })),
   );
 
+const isProgram = ({ workflow_context }: WorkflowDefinition, name: string): boolean =>
+  workflow_context?.[name]?.source.program !== undefined;
+
 /** One sentence for each text or copy that `steps` are handed and `texts` cannot give. */
 export function missingTexts(
   definition: WorkflowDefinition,
@@ -164,6 +172,7 @@ export function missingTexts(
 ): string[] {
   return steps.flatMap((step) =>
     handedTo(definition.steps[step]).flatMap(({ name, as }) => {
+      if (isProgram(definition, name)) return [];
       const why = whyMissing(name, as, Object.hasOwn(texts, name) ? texts[name] : undefined);
       const what = as === 'raw' ? 'text' : 'place';
       return why === undefined
@@ -219,6 +228,11 @@ export function checkInputTexts(definition: WorkflowDefinition): void {
   const unclear = Object.entries(definition.steps).flatMap(([step, def]) =>
     inputPathsOf(def).flatMap(([key, path]) => {
       const name = /^workflow\.context\.(.+)$/.exec(path)?.[1];
+      const [, program] = /^(.+?)(?:\.(?:raw|path))?$/.exec(name ?? '') ?? [];
+      if (program !== undefined && isProgram(definition, program)) {
+        const isOne = { rule: 'is_a_program', name: program } as const;
+        return neverWords(`Step '${step}': input_map '${key}'`, path, isOne, 'input_map').text;
+      }
       if (name === undefined || /.\.(raw|path)$/.test(name)) return [];
       const cause = Object.hasOwn(listed, name)
         ? ({ rule: 'context_not_raw', fix: `${path}.raw` } as const)
@@ -254,6 +268,8 @@ export async function workflowContextToStart(
     isKept ? listedFilesKeeperOf(registry) : undefined,
   );
   const missing = missingTexts(definition, texts);
+  const look = isKept && missing.length === 0 ? lookAtProgramOf(registry) : undefined;
+  if (look) Object.assign(texts, await lookAtPrograms(definition, {}, look, store.clock.now()));
   return {
     ...(Object.keys(texts).length > 0 && isKept ? { workflowContext: texts } : {}),
     ...(missing.length > 0 ? { refuseNew: cannotRead(missing, 'No run was created.') } : {}),
@@ -278,7 +294,7 @@ export async function readNewTexts(
   const needed = steps.flatMap((step) => handedTo(definition.steps[step]).map(({ name }) => name));
   const names = Object.keys(definition.workflow_context ?? {}).filter((name) => {
     const has = Object.hasOwn(texts, name) ? texts[name]! : undefined;
-    if (has === undefined) return true;
+    if (has === undefined || has.program !== undefined) return true;
     const { text, place } = usesOf(definition, name);
     if (place && has.kept === undefined && isTextThere(has))
       fromOwn[name] = { ...has, kept: textAsListed(has).name };
@@ -311,7 +327,8 @@ function textOfCopy(entry: WorkflowContextSnapshot): WorkflowContextSnapshot | u
  * Reads what `run` has not read yet and keeps it. On a store that has no place for it, only the answer
  * has it. When another program read a file at the same moment, its text is the one the run has.
  * `step`: the step about to run, refused here, with nothing written, when a text or a copy it is handed
- * is not there.
+ * is not there. It looks at the programs the workflow lists too, unless this program only answers a
+ * question (`looks`): the one that runs the steps can find others.
  */
 export async function keepNewTexts(
   store: RunStore,
@@ -319,6 +336,7 @@ export async function keepNewTexts(
   snap: Snapshot,
   registry: ExtensionRegistry | undefined,
   step?: string,
+  looks = true,
 ): Promise<Snapshot> {
   const steps = step === undefined ? [] : [step];
   for (;;) {
@@ -358,7 +376,9 @@ export async function keepNewTexts(
     const news = Object.entries(read).filter(
       ([name, { error }]) => error === undefined || !isTextThere(had[name]),
     );
-    const now = withNewTexts(run, Object.fromEntries(news));
+    const look = isKept && looks ? lookAtProgramOf(registry) : undefined;
+    const programs = look && (await lookAtPrograms(definition, run, look, store.clock.now()));
+    const now = withNewTexts(run, { ...Object.fromEntries(news), ...programs });
     if (now === run) return snap;
     if (!isKept) return { ...snap, record: now };
     try {

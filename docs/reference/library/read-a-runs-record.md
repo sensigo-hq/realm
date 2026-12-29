@@ -33,6 +33,7 @@ Where the docs teach it: [Run record and export bundle format](../run-record-and
 | [`NotRemembered`](#notremembered) | interface | A step with `remember:` that remembered nothing, and why (`EvidenceSnapshot.remembered`). |
 | [`PendingGate`](#pendinggate) | interface | The question a run waits on (`RunRecord.pending_gate`): its gate id, its step, the preview and choices shown to the person, when it opened, and its owner and time limit when set. |
 | [`PrefixParts`](#prefixparts) | interface | A SHA-256 (64 lowercase hex) of each part a request sent: `system`, and `tools`, `prompt` and `format` where it had them (`UsageRecord.prefix_parts`). |
+| [`ProgramSeen`](#programseen) | interface | What Realm found when it looked for a program that a workflow lists. |
 | [`RememberedItem`](#remembereditem) | interface | What a step remembered for later runs (`EvidenceSnapshot.remembered`). |
 | [`RunMove`](#runmove) | interface | One move of a run to another version of its workflow, as `RunRecord.moves` keeps it. |
 | [`RunRecord`](#runrecord) | interface | A run as its store keeps it: its workflow and version, its phase, its params, its evidence entries, the question it waits on and how it ended; a store's `get` returns it inside a `Snapshot`. |
@@ -621,6 +622,22 @@ interface PrefixParts {
 }
 ```
 
+### ProgramSeen
+
+interface · public
+
+What Realm found when it looked for a program that a workflow lists.
+
+```ts
+interface ProgramSeen {
+    at: string;
+    path?: string;
+    sha?: string;
+    since?: string;
+    version?: string;
+}
+```
+
 ### RememberedItem
 
 interface · public
@@ -983,6 +1000,10 @@ interface WorkflowContextSnapshot {
     error?: string;
     kept?: string;
     not_text?: true;
+    program?: {
+        name: string;
+        seen: ProgramSeen[];
+    };
 }
 ```
 

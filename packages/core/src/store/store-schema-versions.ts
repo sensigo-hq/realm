@@ -298,7 +298,10 @@ WHERE json_valid(v.definition) AND EXISTS (
   SELECT 1 FROM json_each(v.definition, '$.steps') AS step, json_tree(step.value, '$.input_map') AS leaf
   WHERE leaf.type = 'text' AND trim(leaf.atom) GLOB 'workflow.context.*'
     AND instr(leaf.fullkey, '$literal') = 0)`;
-const READ_A_FILE_LATER = `${CAN_GO_ON} AND json_type(record, '$.workflow_context_added') IS NOT NULL`;
+// A program that was looked at again adds an entry too: it has no text.
+const READ_A_FILE_LATER = `${CAN_GO_ON} AND EXISTS (
+  SELECT 1 FROM json_each(record, '$.workflow_context_added') AS text
+  WHERE json_type(text.value, '$.program') IS NULL)`;
 
 /** The runs that go on with a result under a name its step no longer has: an entry made before a move
  *  that renamed its step. That Realm looks for the result under the new name. */
@@ -313,6 +316,12 @@ const NAMES_A_MODEL = `workflows w JOIN workflow_versions v ON v.hash = w.curren
 WHERE json_valid(v.definition) AND (json_extract(v.definition, '$.defaults.model') IS NOT NULL
   OR EXISTS (SELECT 1 FROM json_each(v.definition, '$.steps') AS step
     WHERE json_extract(step.value, '$.model') IS NOT NULL))`;
+
+/** The workflows whose newest version names a program of the machine. */
+const NAMES_A_PROGRAM = `workflows w JOIN workflow_versions v ON v.hash = w.current_hash
+WHERE json_valid(v.definition) AND EXISTS (
+  SELECT 1 FROM json_each(v.definition, '$.workflow_context') AS entry
+  WHERE json_type(entry.value, '$.source.program') IS NOT NULL)`;
 
 /** It also forgets which project code such a run was started with: that Realm goes on with today's.
  *  One write for each run that loses either. */
@@ -460,6 +469,13 @@ export const REALM_STORE_VERSIONS: StoreSchemaVersions = new Map([
           count: `SELECT COUNT(*) FROM ${NAMES_A_MODEL}`,
           names: `SELECT w.id FROM ${NAMES_A_MODEL} ORDER BY w.id`,
           none: 'No workflow names a model for its steps.',
+        },
+        {
+          words:
+            '{count} workflow(s) name a program of the machine: {names}. Version 0.51.0 runs them, and says nothing when the program is another one now or is not there. It refuses to register a workflow.yaml that names one.',
+          count: `SELECT COUNT(*) FROM ${NAMES_A_PROGRAM}`,
+          names: `SELECT w.id FROM ${NAMES_A_PROGRAM} ORDER BY w.id`,
+          none: 'No workflow names a program of the machine.',
         },
         {
           words:

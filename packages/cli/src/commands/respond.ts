@@ -14,6 +14,8 @@ import type {
 } from '@sensigo/realm';
 import {
   WorkflowError,
+  lookAtProgramOf,
+  programLinesNow,
   replacedBuiltInLinesIn,
   boundStatedName,
   identityRefusalLine,
@@ -471,6 +473,8 @@ export async function respondToGate(
     };
   }
   const { record: updatedRun, at: updatedAt } = judged;
+  const look = lookAtProgramOf(effectiveRegistry);
+  const programs = look ? await programLinesNow(workflow, updatedRun, look, updatedAt) : [];
   const lines = [
     ...withCleanupLine(
       describeAnswerEnding(result, updatedRun, {
@@ -485,6 +489,7 @@ export async function respondToGate(
       updatedAt,
     ),
     ...replaced,
+    ...programs.map((line) => `⚠ ${line}`),
   ];
   // issue #625: an `ok` reply is not always a recorded answer — when the gate's expiry had
   // already settled it with the same choice, the call succeeds and the answer was NOT recorded.

@@ -94,7 +94,9 @@ import {
   type ClassTable,
   type DisclosureClass,
   type DisclosureSet,
+  missingProgramLines,
   oldCodeSentence,
+  programSentences,
   type ExtensionRegistry,
   type RunRecord,
   type RunStore,
@@ -1141,18 +1143,24 @@ function thenAdvance(entry: Unavailable | undefined, on = ''): string {
 }
 
 /**
- * What a reply says when a step failed in the older code its run keeps, before the ways back
- * ({@link oldCodeSentence}); empty in every other case.
+ * What a reply says before the ways back: that a step failed in the older code its run keeps
+ * ({@link oldCodeSentence}), and that a program the workflow lists is another one now, or isn't there
+ * ({@link programSentences}). Empty in every other case.
  */
 export async function oldCodeTail(
   registry: ExtensionRegistry | undefined,
   definition: WorkflowDefinition,
   before: RunRecord,
   after: RunRecord | undefined,
+  isStart = false,
 ): Promise<string> {
   const inDoor = (command: string): string => `, have someone run \`${command}\`.`;
   const said = await oldCodeSentence(registry, definition, before, after, inDoor);
-  return said === undefined ? '' : ` ${said}`;
+  const programs = new Set([
+    ...(isStart ? missingProgramLines(definition, before) : []),
+    ...programSentences(registry, definition, before, after),
+  ]);
+  return [...(said !== undefined ? [said] : []), ...programs].map((one) => ` ${one}`).join('');
 }
 
 /**
