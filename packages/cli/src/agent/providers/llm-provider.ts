@@ -15,6 +15,7 @@ import { REALM_CLI_BRAND } from '../../brand.js';
 import type { ToolDefinition, ToolExecutor, StepWithToolsResult } from '../mcp/mcp-extensions.js';
 import type { LlmClock } from './agent-utils.js';
 import type { RequestAdapter } from './request-layout.js';
+import { makeClient, type OwnPlace } from './own-place.js';
 import type { CacheDiagnosticsSetting } from '../prompt-cache.js';
 import type { ModelTextReport } from './model-text.js';
 
@@ -573,7 +574,9 @@ async function resolvedEndpoint(
   moduleId: string,
   baseUrl: string | undefined,
   defaultBaseUrl: string,
+  own?: OwnPlace,
 ): Promise<RequestEndpoint> {
+  if (own?.address !== undefined) return 'custom';
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let mod: any;
   try {
@@ -581,14 +584,10 @@ async function resolvedEndpoint(
   } catch {
     return baseUrl === undefined ? 'default' : 'custom';
   }
-  const apiKey =
-    moduleId === 'openai' ? process.env['OPENAI_API_KEY'] : process.env['ANTHROPIC_API_KEY'];
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = new (mod.default as new (opts: Record<string, unknown>) => any)({
-      apiKey,
-      ...(baseUrl !== undefined ? { baseURL: baseUrl } : {}),
-    });
+    const vendor = moduleId === 'openai' ? 'openai' : 'anthropic';
+    const options = baseUrl !== undefined ? { baseURL: baseUrl } : {};
+    const client = makeClient(mod.default, vendor, options, own);
     return endpointOf(client, defaultBaseUrl) ?? 'default';
   } catch {
     return baseUrl === undefined ? 'default' : 'custom';
@@ -650,6 +649,8 @@ export async function resolveProvider(options: {
   /** Caching 3-M (B2b): `--cache-diagnostics`, only when stated. Anthropic asks unless it is `off`;
    *  the provider itself gates the address and the call's choice. Other providers take no option. */
   cacheDiagnostics?: CacheDiagnosticsSetting | undefined;
+  /** The address and key of the name in `realm.yaml` that the model goes to, when it has its own. */
+  own?: OwnPlace | undefined;
 }): Promise<{
   provider: LlmProvider;
   autoRule?: AutoStepRule;
@@ -658,17 +659,23 @@ export async function resolveProvider(options: {
   const modelFlag = options.model;
   const baseUrlFlag = options.baseUrl;
   const strictBaseUrlFlag = options.strictBaseUrl;
-  const checked = checkProviderFlags({
-    provider: providerFlag,
-    model: modelFlag,
-    baseUrl: baseUrlFlag,
-    env: readProviderKeys(),
-  });
+  const { own } = options;
+  // A name's own place needs no key of the environment's: `realm agent` has checked the name's.
+  const checked =
+    own !== undefined && providerFlag !== undefined && modelFlag !== undefined
+      ? { ok: true as const, provider: providerFlag, model: modelFlag }
+      : checkProviderFlags({
+          provider: providerFlag,
+          model: modelFlag,
+          baseUrl: baseUrlFlag,
+          env: readProviderKeys(),
+        });
   if (!checked.ok) throw new Error(checked.message);
   const { provider, model } = checked;
 
   if (provider === 'openai') {
-    if (chooseAdapter(provider, model) === 'openai-reasoning') {
+    // Another service's `o1` is not OpenAI's, whose adapter goes to OpenAI whatever the address.
+    if (own?.address === undefined && chooseAdapter(provider, model) === 'openai-reasoning') {
       // issue #313 (dead-config cell 4): this branch has always DROPPED --base-url silently —
       // the o1 provider takes neither it nor the strict attestation. Silently ignoring an
       // explicit flag is exactly the class the #291 F10 precedent says to warn about.
@@ -685,20 +692,28 @@ export async function resolveProvider(options: {
       const { OpenAIReasoningProvider } = await import('./openai-reasoning-provider.js');
       const { OPENAI_DEFAULT_BASE_URL } = await import('./openai-provider.js');
       // The o1 provider never takes --base-url; its client still reads OPENAI_BASE_URL.
-      const endpoint = await resolvedEndpoint('openai', undefined, OPENAI_DEFAULT_BASE_URL);
+      const endpoint = await resolvedEndpoint('openai', undefined, OPENAI_DEFAULT_BASE_URL, own);
       return {
         provider: new OpenAIReasoningProvider(model, {
+          own,
           endpoint,
           promptCache: options.promptCache,
         }),
       };
     }
     const { OpenAIProvider, OPENAI_DEFAULT_BASE_URL } = await import('./openai-provider.js');
-    const endpoint = await resolvedEndpoint('openai', baseUrlFlag, OPENAI_DEFAULT_BASE_URL);
-    const openai = new OpenAIProvider(model, baseUrlFlag, strictBaseUrlFlag === true, {
-      endpoint,
-      promptCache: options.promptCache,
-    });
+    const baseUrl = own?.address ?? baseUrlFlag;
+    const endpoint = await resolvedEndpoint('openai', baseUrl, OPENAI_DEFAULT_BASE_URL, own);
+    const openai = new OpenAIProvider(
+      model,
+      baseUrl,
+      own === undefined && strictBaseUrlFlag === true,
+      {
+        own,
+        endpoint,
+        promptCache: options.promptCache,
+      },
+    );
     const openaiRule = openai.autoStepRule();
     return { provider: openai, ...(openaiRule !== undefined ? { autoRule: openaiRule } : {}) };
   } else {
@@ -708,8 +723,10 @@ export async function resolveProvider(options: {
       '@anthropic-ai/sdk',
       undefined,
       ANTHROPIC_DEFAULT_BASE_URL,
+      own,
     );
     const anthropic = new AnthropicProvider(model, {
+      own,
       promptCache: options.promptCache,
       endpoint,
       cacheDiagnostics: options.cacheDiagnostics !== 'off',

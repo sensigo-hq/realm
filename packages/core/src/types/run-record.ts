@@ -2236,13 +2236,15 @@ export interface ModelChoice {
   model: string;
   /**
    * Whose service it was sent to: `anthropic`, `openai`, `module:<file>` for a company's own provider
-   * module, or a word a later Realm adds.
+   * module, `name:<name>` for the own address that `realm.yaml` gives a name, or a word a later Realm adds.
    */
   vendor: 'anthropic' | 'openai' | (string & {});
   /** Where the model came from: the step itself, the run's `--model`, or the workflow's `defaults`. */
   source: 'step' | 'run' | 'workflow_default';
   /** The step's own `model`, as it stands in the workflow file. */
   wrote?: string;
+  /** The model that was asked for, when a line of `realm.yaml` put this one in its place. */
+  replaced?: string;
 }
 
 /**

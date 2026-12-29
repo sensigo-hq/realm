@@ -3295,7 +3295,8 @@ export const DOOR_FACTS = {
     typeof STEP_CODE_SOURCE_TABLE,
     Merged<StepCodeSource>
   >,
-  // A vendor's word, or `module:` and the file name of the provider module the runner was given.
+  // A vendor's word, `module:` and the file name of the provider module the runner was given, or `name:`
+  // and a name of `realm.yaml`.
   model_choice: { vendor: 'author_literal' } satisfies FactProducers<
     typeof MODEL_CHOICE_TABLE,
     ModelChoice

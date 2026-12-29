@@ -51,6 +51,7 @@ import {
   passedSnippet,
   toolErrorForModel,
 } from './agent-utils.js';
+import { makeClient, type OwnPlace } from './own-place.js';
 import { openAiEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import {
   carryTexts,
@@ -325,6 +326,8 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
   private readonly strictBaseUrl: boolean;
   /** Caching 3-B (D1): resolved once by `resolveProvider`; built directly, the flag decides. */
   private readonly endpoint: RequestEndpoint;
+  /** The address and key of a name in `realm.yaml`, when it has its own. */
+  private readonly own: OwnPlace | undefined;
   /** Caching 3-B (D3): the runner's setting, which decides whether the cache key is sent. */
   private readonly promptCache: PromptCacheRequest | undefined;
   /** Caching 3-B (E3): this drive's memory of a gateway's refusal of the cache key. */
@@ -341,10 +344,15 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     model: string,
     baseUrl?: string,
     strictBaseUrl = false,
-    opts?: { endpoint?: RequestEndpoint; promptCache?: PromptCacheRequest },
+    opts?: {
+      endpoint?: RequestEndpoint;
+      promptCache?: PromptCacheRequest;
+      own?: OwnPlace | undefined;
+    },
   ) {
     super();
     this.model = model;
+    this.own = opts?.own;
     this.baseUrl = baseUrl;
     this.strictBaseUrl = strictBaseUrl;
     this.endpoint = opts?.endpoint ?? (baseUrl === undefined ? 'default' : 'custom');
@@ -508,15 +516,14 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       throw err;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = new (mod.default as new (opts: Record<string, unknown>) => any)({
-      apiKey: process.env['OPENAI_API_KEY'],
+    const options = {
       ...(this.baseUrl !== undefined ? { baseURL: this.baseUrl } : {}),
       // issue #401: realm's own bound (see the twin comment in anthropic-provider.ts).
       ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
-    });
+    };
+    const client = makeClient(mod.default, 'openai', options, this.own);
 
     const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.chat.completions.create(b, o);
     // Gap 2, unit (i-b): `resend` names the gateway rule's re-send, which uses no try.
@@ -765,15 +772,14 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       throw err;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = new (mod.default as new (opts: Record<string, unknown>) => any)({
-      apiKey: process.env['OPENAI_API_KEY'],
+    const options = {
       ...(this.baseUrl !== undefined ? { baseURL: this.baseUrl } : {}),
       // issue #401: realm's own bound (see the twin comment in anthropic-provider.ts).
       ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
-    });
+    };
+    const client = makeClient(mod.default, 'openai', options, this.own);
 
     const systemPrompt = buildSystemPrompt(inputSchema, agentProfileInstructions);
     const messages = [
@@ -999,15 +1005,14 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
       throw err;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = new (mod.default as new (opts: Record<string, unknown>) => any)({
-      apiKey: process.env['OPENAI_API_KEY'],
+    const clientOptions = {
       ...(this.baseUrl !== undefined ? { baseURL: this.baseUrl } : {}),
       // issue #401: realm's own bound (see the twin comment in anthropic-provider.ts).
       ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
-    });
+    };
+    const client = makeClient(mod.default, 'openai', clientOptions, this.own);
 
     const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.chat.completions.create(b, o);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

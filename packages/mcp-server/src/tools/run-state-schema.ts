@@ -144,7 +144,7 @@ const CODE_SOURCE_FIELDS = [
 ] as const;
 
 /** The fields and the words of a model choice, below each place that carries one. */
-const MODEL_CHOICE_FIELDS = ['', '.model', '.vendor', '.source', '.wrote'];
+const MODEL_CHOICE_FIELDS = ['', '.model', '.vendor', '.source', '.wrote', '.replaced'];
 const MODEL_CHOICE_PLACES = [
   'steps.*.attempts[].model_choice.choice',
   'drive_failures.entries[].model_choice',
@@ -652,6 +652,7 @@ const modelChoice = z.looseObject({
   vendor: openWord(MODEL_VENDORS),
   source: openWord(STEP_MODEL_SOURCES),
   wrote: z.string().optional(),
+  replaced: z.string().optional(),
 });
 
 const stepView = z.looseObject({

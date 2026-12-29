@@ -319,6 +319,7 @@ export const MODEL_CHOICE_TABLE = {
   vendor: 'fact',
   source: ownWordsRow(STEP_MODEL_SOURCES),
   wrote: 'value',
+  replaced: 'value',
 } as const satisfies Row<ModelChoice>;
 
 /** Gap 3, unit 1a: a step's `remembered` stamp, flat over its two arms. The key's texts and the
