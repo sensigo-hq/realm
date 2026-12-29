@@ -399,26 +399,28 @@ describe('checkProviderFlags — on its own (issue #676)', () => {
   });
 });
 
+// The caller adds `Error: ` and the closing sentence.
+const WORKFLOW_WAY = "Or name one in the workflow: 'defaults:' with 'model:' under it.";
 describe('listenModelRefusal — realm listen without --model (issue #676)', () => {
   it('--provider anthropic', () => {
     expect(listenModelRefusal('anthropic')).toBe(
-      'Error: --model is required: realm has no default model, and realm listen starts realm agent --provider anthropic for every run. ' +
-        `Name an Anthropic model; Anthropic lists them at ${ANTHROPIC_LIST}. Nothing was started.`,
+      '--model is required: realm has no default model, and realm listen starts realm agent --provider anthropic for every run. ' +
+        `Name an Anthropic model; Anthropic lists them at ${ANTHROPIC_LIST}. ${WORKFLOW_WAY}`,
     );
   });
 
   it('--provider openai', () => {
     expect(listenModelRefusal('openai')).toBe(
-      'Error: --model is required: realm has no default model, and realm listen starts realm agent --provider openai for every run. ' +
-        `Name an OpenAI model; OpenAI lists them at ${OPENAI_LIST}. Nothing was started.`,
+      '--model is required: realm has no default model, and realm listen starts realm agent --provider openai for every run. ' +
+        `Name an OpenAI model; OpenAI lists them at ${OPENAI_LIST}. ${WORKFLOW_WAY}`,
     );
   });
 
   it('no --provider', () => {
     expect(listenModelRefusal(undefined)).toBe(
-      'Error: --model is required: realm has no default model, and realm listen starts realm agent for every run. ' +
+      '--model is required: realm has no default model, and realm listen starts realm agent for every run. ' +
         'Each one picks its provider from the API key it finds (OpenAI when both are set; choose one with --provider). ' +
-        `Anthropic lists its models at ${ANTHROPIC_LIST}; OpenAI at ${OPENAI_LIST}. Nothing was started.`,
+        `Anthropic lists its models at ${ANTHROPIC_LIST}; OpenAI at ${OPENAI_LIST}. ${WORKFLOW_WAY}`,
     );
   });
 });

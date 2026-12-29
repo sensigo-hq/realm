@@ -96,6 +96,7 @@ describe('the dev-run detach map prints the model flags to fill in (issue #676)'
       terminal_state: false,
       params: {},
       completed_steps: [],
+      skipped_steps: [],
       failed_steps: [],
       evidence: [],
       created_at: '2026-09-01T00:00:00.000Z',
@@ -117,7 +118,12 @@ describe('the dev-run detach map prints the model flags to fill in (issue #676)'
         cannot_run: [],
       },
       // #729 PR-0: the map composes the run's ways from the whole definition.
-      workflow: { id: 'wf', name: 'wf', version: 1, steps: {} } as unknown as WorkflowDefinition,
+      workflow: {
+        id: 'wf',
+        name: 'wf',
+        version: 1,
+        steps: { summarise: { description: 'A step.', execution: 'agent' } },
+      } as unknown as WorkflowDefinition,
     };
     const line = renderDetachMap(record, new Date(), 'summarise', agentReady)
       .split('\n')
@@ -208,9 +214,9 @@ describe('a drive blocked by a missing handler repeats its own model flags (issu
     expect(line).toBe(expected(runId, `--provider anthropic --model 'my model'\\''s'`));
   });
 
-  it('no reattachFlags (a host that calls runAgent itself) → the placeholder', async () => {
+  it('no reattachFlags (a host that calls runAgent itself) → the placeholder, with no model: no step needs one', async () => {
     const { runId, line } = await blockedLine(undefined);
-    expect(line).toBe(expected(runId, PLACEHOLDER));
+    expect(line).toBe(expected(runId, '--provider <provider>'));
   });
 });
 

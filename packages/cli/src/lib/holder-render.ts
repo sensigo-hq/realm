@@ -65,6 +65,7 @@ import {
   respondLines,
   type HeldEntry,
 } from '../commands/ways-renderer.js';
+import { DRIVE_PLACEHOLDERS } from './steps-to-come.js';
 
 /** Of a cleanup step whose lease is held: its program may be at it still, or have died. */
 export const TAKEN_UP = 'a program took it and may still be running it';
@@ -165,9 +166,10 @@ export function inFlightLine(
   watchMs: number,
   ctx: RenderCtx = PLAIN,
   takesBack?: ReadonlySet<string>,
+  drive: string = DRIVE_PLACEHOLDERS,
 ): string {
   // #729 CW-5c: `takesBack` (the steps a `realm agent` drive takes back) reaches the held line.
-  const unchanged = `the record has not changed for ${Math.round(watchMs / 1000)}s. ${heldLine(held, ctx, takesBack)}`;
+  const unchanged = `the record has not changed for ${Math.round(watchMs / 1000)}s. ${heldLine(held, ctx, takesBack, drive)}`;
   // #729 CW-4b: a claim that names a lease is not "in flight": its holder and when, then the held
   // line, whose tail says what the lease check found.
   if (described.lease !== undefined) {
@@ -236,6 +238,7 @@ export function goOnLine(
   command: string,
   ctx: RenderCtx = PLAIN,
   takesBack?: ReadonlySet<string>,
+  drive: string = DRIVE_PLACEHOLDERS,
 ): string {
   const group = (entries: readonly HeldEntry[]): string =>
     `${entries.map((e) => `'${e.facts.step}'`).join(', ')} ${entries.length === 1 ? 'is' : 'are'}`;
@@ -256,7 +259,7 @@ export function goOnLine(
     past.length > 0 && takesBack !== undefined && past.every((e) => takesBack.has(e.facts.step));
   const steps = past.map((e) => `'${e.facts.step}'`).join(', ');
   const lead = agentTakes
-    ? `let ${ctx.cmd(`realm agent --run-id ${runId} --provider <provider> --model <model>`)} take ${steps} back, or `
+    ? `let ${ctx.cmd(`realm agent --run-id ${runId} ${drive}`)} take ${steps} back, or `
     : '';
   return `  Go on:     ${lead}once ${parts.join(' and ')}, ${command}`;
 }

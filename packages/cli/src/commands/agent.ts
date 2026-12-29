@@ -36,7 +36,9 @@ import type {
   PromptCacheSetting,
 } from '@sensigo/realm';
 import {
+  EMPTY_MODEL,
   LlmProvider,
+  NAME_ONE_IN_THE_WORKFLOW,
   checkProvider,
   hasText,
   missingModelMessage,
@@ -618,6 +620,8 @@ export const agentCommand = new Command('agent')
             return provider;
           };
           const model = hasText(opts.model) ? opts.model : undefined;
+          // Given, but empty: `--model "$REALM_MODEL"` with the variable unset.
+          const isModelEmpty = opts.model !== undefined && model === undefined;
           modelsFor = async (definition, run) => {
             const names = definition !== undefined && namesAModel(definition);
             // An ended run is refused as such: its steps are not judged.
@@ -630,7 +634,12 @@ export const agentCommand = new Command('agent')
                   ? all
                   : stillToCome(definition, run)
             ).filter((step) => definition?.steps[step]?.execution === 'agent');
-            if (steps.length === 0 && names) return { stepModels: [] };
+            // Only an agent step needs a model.
+            if (definition !== undefined && steps.length === 0 && (names || model === undefined)) {
+              return isModelEmpty && !hasEnded
+                ? { modelRefusals: [EMPTY_MODEL] }
+                : { stepModels: [] };
+            }
             if (steps.length === 0 || definition === undefined) {
               return model === undefined
                 ? { modelRefusals: [missingModelMessage(flags)] }
@@ -643,18 +652,20 @@ export const agentCommand = new Command('agent')
               ...(model !== undefined ? { model } : {}),
               hasOtherAddress: opts.baseUrl !== undefined,
             });
-            if ('refusals' in got) {
+            if ('refusals' in got || isModelEmpty) {
+              const refusals = 'refusals' in got ? got.refusals : [];
               const isOnAStep = all.some((step) => definition.steps[step]?.model !== undefined);
-              const modelRefusals = got.refusals.map((refusal) =>
+              const modelRefusals = refusals.map((refusal) =>
                 refusal.code !== 'no_model'
                   ? refusal.message
                   : (isOnAStep ? `Step '${refusal.step}' names no model. ` : '') +
                     missingModelMessage(flags) +
                     // A run that exists keeps its version: a changed file is not its way on.
-                    (run === undefined
-                      ? " Or name one in the workflow: 'defaults:' with 'model:' under it."
-                      : ''),
+                    (run === undefined ? ` ${NAME_ONE_IN_THE_WORKFLOW}` : ''),
               );
+              if (isModelEmpty && !refusals.some(({ code }) => code === 'no_model')) {
+                modelRefusals.push(EMPTY_MODEL);
+              }
               return { modelRefusals };
             }
             const modelChoices = got.models;

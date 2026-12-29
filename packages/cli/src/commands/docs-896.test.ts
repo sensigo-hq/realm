@@ -49,7 +49,7 @@ describe('#896 unit A — the docs sentences', () => {
     );
     claim(
       LISTEN_REF,
-      'When `--model` is GPT-5.6 or later and the endpoint is OpenAI\'s own, the openai value reads `"auto: off or 30 minutes for each step without tools, by that step\'s own earlier runs and the prices in runner.cache.economics; a cache key, except on a step without tools when off"` under `auto` or no setting, `"30 minutes, the one lifetime Realm can ask OpenAI for, and a cache key"` with `short` or `long`, and `"off: OpenAI is asked to cache nothing"` with off (added after version 0.48.0).',
+      'When the model is GPT-5.6 or later and the endpoint is OpenAI\'s own, the openai value reads `"auto: off or 30 minutes for each step without tools, by that step\'s own earlier runs and the prices in runner.cache.economics; a cache key, except on a step without tools when off"` under `auto` or no setting, `"30 minutes, the one lifetime Realm can ask OpenAI for, and a cache key"` with `short` or `long`, and `"off: OpenAI is asked to cache nothing"` with off (added after version 0.48.0).',
     );
   });
 

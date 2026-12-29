@@ -27,6 +27,7 @@ import {
   writerHost,
 } from './ways-renderer.js';
 import { TAKEN_UP, stepsTakenBack } from '../lib/holder-render.js';
+import { drivePlaceholders } from '../lib/steps-to-come.js';
 import {
   parseStamp,
   describePending,
@@ -104,14 +105,17 @@ const waysOnWithoutEngineWork = (
     const held = run.in_progress_steps.some((s) => s !== run.pending_gate?.step_name);
     return held ? [heldWithoutDefinitionLine(runId, writerCtx())] : [];
   }
-  const ready = agentReadyReason(runId, pending.agent_steps);
+  const drive = drivePlaceholders(pending.workflow, run);
+  const ready = agentReadyReason(runId, pending.agent_steps, undefined, drive);
   // decision C212: each line ends with its command — no full stop.
   if (ready !== undefined)
     return [sentenceEnd(`${ready.charAt(0).toUpperCase()}${ready.slice(1)}`)];
   // #729 CW-5c: with the steps a `realm agent` drive takes back, from this read (the refusal's, or
   // the one after `--expired`).
   const takesBack = stepsTakenBack(run, pending.workflow, heldEntriesOf(composed));
-  return inFlightReasons(composed, undefined, takesBack).map((reason) => sentenceEnd(reason));
+  return inFlightReasons(composed, undefined, takesBack, drive).map((reason) =>
+    sentenceEnd(reason),
+  );
 };
 
 /**

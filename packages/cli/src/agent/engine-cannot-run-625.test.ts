@@ -260,7 +260,8 @@ describe('#625 PR-2a, decision C23 — an engine step that cannot run here', () 
           expect(all).not.toContain('Run ended in phase:');
         } else {
           // capability: the block's own exit (decision C23), which is true.
-          expect(tail).toContain(CAPABILITY_EXIT);
+          // `review` is done by then, so the way back asks for no model.
+          expect(tail).toContain(CAPABILITY_EXIT.replace(' --model <model>', ''));
         }
         // #401's chokepoint-4 record and the drive_failing finding: as before, for the input-schema
         // member only.

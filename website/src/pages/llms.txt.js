@@ -315,7 +315,7 @@ const WORKED_EXAMPLE_ON = [
   '- **Install:** `npm install -g @sensigo/realm-cli`. It needs Node.js 22.22.3 or a later 22, or 24.15.0 or later; on an older Node 22, 23 or 24, npm quietly installs Realm 0.48.0 instead, and `realm --version` shows which one you got. On Windows, run it inside WSL 2.',
   '- **A first run, with no model and no account:** `realm workflow init my-first`, then `cd my-first`, `realm workflow validate ./`, `realm workflow register ./` and `realm workflow run ./`. You play the model, watch Realm refuse a wrong answer, and read the record with `realm run inspect <run-id>`.',
   '- **Drive with a model:** `realm agent --workflow ./ --model <model> --params \'{"version":"1.2.0"}\'` starts a run and drives it; `realm agent --run-id <run-id> --model <model>` continues one. It needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and that provider\'s library installed the way the CLI was (`npm install -g @anthropic-ai/sdk`, or `openai`).',
-  '- **Start runs from webhooks:** `realm listen` starts a run for each accepted HTTP request, answers `202` with its `run_id` (a workflow with a `result_map` can also hand back the result), and has `realm agent` drive the run, so it needs `--model` and a model key, as `realm agent` does.',
+  '- **Start runs from webhooks:** `realm listen` starts a run for each accepted HTTP request, answers `202` with its `run_id` (a workflow with a `result_map` can also hand back the result), and has `realm agent` drive the run, so it needs a model and a model key, as `realm agent` does.',
   '',
   '## Good to know',
   '',

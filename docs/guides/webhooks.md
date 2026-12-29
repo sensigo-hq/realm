@@ -78,7 +78,7 @@ export ANTHROPIC_API_KEY=your-key
 realm listen ./ --port 3000 --provider anthropic --model claude-sonnet-5-5
 ```
 
-The command uses Anthropic and the model `claude-sonnet-5-5`; with an OpenAI key, use `--provider openai --model <a model from OpenAI's list>` ([OpenAI's models](https://developers.openai.com/api/docs/models)). Version 0.45.0 has no `--provider` or `--model` on `realm listen`: leave them out there.
+The command uses Anthropic and the model `claude-sonnet-5-5`; with an OpenAI key, use `--provider openai --model <a model from OpenAI's list>` ([OpenAI's models](https://developers.openai.com/api/docs/models)). A workflow that names its own models ([`defaults`](../reference/workflow/top-level-fields.md#defaults), added after version 0.51.0) needs no `--model` here. Version 0.45.0 has no `--provider` or `--model` on `realm listen`: leave them out there.
 
 It prints:
 

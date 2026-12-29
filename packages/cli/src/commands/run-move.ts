@@ -45,7 +45,7 @@ import {
   dayWords,
 } from '@sensigo/realm';
 import { openCliHome, type CliHome } from '../lib/home.js';
-import { stillToCome } from '../lib/steps-to-come.js';
+import { drivePlaceholders, stillToCome } from '../lib/steps-to-come.js';
 import {
   cannotKeep,
   codeChanges,
@@ -516,8 +516,8 @@ function nextLines(
   const cleanup = pendingCleanupLine(run, at);
   return [
     ...describeGuardLines(settled),
-    ...stopReasons(ways, run.id, phase, ctx).map((reason) =>
-      sentenceEnd(reason.charAt(0).toUpperCase() + reason.slice(1)),
+    ...stopReasons(ways, run.id, phase, ctx, undefined, drivePlaceholders(target, run)).map(
+      (reason) => sentenceEnd(reason.charAt(0).toUpperCase() + reason.slice(1)),
     ),
     ...(cleanup !== undefined ? [cleanup] : []),
   ];

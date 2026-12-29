@@ -66,6 +66,7 @@ import {
   stepsTakenBack,
   NO_SNAPSHOT,
 } from '../lib/holder-render.js';
+import { drivePlaceholders } from '../lib/steps-to-come.js';
 import { IN_FLIGHT_WATCH_MS } from '../agent/run-agent.js';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { rememberedNothingLines } from '../lib/remembered-lines.js';
@@ -300,7 +301,7 @@ export function renderDetachMap(
     const driveFlags =
       opts?.driveFlags !== undefined && opts.driveFlags !== '' ? ` ${opts.driveFlags}` : '';
     commands.push(
-      `  Drive it:  realm agent --run-id ${record.id} --provider <provider> --model <model>${driveFlags}`,
+      `  Drive it:  realm agent --run-id ${record.id} ${drivePlaceholders(ways.workflow, record)}${driveFlags}`,
     );
   }
   if (commands.length > 0) {
@@ -376,6 +377,7 @@ export function renderInFlightHandBack(
   held: readonly HeldEntry[],
   // #729 CW-5c: the steps a `realm agent` drive takes back (the caller's `stepsTakenBack`).
   takesBack?: ReadonlySet<string>,
+  drive?: string,
 ): string {
   const names = held.map((e) => `'${e.facts.step}'`).join(', ');
   const steps = held.length === 1 ? `step ${names}` : `steps ${names}`;
@@ -392,6 +394,7 @@ export function renderInFlightHandBack(
       )!,
       writerCtx(),
       takesBack,
+      drive,
     ),
     `  Inspect:   ${CLI_COMMANDS.inspect({ verb: 'inspect', conditions: [], run_id: record.id }, undefined, writerHost())}`,
   ].join('\n');
@@ -1341,6 +1344,7 @@ export const runCommand = new Command('run')
             );
             // #729 CW-5c: the steps a `realm agent` drive takes back, from this last read.
             const takesBack = stepsTakenBack(record, definition, held);
+            const drive = drivePlaceholders(definition, record);
             for (const entry of held) {
               const claim = record.claims?.[entry.facts.step];
               console.error(
@@ -1354,10 +1358,11 @@ export const runCommand = new Command('run')
                   inFlightWatchMs,
                   writerCtx(),
                   takesBack,
+                  drive,
                 ),
               );
             }
-            console.error(renderInFlightHandBack(record, held, takesBack));
+            console.error(renderInFlightHandBack(record, held, takesBack, drive));
             // process.exit SKIPS the finally (the catch's own rule, below), so close explicitly.
             rl.close();
             exitProcess(1);

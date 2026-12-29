@@ -1008,7 +1008,12 @@ describe(
           engine_runnable: [],
           cannot_run: [],
         },
-        workflow: { id: 'wf', name: 'wf', version: 1, steps: {} } as unknown as WorkflowDefinition,
+        workflow: {
+          id: 'wf',
+          name: 'wf',
+          version: 1,
+          steps: { x: { description: 'A step.', execution: 'agent' } },
+        } as unknown as WorkflowDefinition,
       });
       const stalled = renderDetachMap(record, new Date(), 'x', view(['x']), {
         headline: 'Workflow stalled',

@@ -40,13 +40,13 @@ import {
   type WayOn,
   type WayRenderer,
 } from '@sensigo/realm';
+import { DRIVE_PLACEHOLDERS } from '../lib/steps-to-come.js';
 import { PLAIN, RUN_PHASE_WORDS, writerCtx, type RenderCtx } from '../output/writer.js';
 
 /**
  * The CLI door's static settings. `driveFlags`: the flags a drive was started with, as shell words —
  * built by the ONE function `buildReattachFlags` (`agent.ts`) and read by every printer of a drive
- * command; empty when the printer has none (the model's placeholders are printed then: since #676
- * `realm agent` refuses to start without a model).
+ * command; empty when the printer has none (`DRIVE_PLACEHOLDERS` are printed then).
  */
 export interface CliHost {
   driveFlags: string;
@@ -97,7 +97,7 @@ export const CLI_COMMANDS: WayRenderer<string, CliHost> = {
     // C89: the drive's own flags (`buildReattachFlags` builds them with the model), else the model's
     // placeholders — on the printing line, as the drive-command witness reads it.
     return (host.ctx ?? PLAIN).cmd(
-      `realm agent --run-id ${way.run_id} ${host.driveFlags !== '' ? host.driveFlags : '--provider <provider> --model <model>'}`,
+      `realm agent --run-id ${way.run_id} ${host.driveFlags !== '' ? host.driveFlags : DRIVE_PLACEHOLDERS}`,
     );
   },
   advance: (way, _basis, host) => (host.ctx ?? PLAIN).cmd(`realm run advance ${way.run_id}`),
@@ -434,19 +434,20 @@ export function heldByAnswerWords(holds: readonly string[]): string | undefined 
  * The one ready line for agent steps (decisions C55, C59, C89, C96): `an agent step is ready: '<s>'
  * — drive it with realm agent --run-id <id> --provider <provider> --model <model>`, plural for two or
  * more; `undefined` when none is ready. Since #676 `realm agent` refuses to start without a model, so
- * the line carries the placeholders the other printers use.
+ * the line carries the placeholders the other printers use: `drive`, the door's `drivePlaceholders`.
  */
 export function agentReadyLine(
   runId: string,
   agentSteps: readonly string[],
   ctx: RenderCtx = PLAIN,
+  drive: string = DRIVE_PLACEHOLDERS,
 ): string | undefined {
   if (agentSteps.length === 0) return undefined;
   const ready =
     agentSteps.length === 1
       ? `an agent step is ready: '${agentSteps[0]}' — drive it`
       : `agent steps are ready: ${agentSteps.map((s) => `'${s}'`).join(', ')} — drive them`;
-  return `${ready} with ${ctx.cmd(`realm agent --run-id ${runId} --provider <provider> --model <model>`)}`;
+  return `${ready} with ${ctx.cmd(`realm agent --run-id ${runId} ${drive}`)}`;
 }
 
 /** #922 P2-2: one step held by another program, as core composed it — its state and its reclaim way. */
@@ -482,17 +483,18 @@ function freeingParts(entry: HeldEntry, way: WayOf<'reclaim'>, ctx: RenderCtx): 
 /**
  * #729 CW-5c: the end of a held step's lines where a `realm agent` drive takes the step back (the
  * steps in `takesBack`, which the door built with `stepsTakenBack`); the person's way stays before
- * it. Empty for every other step.
+ * it. Empty for every other step. `drive`: the command's placeholders (`drivePlaceholders`).
  */
 function takeBackParts(
   entry: HeldEntry,
   way: WayOf<'reclaim'>,
   ctx: RenderCtx,
   takesBack: ReadonlySet<string> | undefined,
+  drive: string,
 ): string[] {
   if (takesBack?.has(entry.facts.step) !== true) return [];
   return [
-    `Or let ${ctx.cmd(`realm agent --run-id ${way.run_id} --provider <provider> --model <model>`)} take it back and run it (this step's one automatic take-back until a person reclaims it).`,
+    `Or let ${ctx.cmd(`realm agent --run-id ${way.run_id} ${drive}`)} take it back and run it (this step's one automatic take-back until a person reclaims it).`,
   ];
 }
 
@@ -516,6 +518,7 @@ export function heldLine(
   entry: HeldEntry,
   ctx: RenderCtx = PLAIN,
   takesBack?: ReadonlySet<string>,
+  drive: string = DRIVE_PLACEHOLDERS,
 ): string {
   const way = reclaimWayIn(entry);
   const held = heldStateOf(entry);
@@ -531,7 +534,7 @@ export function heldLine(
     : [
         opening,
         ...freeingParts(entry, way, ctx),
-        ...takeBackParts(entry, way, ctx, takesBack),
+        ...takeBackParts(entry, way, ctx, takesBack, drive),
       ].join(' ');
 }
 
@@ -545,6 +548,7 @@ export function heldWayLines(
   entry: HeldEntry,
   ctx: RenderCtx = PLAIN,
   takesBack?: ReadonlySet<string>,
+  drive: string = DRIVE_PLACEHOLDERS,
 ): string[] {
   const way = reclaimWayIn(entry);
   if (way === undefined) return [];
@@ -553,7 +557,7 @@ export function heldWayLines(
     ...(lead !== undefined ? [lead] : []),
     ...freeingParts(entry, way, ctx),
     // #729 CW-5c: the `realm agent` command, for a step a drive takes back.
-    ...takeBackParts(entry, way, ctx, takesBack),
+    ...takeBackParts(entry, way, ctx, takesBack, drive),
   ];
 }
 
@@ -594,6 +598,7 @@ export function stopReasons(
   phase: RunPhase,
   ctx: RenderCtx = PLAIN,
   takesBack?: ReadonlySet<string>,
+  drive: string = DRIVE_PLACEHOLDERS,
 ): string[] {
   if (composed.unavailable.some((u) => u.code === 'run_ended')) {
     return [`the run has ended (${ctx.word(phase, RUN_PHASE_WORDS)})`];
@@ -623,10 +628,10 @@ export function stopReasons(
   const agentSteps = composed.ways
     .filter((w): w is WayOf<'run_step'> => w.verb === 'run_step' && w.brief.execution === 'agent')
     .map((w) => w.step);
-  const ready = agentReadyLine(runId, agentSteps, ctx);
+  const ready = agentReadyLine(runId, agentSteps, ctx, drive);
   if (ready !== undefined) reasons.push(ready);
   // #922 P2-2: each held step's state and what frees it, from its composed entry.
-  for (const held of heldEntriesOf(composed)) reasons.push(heldLine(held, ctx, takesBack));
+  for (const held of heldEntriesOf(composed)) reasons.push(heldLine(held, ctx, takesBack, drive));
   return reasons.length > 0 ? reasons : ['nothing is ready to run now'];
 }
 

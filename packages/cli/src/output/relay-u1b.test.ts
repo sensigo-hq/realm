@@ -328,6 +328,8 @@ const auto = (handler: string): string[] => [
   `    handler: ${handler}`,
 ];
 
+const AGENT = ['  s:', '    description: One step.', '    execution: agent', '    prompt: Do it.'];
+
 /** The built CLI as this test's worker: its markers name this process, it has a channel. */
 function asWorker(
   args: string[],
@@ -440,7 +442,7 @@ const EXITS: ExitRow[] = [
     () => [
       'agent',
       '--workflow',
-      workflow('no-model', auto('ok')),
+      workflow('no-model', AGENT),
       '--project',
       project,
       '--provider',
