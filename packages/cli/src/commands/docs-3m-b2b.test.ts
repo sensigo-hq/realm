@@ -43,10 +43,10 @@ describe('caching 3-M B2b — realm-agent.md', () => {
   it('the page opening and --provider-module', () => {
     // The count: 17 rows; the one refusal: `prompt-cache-600.test.ts`, G18 and the B2b
     // `--provider-module` cell.
-    claim(AGENT, 'This page lists its 18 flags,');
+    claim(AGENT, 'This page lists its 21 flags,');
     claim(
       AGENT,
-      'Cannot be combined with `--provider`, `--model`, `--base-url`, `--strict-base-url`, `--prompt-cache` or `--cache-diagnostics on`.',
+      'Cannot be combined with `--provider`, `--model`, `--base-url`, `--bind`, `--force-model`, `--allow-vendor`, `--strict-base-url`, `--prompt-cache` or `--cache-diagnostics on`.',
     );
     claim(
       AGENT,

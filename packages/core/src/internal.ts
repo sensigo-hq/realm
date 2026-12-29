@@ -106,7 +106,7 @@ export { classifyModelFailure, type ModelFailureFacts } from './engine/model-fai
 // Gap 2, unit (i-b): the drive's own uses (internal): the closure its drive-failure write shares
 // with the evidence entry's, and an agent step's retry wait and the schedule its derived cap sums.
 export { closeModelAttempts, failedRequestSends } from './engine/model-failure.js';
-export { MODEL_CHOICE_ABSENT_CAUSES, modelChoiceOf } from './engine/model-choice.js';
+export { MODEL_CHOICE_ABSENT_CAUSES, modelChoiceOf, REPLACED_BY } from './engine/model-choice.js';
 export type { ModelChoiceAbsentCause, ModelChoiceView } from './engine/model-choice.js';
 export { modelRetryWaitMs, modelRetryScheduleMs } from './engine/backoff.js';
 export { decideIdempotencyPolicy } from './store/idempotency-policy.js';
@@ -1415,8 +1415,12 @@ export type {
 
 // Which model each agent step of a run gets, or why the run must not start.
 export {
+  askedOf,
+  bindsNotAsked,
   changeLine,
+  isModelValue,
   isO1Model,
+  lineOfStep,
   moduleVendor,
   namesAModel,
   readModelValue,
@@ -1426,6 +1430,7 @@ export {
   STEP_MODEL_SOURCES,
 } from './workflow/step-models.js';
 export type {
+  AskedModel,
   ModelVendor,
   NamedModel,
   ProviderModule,

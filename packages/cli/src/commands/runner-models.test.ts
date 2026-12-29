@@ -97,8 +97,8 @@ it('check 2: the shop’s own machine, spoken to as OpenAI is, doesn’t let Ope
     code: 1,
     errors: [
       "Error: Step 'answer' asks for OpenAI (model 'openai:gpt-6.2'), and this run sends data only to Anthropic. " +
-        "To allow both, write 'vendors: [anthropic, openai]' under 'runner' in realm.yaml. " +
-        'Or start the run with --provider openai, or give the step a model of Anthropic. Nothing was started.',
+        "To allow OpenAI too, start it with --allow-vendor openai, or write 'vendors: [anthropic, openai]' under " +
+        "'runner' in realm.yaml for every run. Or give the step a model of Anthropic. Nothing was started.",
     ],
     got: [],
     runs: [],

@@ -37,19 +37,30 @@ export async function stepsByModel(
   return byModel;
 }
 
-/** What `realm.yaml` put in the place of the models that were asked for, one line for each. */
+/** What `realm.yaml`, or an option of the run, decided about these steps' models, one line for each. */
 export function replacedLines(
   steps: readonly string[],
   choices: Readonly<Record<string, ModelChoice>>,
 ): string[] {
   const by = new Map<string, string[]>();
   for (const step of steps) {
-    const { replaced, model } = choices[step] ?? {};
-    if (replaced === undefined || model === undefined) continue;
-    const line = `realm.yaml replaces ${capText(replaced)} with ${capText(model)}`;
-    by.set(line, [...(by.get(line) ?? []), step]);
+    const choice = choices[step];
+    if (choice === undefined) continue;
+    const { replaced, source, wrote } = choice;
+    const model = capText(choice.model);
+    if (replaced !== undefined) {
+      const who = choice.replaced_by === 'bind' ? '--bind' : 'realm.yaml';
+      const line = `${who} replaces ${capText(replaced)} with ${model}`;
+      by.set(line, [...(by.get(line) ?? []), step]);
+    } else if (source === 'force_model') {
+      by.set(`--force-model sends every step to ${model}`, []);
+    } else if (source === 'runner_step') {
+      const isSame = wrote === undefined || [model, `${choice.vendor}:${model}`].includes(wrote);
+      const own = isSame ? '' : ` (its own: ${capText(wrote)})`;
+      by.set(`realm.yaml sends ${step} to ${model}${own}`, []);
+    }
   }
-  return [...by].map(([line, its]) => `${line} (${its.join(', ')})`);
+  return [...by].map(([line, its]) => (its.length === 0 ? line : `${line} (${its.join(', ')})`));
 }
 
 type ShownModel = Pick<StepsOfModel, 'model' | 'steps' | 'at'>;

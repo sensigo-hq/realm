@@ -555,9 +555,10 @@ on a drive-failure entry. The model that answered is on each request of the step
 interface ModelChoice {
     model: string;
     vendor: 'anthropic' | 'openai' | (string & {});
-    source: 'step' | 'run' | 'workflow_default';
+    source: 'step' | 'run' | 'workflow_default' | 'runner_step' | 'force_model';
     wrote?: string;
     replaced?: string;
+    replaced_by?: 'realm_yaml' | 'bind';
 }
 ```
 

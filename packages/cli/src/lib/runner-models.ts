@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  askedOf,
+  bindsNotAsked,
   capText,
   changeLine,
   collectManifestSecretRefs,
@@ -64,11 +66,18 @@ export function readProjectRunner(root: string): ProjectRunner {
   } catch {
     // No such file, or one that can't be read: as the loader has it, there is none.
   }
-  const { models, vendors } = document?.runner ?? {};
-  const runner = { ...(models ? { models } : {}), ...(vendors ? { vendors } : {}) };
+  const { models, vendors, steps } = document?.runner ?? {};
+  const runner = {
+    ...(models ? { models } : {}),
+    ...(vendors ? { vendors } : {}),
+    ...(steps ? { steps } : {}),
+  };
   return {
     runner,
-    isUsed: broken !== undefined || vendors !== undefined || Object.keys(models ?? {}).length > 0,
+    isUsed:
+      broken !== undefined ||
+      vendors !== undefined ||
+      [models, steps].some((lines) => Object.keys(lines ?? {}).length > 0),
     broken,
     keyOf(name, where) {
       const refs = collectManifestSecretRefs({ version: 1, runner });
@@ -103,7 +112,8 @@ export function vendorOfRun(
   { provider, baseUrl, env }: RunFlags,
   runner: RunnerModels,
 ): { ok: true; provider?: ModelVendor } | { ok: false; message: string } {
-  const { vendors: listed } = runner;
+  const { vendors, forRun: { allow = [] } = {} } = runner;
+  const listed = vendors && [...new Set([...vendors, ...allow])];
   if (provider !== undefined && listed?.includes(provider) === false) {
     const message =
       `--provider ${provider} was given, and runner.vendors in realm.yaml lists only ` +
@@ -120,19 +130,22 @@ export function vendorOfRun(
   const [first, second] = MODEL_VENDORS.filter((vendor) => hasText(env[KEYS[vendor]]));
   if (second === undefined) return { ok: true, ...(first ? { provider: first } : {}) };
   // With both keys set, a key says nothing any more once realm.yaml uses more than one place.
-  const isManyPlaces = listed !== undefined || vendorsOfLines(runner).length > 0;
+  const isManyPlaces =
+    listed !== undefined || allow.length > 0 || vendorsOfLines(runner).length > 0;
   return { ok: true, ...(isManyPlaces ? {} : { provider: 'openai' }) };
 }
 
 const KEYS = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' } as const;
 
 /** Why the bare id `id` can't be sent: with both keys set it could be either vendor's, or no key is. */
-export function noVendorMessage(id: string, flags: RunFlags): string {
+export function noVendorMessage(id: string, flags: RunFlags, runner: RunnerModels): string {
   const checked = checkProvider(flags);
   if (!checked.ok) return checked.message;
   const shown = capText(id);
+  const isByOption = Object.values(runner.forRun ?? {}).some((given) => given !== undefined);
   return (
-    'Both ANTHROPIC_API_KEY and OPENAI_API_KEY are set, and realm.yaml sends models to more than one ' +
+    'Both ANTHROPIC_API_KEY and OPENAI_API_KEY are set, and ' +
+    `${isByOption ? 'realm.yaml or an option' : 'realm.yaml'} sends models to more than one ` +
     `place, so Realm can't tell whose model '${shown}' is. Start with --provider, or write it as ` +
     `'anthropic:${shown}' or 'openai:${shown}'.`
   );
@@ -188,7 +201,7 @@ export function refusedInAnyCase(
   const inAll = first.filter((one) => others.every((of) => of.some(isSame(one))));
   if (inAll.length > 0) {
     return inAll.flatMap((one) =>
-      one.code === 'no_vendor' ? noVendorMessage(one.value, run) : messageOf(one),
+      one.code === 'no_vendor' ? noVendorMessage(one.value, run, project.runner) : messageOf(one),
     );
   }
   const asksFor = (vendor: ModelVendor): string | undefined => {
@@ -220,6 +233,55 @@ const NO_KEYS = { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined };
 
 export const messageOf = (of: StepModelRefusal): string[] => ('message' in of ? [of.message] : []);
 
+/** What `realm agent` was given for one run's models. */
+export interface RunOptions {
+  bind?: Readonly<Record<string, string>> | undefined;
+  forceModel?: string | undefined;
+  allowVendor?: readonly ModelVendor[] | undefined;
+  provider?: ModelVendor | undefined;
+}
+
+/** The project's own words with those of one run. */
+export function forOneRun(
+  project: ProjectRunner,
+  { bind, forceModel: force, allowVendor: allow, provider }: RunOptions,
+  env: RunFlags['env'],
+): ProjectRunner {
+  const isGiven = [bind, force, allow].some((given) => given !== undefined);
+  const runner = { ...project.runner, forRun: { bind, force, allow } };
+  // With both keys set, a second vendor takes away whose a bare id was: its option says it.
+  const flags = { provider, baseUrl: undefined, env };
+  const whose = project.isUsed || isGiven ? vendorOfRun(flags, runner) : checkProvider(flags);
+  const areBoth = MODEL_VENDORS.every((of) => hasText(env[KEYS[of]]));
+  const isAsked = provider === undefined && force === undefined && areBoth;
+  const isLost = isAsked && whose.ok && whose.provider !== undefined;
+  const allowWith = isLost ? `--provider ${whose.provider}` : undefined;
+  return {
+    ...project,
+    runner: { ...runner, forRun: { ...runner.forRun, allowWith } },
+    isUsed: project.isUsed || isGiven,
+  };
+}
+
+/** Why each `--bind` that no agent step asks for can't be used. */
+export function unusedBinds(...[run, vendor]: Parameters<typeof bindsNotAsked>): string[] {
+  const unused = bindsNotAsked(run, vendor);
+  if (unused.length === 0) return [];
+  const byValue = new Map<string, string[]>();
+  for (const { step, value, source } of askedOf(run)) {
+    if (value === undefined) continue;
+    const by = source === 'runner_step' ? ", by realm.yaml's line" : '';
+    byValue.set(value, [...(byValue.get(value) ?? []), capText(step) + by]);
+  }
+  const asked = [...byValue].map(([value, steps]) => `${capText(value)} (${steps.join(', ')})`);
+  const ask =
+    asked.length === 0 ? 'No step names a model.' : `The steps ask for ${asked.join(', ')}.`;
+  return unused.map((key) => {
+    const shown = capText(key);
+    return `--bind ${shown}=…: no step asks for '${shown}'. ${ask}`;
+  });
+}
+
 /** A step's model as it is sent. */
 export interface SentModel {
   model: string;
@@ -247,8 +309,7 @@ export function sentModels(
       const [why] = got.refusals;
       if (why?.code === 'no_tool_calls') sent.set(step, { model: why.model, vendor: 'openai' });
       if (why !== undefined && 'value' in why) {
-        const { definition, model: runs } = run;
-        const wrote = definition.steps[step]!.model ?? runs ?? definition.defaults?.model;
+        const wrote = askedOf(run).find((of) => of.step === step)?.value;
         const by = wrote === why.value || wrote === undefined ? {} : { replaced: wrote };
         sent.set(step, { model: why.value, ...by });
       }

@@ -305,7 +305,7 @@ A block with `bot_token` and no `channel_id`, and a block with an empty `config`
 
 ## `runner`
 
-`runner` has four keys. `models` and `vendors` say which model each agent step is sent to under `realm agent`, and who may receive the run's data. `cache` names the runner's file of prices. `wait_for_model` says how long a step waits for a model that doesn't answer.
+`runner` has five keys. `models`, `steps` and `vendors` say which model each agent step is sent to under `realm agent`, and who may receive the run's data. `cache` names the runner's file of prices. `wait_for_model` says how long a step waits for a model that doesn't answer.
 
 ### `models`
 
@@ -362,12 +362,34 @@ A key that isn't set stops only a run that sends a step to that name, before any
 Error: Step 'sort' uses 'local_small' of realm.yaml, and its key ${secret:SHOP_LLM_KEY} is not set. Searched sources (in precedence order): dotenv (/srv/shop/.env). Add it to your dotenv file, or declare 'env' in secrets.sources and export it. Nothing was started.
 ```
 
+### `steps`
+
+The shop likes the refund workflow as it is, but wants the answer to the customer from a better model. A line under `models` can't say that: it changes every step that asks for the same model. A line under `steps` is for one step of one workflow. Added after version 0.51.0:
+
+```yaml
+runner:
+  models:
+    claude-sonnet-4-6: openai:gpt-6.1
+  steps:
+    refund:
+      answer: claude-sonnet-4-6
+```
+
+The step `answer` of the workflow whose `id` is `refund` runs on Claude Sonnet 4.6. Every other step that asks for Sonnet 4.6 goes to GPT-6.1.
+
+- The value is a model's id, an id with its vendor, or a name defined under `models`. An id without a vendor goes to the vendor the run was started with.
+- The line wins over the step's own `model`, over `--model` and over `defaults.model`. A line under `models` doesn't replace what it says.
+- The step's name is the one in the version of the workflow that the run uses. After a rename, a run that began before it still needs the old line.
+- The run's record says it: `realm run inspect` prints `Model: claude-sonnet-4-6 (realm.yaml's line for this step; its own is claude-haiku-5-5)`.
+
+To try another model for one run without changing this file, start it with [`--bind` or `--force-model`](../guides/realm-agent.md#try-another-model-for-one-run).
+
 ### `vendors`
 
 A run may send data to:
 
 - the vendor it was started with: `--provider`, or the one whose key is set;
-- each vendor that a line under `models` sends to. Whoever wrote the line let it in. A name with its own address lets in only that address.
+- each vendor that a line under `models` sends to, or one under `steps` for the same workflow. Whoever wrote the line let it in. A name with its own address lets in only that address.
 
 A workflow can't let a vendor in. A step that asks for another one is refused before anything is written or sent. To let one in for every workflow of the project, list it. Added after version 0.51.0:
 
@@ -376,7 +398,7 @@ runner:
   vendors: [anthropic, openai]
 ```
 
-Once `vendors` is written, only the vendors in it receive data, whatever `--provider` or a line under `models` says. A name's own address is no vendor's, so it needs no place in the list.
+Once `vendors` is written, only the vendors in it receive data, whatever `--provider` or a line under `models` or `steps` says. A name's own address is no vendor's, so it needs no place in the list. For one run, [`realm agent --allow-vendor`](cli/realm-agent.md#which-model) lets one more in.
 
 ### `cache`
 
@@ -407,12 +429,15 @@ Which failures are waited for, and when to use `retry` in its place, is in [Wait
 | Has an `address` with a user name or a password          | `runner.models.local_small.address must not hold a user name or a password; a key goes in 'key'.`                                                                                   |
 | Has a `key` that isn't one secret                        | `runner.models.local_small.key must be one secret and nothing else: ${secret:NAME}.`                                                                                                |
 | Sends to a vendor that `vendors` leaves out              | `runner.models.claude-sonnet-4-6 sends to openai, and runner.vendors lists only anthropic. Add openai to the list, or remove the line.`                                             |
+| Has a workflow under `steps` without a block             | `runner.steps.refund must be a block: each step of the workflow by its name, with a model.`                                                                                         |
+| Has a step under `steps` with a value that is no model   | `runner.steps.refund.answer must be the model the step is sent to, as text: an id, or a name.`                                                                                      |
+| Has a step under `steps` with a name that isn't there    | `runner.steps.refund.answer: no name 'shop' is defined under runner.models.`                                                                                                        |
 | Has an empty `vendors`                                   | `manifest/runner/vendors: must NOT have fewer than 1 items`                                                                                                                         |
 | Has another value for `wait_for_model`                   | `runner.wait_for_model: must be a whole number and 'm' or 'h', from 1m to 24h (30m, 2h), or 0 to not wait.`                                                                         |
 
 What `realm agent` refuses when it starts is in [its exit codes](cli/realm-agent.md#exit-codes).
 
-Upgrade every realm that reads this folder before adding `runner:`, or `models`, `vendors` or `wait_for_model` under it. Older realms refuse the key: version 0.51.0 says `manifest/runner: unknown key 'models'`.
+Upgrade every realm that reads this folder before adding `runner:`, or `models`, `steps`, `vendors` or `wait_for_model` under it. Older realms refuse the key: version 0.51.0 says `manifest/runner: unknown key 'models'`.
 
 ## `disclosure`
 

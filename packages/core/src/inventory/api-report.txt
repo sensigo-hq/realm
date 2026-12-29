@@ -171,6 +171,7 @@ ArtifactDeletionReport · type · public
       bytes_deleted: number;
   }
 
+AskedModel · type · internal
 AttemptView · type · internal
 Attributed · type · public
   interface Attributed {
@@ -2540,9 +2541,10 @@ ModelChoice · type · public
   interface ModelChoice {
       model: string;
       vendor: 'anthropic' | 'openai' | (string & {});
-      source: 'step' | 'run' | 'workflow_default';
+      source: 'step' | 'run' | 'workflow_default' | 'runner_step' | 'force_model';
       wrote?: string;
       replaced?: string;
+      replaced_by?: 'realm_yaml' | 'bind';
   }
 
 ModelChoiceAbsentCause · type · internal
@@ -3174,6 +3176,7 @@ RELEASE_LINE_KEY · value · internal
 REMEMBERED_ABSENT_CAUSES · value · internal
 REMEMBER_VALUE_MAX_BYTES · value · internal
 REMINDER_BASIS_CLAUSE · value · internal
+REPLACED_BY · value · internal
 REPLY_KINDS · value · public
   const REPLY_KINDS: readonly [
       "ok",
@@ -5095,6 +5098,7 @@ armToOutcome · value · public
 
 armToPhase · value · internal
 artifactDeleteFailedError · value · internal
+askedOf · value · internal
 assertFencePredicate · value · internal
 assertRegistryLine · value · internal
 assertReleaseLine · value · internal
@@ -5110,6 +5114,7 @@ authorTextNote · value · internal
 automaticTakebacksOf · value · internal
 bareStepOutput · value · internal
 basisOf · value · internal
+bindsNotAsked · value · internal
 boundRequestFacts · value · internal
 boundStated · value · internal
 boundStatedName · value · internal
@@ -5482,6 +5487,7 @@ isFinalReminder · value · internal
 isGateTrust · value · internal
 isIdleForCleanup · value · internal
 isModelFailureDefault · value · internal
+isModelValue · value · internal
 isO1Model · value · internal
 isPastDeadline · value · internal
 isRaceStop · value · internal
@@ -5531,6 +5537,7 @@ leaseFactsOf · value · public (beta: port)
 leaseOutbound · value · internal
 legacyCopyError · value · internal
 libraryCannotRunWords · value · internal
+lineOfStep · value · internal
 linkNoClobberThenUnlink · value · internal
 listWords · value · internal
 listWorkflowsDiagnosed · value · internal

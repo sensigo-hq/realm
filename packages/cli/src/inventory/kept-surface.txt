@@ -15,9 +15,12 @@ realm — command
 realm --help — option, short -h, no value
 realm --version — option, short -V, no value
 realm agent — command
+realm agent --allow-vendor — option, takes a value
 realm agent --base-url — option, takes a value
+realm agent --bind — option, takes a value
 realm agent --cache-diagnostics — option, takes a value
 realm agent --extensions-module — option, takes a value
+realm agent --force-model — option, takes a value
 realm agent --help — option, short -h, no value
 realm agent --llm-timeout — option, takes a value
 realm agent --log-mode — option, no value

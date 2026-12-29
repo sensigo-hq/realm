@@ -1013,7 +1013,9 @@
                             "enum": [
                               "step",
                               "run",
-                              "workflow_default"
+                              "workflow_default",
+                              "runner_step",
+                              "force_model"
                             ]
                           },
                           {
@@ -1026,6 +1028,20 @@
                       },
                       "replaced": {
                         "type": "string"
+                      },
+                      "replaced_by": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "realm_yaml",
+                              "bind"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -4089,7 +4105,9 @@
                                   "enum": [
                                     "step",
                                     "run",
-                                    "workflow_default"
+                                    "workflow_default",
+                                    "runner_step",
+                                    "force_model"
                                   ]
                                 },
                                 {
@@ -4102,6 +4120,20 @@
                             },
                             "replaced": {
                               "type": "string"
+                            },
+                            "replaced_by": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "realm_yaml",
+                                    "bind"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
                             }
                           },
                           "required": [

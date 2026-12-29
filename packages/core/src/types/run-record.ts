@@ -2261,12 +2261,17 @@ export interface ModelChoice {
    * module, `name:<name>` for the own address that `realm.yaml` gives a name, or a word a later Realm adds.
    */
   vendor: 'anthropic' | 'openai' | (string & {});
-  /** Where the model came from: the step itself, the run's `--model`, or the workflow's `defaults`. */
-  source: 'step' | 'run' | 'workflow_default';
+  /**
+   * Where the model came from: the step itself, the run's `--model`, the workflow's `defaults`, the
+   * step's line under `runner.steps` in `realm.yaml`, or `--force-model`.
+   */
+  source: 'step' | 'run' | 'workflow_default' | 'runner_step' | 'force_model';
   /** The step's own `model`, as it stands in the workflow file. */
   wrote?: string;
-  /** The model that was asked for, when a line of `realm.yaml` put this one in its place. */
+  /** The model that was asked for, when a line of `realm.yaml` or `--bind` put this one in its place. */
   replaced?: string;
+  /** Which of the two did: a line under `runner.models`, or `--bind`. Written with `replaced`. */
+  replaced_by?: 'realm_yaml' | 'bind';
 }
 
 /**

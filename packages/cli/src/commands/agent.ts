@@ -20,7 +20,10 @@ import {
   shellWord,
   getWorkflowForRun,
   heldVersionHash,
+  isModelValue,
+  lineOfStep,
   moduleVendor,
+  MODEL_VENDORS,
   namesAModel,
   stepModels,
   workflowVersionOf,
@@ -32,12 +35,14 @@ import { priceFileOnce } from '../agent/auto-prices.js';
 import { onlySteps, stepsByModel, type StepsOfModel } from '../agent/step-providers.js';
 import { lookAtModels, moveCommand, notAsked } from '../agent/model-look.js';
 import {
+  forOneRun,
   goneReasons,
   notAskedAtOwn,
   noVendorMessage,
   placesOfSteps,
   questionsOf,
   readProjectRunner,
+  unusedBinds,
   vendorOfRun,
   type Place,
 } from '../lib/runner-models.js';
@@ -195,6 +200,50 @@ export function parseProvider(value: string): ProviderName {
   throw new InvalidArgumentError('--provider must be openai or anthropic.');
 }
 
+/** Commander argParser for `realm agent`'s `--model`: a second one is refused, not taken in silence. */
+function parseModel(value: string, before: string | undefined): string {
+  if (before === undefined) return value;
+  throw new InvalidArgumentError(
+    `--model was given twice, '${capText(before)}' first. To give one step another model, use --bind, or runner.steps in realm.yaml.`,
+  );
+}
+
+/** Commander argParser for `--bind <asked>=<sent>`, several times. The first `=` splits it. */
+function parseBind(
+  value: string,
+  before: Readonly<Record<string, string>> = {},
+): Record<string, string> {
+  const at = value.indexOf('=');
+  const [asked, sent] = [value.slice(0, Math.max(at, 0)).trim(), value.slice(at + 1).trim()];
+  if (!isModelValue(asked) || !isModelValue(sent)) {
+    throw new InvalidArgumentError(
+      "Write the model that is asked for, '=', and the one to send it to: claude-sonnet-4-6=openai:gpt-6.1.",
+    );
+  }
+  if (Object.hasOwn(before, asked)) {
+    throw new InvalidArgumentError(`--bind was given twice for '${capText(asked)}'.`);
+  }
+  return { ...before, [asked]: sent };
+}
+
+/** Commander argParser for `--force-model`. */
+function parseForceModel(value: string, before: string | undefined): string {
+  if (before !== undefined) throw new InvalidArgumentError('--force-model was given twice.');
+  if (isModelValue(value.trim())) return value.trim();
+  throw new InvalidArgumentError(
+    "Name a model: its id, 'openai:' or 'anthropic:' and its id, or a name.",
+  );
+}
+
+/** Commander argParser for `--allow-vendor`, several times. */
+function parseAllowVendor(value: string, before: readonly ModelVendor[] = []): ModelVendor[] {
+  const vendor = MODEL_VENDORS.find((of) => of === value);
+  if (vendor === undefined) {
+    throw new InvalidArgumentError('--allow-vendor must be openai or anthropic.');
+  }
+  return [...new Set([...before, vendor])];
+}
+
 // A value as a shell word: core's one quoter, `shellWord` (issue #625 PR-2a, F6), imported above.
 
 /** `--schema-retries`' default; the re-attach command repeats the flag only when it differs. */
@@ -206,7 +255,7 @@ const SCHEMA_RETRIES_DEFAULT = 2;
  * continue the SAME drive: realm has no default model, and a step blocked on a missing handler is
  * usually fixed through `--extensions-module`, so a command that dropped either would be refused or
  * blocked again. Repeated, each when given: `--provider-module <path>`, or `--provider`, `--model`,
- * `--base-url`, `--strict-base-url`; then `--extensions-module`, `--project`, `--schema-retries`
+ * `--bind`, `--force-model`, `--allow-vendor`, `--base-url`, `--strict-base-url`; then `--extensions-module`, `--project`, `--schema-retries`
  * (only when it differs from its default, so the command never shows a value nobody typed),
  * `--llm-timeout`, `--mint-writer-nonce` and `--prompt-cache` (issue #600 PR 2: only when it was
  * stated and the provider can apply it — there is no Commander default, so a default is never
@@ -228,6 +277,9 @@ const SCHEMA_RETRIES_DEFAULT = 2;
 export function buildReattachFlags(opts: {
   provider?: string;
   model?: string;
+  bind?: Readonly<Record<string, string>>;
+  forceModel?: string;
+  allowVendor?: readonly string[];
   baseUrl?: string;
   strictBaseUrl?: boolean;
   providerModule?: string;
@@ -248,6 +300,11 @@ export function buildReattachFlags(opts: {
   } else {
     if (opts.provider !== undefined) words.push('--provider', shellWord(opts.provider));
     if (opts.model !== undefined) words.push('--model', shellWord(opts.model));
+    for (const [asked, sent] of Object.entries(opts.bind ?? {})) {
+      words.push('--bind', shellWord(`${asked}=${sent}`));
+    }
+    if (opts.forceModel !== undefined) words.push('--force-model', shellWord(opts.forceModel));
+    for (const of of opts.allowVendor ?? []) words.push('--allow-vendor', of);
     if (opts.baseUrl !== undefined) words.push('--base-url', shellWord(opts.baseUrl));
     if (opts.strictBaseUrl === true) words.push('--strict-base-url');
   }
@@ -314,6 +371,22 @@ export const agentCommand = new Command('agent')
   .option(
     '--model <model>',
     "The model, as the provider names it, for every agent step that names none. Needed when a step names none and the workflow has no 'defaults.model'; not with --provider-module.",
+    parseModel,
+  )
+  .option(
+    '--bind <asked>=<sent>',
+    'For this run only: the steps that ask for the first model are sent to the second, for example claude-sonnet-4-6=openai:gpt-6.1. Several times. To say it for every run, write it under runner.models in realm.yaml.',
+    parseBind,
+  )
+  .option(
+    '--force-model <model>',
+    'For this run only: every agent step is sent to this model, whatever it asks for. An id, one with its vendor (openai:gpt-6.1), or a name of realm.yaml.',
+    parseForceModel,
+  )
+  .option(
+    '--allow-vendor <vendor>',
+    "For this run only: anthropic or openai may receive this run's data too, also when runner.vendors in realm.yaml leaves it out. Several times.",
+    parseAllowVendor,
   )
   .option(
     '--base-url <url>',
@@ -409,6 +482,9 @@ export const agentCommand = new Command('agent')
       params: string;
       provider?: ProviderName;
       model?: string;
+      bind?: Record<string, string>;
+      forceModel?: string;
+      allowVendor?: ModelVendor[];
       baseUrl?: string;
       strictBaseUrl?: boolean;
       providerModule?: string;
@@ -537,6 +613,8 @@ export const agentCommand = new Command('agent')
           | 'moduleModels'
           | 'modelWarning'
         >;
+        /** The run is being driven: what follows is no start any more. */
+        let isUnderway = false;
         /** The addresses that have answered in this drive, the start's look for models included. */
         const answered = new Set<string>();
         let modelsFor: (
@@ -574,10 +652,14 @@ export const agentCommand = new Command('agent')
                 verb: 're-attach',
               }).catch(() => undefined);
         // What realm.yaml says about models, read once: the drive keeps to it, also after a move.
-        const project = readProjectRunner(
-          opts.workflow !== undefined
-            ? findTrustRoot(resolve(dirname(workflowFileOf(opts.workflow))))
-            : (itsVersion?.trust_root ?? projectDir),
+        const project = forOneRun(
+          readProjectRunner(
+            opts.workflow !== undefined
+              ? findTrustRoot(resolve(dirname(workflowFileOf(opts.workflow))))
+              : (itsVersion?.trust_root ?? projectDir),
+          ),
+          opts,
+          readProviderKeys(),
         );
         // Caching 3-M (D-2): under `auto`, the provider's rule for each step's choice.
         const autoRules = new Map<LlmProvider, AutoStepRule>();
@@ -587,6 +669,20 @@ export const agentCommand = new Command('agent')
         // does not know its dialect), so its identity travels separately and evidence can still
         // name it. In-repo providers declare their own and this stays undefined.
         let moduleProviderId: `module:${string}` | undefined;
+        const { bind, forceModel, allowVendor } = opts;
+        const isAnyForRun = [bind, forceModel, allowVendor].some((given) => given !== undefined);
+        if (forceModel !== undefined && (opts.model !== undefined || bind !== undefined)) {
+          console.error(
+            'Error: --force-model sends every step to one model, so it cannot be combined with --model or --bind.',
+          );
+          exitProcess(1);
+        }
+        if (opts.providerModule !== undefined && isAnyForRun) {
+          console.error(
+            'Error: --bind, --force-model and --allow-vendor choose among the models of OpenAI, Anthropic and realm.yaml. With --provider-module, the module chooses the model.',
+          );
+          exitProcess(1);
+        }
         if (opts.providerModule !== undefined) {
           if (
             opts.provider !== undefined ||
@@ -644,8 +740,10 @@ export const agentCommand = new Command('agent')
           moduleProviderId = moduleVendor(file);
           const usesStepModel = stepModel === true;
           modelsFor = async (definition, run) => {
-            if (definition === undefined || !namesAModel(definition)) return { provider };
+            if (definition === undefined) return { provider };
             const steps = agentStepsToCome(definition, run);
+            const hasLine = steps.some((s) => lineOfStep(project.runner, definition.id, s));
+            if (!namesAModel(definition) && !hasLine) return { provider };
             if (steps.length === 0) return { stepModels: [] };
             const vendor = { module: file, usesStepModel };
             const got = stepModels({ definition, vendor, steps, runner: project.runner });
@@ -793,6 +891,14 @@ export const agentCommand = new Command('agent')
             if (project.broken !== undefined) return { stepModels: [] };
             const names = definition !== undefined && namesAModel(definition);
             const steps = definition === undefined ? [] : agentStepsToCome(definition, run);
+            // At another address a bare id is that service's.
+            const whose = opts.baseUrl === undefined ? vendor : undefined;
+            const isOpen = definition !== undefined && !hasEnded(run);
+            const asks = isOpen ? { definition, model, runner: project.runner } : undefined;
+            const noOneAsks = asks === undefined ? [] : unusedBinds(asks, whose);
+            // Once the drive is under way, a move can take away what an option was given for.
+            if (isUnderway) for (const why of noOneAsks) console.warn(`⚠ ${why}`);
+            else if (noOneAsks.length > 0) return { modelRefusals: noOneAsks };
             // Only an agent step needs a model.
             const isNoneNeeded =
               names || model === undefined || project.isUsed || noKey !== undefined;
@@ -843,7 +949,9 @@ export const agentCommand = new Command('agent')
                 (step) => step.model !== undefined,
               );
               const messageOf = (refusal: StepModelRefusal): string => {
-                if (refusal.code === 'no_vendor') return noVendorMessage(refusal.value, flags);
+                if (refusal.code === 'no_vendor') {
+                  return noVendorMessage(refusal.value, flags, project.runner);
+                }
                 if (refusal.code !== 'no_model') return refusal.message;
                 return (
                   (isOnAStep ? `Step '${refusal.step}' names no model. ` : '') +
@@ -1039,6 +1147,7 @@ export const agentCommand = new Command('agent')
         // `--run-id` reads it, else this one; and the code it was started with, wherever that now
         // is. The same as before when neither changed.
         const reread = async (run: RunRecord): Promise<Drive> => {
+          isUnderway = true;
           const held = heldVersionHash(run);
           const isMoved =
             held !== undefined &&

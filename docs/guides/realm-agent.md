@@ -201,7 +201,34 @@ Weeks later the run still says it. Under `write`, `realm run inspect <run-id>` p
      Model: gpt-6.1 (realm.yaml replaces the step's own claude-sonnet-4-6)
 ```
 
+A line under `models` changes every step that asks for the same model. To change one step only, name the workflow and the step under [`steps`](../reference/deployment-manifest.md#steps).
+
 A workflow can't send your customers' data to a provider by itself: a step that names one you didn't choose is refused before anything is sent. `realm.yaml` can also hold the list of the providers that may receive data. All the rules are in [Deployment manifest](../reference/deployment-manifest.md#runner). This was added after version 0.51.0.
+
+## Try another model for one run
+
+Before you write anything into `realm.yaml`, you want to see what the same refund looks like on another model. Say it when you start the run. This sends the step that asks for Claude Sonnet 4.6 to GPT-6.1, for this run only:
+
+```bash
+realm agent --workflow ./ --register --params '{"email":"My order 1187 never arrived. Maria"}' --provider anthropic --bind claude-sonnet-4-6=openai:gpt-6.1
+```
+
+```text
+Models: claude-haiku-5-5 at Anthropic (sort), claude-sonnet-5-5 at Anthropic (decide), gpt-6.1 at OpenAI (write)
+--bind replaces claude-sonnet-4-6 with gpt-6.1 (write)
+```
+
+To run every step on one model, whatever each asks for, use `--force-model openai:gpt-6.1` in place of `--bind`; it needs no `--model`.
+
+If your `realm.yaml` lists the providers that may receive data, and OpenAI isn't one of them, the run is refused before anything is sent. To let OpenAI have this one run, add `--allow-vendor openai`.
+
+When the run stops before its end, the command it prints to go on with has the same options in it, so the later steps use the same models. `realm run inspect <run-id>` says it too:
+
+```text
+     Model: gpt-6.1 (--bind replaces the step's own claude-sonnet-4-6)
+```
+
+If you like the result, write it down for every run: the same two models as a line under `runner.models` in `realm.yaml`, `claude-sonnet-4-6: openai:gpt-6.1`. This was added after version 0.51.0.
 
 ## What the model is sent
 
