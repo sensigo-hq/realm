@@ -131,6 +131,12 @@ describe('caching 3-M A-2b2 — the sentence for each cause and scope', () => {
       "what was marked for caching differs from an earlier drive's request (--prompt-cache, Realm dropping OpenAI's cache key after an endpoint refused it, or an edit that moved where the prompt's fixed start ends)",
     ],
     [
+      // Per-step models, piece 4: the step asks for `effort: low` since the last drive.
+      'effort_changed, against the reference',
+      miss({ cause: 'effort_changed', predecessor: REFERENCE, gap_s: 600 }),
+      "the effort differs from an earlier drive's request (the step, --effort, the workflow's default or realm.yaml asks for another one)",
+    ],
+    [
       // A-2b1 1 (b) position 4: turn 4, 420 s after turn 3's 5-minute write.
       'possibly_expired, a written lifetime',
       miss({ cause: 'possibly_expired', predecessor: list(3), gap_s: 420, ...ANTHROPIC_5M }),

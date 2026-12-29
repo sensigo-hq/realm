@@ -30,6 +30,7 @@ Where the docs teach it: [Run record and export bundle format](../run-record-and
 | [`EvidenceSnapshot`](#evidencesnapshot) | interface | One evidence entry of a run's record (`RunRecord.evidence`): what one step run or one answered question recorded, with its times, its input and output, its status and its hash. |
 | [`ModelAttempt`](#modelattempt) | interface | One failed try of one of a step's model requests, as `model_attempts` keeps it on an evidence entry and on a drive-failure entry. |
 | [`ModelChoice`](#modelchoice) | interface | The model a step was sent to, and why that one, as `model_choice` keeps it on an evidence entry and on a drive-failure entry. |
+| [`ModelEffort`](#modeleffort) | interface | How hard the model of a step was asked to think: what was asked for, and what was sent. |
 | [`ModelFailureFacts`](#modelfailurefacts) | interface | The values `classifyModelFailure` reads from one failed model request. |
 | [`NotRemembered`](#notremembered) | interface | A step with `remember:` that remembered nothing, and why (`EvidenceSnapshot.remembered`). |
 | [`PendingGate`](#pendinggate) | interface | The question a run waits on (`RunRecord.pending_gate`): its gate id, its step, the preview and choices shown to the person, when it opened, and its owner and time limit when set. |
@@ -559,6 +560,22 @@ interface ModelChoice {
     wrote?: string;
     replaced?: string;
     replaced_by?: 'realm_yaml' | 'bind';
+    effort?: ModelEffort;
+}
+```
+
+### ModelEffort
+
+interface · public
+
+How hard the model of a step was asked to think: what was asked for, and what was sent.
+
+```ts
+interface ModelEffort {
+    asked: 'low' | 'medium' | 'high';
+    source: 'step' | 'run' | 'workflow_default' | 'realm_yaml';
+    sent: 'low' | 'medium' | 'high' | null;
+    why?: 'model_replaced' | 'model_takes_none';
 }
 ```
 
@@ -981,6 +998,7 @@ interface UsageRecord {
         ephemeral_1h_input_tokens?: number;
     };
     model?: string;
+    effort?: 'low' | 'medium' | 'high';
     cache_requested?: CacheRequest;
     cache_lifetime_s?: number;
     cache_ttl_sent?: boolean;
@@ -1223,7 +1241,7 @@ request).
 ```ts
 type CacheReference = {
     from: CacheReferenceSource;
-} & Pick<UsageRecord, 'request_start'> & Partial<Pick<UsageRecord, 'request_id' | 'provider' | 'model' | 'endpoint' | 'cache_requested' | 'cache_read_input_tokens' | 'cache_creation_input_tokens' | 'cache_write_tokens' | 'cache_creation' | 'cache_lifetime_s' | 'cache_ttl_sent' | 'cache_auto' | 'prefix_chars' | 'prefix_parts' | 'cache_marked' | 'request_strict_sent'>> & {
+} & Pick<UsageRecord, 'request_start'> & Partial<Pick<UsageRecord, 'request_id' | 'provider' | 'model' | 'effort' | 'endpoint' | 'cache_requested' | 'cache_read_input_tokens' | 'cache_creation_input_tokens' | 'cache_write_tokens' | 'cache_creation' | 'cache_lifetime_s' | 'cache_ttl_sent' | 'cache_auto' | 'prefix_chars' | 'prefix_parts' | 'cache_marked' | 'request_strict_sent'>> & {
     agent_profile_changed?: true;
 };
 ```

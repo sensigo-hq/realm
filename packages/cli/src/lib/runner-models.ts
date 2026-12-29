@@ -200,7 +200,7 @@ export function refusedInAnyCase(
   const ofRun = vendorOfRun(run, project.runner, definition.id);
   if (!ofRun.ok) return [ofRun.message];
   // Without keys to go by, it can also be started with a provider module, which takes other models.
-  const module = { module: '', usesStepModel: true };
+  const module = { module: '', usesStepModel: true, usesStepEffort: true };
   if (env === undefined && provider === undefined && refusedAs(module).length === 0) return [];
   const [first = [], ...others] = vendorsToJudge(project, flags, definition.id).map(refusedAs);
   const isSame = (one: StepModelRefusal) => (other: StepModelRefusal) =>

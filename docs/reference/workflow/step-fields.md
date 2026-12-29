@@ -37,6 +37,7 @@ For the fields at the top of the file, see [Top-level fields](top-level-fields.m
 | `validation_exhaustion` | no     | yes     | no      | no          |
 | `llm_timeout_seconds`   | no     | yes     | no      | no          |
 | `model`                 | no     | yes     | no      | no          |
+| `effort`                | no     | yes     | no      | no          |
 | `on_model_failure`      | no     | yes     | no      | no          |
 | `tools`                 | no     | yes     | no      | no          |
 | `max_tool_calls`        | –      | yes     | –       | –           |
@@ -110,6 +111,7 @@ See [Input maps, template expressions and filters](input-map-and-templates.md) (
 | `validation_exhaustion` | map                               | threshold 6 | How many refused answers end the step, and what happens then.                                                                                   |
 | `llm_timeout_seconds`   | whole number                      | None        | The longest one model request may take, under `realm agent`.                                                                                    |
 | `model`                 | string                            | None        | The model that answers this step, under `realm agent`.                                                                                          |
+| `effort`                | `low`, `medium` or `high`         | None        | How hard that model is asked to think: `low`, `medium` or `high`.                                                                               |
 | `on_model_failure`      | `fail` or `default`               | None        | What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure). |
 | `tools`                 | list of `server:tool`             | None        | The tools the model may call, under `realm agent`.                                                                                              |
 | `max_tool_calls`        | whole number                      | 20          | The most tool calls in one run of the step.                                                                                                     |

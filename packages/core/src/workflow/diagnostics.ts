@@ -358,6 +358,10 @@ export const EXTENSION_KEY_PREFIX = 'x-' as const;
 export const DEFAULTS_WITHOUT_MODEL =
   `'defaults' must be a map with 'model', the model of every agent step that names none. ` +
   `YAML shared between steps goes under a field that starts with 'x-', such as 'x-shared'.`;
+/** The same of an `effort` that stands there without its model. */
+export const DEFAULT_EFFORT_ALONE =
+  `'defaults.effort' would never be used without 'defaults.model': an effort belongs to the model it ` +
+  `is written with. Add 'model' beside it, or write 'effort' on the steps.`;
 export const RESERVED_EXTENSION_PREFIX = 'x-realm-' as const;
 
 /** True when `key` is the author's own extension key (see `EXTENSION_KEY_PREFIX`). */

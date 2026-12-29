@@ -27,7 +27,7 @@ For the fields of a step, see [Step fields](step-fields.md).
 | [`workflow_context`](#workflow_context) | map            | No       | Files whose text any prompt can include. `input_map` can hand a step the text or the place of one. |
 | [`context_wrapper`](#context_wrapper)   | string         | No       | How that text is marked off in a prompt.                                                           |
 | [`open_runs`](#open_runs)               | string         | No       | Whether open runs stay on their version when you register the workflow again.                      |
-| [`defaults`](#defaults)                 | map            | No       | What agent steps get that name nothing themselves: the model.                                      |
+| [`defaults`](#defaults)                 | map            | No       | What agent steps get that name nothing themselves: the model, and how hard it thinks.              |
 | [`trigger`](#trigger)                   | map            | No       | The webhook that starts runs.                                                                      |
 
 The examples below are parts of one file, shown whole in [A file that uses every field](#a-file-that-uses-every-field).

@@ -256,6 +256,7 @@ const TCK_REFERENCE = {
   request_id: '3a1a0000-0000-4000-8000-0000000003a1',
   provider: 'tck-reference-provider',
   model: 'tck-reference-model-2025-12-31',
+  effort: 'medium',
   endpoint: 'custom',
   cache_requested: 'provider_rules',
   cache_read_input_tokens: 1234,
@@ -297,6 +298,7 @@ const TCK_REQUEST_FACTS: Required<
   Pick<
     UsageRecord,
     | 'model'
+    | 'effort'
     | 'cache_requested'
     | 'cache_lifetime_s'
     | 'cache_ttl_sent'
@@ -321,6 +323,7 @@ const TCK_REQUEST_FACTS: Required<
   >
 > = {
   model: 'tck-model-2026-01-01',
+  effort: 'high',
   cache_requested: 'lifetime',
   cache_lifetime_s: 3600,
   cache_ttl_sent: true,
@@ -790,6 +793,7 @@ const TCK_MODEL_CHOICE: ModelChoice = {
   wrote: 'tck-model-asked',
   replaced: 'tck-model-asked',
   replaced_by: 'bind',
+  effort: { asked: 'high', source: 'step', sent: null, why: 'model_takes_none' },
 };
 
 /**

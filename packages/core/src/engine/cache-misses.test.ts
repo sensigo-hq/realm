@@ -52,6 +52,8 @@ type Spec = {
   parts?: Parts;
   /** `model`; absent: the provider's usual one; `null`: none recorded (piece A-2a2r). */
   model?: string | null;
+  /** `effort`; absent: none was asked for. */
+  effort?: string;
   /** `request_start`; absent: one second apart from 05:00:00Z, by position (piece A-2a3). */
   start?: string;
 };
@@ -102,6 +104,7 @@ function stored(...specs: Spec[]): Record<string, unknown>[] {
     }
     if (s.marked !== undefined) r['cache_marked'] = [...s.marked];
     if (s.strict !== undefined) r['request_strict_sent'] = s.strict;
+    if (s.effort !== undefined) r['effort'] = s.effort;
     return r;
   });
 }
@@ -1570,6 +1573,18 @@ describe('caching 3-M A-2a3 — possibly expired: the pause and the lifetime the
     expect(cacheMissGaps(list), explain(list)).toEqual([
       { gap_s: 86400, lifetime_s: 300, lifetime_from: 'written' },
     ]);
+  });
+
+  // Piece 4 of the per-step models: a step that asked for nothing asks for `low` a day later, every
+  // part the same. Can fail: the effort not compared, or after the pause (possibly_expired). Prints
+  // each entry.
+  it('the step asks for an effort a day later: effort_changed, before possibly_expired', () => {
+    const same = { marked: ['system'], parts: { system: 'profile', prompt: 'input' } };
+    const list = againstReference(
+      { ...anthropicWrote, ...same, effort: 'low', start: '2026-11-08T05:00:00.000Z' },
+      { ...anthropicWrote, ...same, start: '2026-11-07T05:00:00.000Z' },
+    );
+    expect(cacheMissCauses(list), explain(list)).toEqual(['effort_changed']);
   });
 
   // 3 Only a request that missed carries a gap: 1 (a)'s list, its held turn 2 and its final

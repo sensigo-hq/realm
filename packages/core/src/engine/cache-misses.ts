@@ -327,6 +327,9 @@ export const CACHE_MISS_CAUSES = [
    *  edit that moves where the prompt's fixed start ends; inside one list only Realm's gateway rule
    *  dropping OpenAI's key. A lifetime-only change is not one: on Anthropic it reads in full. */
   'cache_settings',
+  /** Another effort was sent, or one of the two requests had none (`effort`): this drive or run asked for
+   *  another, or its model was replaced. */
+  'effort_changed',
   /** The pause between the two requests' starts was longer than the lifetime the entry was granted
    *  or asked for. "Possibly", because the record cannot see a later read of the entry, a
    *  single-shot request is stamped before its retries, and the provider may keep an entry longer:
@@ -518,6 +521,7 @@ function causeAt(
   if (from !== 'list' && promptCompared && differs('prompt')) return 'prompt';
   if (differs('format')) return 'format';
   if (!sameSet(marks(now), marks(before))) return 'cache_settings';
+  if (now['effort'] !== before['effort']) return 'effort_changed';
   const gap = missGap(now, before);
   if (gap !== undefined && 'lifetime_s' in gap && gap.gap_s > gap.lifetime_s) {
     return 'possibly_expired';

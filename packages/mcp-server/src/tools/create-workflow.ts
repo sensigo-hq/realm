@@ -717,13 +717,19 @@ export async function handleCreateWorkflow(
     // dynamic workflow is auto-enrolled at the default fail-at-6 posture with no reachable
     // override). Every other unknown key keeps the generic message unchanged.
     .map((w) => {
-      // issue #220 §3b [P-S6], issue #412 and a step's `model` need a TARGETED message: the generic
+      // issue #220 §3b [P-S6], issue #412 and a step's `model` and `effort` need a TARGETED message: the generic
       // "not a recognized field" text teaches nothing, and did-you-mean cannot bridge the distance from
       // `timeout_seconds` to `llm_timeout_seconds`. Every other unknown key keeps the generic form.
       if (w.key === 'validation_exhaustion') {
         return {
           ...w,
           message: `Step '${w.step}': 'validation_exhaustion' is register-time only — dynamic workflows use the default exhaustion posture.`,
+        };
+      }
+      if (w.key === 'effort') {
+        return {
+          ...w,
+          message: `step '${w.step}': 'effort' is ignored — over MCP your own model does each step; an effort per step is for workflow files that realm agent or realm listen runs.`,
         };
       }
       if (w.key === 'model') {

@@ -195,6 +195,7 @@ const WORDS: Record<string, (doc: Doc) => void> = {
   open_runs: (d) => (d.open_runs = 'always'),
   trace_validation_mode: (d) => (d.steps.review.trace_validation_mode = 'loud'),
   on_model_failure: (d) => (d.steps.review.on_model_failure = 'retry'),
+  effort: (d) => (d.steps.review.effort = 'hardest'),
   structured_output: (d) => (d.steps.review.structured_output = 'loose'),
   backoff: (d) => (d.steps.fetch.retry.backoff = 'zigzag'),
   on_expiry: (d) => (d.steps.review.gate.on_expiry = 'later'),

@@ -16,6 +16,7 @@ import type {
   EvidenceSnapshot,
   ModelAttempt,
   ModelChoice,
+  ModelEffort,
   NotRemembered,
   PendingGate,
   RememberedItem,
@@ -37,7 +38,12 @@ import type {
   WorkflowContextSnapshot,
 } from '../types/run-record.js';
 import { REPLACED_BY } from '../engine/model-choice.js';
-import { STEP_MODEL_SOURCES } from '../workflow/step-models.js';
+import {
+  EFFORT_NOT_SENT,
+  EFFORT_SOURCES,
+  EFFORTS,
+  STEP_MODEL_SOURCES,
+} from '../workflow/step-models.js';
 import type { OutboundEntryView } from '../store/outbound-ledger.js';
 import type { UnsavedTry } from '../store/unsaved-tries.js';
 import type { CallbackView } from '../store/callback-store.js';
@@ -197,6 +203,7 @@ const USAGE_RECORD_ROWS = {
   prefix_parts: { nested: PREFIX_PARTS_TABLE },
   cache_marked: 'fact',
   request_strict_sent: 'fact',
+  effort: ownWordsRow(EFFORTS),
   cache_controls_rejected: { nested: CACHE_CONTROLS_REJECTED_TABLE },
   cache_key_sent: 'fact',
 } as const satisfies Row<Omit<UsageRecord, 'reference'>>;
@@ -211,6 +218,7 @@ const REFERENCE_TABLE = {
   request_id: USAGE_RECORD_ROWS.request_id,
   provider: USAGE_RECORD_ROWS.provider,
   model: USAGE_RECORD_ROWS.model,
+  effort: USAGE_RECORD_ROWS.effort,
   endpoint: USAGE_RECORD_ROWS.endpoint,
   cache_requested: USAGE_RECORD_ROWS.cache_requested,
   cache_read_input_tokens: USAGE_RECORD_ROWS.cache_read_input_tokens,
@@ -314,6 +322,15 @@ const MODEL_ATTEMPT_TABLE = {
   then: 'fact',
 } as const satisfies Row<ModelAttempt>;
 
+const EFFORT_ROW = ownWordsRow(EFFORTS);
+/** How hard the model was asked to think: closed words, and `null` for nothing sent. */
+export const MODEL_EFFORT_TABLE = {
+  asked: EFFORT_ROW,
+  source: ownWordsRow(EFFORT_SOURCES),
+  sent: { choose: (value) => (value === null ? 'fact' : EFFORT_ROW.choose(value)) },
+  why: ownWordsRow(EFFORT_NOT_SENT),
+} as const satisfies Row<ModelEffort>;
+
 /** Which model a try was sent to, and why. The model and what the step wrote are words an author or an
  *  operator typed, as a request's `model` is; the vendor is a fact, as a request's `provider` is. */
 export const MODEL_CHOICE_TABLE = {
@@ -323,6 +340,7 @@ export const MODEL_CHOICE_TABLE = {
   wrote: 'value',
   replaced: 'value',
   replaced_by: ownWordsRow(REPLACED_BY),
+  effort: { nested: MODEL_EFFORT_TABLE },
 } as const satisfies Row<ModelChoice>;
 
 /** Gap 3, unit 1a: a step's `remembered` stamp, flat over its two arms. The key's texts and the

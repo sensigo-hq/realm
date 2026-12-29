@@ -311,11 +311,12 @@ const HAS_A_RENAMED_RESULT = `${CAN_GO_ON} AND EXISTS (
   WHERE entry.run_id = runs.id AND entry.seq < json_extract(move.value, '$.entries_before')
     AND json_extract(entry.entry, '$.step_id') = pair.key)`;
 
-/** The workflows whose newest version names a model, on a step or for every step that names none. */
+/** The workflows whose newest version names a model or an effort, on a step or for all the others. */
 const NAMES_A_MODEL = `workflows w JOIN workflow_versions v ON v.hash = w.current_hash
 WHERE json_valid(v.definition) AND (json_extract(v.definition, '$.defaults.model') IS NOT NULL
   OR EXISTS (SELECT 1 FROM json_each(v.definition, '$.steps') AS step
-    WHERE json_extract(step.value, '$.model') IS NOT NULL))`;
+    WHERE json_extract(step.value, '$.model') IS NOT NULL
+      OR json_extract(step.value, '$.effort') IS NOT NULL))`;
 
 /** The workflows whose newest version names a program of the machine. */
 const NAMES_A_PROGRAM = `workflows w JOIN workflow_versions v ON v.hash = w.current_hash

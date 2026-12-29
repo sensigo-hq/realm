@@ -890,6 +890,12 @@ export interface StepDefinition {
    */
   model?: string;
   /**
+   * How hard the step's model is asked to think, under `realm agent`. It belongs to the model the step
+   * asks for: when another one takes that place, it is not sent. Absent: the model's own way. Only valid
+   * on `execution: agent` steps. Added after version 0.51.0.
+   */
+  effort?: 'low' | 'medium' | 'high';
+  /**
    * Gap 2, unit (ii-b2): what happens to this agent step when its model request fails for good
    * (`STEP_RETRY_EXHAUSTED` or `MODEL_REQUEST_FAILED`, with `$settlement.<step>.failure_kind`).
    * `'fail'`: `realm agent` fails the step, so the workflow's failure route can run (a
@@ -1063,6 +1069,7 @@ export const KNOWN_STEP_KEYS = [
   'structured_output',
   'llm_timeout_seconds',
   'model',
+  'effort',
   'on_model_failure',
   'remember',
   'recall',
@@ -1293,9 +1300,14 @@ const _workflowKeysOverlapCheck: _WorkflowKeysOverlap extends never
 export interface WorkflowDefaults {
   /** The model of every agent step that names none. */
   model: string;
+  /** How hard that model is asked to think, on a step that names neither. */
+  effort?: 'low' | 'medium' | 'high';
 }
 /** Every key {@link WorkflowDefaults} declares. */
-export const KNOWN_DEFAULTS_KEYS = ['model'] as const satisfies readonly (keyof WorkflowDefaults)[];
+export const KNOWN_DEFAULTS_KEYS = [
+  'model',
+  'effort',
+] as const satisfies readonly (keyof WorkflowDefaults)[];
 
 /**
  * A single named entry in the workflow_context section.

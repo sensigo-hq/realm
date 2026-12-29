@@ -250,6 +250,10 @@ const MSG_MODEL_ELSEWHERE =
   'request, and no other kind makes one, so here it would choose nothing. Move it to the agent step ' +
   'it should choose for, or remove it.';
 const MSG_MODEL = MSG_MODEL_ELSEWHERE + ' A handler that calls a model chooses it in its own code.';
+const MSG_EFFORT =
+  "'effort' is only valid on execution: agent steps — it says how hard the model that answers the " +
+  "step's request thinks, and no other kind makes one, so here it would change nothing. Move it to " +
+  'the agent step it is for, or remove it.';
 const MSG_IDEMPOTENT =
   "'idempotent' is only valid on execution: auto steps — it gates 'retry.on_timeout' and " +
   'reclaim eligibility, and both act on auto dispatch, so here it would gate nothing. Remove ' +
@@ -1519,6 +1523,15 @@ export const STEP_KEY_REGISTRY = {
     agent: { c: 'consumed', where: [{ file: MODELS, pattern: 'const wrote = stepDef.model;' }] },
     guard: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_MODEL_ELSEWHERE },
     finalizer: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_MODEL_ELSEWHERE },
+  },
+  effort: {
+    auto: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_EFFORT },
+    agent: {
+      c: 'consumed',
+      where: [{ file: MODELS, pattern: 'effort: its } = definition.steps' }],
+    },
+    guard: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_EFFORT },
+    finalizer: { c: 'prohibited', by: [MINT], line: 'key', message_data: MSG_EFFORT },
   },
   // Gap 2, unit (ii-b2): read by the drive's one helper, which both provider catches call.
   on_model_failure: {

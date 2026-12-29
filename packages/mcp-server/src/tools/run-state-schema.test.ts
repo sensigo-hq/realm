@@ -385,6 +385,7 @@ const MODEL_CHOICE = {
   wrote: 'claude-sonnet-4-6',
   replaced: 'claude-sonnet-4-6',
   replaced_by: 'bind',
+  effort: { asked: 'low', source: 'step', sent: 'medium', why: 'model_replaced' },
 };
 
 // #828 unit 3a-ii: recorded code sources, so every word a reply's `code_source` can carry is carried
@@ -733,6 +734,7 @@ const MIXED_REQUESTS = [
 ];
 const SPLIT_FACTS = {
   provider: 'openai',
+  effort: 'low',
   endpoint: 'custom',
   cache_requested: 'provider_rules',
   cache_requested_source: 'stated',
@@ -760,6 +762,7 @@ const SPLIT_REQUESTS = [
     reference: {
       from: 'earlier_run',
       request_start: '2025-12-31T00:00:00.000Z',
+      effort: 'high',
       cache_auto: {
         basis: 'step_gaps',
         gaps_s: [300],
@@ -1678,8 +1681,8 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
       expect({ wordPaths: decl.words.size, objects: decl.objects.size }).toEqual({
         // A model choice: `vendor`, `source` and `replaced_by` in its two places and one `absent_cause` (+7); the choice
         // in each place and the attempt's own wrapper (+3). A step that waits for its model: one of each.
-        wordPaths: 146,
-        objects: 136,
+        wordPaths: 156,
+        objects: 138,
       });
     },
     BUDGET,
@@ -1883,8 +1886,8 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
         // three bounded rows (`from.declared`, `from.use`, `realm_version`) and six word rows
         // (`ownWordsRow`) in each place, each a string; `replaces_built_in` is a fact.
         // A model choice, in its two places, adds three value rows and two word rows in each.
-        met: { value: 18, bounded: 35, choose: 36, question: 2 },
-        shapedLeaves: { numberOrBoolean: 0, string: 88 },
+        met: { value: 18, bounded: 35, choose: 46, question: 2 },
+        shapedLeaves: { numberOrBoolean: 0, string: 98 },
         questions: ['pending_gate.resolution_messages', 'pending_gate.resolved_message'],
         watchShapes: ['params', 'pending_gate.preview'],
       },

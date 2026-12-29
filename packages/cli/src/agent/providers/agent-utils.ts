@@ -1528,6 +1528,7 @@ const REFERENCE_FIELDS = {
   request_id: true,
   provider: true,
   model: true,
+  effort: true,
   endpoint: true,
   cache_requested: true,
   cache_read_input_tokens: true,

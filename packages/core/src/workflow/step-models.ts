@@ -1,7 +1,7 @@
 // step-models.ts — how a model is written in a workflow file, and which model each agent step of a run
 // gets. Pure, no I/O: the caller says what the run was started with, and all of a run's refusals come
 // back together.
-import type { ModelChoice } from '../types/run-record.js';
+import type { ModelChoice, ModelEffort } from '../types/run-record.js';
 import type { WorkflowDefinition } from '../types/workflow-definition.js';
 import { capText } from '../utils/redaction.js';
 
@@ -19,6 +19,8 @@ export interface ProviderModule {
   module: string;
   /** It says that it uses the model it is given (`stepModel: true` in its `capabilities()`). */
   usesStepModel: boolean;
+  /** It says that it uses the effort it is given (`stepEffort: true` there). */
+  usesStepEffort: boolean;
 }
 
 /** What a provider module is called where a vendor's word stands on the record. */
@@ -43,6 +45,19 @@ export function readModelValue(value: string): ModelValue {
  */
 export const isO1Model = (id: string): boolean => /^o1(-|$)/i.test(id);
 
+/** The words for how hard a model is asked to think. Append-only. */
+export const EFFORTS = ['low', 'medium', 'high'] as const satisfies readonly ModelEffort['asked'][];
+export type Effort = (typeof EFFORTS)[number];
+
+export const isEffort = (value: unknown): value is Effort => EFFORTS.some((word) => word === value);
+
+/** The refusal of a value {@link isEffort} turns down; `where` is what the file calls it. */
+export const effortRefusal = (where: string, value: unknown): string =>
+  `${where} must be low, medium or high (got ${capText(JSON.stringify(value) ?? String(value))}).`;
+
+/** Whether OpenAI's model `id` is of a family that never thinks, so that OpenAI refuses an effort. */
+export const takesNoEffort = (id: string): boolean => /^(ft:)?(gpt-3\.5|gpt-4|chatgpt-)/i.test(id);
+
 /** What a name in `realm.yaml` stands for. With an `address`, `provider` only says how it is spoken to. */
 export interface NamedModel {
   provider: ModelVendor;
@@ -51,6 +66,8 @@ export interface NamedModel {
   address?: string;
   /** One `${secret:NAME}`, never a value. */
   key?: string;
+  /** How hard it is asked to think, on a step that doesn't say it of this model itself. */
+  effort?: Effort;
 }
 
 /** What `runner` in `realm.yaml` says about models. */
@@ -145,10 +162,10 @@ export const lineLeftOut = (at: string, to: ModelVendor, listed: readonly ModelV
   `${capText(at)} sends to ${to}, and runner.vendors lists only ` +
   `${listed.join(', ')}. Add ${to} to the list, or remove the line.`;
 
-/** Whether the workflow names a model anywhere: on a step, or for every step that names none. */
+/** Whether the workflow names a model or an effort anywhere: on a step, or for all the others. */
 export const namesAModel = (definition: Pick<WorkflowDefinition, 'steps' | 'defaults'>): boolean =>
   definition.defaults?.model !== undefined ||
-  Object.values(definition.steps).some((step) => step.model !== undefined);
+  Object.values(definition.steps).some((step) => (step.model ?? step.effort) !== undefined);
 
 /** Whether the loader takes `value` for a model: text that says which one, with nothing left to fill in. */
 export function isModelValue(value: unknown): value is string {
@@ -191,7 +208,30 @@ export type StepModelRefusal =
   /** An id that names no vendor, in a run that has none of its own; `value` is the id. */
   | { code: 'no_vendor'; step?: string; value: string }
   /** `realm.yaml` would send it to another model, but a provider module gets everything. */
-  | { code: 'replaced_for_module'; step?: string; value: string; message: string };
+  | { code: 'replaced_for_module'; step?: string; value: string; message: string }
+  | { code: 'effort_not_used'; step: string; message: string }
+  /** The model and the effort were chosen together, and the model takes none. */
+  | { code: 'takes_no_effort'; step: string; message: string };
+
+/** Who can ask for an effort, and why it isn't sent as asked. Append-only. */
+export const EFFORT_SOURCES = [
+  'step',
+  'run',
+  'workflow_default',
+  'realm_yaml',
+] as const satisfies readonly ModelEffort['source'][];
+export const EFFORT_NOT_SENT = [
+  'model_replaced',
+  'model_takes_none',
+] as const satisfies readonly ModelEffort['why'][];
+
+/** What a step has beside its model: how hard it is asked to think. */
+export interface StepEffort {
+  effort: ModelEffort;
+  /** Where the word that is sent was written, and whether the model's id stands in the same place. */
+  from?: ModelEffort['source'];
+  isWithModel: boolean;
+}
 
 /** The run's `--model` is always an id. */
 const readAsked = (value: string, source: ModelChoice['source']): ModelValue =>
@@ -238,12 +278,15 @@ export function bindsNotAsked(run: OfRun, vendor: ModelVendor | undefined): stri
  * The model of each agent step of a run, or every reason it must not start. What a step asks for is
  * {@link askedOf}'s; then `--bind`, or `realm.yaml` for all but its own line for the step, can put
  * another in its place, once. A provider module may have a model of its own, so a step that names none is no refusal
- * there: it has no entry. `via` has the steps whose model a line of `realm.yaml`, or an option, decided.
+ * there: it has no entry. `via` has the steps whose model a line of `realm.yaml`, or an option, decided;
+ * `efforts` those that somebody asked an effort for. Whether the model takes it is {@link judgeEfforts}'.
  */
 export function stepModels(run: {
   definition: Pick<WorkflowDefinition, 'steps' | 'defaults'> & { id?: string };
   /** The run's `--model`: always an id, never read as a model value. */
-  model?: string;
+  model?: string | undefined;
+  /** The run's `--effort`. */
+  effort?: Effort | undefined;
   /** Whose a bare id is, or the provider module. Absent when the run was started with nothing that says it. */
   vendor?: ModelVendor | ProviderModule | undefined;
   /** The run was given another address than the vendor's own (`--base-url`). */
@@ -253,7 +296,11 @@ export function stepModels(run: {
   /** What `realm.yaml` says. Absent for a caller that doesn't read it. */
   runner?: RunnerModels;
 }):
-  | { models: Record<string, ModelChoice>; via: Record<string, RunnerLine> }
+  | {
+      models: Record<string, ModelChoice>;
+      via: Record<string, RunnerLine>;
+      efforts: Record<string, StepEffort>;
+    }
   | { refusals: StepModelRefusal[] } {
   const { definition, hasOtherAddress, steps, runner } = run;
   const module = typeof run.vendor === 'object' ? run.vendor : undefined;
@@ -269,6 +316,7 @@ export function stepModels(run: {
   ];
   const models: Record<string, ModelChoice> = {};
   const via: Record<string, RunnerLine> = {};
+  const efforts: Record<string, StepEffort> = {};
   const refusals: StepModelRefusal[] = [];
   /**
    * What is asked for, as it is sent: to which model, whose, and what decided it. What refuses it is
@@ -278,7 +326,7 @@ export function stepModels(run: {
     value: string,
     source: ModelChoice['source'],
     step?: string,
-  ): (Omit<ModelChoice, 'source'> & { by?: RunnerLine }) | undefined => {
+  ): (Omit<ModelChoice, 'source'> & { by?: RunnerLine; itsEffort?: Effort }) | undefined => {
     const isRuns = source === 'run';
     const at = step === undefined ? {} : { step };
     const option = source === 'force_model' ? '--force-model' : '--model';
@@ -339,7 +387,12 @@ export function stepModels(run: {
       return undefined;
     }
     const model = named?.model ?? (read as { id: string }).id;
-    const done = { model, ...replaced, ...(by !== undefined ? { by } : {}) };
+    const done = {
+      model,
+      ...replaced,
+      ...(by !== undefined ? { by } : {}),
+      ...(named?.effort !== undefined ? { itsEffort: named.effort } : {}),
+    };
     if (named?.address !== undefined) return { ...done, vendor: `name:${by!.name!}` };
     const itsOwn = named?.provider ?? (read as { vendor?: ModelVendor }).vendor;
     const vendor = itsOwn ?? ours;
@@ -412,6 +465,60 @@ export function stepModels(run: {
     refusals.push({ code: 'vendor_not_allowed', ...at, value, vendor: refused, message });
     return undefined;
   };
+  /**
+   * The effort of a step: the one asked for, by the step, or by `--effort` or `defaults` for the run's
+   * default model, goes with the model it was written for. Another model in that place has its own: its
+   * name's in `realm.yaml`, or `--effort` beside `--force-model`. `--model` is one in the place of
+   * `defaults.model`.
+   */
+  const effortOf = (
+    step: string,
+    source: ModelChoice['source'],
+    got: ReturnType<typeof take>,
+  ): StepEffort | undefined => {
+    const { model: own, effort: its } = definition.steps[step]!;
+    const { model: default_, effort: defaultEffort } = definition.defaults ?? {};
+    const isForced = source === 'force_model';
+    const asked: [Effort | undefined, ModelEffort['source']] =
+      its !== undefined
+        ? [its, 'step']
+        : own !== undefined || (isForced && run.effort !== undefined)
+          ? [undefined, 'step']
+          : run.effort !== undefined
+            ? [run.effort, 'run']
+            : [defaultEffort, 'workflow_default'];
+    const isDefaults = asked[1] === 'workflow_default' && asked[0] !== undefined;
+    const isRuns = own === undefined && run.model !== undefined && !isDefaults;
+    const wanted = own ?? (isRuns ? run.model : default_);
+    const read = wanted === undefined ? undefined : readAsked(wanted, isRuns ? 'run' : 'step');
+    const isSame =
+      read !== undefined &&
+      ('id' in read
+        ? read.id === got?.model && (read.vendor ?? ours) === got.vendor
+        : read.name === got?.by?.name);
+    const isPut =
+      got?.replaced !== undefined ||
+      (isForced && run.effort !== undefined) ||
+      ((isForced || source === 'runner_step' || (isDefaults && run.model !== undefined)) &&
+        !isSame);
+    const brought: typeof asked =
+      isForced && run.effort !== undefined ? [run.effort, 'run'] : [got?.itsEffort, 'realm_yaml'];
+    const [sent, from] = isPut || asked[0] === undefined ? brought : asked;
+    const [word, by] = asked[0] === undefined ? brought : asked;
+    if (word === undefined) return undefined;
+    const isId = got?.by?.name === undefined;
+    return {
+      effort: {
+        asked: word,
+        source: by,
+        sent: sent ?? null,
+        ...(sent === word ? {} : { why: 'model_replaced' }),
+      },
+      ...(sent === undefined ? {} : { from }),
+      isWithModel:
+        from === 'realm_yaml' || (isId && (from === source || (from === 'run' && isForced))),
+    };
+  };
   /** Keeps a step's model; `by` stays beside the record's own members. */
   const keep = (
     step: string,
@@ -420,12 +527,13 @@ export function stepModels(run: {
     wrote?: string,
   ): void => {
     if (got === undefined) return;
-    const { by, replaced, replaced_by, ...sent } = got;
+    const { by, itsEffort: _its, replaced, replaced_by, ...sent } = got;
     models[step] = {
       ...sent,
       source,
       ...(wrote !== undefined ? { wrote } : {}),
       ...(replaced !== undefined ? { replaced, replaced_by } : {}),
+      ...(efforts[step] !== undefined ? { effort: efforts[step].effort } : {}),
     } as ModelChoice;
     if (by !== undefined) via[step] = by;
   };
@@ -439,21 +547,31 @@ export function stepModels(run: {
     const stepDef = definition.steps[name]!;
     const wrote = stepDef.model;
     asked.push([name, wrote ?? definition.defaults?.model]);
+    let got: ReturnType<typeof take>;
     if (value === undefined) {
       if (!hasNoModel && module === undefined) refusals.push({ code: 'no_model', step: name });
       hasNoModel = true;
     } else if (source === 'step' || source === 'runner_step') {
-      keep(name, take(value, source, name), source, wrote);
+      got = take(value, source, name);
     } else {
       shared ??= { got: take(value, source) };
-      keep(name, shared.got, source, wrote);
+      got = shared.got;
     }
-    const got = models[name];
+    const effort = effortOf(name, source, got);
+    if (effort !== undefined) efforts[name] = effort;
+    keep(name, got, source, wrote);
+    if (effort !== undefined && module?.usesStepEffort === false) {
+      const message =
+        `Step '${capText(name)}' asks for effort '${effort.effort.asked}', and the provider module ` +
+        `'${capText(module.module)}' doesn't say that it uses it. Return 'stepEffort: true' from its ` +
+        `capabilities() and use the 'effort' it is given, or start the run without --provider-module.`;
+      refusals.push({ code: 'effort_not_used', step: name, message });
+    }
     const cannotCallTools = got?.vendor === 'openai' && isO1Model(got.model);
     const by = via[name];
-    const isJudged = namesAModel(definition) || by !== undefined;
+    const isJudged = namesAModel(definition) || (by ?? run.effort) !== undefined;
     // Of a workflow that names no model, the drive says it itself, as it always has.
-    if (cannotCallTools && (stepDef.tools?.length ?? 0) > 0 && isJudged) {
+    if (got !== undefined && cannotCallTools && (stepDef.tools?.length ?? 0) > 0 && isJudged) {
       const message =
         `Step '${capText(name)}' uses tools, and its model '${capText(got.model)}' can't call ` +
         `tools. ${by !== undefined ? changeLine(by) : 'Give the step another model.'}`;
@@ -477,5 +595,34 @@ export function stepModels(run: {
       `capabilities() and use the 'model' it is given, or start the run without --provider-module.`;
     refusals.push({ code: 'models_not_used', message });
   }
-  return refusals.length > 0 ? { refusals } : { models, via };
+  return refusals.length > 0 ? { refusals } : { models, via, efforts };
+}
+
+/**
+ * The models of {@link stepModels}, each with the effort that is really sent: none where the model
+ * takes none. Chosen together with such a model, in one place, it is a mistake: a reason not to start.
+ */
+export function judgeEfforts(
+  { models, via, efforts }: Exclude<ReturnType<typeof stepModels>, { refusals: unknown }>,
+  takesNone: (step: string, choice: ModelChoice) => boolean,
+): { models: Record<string, ModelChoice>; refusals: StepModelRefusal[] } {
+  const judged = { ...models };
+  const refusals = new Map<string, StepModelRefusal>();
+  for (const [step, { effort, from, isWithModel }] of Object.entries(efforts)) {
+    const choice = models[step];
+    if (choice === undefined || from === undefined || !takesNone(step, choice)) continue;
+    judged[step] = { ...choice, effort: { ...effort, sent: null, why: 'model_takes_none' } };
+    if (!isWithModel) continue;
+    const who = {
+      step: `Step '${capText(step)}'`,
+      run: 'This run',
+      workflow_default: `'defaults'`,
+      realm_yaml: `'${capText(via[step]?.name ?? '')}' in realm.yaml`,
+    }[from];
+    const message =
+      `${who} asks for effort '${effort.sent}', and its model ${capText(choice.model)} takes none. ` +
+      'Remove the effort, or name another model.';
+    if (!refusals.has(message)) refusals.set(message, { code: 'takes_no_effort', step, message });
+  }
+  return { models: judged, refusals: [...refusals.values()] };
 }
