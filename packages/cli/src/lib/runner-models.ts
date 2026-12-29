@@ -145,12 +145,12 @@ export const notAskedAtOwn = (names: readonly string[]): string =>
 
 /**
  * Whose a run can be, as far as anyone knows before it starts. A key set here is set for the runs
- * too, and another can come with the workflow's folder.
+ * too, and another can come with the workflow's folder; without `env` nothing is known of the keys.
  */
-function vendorsToJudge(project: ProjectRunner, flags: Pick<RunFlags, 'provider' | 'env'>) {
+function vendorsToJudge(project: ProjectRunner, flags: Partial<RunFlags>) {
   const { provider, env } = flags;
   if (provider !== undefined) return [provider];
-  if (project.isUsed && MODEL_VENDORS.some((of) => hasText(env[KEYS[of]]))) {
+  if (project.isUsed && env !== undefined && MODEL_VENDORS.some((of) => hasText(env[KEYS[of]]))) {
     const all = { ANTHROPIC_API_KEY: 'set', OPENAI_API_KEY: 'set' };
     const run = (keys: RunFlags['env']): ModelVendor | undefined => {
       const got = vendorOfRun({ provider, baseUrl: undefined, env: keys }, project.runner);
@@ -168,7 +168,7 @@ function vendorsToJudge(project: ProjectRunner, flags: Pick<RunFlags, 'provider'
 export function refusedInAnyCase(
   definition: WorkflowDefinition,
   project: ProjectRunner,
-  flags: Pick<RunFlags, 'provider' | 'env'> & { model?: string | undefined },
+  flags: Partial<RunFlags> & { model?: string | undefined } = {},
 ): string[] {
   const { provider, env, model } = flags;
   const refusedAs = (vendor: Parameters<typeof stepModels>[0]['vendor']): StepModelRefusal[] => {
@@ -176,9 +176,12 @@ export function refusedInAnyCase(
     const got = stepModels(run);
     return 'refusals' in got ? got.refusals.filter(({ code }) => code !== 'no_model') : [];
   };
-  const run = { provider, baseUrl: undefined, env };
+  const run = { provider, baseUrl: undefined, env: env ?? NO_KEYS };
   const ofRun = vendorOfRun(run, project.runner);
   if (!ofRun.ok) return [ofRun.message];
+  // Without keys to go by, it can also be started with a provider module, which takes other models.
+  const module = { module: '', usesStepModel: true };
+  if (env === undefined && provider === undefined && refusedAs(module).length === 0) return [];
   const [first = [], ...others] = vendorsToJudge(project, flags).map(refusedAs);
   const isSame = (one: StepModelRefusal) => (other: StepModelRefusal) =>
     one.code === other.code && one.step === other.step;
@@ -204,6 +207,17 @@ export function refusedInAnyCase(
   ];
 }
 
+/** The same by the project's own `realm.yaml`, for a check of the file; nothing where its folder isn't known. */
+export function refusedRunsOf(definition: WorkflowDefinition): string[] {
+  if (definition.trust_root === undefined) return [];
+  return refusedInAnyCase(definition, readProjectRunner(definition.trust_root));
+}
+
+export const refusedRunLine = (why: string): string =>
+  `⚠ realm agent will refuse every run in this project: ${why}`;
+
+const NO_KEYS = { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined };
+
 export const messageOf = (of: StepModelRefusal): string[] => ('message' in of ? [of.message] : []);
 
 /** A step's model as it is sent. */
@@ -214,6 +228,8 @@ export interface SentModel {
   /** Absent with `vendor`. */
   choice?: ModelChoice;
   via?: RunnerLine;
+  /** What it was sent in the place of, by `realm.yaml`. */
+  replaced?: string;
 }
 
 /** The model of each of `steps`, whoever may receive it; none for a step that has none. */
@@ -230,12 +246,18 @@ export function sentModels(
     if ('refusals' in got) {
       const [why] = got.refusals;
       if (why?.code === 'no_tool_calls') sent.set(step, { model: why.model, vendor: 'openai' });
-      if (why !== undefined && 'value' in why) sent.set(step, { model: why.value });
+      if (why !== undefined && 'value' in why) {
+        const { definition, model: runs } = run;
+        const wrote = definition.steps[step]!.model ?? runs ?? definition.defaults?.model;
+        const by = wrote === why.value || wrote === undefined ? {} : { replaced: wrote };
+        sent.set(step, { model: why.value, ...by });
+      }
       continue;
     }
     const [choice, via] = [got.models[step]!, got.via[step]];
     const vendor = vendorOfChoice(choice, via, runner);
-    sent.set(step, { model: choice.model, vendor, choice, ...(via ? { via } : {}) });
+    const by = choice.replaced === undefined ? {} : { replaced: choice.replaced };
+    sent.set(step, { model: choice.model, vendor, choice, ...(via ? { via } : {}), ...by });
   }
   return sent;
 }

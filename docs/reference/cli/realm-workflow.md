@@ -85,7 +85,7 @@ Checks a workflow and prints the result. It stores no workflow; with `--register
 | Flag                         | What it does                                                                                                                                        |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--registered <id>`          | Checks the registered copy of workflow `<id>`. Cannot be combined with a path.                                                                      |
-| `--strict`                   | Exits with 1 if there is any warning.                                                                                                               |
+| `--strict`                   | Exits with 1 if there is any warning, [a run that is refused](#when-every-run-would-be-refused) included.                                           |
 | `--explain`                  | Prints one line for each step about `structured_output: strict`, in place of one summary line.                                                      |
 | `--json`                     | Prints the result as one JSON object and nothing else.                                                                                              |
 | `--extensions-module <path>` | Loads this code file in place of the files named by the workflow's `extensions`.                                                                    |
@@ -118,6 +118,21 @@ With `--registered`, after the verdict: `Recorded for this copy: passes realm 0.
 ```text
 Error: provide a workflow path, or --registered <id> to audit a stored definition.
 ```
+
+### When every run would be refused
+
+A step says `model: sonnet`, and nobody defined `sonnet` in the project's [`realm.yaml`](../deployment-manifest.md#which-models-the-steps-use). The file is a good workflow, but no run of it can start in this project. `validate`, `register` and `watch` say so:
+
+```text
+⚠ realm agent will refuse every run in this project: Step 'sort': 'sonnet' is not read as a model id, because a value of only letters and underscores is a name, and no such name is defined. Write the full id, for example 'sonnet:latest' for a model on Ollama.
+```
+
+- One line for each reason: a name nobody defined, a vendor that `runner.vendors` leaves out, or two steps that ask for two vendors when nothing lets both in. The sentence is the one `realm agent` refuses the run with.
+- It says only what is certain without knowing your API keys. A missing key is never named here.
+- The file stays valid, and the exit code stays 0, because the same file can be good in another project. With `--strict` it counts as a warning: `validate` exits with 1, and `register` stores nothing.
+- With `--registered`, the project is the one the copy was registered from.
+
+`--json` has the same sentences in `runs_refused`. Added after version 0.51.0.
 
 ### The cache lines
 
@@ -156,6 +171,14 @@ cache: write — 6,157 chars ≈ 1,232–2,463 tokens (estimate) (no schema: rea
 ```
 
 A value that names its vendor, such as `openai:gpt-6.2`, is judged for that vendor alone, without `--provider` too. For one that doesn't, Realm guesses no vendor: without `--provider` the line gives both sizes and no minimum. In `--json`, `model` and `floor` at the top stay what the flags say, and each step has a `model` and, where there is one, a `floor` of its own. Added after version 0.51.0; up to then `--model` stood for every step.
+
+**A model that `realm.yaml` swaps.** Each step is judged by the model it is really sent to. When your project's [`realm.yaml`](../deployment-manifest.md#which-models-the-steps-use) puts another model in the place of the workflow's, or gives a name its model, the line says so at its end. With the line `claude-sonnet-4-6: openai:gpt-6.1`:
+
+```text
+cache: answer — 166 chars ≈ 34–67 tokens (estimate) — below the floor for gpt-6.1 (1,024, your economics file): this step cannot cache on it — realm.yaml puts gpt-6.1 in the place of claude-sonnet-4-6
+```
+
+In `--json`, such a step also has `replaced`, the model it had in the workflow. Added after version 0.51.0.
 
 **Your own count.** `--ratio <chars-per-token>` takes your own count: the step's characters as the line prints them, divided by the input tokens the provider counted for one request of the step with a one-character message, tools included. The range is then that count ±15%, and no tool text is added, because your count holds it:
 
@@ -236,7 +259,7 @@ Checks the file as `validate` does and, if it is accepted, stores a copy in the 
 
 | Flag                        | What it does                                                                                                                                        |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--strict`                  | Stores nothing and exits with 1 if there is any warning.                                                                                            |
+| `--strict`                  | Stores nothing and exits with 1 if there is any warning, [a run that is refused](#when-every-run-would-be-refused) included.                        |
 | `--provider <name>`         | Describes only that provider's request, `anthropic` or `openai`, in the [cache lines](#the-cache-lines).                                            |
 | `--model <id>`              | The model of the steps that name none. Needs `--provider`. Its minimum is read from your [economics file](../cache-economics.md#the-cache-minimum). |
 | `--floor <tokens>`          | A minimum of your own to judge each agent step against, in tokens.                                                                                  |

@@ -1,6 +1,6 @@
 // runner-models-doors.test.ts — Maria writes to the shop at night, and a webhook starts the refund
 // workflow. The shop's `realm.yaml` sends the answering step to OpenAI. So `realm listen` speaks of the
-// models that are really used. The BUILT `realm`, with
+// models that are really used, and `validate` says when no run can start. The BUILT `realm`, with
 // stand-ins for both vendors and for the shop's machine.
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
@@ -166,5 +166,43 @@ it('check 5: a workflow that sends nothing to a model runs under `realm agent` a
     code: 0,
     errors: [],
     ends: ['completed', 'completed'],
+  });
+}, 90_000);
+
+it('check 6: `validate` says that no run can start on `model: sonnet`, until `realm.yaml` defines it; and its cache line judges the model that is used', async () => {
+  shop.write('', step('sort', '', 'sonnet'), step('answer', 'sort', SONNET));
+  const validate = (...more: string[]) =>
+    shop.realm({}, ['workflow', 'validate', 'refund.yaml', ...more]);
+  const before = await validate();
+  const strictBefore = await validate('--strict');
+  writeFileSync(
+    join(shop.h.root, 'realm.yaml'),
+    `version: 1\nrunner:\n  cache: { economics: prices.yaml }\n  models:\n    ${SONNET}: openai:gpt-6.1\n` +
+      '    sonnet: { provider: anthropic, model: claude-sonnet-5-5 }\n',
+  );
+  const prices = 'prices: [{ per_million_tokens: { input: 3, output: 15 } }]';
+  writeFileSync(
+    join(shop.h.root, 'prices.yaml'),
+    `version: 1\ncurrency: USD\nmodels:\n  gpt-6.1: { min_cacheable_tokens: 4096, ${prices} }\n`,
+  );
+  const after = await validate();
+  const strictAfter = await validate('--strict');
+  const cacheLine = lines(after.said, 'cache: answer')[0]!;
+  // Red if: the judgement isn't given what realm.yaml says; the line doesn't count under `--strict`.
+  // On failure prints: the four exit codes, the warnings, and the cache line without its sizes.
+  expect({
+    codes: [before, strictBefore, after, strictAfter].map(({ code }) => code),
+    warned: [before, after].map(({ said }) => lines(said, '⚠')),
+    cacheLine: cacheLine.replace(/— .*? \(estimate\)/, '— …'),
+  }).toEqual({
+    codes: [0, 1, 0, 0],
+    warned: [
+      [
+        "⚠ realm agent will refuse every run in this project: Step 'sort': 'sonnet' is not read as a model id, because a value of only letters and underscores is a name, and no such name is defined. Write the full id, for example 'sonnet:latest' for a model on Ollama.",
+      ],
+      [],
+    ],
+    cacheLine:
+      'cache: answer — … — below the floor for gpt-6.1 (4,096, your economics file): this step cannot cache on it — realm.yaml puts gpt-6.1 in the place of claude-sonnet-4-6',
   });
 }, 90_000);

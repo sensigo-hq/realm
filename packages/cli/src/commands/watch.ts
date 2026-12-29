@@ -19,6 +19,7 @@ import {
 } from '../lib/load-workflow-for-admission.js';
 import { parseProvider } from './agent.js';
 import type { ProviderName } from '../agent/providers/llm-provider.js';
+import { refusedRunLine, refusedRunsOf } from '../lib/runner-models.js';
 import {
   CACHE_FLAG_HELP,
   buildCacheabilityReport,
@@ -143,9 +144,11 @@ async function registerFile(
         cacheEconomicsPath !== undefined ? { cacheEconomicsPath } : {},
       ),
     );
-    const key = JSON.stringify(lines);
+    const refused = refusedRunsOf(definition).map(refusedRunLine);
+    const key = JSON.stringify([refused, lines]);
     if (key !== cache.last) {
       cache.last = key;
+      for (const line of refused) console.warn(`[${timestamp}] ${line}`);
       printCacheabilityLines(lines, `[${timestamp}] `);
     }
   } catch (err) {

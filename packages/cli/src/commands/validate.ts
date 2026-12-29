@@ -57,6 +57,7 @@ import { missingProgramWarnings } from '../extensions/program-look.js';
 import { slackAnswererWarnings } from '../lib/slack-answerer-warnings.js';
 import { parseProvider } from './agent.js';
 import type { ProviderName } from '../agent/providers/llm-provider.js';
+import { refusedRunLine, refusedRunsOf } from '../lib/runner-models.js';
 import {
   CACHE_FLAG_HELP,
   buildCacheabilityReport,
@@ -152,12 +153,15 @@ function printValidationOutcome(
   extensionKeys: readonly string[] = [],
   notChecked: readonly NotCheckedPath[] = [],
   notes: readonly LoaderNote[] = [],
+  runsRefused: readonly string[] = [],
 ): boolean {
   printLoaderWarnings(warnings);
+  for (const why of runsRefused) console.warn(refusedRunLine(why));
   for (const line of missingProgramWarnings(definition)) console.warn(line);
   const stepCount = Object.keys(definition.steps).length;
   const base = `Valid: ${definition.id} v${definition.version} (${stepCount} ${stepCount === 1 ? 'step' : 'steps'})`;
-  const strictFailing = strict && failsStrict(warnings);
+  const count = warnings.length + runsRefused.length;
+  const strictFailing = strict && (failsStrict(warnings) || runsRefused.length > 0);
   const clauses: string[] = [];
   if (checksNotRun > 0) {
     clauses.push(`${checksNotRun} ${checksNotRun === 1 ? 'check' : 'checks'} not run`);
@@ -167,9 +171,7 @@ function printValidationOutcome(
     clauses.push(extensionClause);
   }
   if (strictFailing) {
-    clauses.push(
-      `${warnings.length} ${warnings.length === 1 ? 'warning' : 'warnings'}; failing due to --strict`,
-    );
+    clauses.push(`${count} ${count === 1 ? 'warning' : 'warnings'}; failing due to --strict`);
   }
   console.log(clauses.length > 0 ? `${base} — ${clauses.join('; ')}` : base);
   if (!strictFailing && definition.description !== undefined) {
@@ -568,6 +570,8 @@ interface ValidateJsonEmit {
    * load-failure arm.
    */
   cacheability?: Record<string, unknown>;
+  /** Why `realm agent` refuses every run of the workflow, a sentence each; absent (emitted `[]`) as `notes`. */
+  runsRefused?: readonly string[];
   /** CP-3b: `--registered`'s record of a judged copy, emitted as `check` (and `check_skipped` when
    *  none was recorded); absent on the arms that judged nothing (file mode, an unreadable copy). */
   record?: RecordOutcome;
@@ -607,6 +611,8 @@ const VALIDATE_JSON_TABLE: ClassTable = {
   // issue #600 caching PR 5 (Δ3): sizes, counts, verdict and cause words, segment names, step ids, a
   // model id and floor numbers — never prompt text.
   cacheability: 'fact',
+  // Core's sentences: they carry the author's text, as the errors do.
+  runs_refused: 'bounded',
   // CP-3b: the row on record — a version string, closed words, the check ids, a time; the findings
   // are the loader's own text.
   check: {
@@ -641,6 +647,7 @@ function emitValidateJson(result: ValidateJsonEmit): void {
       not_checked: result.notChecked,
       notes: result.notes ?? [],
       ...(result.cacheability !== undefined ? { cacheability: result.cacheability } : {}),
+      runs_refused: result.runsRefused ?? [],
       ...(result.record === undefined
         ? {}
         : result.record.check === null
@@ -1185,6 +1192,7 @@ async function validateRegistered(
     ...(cacheEconomicsPath !== undefined ? { cacheEconomicsPath } : {}),
     ...(economicsNotRun !== undefined ? { economicsNotRun } : {}),
   });
+  const runsRefused = refusedRunsOf(definition);
   // CP-3b: the verdict is register's acceptance without --strict — a policy escalation fails it.
   const escalated = rejectOnErrorSeverity(accumulated);
   const record = escalated
@@ -1207,11 +1215,12 @@ async function validateRegistered(
         notChecked,
         notes,
         cacheability: cacheabilityJson(cache),
+        runsRefused,
         record,
       });
       process.exit(1);
     }
-    const strictFailed = strict && failsStrict(accumulated);
+    const strictFailed = strict && (failsStrict(accumulated) || runsRefused.length > 0);
     emitValidateJson({
       valid: true,
       mode: 'registered',
@@ -1227,6 +1236,7 @@ async function validateRegistered(
       notChecked,
       notes,
       cacheability: cacheabilityJson(cache),
+      runsRefused,
       record,
     });
     if (strictFailed) {
@@ -1246,6 +1256,7 @@ async function validateRegistered(
     extensionKeysOf(definition),
     notChecked,
     notes,
+    runsRefused,
   );
   printRecordOutcome(record);
   // issue #600 caching PR 5: the last block (no nudge in this mode), before a --strict exit.
@@ -1488,6 +1499,7 @@ export const validateCommand = new Command('validate')
       }
 
       const accumulated = [...warnings, ...findRetryWithoutExplicitTimeout(definition)];
+      const runsRefused = refusedRunsOf(definition);
       const cache = await buildCacheabilityReport(
         definition,
         cacheFlags,
@@ -1510,10 +1522,11 @@ export const validateCommand = new Command('validate')
             notChecked,
             notes,
             cacheability: cacheabilityJson(cache),
+            runsRefused,
           });
           process.exit(1);
         }
-        const strictFailed = strict && failsStrict(accumulated);
+        const strictFailed = strict && (failsStrict(accumulated) || runsRefused.length > 0);
         emitValidateJson({
           valid: true,
           mode: 'file',
@@ -1529,6 +1542,7 @@ export const validateCommand = new Command('validate')
           notChecked,
           notes,
           cacheability: cacheabilityJson(cache),
+          runsRefused,
         });
         // issue #422/#236: the Extensions manifest line and the nudge are both suppressed under
         // --json — human-informational, not represented (additive later if ever wanted).
@@ -1548,6 +1562,7 @@ export const validateCommand = new Command('validate')
         extensionKeysOf(definition),
         notChecked,
         notes,
+        runsRefused,
       );
       if (manifest.modules.length > 0) {
         console.log(
