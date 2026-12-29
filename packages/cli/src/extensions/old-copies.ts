@@ -115,8 +115,18 @@ async function removal(home: CliHome, daily: boolean): Promise<Removed> {
     const runs = (await home.runsWithKeptCode()).filter(isNeededBy);
     const needed = new Set(runs.flatMap((run) => [run.code, ...(run.files ?? [])]));
     const neededNodes = new Set(runs.map((run) => run.node));
+    // A Python stays with the last environment that uses it, and goes after it.
+    const pythonsOf = new Map<string, string[]>();
+    for (const name of readdirSync(store).filter((name) => COPY.test(name)))
+      pythonsOf.set(name, await pythonsIn(join(store, name)));
+    const isUsed = (python: string): boolean =>
+      [...pythonsOf].some(
+        ([copy, pythons]) => pythons.includes(python) && existsSync(join(store, copy)),
+      );
+    const uses = (copy: string): number => pythonsOf.get(copy)?.length ?? 0;
+    old.sort((a, b) => uses(b) - uses(a));
     for (const name of old) {
-      if (needed.has(name)) continue;
+      if (needed.has(name) || isUsed(name)) continue;
       const said = JSON.parse(await readFile(join(store, name, 'code.json'), 'utf8')) as CopySays;
       if (await holdsAnothersFile(store, name, said)) continue;
       const away = takeAway(store, name);
@@ -229,9 +239,16 @@ const told = new Set<string>();
 interface CopySays {
   /** For files that a workflow lists: the file's or folder's own name. */
   listed?: string;
+  /** The copies of the Pythons that environments in it use. */
+  pythons?: string[];
   files: Array<{ path: string; sha: string; stored?: string }>;
   links: Array<[string, string]>;
 }
+
+const pythonsIn = async (copy: string): Promise<string[]> =>
+  existsSync(join(copy, 'code.json'))
+    ? ((JSON.parse(await readFile(join(copy, 'code.json'), 'utf8')) as CopySays).pythons ?? [])
+    : [];
 
 /** Whether a file in the copy is not one that Realm put there, as when a package writes beside itself. */
 async function holdsAnothersFile(
@@ -244,7 +261,8 @@ async function holdsAnothersFile(
   const linked = new Set(links.map(([link]) => link));
   for await (const { path, isLink, ino } of filesUnder(copy)) {
     const at = path.slice(copy.length);
-    if (basename(at) === FINDER) continue;
+    // Python's caches are made with the copy (`makeCaches`).
+    if (basename(at) === FINDER || (listed && /\/__pycache__\/[^/]+\.pyc$/.test(at))) continue;
     const sha = kept.get(at);
     const isOurs = isLink
       ? linked.has(at) || basename(at) === '@sensigo'

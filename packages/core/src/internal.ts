@@ -1221,8 +1221,11 @@ export {
   workflowContextToStart,
 } from './engine/workflow-context-loader.js';
 export { contextTextsOf, entriesHandedTo, withNewTexts } from './engine/input-map.js';
+export { inOneGo, inTurns } from './engine/in-turns.js';
 export { findListed, hashOfFile, noCopy } from './engine/listed-files.js';
 export type { ListedFiles } from './engine/listed-files.js';
+export { versionOfPython } from './engine/python-environment.js';
+export type { PythonEnvironment } from './engine/python-environment.js';
 export type { StableBoundary } from './engine/render-template.js';
 // #872 (b1) correction 1 (H1): the one producer of a bounded list in words.
 export { listWords, quotedNames, NAMES_SHOWN } from './utils/list-words.js';

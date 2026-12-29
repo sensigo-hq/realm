@@ -2,7 +2,7 @@
 // a question, a prompt and a step all have the text of that moment.
 import { isUtf8 } from 'node:buffer';
 import * as crypto from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { persistsField } from '../store/store-fidelity.js';
 import type { CreateRunOptions, RunStore } from '../store/store-interface.js';
 import type { StepDefinition, WorkflowDefinition } from '../types/workflow-definition.js';
@@ -20,6 +20,7 @@ import {
 } from './input-map.js';
 import {
   findListed,
+  isCopyThere,
   keptPlaceOf,
   NO_COPY,
   noCopy,
@@ -27,7 +28,9 @@ import {
   readListed,
   textAsListed,
   type FoundFiles,
+  type ListedFiles,
 } from './listed-files.js';
+import { inOneGo, inTurns, type InParts } from './in-turns.js';
 import type { Snapshot } from './snapshot.js';
 
 type Texts = Record<string, WorkflowContextSnapshot>;
@@ -55,11 +58,11 @@ const wordsOf = (err: unknown): string => (err instanceof Error ? err.message : 
  * The workflow's `workflow_context` files, or those of `names`, as they are now. One whose place a step
  * is handed has the name of its copy, which is not made here.
  */
-function readTexts(
+function* readTexts(
   definition: WorkflowDefinition,
   loaded_at: string,
   names?: readonly string[],
-): Texts {
+): InParts<Texts> {
   const texts: Texts = {};
   const found = new Map<string, FoundFiles>();
   for (const [name, { source }] of Object.entries(definition.workflow_context ?? {})) {
@@ -67,7 +70,7 @@ function readTexts(
     texts[name] = { source_path: source.path, content: '', content_hash: '', loaded_at };
     if (!usesOf(definition, name).place) continue;
     try {
-      found.set(name, findListed(source.path));
+      found.set(name, yield* findListed(source.path));
     } catch (err) {
       texts[name].error = wordsOf(err);
     }
@@ -78,7 +81,7 @@ function readTexts(
     const files = found.get(name);
     try {
       if (files !== undefined && tooBig !== undefined) throw tooBig;
-      if (files !== undefined) text.kept = readListed(files).name;
+      if (files !== undefined) text.kept = (yield* readListed(files)).name;
       if (files === undefined || usesOf(definition, name).text) {
         const read = readFileSync(text.source_path);
         text.content = read.toString('utf-8');
@@ -109,6 +112,10 @@ export async function keepCopies(texts: Texts, keep: KeepListedFiles | undefined
   return kept;
 }
 
+function* readNow(path: string): InParts<ListedFiles> {
+  return yield* readListed(yield* findListed(path));
+}
+
 /**
  * Makes the copy `entry` names, from the text beside it or from today's files, whichever is the same;
  * answers with why it can't.
@@ -120,7 +127,7 @@ async function makeCopy(
   try {
     if (keep === undefined) throw noCopy("this program can't keep files with a run");
     const own = textAsListed(entry);
-    const files = own.name === entry.kept ? own : readListed(findListed(entry.source_path));
+    const files = own.name === entry.kept ? own : await inTurns(readNow(entry.source_path));
     if (files.name !== entry.kept) throw noCopy('it was changed while it was read');
     await keep(files);
     return undefined;
@@ -140,7 +147,7 @@ export async function loadWorkflowContext(
   loadedAtInstant: Date,
   names?: readonly string[],
 ): Promise<Texts> {
-  return readTexts(definition, loadedAtInstant.toISOString(), names);
+  return inTurns(readTexts(definition, loadedAtInstant.toISOString(), names));
 }
 
 /** What a step is handed of the listed files, in the order its `input_map` has it. */
@@ -219,7 +226,7 @@ export function checkInputTexts(definition: WorkflowDefinition): void {
       return neverWords(`Step '${step}': input_map '${key}'`, path, cause, 'input_map').text;
     }),
   );
-  const texts = readTexts(definition, '', needed);
+  const texts = inOneGo(readTexts(definition, '', needed));
   const errors = [...unclear, ...missingTexts(definition, texts)];
   if (errors.length === 0) return;
   throw new WorkflowError(`Invalid workflow: ${errors.join('; ')}`, {
@@ -336,7 +343,7 @@ export async function keepNewTexts(
     const lost: Array<{ name: string; why: string }> = [];
     for (const name of steps.flatMap((s) => entriesHandedTo(definition.steps[s], 'path'))) {
       const place = keptPlaceOf(texts[name]!)!;
-      if (existsSync(place) || (await makeCopy(texts[name]!, keep)) === undefined) continue;
+      if (isCopyThere(texts[name]!) || (await makeCopy(texts[name]!, keep)) === undefined) continue;
       const why = `Step '${step}' is handed the place of '${name}' (workflow_context), but this run's copy of it is no longer in Realm's folder: ${place}`;
       lost.push({ name, why });
     }

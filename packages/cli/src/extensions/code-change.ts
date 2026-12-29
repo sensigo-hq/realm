@@ -8,6 +8,7 @@ import {
   contextTextsOf,
   deriveRunPhase,
   findListed,
+  inOneGo,
   keepsItsCode,
   loadWorkflowContext,
   usesOf,
@@ -21,6 +22,7 @@ import { formatBytes } from '../commands/purge.js';
 import { codeKeptWords, momentWords } from '../lib/run-version.js';
 import { writerCtx } from '../output/writer.js';
 import { isNeededBy } from './old-copies.js';
+import { environmentWords } from './python-copy.js';
 import { keptCodeNamed, projectCodeNow, realHome, type KeptCode } from './keep-project-code.js';
 import { canKeepNode, keptNode, NODE_HERE, otherNodeOf } from './kept-node.js';
 import { packageOf, type ProjectCode } from './project-code.js';
@@ -306,22 +308,31 @@ export const copyOf = (names: readonly string[]): string =>
 
 /**
  * `Kept with each run: letter.txt, scripts (4 files, 12 KB)`: the files a workflow lists, as they are now.
+ * Under it, what of a Python environment is not kept.
  */
-export function keptWithRunsLine(definition: WorkflowDefinition): string | undefined {
+export function keptWithRunsLines(definition: WorkflowDefinition): string[] {
+  const more: string[] = [];
   const parts = Object.entries(definition.workflow_context ?? {}).flatMap(([name, { source }]) => {
     const file = basename(source.path);
     try {
       if (!statSync(source.path).isDirectory()) return [file];
       if (!usesOf(definition, name).place) return [];
-      const { files, bytes } = findListed(source.path);
+      const { files, bytes, environments } = inOneGo(findListed(source.path));
+      const pythons = new Set<string>();
+      for (const [at, environment] of environments) {
+        const said = environmentWords(at, environment);
+        pythons.add(said.line);
+        more.push(...said.more);
+      }
       return [
-        `${file} (${files.size} ${files.size === 1 ? 'file' : 'files'}, ${formatBytes(bytes)})`,
+        `${file} (${files.size} ${files.size === 1 ? 'file' : 'files'}, ${formatBytes(bytes)})` +
+          [...pythons].join(''),
       ];
     } catch {
       return [`${file} (not there now)`];
     }
   });
-  return parts.length > 0 ? `Kept with each run: ${parts.join(', ')}` : undefined;
+  return parts.length > 0 ? [`Kept with each run: ${parts.join(', ')}`, ...more] : [];
 }
 
 /** The one maker of what is said when a run goes on with code or files that the project has changed since. */
