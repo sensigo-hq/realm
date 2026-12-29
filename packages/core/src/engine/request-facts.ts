@@ -43,6 +43,7 @@ import {
 /** The request fields that hold free text, bounded at the write. */
 const NAME_FIELDS = [
   'model',
+  'effort',
   'cache_requested',
   'cache_requested_source',
   'cache_requested_by',
@@ -51,7 +52,7 @@ const NAME_FIELDS = [
 ] as const;
 
 /**
- * Bounds the free text on each request record: for each entry that is a plain object, `model`,
+ * Bounds the free text on each request record: for each entry that is a plain object, `model`, `effort`,
  * `cache_requested`, `cache_requested_source`, `cache_requested_by`, `provider` and `endpoint` go
  * through `readStoredName`, and a field it refuses is dropped. A valid word (`lifetime`, `stated`) is
  * unchanged. Each count and place (`request_index`, `cache_lifetime_s`, the six token counts) is kept
@@ -220,6 +221,7 @@ const REFERENCE_KEYS = {
   request_id: true,
   provider: true,
   model: true,
+  effort: true,
   endpoint: true,
   cache_requested: true,
   cache_read_input_tokens: true,

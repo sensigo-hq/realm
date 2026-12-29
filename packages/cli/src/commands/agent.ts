@@ -754,7 +754,7 @@ export const agentCommand = new Command('agent')
             const hasLine = steps.some((s) => lineOfStep(project.runner, definition.id, s));
             if (!namesAModel(definition) && !hasLine) return { provider };
             if (steps.length === 0) return { stepModels: [] };
-            const vendor = { module: file, usesStepModel };
+            const vendor = { module: file, usesStepModel, usesStepEffort: false };
             const got = stepModels({ definition, vendor, steps, runner: project.runner });
             if ('refusals' in got) {
               return {

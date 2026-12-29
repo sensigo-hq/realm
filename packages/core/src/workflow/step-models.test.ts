@@ -45,11 +45,13 @@ describe('the model of each agent step', () => {
         write: { model: 'claude-sonnet-5-5', vendor, source: 'workflow_default' },
       },
       via: {},
+      efforts: {},
     });
     // (1) red when `--model` wins over a step's own model; (2) prints each step's model.
     expect(stepModels({ definition, vendor, model: 'claude-opus-5-5' })).toEqual({
       models: { ...own, write: { model: 'claude-opus-5-5', vendor, source: 'run' } },
       via: {},
+      efforts: {},
     });
   });
 
@@ -111,6 +113,7 @@ describe('the model of each agent step', () => {
     expect(stepModels({ definition: today, vendor, model: 'claude-opus-5-5' })).toEqual({
       models: { sort: byRun, write: byRun },
       via: {},
+      efforts: {},
     });
     // (1) red when it is said for each step, or a model is made up; (2) prints the refusals.
     expect(stepModels({ definition: today, vendor })).toEqual({

@@ -558,6 +558,13 @@ const MODEL_SOURCE_WORDS: Readonly<Record<string, string>> = {
   force_model: 'given with --force-model',
 };
 
+/** Who asked for a step's effort, as `inspect` words it. */
+const EFFORT_SOURCE_WORDS: Readonly<Record<string, string>> = {
+  ...MODEL_SOURCE_WORDS,
+  run: 'given with --effort',
+  realm_yaml: 'from the name in realm.yaml',
+};
+
 const REPLACED_BY_WORDS: Readonly<Record<string, string>> = {
   realm_yaml: 'realm.yaml replaces',
   bind: '--bind replaces',
@@ -585,7 +592,28 @@ function modelLineOf(entry: Pick<EvidenceSnapshot, 'model_choice'>): string | un
     const isSame = wrote === model || wrote === `${vendor}:${model}`;
     if (!isSame) why = `${words}; ${own} is ${writerCtx().value(wrote)}`;
   }
-  return `Model: ${writerCtx().value(model)}${own}${why === undefined ? '' : ` (${why})`}`;
+  const { effort } = view.choice;
+  const shown = writerCtx().value(model);
+  const isTogether =
+    effort?.why === undefined &&
+    effort?.source === source &&
+    source !== 'run' &&
+    replaced === undefined;
+  const itsWords = isTogether && effort !== undefined ? `, effort ${effort.asked}` : '';
+  const line = `Model: ${shown}${own}${itsWords}${why === undefined ? '' : ` (${why})`}`;
+  if (effort === undefined || isTogether) return line;
+  if (effort.why === undefined) {
+    const whose = Object.hasOwn(EFFORT_SOURCE_WORDS, effort.source)
+      ? ` (${EFFORT_SOURCE_WORDS[effort.source]})`
+      : '';
+    return `${line}, effort ${effort.asked}${whose}`;
+  }
+  const reason: Readonly<Record<string, string>> = {
+    model_takes_none: `: ${shown} takes none`,
+    model_replaced: ': another model is in the place of the one it was written for',
+  };
+  const because = Object.hasOwn(reason, effort.why) ? reason[effort.why] : '';
+  return `${line}; asked for effort ${effort.asked}, sent ${effort.sent ?? 'none'}${because}`;
 }
 
 /**
@@ -1183,6 +1211,9 @@ const MISS_SENTENCES = {
       "prompt's fixed start ends)"
     );
   },
+  effort_changed: (prev) =>
+    `the effort differs from ${prev} (the step, --effort, the workflow's default or realm.yaml asks ` +
+    'for another one)',
   possibly_expired: (prev, miss) => {
     const { gap_s: gap, lifetime_s: lifetime, lifetime_from: from } = miss.derived;
     // One function feeds both this cause and its gap (A-2a3), so both are always present here.

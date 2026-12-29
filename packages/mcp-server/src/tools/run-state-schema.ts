@@ -66,6 +66,9 @@ import {
   GATE_PROOFS,
   GATE_PROOF_CAUSES,
   LOAD_ERROR_CODES,
+  EFFORT_NOT_SENT,
+  EFFORT_SOURCES,
+  EFFORTS,
   MODEL_CHOICE_ABSENT_CAUSES,
   MODEL_VENDORS,
   NEXT_ACTIONS_STATUS,
@@ -153,11 +156,21 @@ const MODEL_CHOICE_FIELDS = [
   '.wrote',
   '.replaced',
   '.replaced_by',
+  '.effort',
+  '.effort.asked',
+  '.effort.source',
+  '.effort.sent',
+  '.effort.why',
 ];
 const MODEL_CHOICE_PLACES = [
   'steps.*.attempts[].model_choice.choice',
   'drive_failures.entries[].model_choice',
 ];
+
+/** What each model request of a failed drive was asked for. */
+const REQUEST_EFFORTS = ['effort', 'reference.effort'].map(
+  (field) => `drive_failures.entries[].usage[].${field}`,
+);
 
 /** The release the first publication stamps on every field and word ("added after 0.50.0"). */
 export const RUN_STATE_FIRST_PUBLISHED = '0.50.0';
@@ -219,6 +232,7 @@ export const RUN_STATE_ADDED_AFTER: Record<
           'steps.*.attempts[].model_choice',
           'steps.*.attempts[].model_choice.absent_cause',
           ...MODEL_CHOICE_PLACES.flatMap((at) => MODEL_CHOICE_FIELDS.map((field) => at + field)),
+          ...REQUEST_EFFORTS,
         ].map((path) => [path, '0.51.0']),
       ),
       // `runner.wait_for_model`: a step that waits for its model now.
@@ -252,6 +266,13 @@ export const RUN_STATE_ADDED_AFTER: Record<
           Object.fromEntries(REMEMBERED_ABSENT_CAUSES.map((word) => [word, '0.50.0'])),
         ]),
       ),
+      // Per-step models: a miss after another effort than before.
+      ...Object.fromEntries(
+        ['steps.*.attempts[]', 'drive_failure_costs[]'].map((at) => [
+          `${at}.cost.misses[].derived.cause`,
+          { effort_changed: '0.51.0' },
+        ]),
+      ),
       // Per-step models: the words of a model choice.
       ...Object.fromEntries(
         [
@@ -259,7 +280,12 @@ export const RUN_STATE_ADDED_AFTER: Record<
             [`${at}.vendor`, MODEL_VENDORS],
             [`${at}.source`, STEP_MODEL_SOURCES],
             [`${at}.replaced_by`, REPLACED_BY],
+            [`${at}.effort.asked`, EFFORTS],
+            [`${at}.effort.source`, EFFORT_SOURCES],
+            [`${at}.effort.sent`, EFFORTS],
+            [`${at}.effort.why`, EFFORT_NOT_SENT],
           ]),
+          ...REQUEST_EFFORTS.map((at) => [at, EFFORTS] as const),
           ['steps.*.attempts[].model_choice.absent_cause', MODEL_CHOICE_ABSENT_CAUSES] as const,
         ].map(([path, words]) => [path, Object.fromEntries(words.map((word) => [word, '0.51.0']))]),
       ),
@@ -559,6 +585,7 @@ const requestFacts = {
   prefix_parts: prefixParts.optional(),
   cache_marked: z.array(openWord(CACHE_MARKED_PARTS)).optional(),
   request_strict_sent: z.boolean().optional(),
+  effort: openWord(EFFORTS).optional(),
 };
 
 /** `UsageRecord`: one model request of a failed drive, as the drive recorded it. */
@@ -676,6 +703,14 @@ const modelChoice = z.looseObject({
   wrote: z.string().optional(),
   replaced: z.string().optional(),
   replaced_by: openWord(REPLACED_BY).optional(),
+  effort: z
+    .looseObject({
+      asked: openWord(EFFORTS),
+      source: openWord(EFFORT_SOURCES),
+      sent: openWord(EFFORTS).nullable(),
+      why: openWord(EFFORT_NOT_SENT).optional(),
+    })
+    .optional(),
 });
 
 const stepView = z.looseObject({

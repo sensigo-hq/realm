@@ -783,6 +783,7 @@ export type CacheReference = { from: CacheReferenceSource } & Pick<UsageRecord, 
       | 'request_id'
       | 'provider'
       | 'model'
+      | 'effort'
       | 'endpoint'
       | 'cache_requested'
       | 'cache_read_input_tokens'
@@ -881,6 +882,11 @@ export interface UsageRecord {
    * (`boundRequestFacts`). Not redacted.
    */
   model?: string;
+  /**
+   * How hard the model was asked to think on this request ({@link ModelEffort}'s `sent`). Absent: it was
+   * not asked. Stamped by `realm agent`, never by an adapter. Added after version 0.51.0.
+   */
+  effort?: 'low' | 'medium' | 'high';
   /**
    * Issue #600 PR 2 — what realm asked the provider to cache on this request. Written by the
    * adapter; bounded where it enters the record (`boundRequestFacts`).
@@ -2272,6 +2278,28 @@ export interface ModelChoice {
   replaced?: string;
   /** Which of the two did: a line under `runner.models`, or `--bind`. Written with `replaced`. */
   replaced_by?: 'realm_yaml' | 'bind';
+  /** How hard the model was asked to think. Absent when nobody asked: the model's own way. */
+  effort?: ModelEffort;
+}
+
+/**
+ * How hard the model of a step was asked to think: what was asked for, and what was sent.
+ * @public
+ */
+export interface ModelEffort {
+  asked: 'low' | 'medium' | 'high';
+  /**
+   * Who asked: the step itself, the run's `--effort`, the workflow's `defaults`, or the block of a
+   * name in `realm.yaml`.
+   */
+  source: 'step' | 'run' | 'workflow_default' | 'realm_yaml';
+  /** The word that went with each request, or `null` when none did. */
+  sent: 'low' | 'medium' | 'high' | null;
+  /**
+   * Written when the two differ. `model_replaced`: another model took the place of the one it was
+   * written for. `model_takes_none`: the model has no such setting.
+   */
+  why?: 'model_replaced' | 'model_takes_none';
 }
 
 /**

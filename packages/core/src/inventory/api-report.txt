@@ -556,7 +556,7 @@ CachePredecessorPlace · type · internal
 CacheReference · type · public
   type CacheReference = {
       from: CacheReferenceSource;
-  } & Pick<UsageRecord, 'request_start'> & Partial<Pick<UsageRecord, 'request_id' | 'provider' | 'model' | 'endpoint' | 'cache_requested' | 'cache_read_input_tokens' | 'cache_creation_input_tokens' | 'cache_write_tokens' | 'cache_creation' | 'cache_lifetime_s' | 'cache_ttl_sent' | 'cache_auto' | 'prefix_chars' | 'prefix_parts' | 'cache_marked' | 'request_strict_sent'>> & {
+  } & Pick<UsageRecord, 'request_start'> & Partial<Pick<UsageRecord, 'request_id' | 'provider' | 'model' | 'effort' | 'endpoint' | 'cache_requested' | 'cache_read_input_tokens' | 'cache_creation_input_tokens' | 'cache_write_tokens' | 'cache_creation' | 'cache_lifetime_s' | 'cache_ttl_sent' | 'cache_auto' | 'prefix_chars' | 'prefix_parts' | 'cache_marked' | 'request_strict_sent'>> & {
       agent_profile_changed?: true;
   };
 
@@ -1202,6 +1202,9 @@ DueExpiry · type · public
       on_expiry: 'settle_default' | 'abort';
   }
 
+EFFORTS · value · internal
+EFFORT_NOT_SENT · value · internal
+EFFORT_SOURCES · value · internal
 ENACTOR_KINDS · value · public
   const ENACTOR_KINDS: readonly [
       "this_program",
@@ -1256,6 +1259,7 @@ EVIDENCE_STATUSES · value · internal
 EVIDENCE_TABLE · value · internal
 EXHAUSTED_BY · value · internal
 EXTENSION_KEY_PREFIX · value · internal
+Effort · type · internal
 EnactedVia · type · public
   type EnactedVia = AdvanceCaller | StepCaller | EngineStepCaller | ChainCaller | AnswerCaller | 'timer';
 
@@ -2399,6 +2403,7 @@ MODEL_ATTEMPT_THEN_WORDS · value · public
 
 MODEL_CHOICE_ABSENT_CAUSES · value · internal
 MODEL_CHOICE_TABLE · value · internal
+MODEL_EFFORT_TABLE · value · internal
 MODEL_FAILURE_KINDS · value · public
   const MODEL_FAILURE_KINDS: readonly [
       "transient",
@@ -2545,10 +2550,19 @@ ModelChoice · type · public
       wrote?: string;
       replaced?: string;
       replaced_by?: 'realm_yaml' | 'bind';
+      effort?: ModelEffort;
   }
 
 ModelChoiceAbsentCause · type · internal
 ModelChoiceView · type · internal
+ModelEffort · type · public
+  interface ModelEffort {
+      asked: 'low' | 'medium' | 'high';
+      source: 'step' | 'run' | 'workflow_default' | 'realm_yaml';
+      sent: 'low' | 'medium' | 'high' | null;
+      why?: 'model_replaced' | 'model_takes_none';
+  }
+
 ModelFailureFacts · type · public
   interface ModelFailureFacts {
       error_class: DriveFailureRecord['error_class'];
@@ -4133,6 +4147,7 @@ StepDefinition · type · public
       trust?: TrustLevel;
       llm_timeout_seconds?: number;
       model?: string;
+      effort?: 'low' | 'medium' | 'high';
       on_model_failure?: 'fail' | 'default';
       remember?: RememberConfig;
       recall?: RecallConfig;
@@ -4179,6 +4194,7 @@ StepDiagnostics · type · public
 StepDispatcher · type · public
   type StepDispatcher = (stepName: string, input: Record<string, unknown>, run: RunRecord, signal?: AbortSignal) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
+StepEffort · type · internal
 StepEligibilityState · type · internal
 StepHandler · type · public
   interface StepHandler {
@@ -4811,6 +4827,7 @@ UsageRecord · type · public
           ephemeral_1h_input_tokens?: number;
       };
       model?: string;
+      effort?: 'low' | 'medium' | 'high';
       cache_requested?: CacheRequest;
       cache_lifetime_s?: number;
       cache_ttl_sent?: boolean;
@@ -4963,6 +4980,7 @@ WorkflowCopyParseFault · type · internal
 WorkflowDefaults · type · public
   interface WorkflowDefaults {
       model: string;
+      effort?: 'low' | 'medium' | 'high';
   }
 
 WorkflowDefinition · type · public
@@ -5480,6 +5498,7 @@ isCopyOfReadableRun · value · public
   function isCopyOfReadableRun(facts: UnreadableFileFacts): boolean;
 
 isCredentialName · value · internal
+isEffort · value · internal
 isExtensionKey · value · internal
 isFailureWordsThrow · value · internal
 isFenceRunReader · value · internal
@@ -5508,6 +5527,7 @@ isTestLocationClock · value · internal
 isWorkflowComplete · value · internal
 joinReplacedBuiltIns · value · internal
 judgeAnswerer · value · internal
+judgeEfforts · value · internal
 judgeFailureText · value · internal
 judgeFormWait · value · internal
 judgeGateAnswers · value · internal
@@ -5829,6 +5849,7 @@ takeReading · value · public
       updated_at: string;
   }, delta?: SettlementDelta): Date;
 
+takesNoEffort · value · internal
 terminalAnswerRefusalMessage · value · internal
 terminalReasonHidingFailureText · value · internal
 testClockFilePath · value · internal

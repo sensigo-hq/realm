@@ -31,6 +31,7 @@ import { EXTENSION_KEY_PREFIX, RESERVED_EXTENSION_PREFIX } from './diagnostics.j
 import { REMEMBER_JSON_SCHEMA } from './remember-block.js';
 import { NEVER_BESIDE_RECALL, RECALL_JSON_SCHEMA } from './recall-block.js';
 import { prohibitedKeysFor } from './step-key-registry.js';
+import { EFFORTS } from './step-models.js';
 import { TRIGGER_JSON_SCHEMA } from './trigger-schema.js';
 import {
   CONTEXT_WRAPPER_FORMATS,
@@ -71,6 +72,7 @@ const WORD_FAMILIES = {
     'warn',
     'enforce',
   ]),
+  effort: EFFORTS,
   on_model_failure: wordsOf<NonNullable<StepDefinition['on_model_failure']>>()(['fail', 'default']),
   structured_output: wordsOf<NonNullable<StepDefinition['structured_output']>>()(['strict']),
   backoff: wordsOf<NonNullable<RetryConfig['backoff']>>()(['fixed', 'linear', 'exponential']),
@@ -127,7 +129,8 @@ const ROWS = {
       'Files whose text any prompt can include. `input_map` can hand a step the text or the place of one.',
     context_wrapper: 'How that text is marked off in a prompt.',
     open_runs: 'Whether open runs stay on their version when you register the workflow again.',
-    defaults: 'What agent steps get that name nothing themselves: the model.',
+    defaults:
+      'What agent steps get that name nothing themselves: the model, and how hard it thinks.',
     trigger: 'The webhook that starts runs.',
   },
   protocol: {
@@ -280,6 +283,7 @@ const ROWS = {
     validation_exhaustion: 'How many refused answers end the step, and what happens then.',
     llm_timeout_seconds: 'The longest one model request may take, under `realm agent`.',
     model: 'The model that answers this step, under `realm agent`.',
+    effort: 'How hard that model is asked to think: `low`, `medium` or `high`.',
     on_model_failure:
       'What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure).',
     remember: 'What the step keeps for later runs of its workflow.',
@@ -375,6 +379,7 @@ const STEP_SHAPES: Record<string, Schema> = {
   ),
   llm_timeout_seconds: wholeAbove0,
   model: modelValue,
+  effort: words('effort'),
   on_model_failure: words('on_model_failure'),
   // The loader's own block schema, its keywords as they are; only descriptions added.
   remember: {
@@ -538,7 +543,10 @@ const WORKFLOW_SHAPES = {
   },
   context_wrapper: words('context_wrapper'),
   open_runs: words('open_runs'),
-  defaults: object({ model: modelValue }, { required: ['model'], additionalProperties: false }),
+  defaults: object(
+    { model: modelValue, effort: words('effort') },
+    { required: ['model'], additionalProperties: false },
+  ),
   trigger: triggerSchema(),
 } satisfies Record<(typeof KNOWN_WORKFLOW_KEYS)[number], Schema>;
 

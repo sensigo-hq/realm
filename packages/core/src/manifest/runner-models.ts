@@ -2,6 +2,8 @@
 // with its right form.
 import { capText } from '../utils/redaction.js';
 import {
+  effortRefusal,
+  isEffort,
   isModelValue,
   lineLeftOut,
   MODEL_VENDORS,
@@ -12,7 +14,7 @@ import {
   type RunnerModels,
 } from '../workflow/step-models.js';
 
-const MEMBERS = ['provider', 'model', 'address', 'key'];
+const MEMBERS = ['provider', 'model', 'effort', 'address', 'key'];
 
 const isText = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '' && !value.includes('${');
@@ -30,7 +32,7 @@ function addressRefusal(value: unknown): string | undefined {
 
 /** What is wrong with the block under a name. */
 function blockErrors(at: string, block: object): string[] {
-  const { provider, model, address, key } = block as Record<string, unknown>;
+  const { provider, model, address, key, effort } = block as Record<string, unknown>;
   const errors = Object.keys(block)
     .filter((member) => !MEMBERS.includes(member))
     .map((member) => `${at}: unknown key '${capText(member)}'.`);
@@ -40,6 +42,7 @@ function blockErrors(at: string, block: object): string[] {
     );
   }
   if (!isText(model)) errors.push(`${at}.model must be the model's id, written out.`);
+  if (effort !== undefined && !isEffort(effort)) errors.push(effortRefusal(`${at}.effort`, effort));
   const noAddress = address === undefined ? undefined : addressRefusal(address);
   if (noAddress !== undefined) errors.push(`${at}.address ${noAddress}.`);
   // Its value is never shown: it can be the key itself.

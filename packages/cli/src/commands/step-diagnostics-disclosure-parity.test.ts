@@ -646,6 +646,11 @@ const USAGE_DISCLOSURE = {
     reason:
       "the predecessor of a drive's first request, read by 3-M's comparison (piece A-2): its counts become a miss line's expected count (A-2b1), never words of its own",
   },
+  effort: {
+    surface: 'waived',
+    reason:
+      "what the request asked for: the attempt's `Model:` line names it from `model_choice`, and this fact feeds 3-M's comparison",
+  },
   request_in_call: {
     surface: 'waived',
     reason:
@@ -687,7 +692,7 @@ describe('#600 PR 1a (D7) — every UsageRecord field reaches an inspect reader,
     }
   });
 
-  it('the registry covers every UsageRecord field, and the waiver set is exactly the nine named above', () => {
+  it('the registry covers every UsageRecord field, and the waiver set is exactly the ten named above', () => {
     expect(Object.keys(USAGE_DISCLOSURE).sort()).toEqual([
       'cache_auto',
       'cache_controls_rejected',
@@ -704,6 +709,7 @@ describe('#600 PR 1a (D7) — every UsageRecord field reaches an inspect reader,
       'cache_split_offered',
       'cache_ttl_sent',
       'cache_write_tokens',
+      'effort',
       'endpoint',
       'model',
       'output_tokens',
@@ -743,10 +749,12 @@ describe('#600 PR 1a (D7) — every UsageRecord field reaches an inspect reader,
     // `response_id`, the provider's answer id, which no reader renders until B2 sends it back. Piece
     // B3a makes the eleventh: `cache_diagnostics`, which B3b's `cost.misses` reads for the operator.
     // Gap 1, unit B renders two of them under `--verbose`: `request_id` (each request's line) and
-    // `prefix_parts` (the check against what was sent), which leaves nine.
+    // `prefix_parts` (the check against what was sent), which leaves nine. The request's `effort` makes
+    // ten: the step's `Model:` line says it.
     expect(waived).toEqual([
       'cache_diagnostics',
       'cache_split_offered',
+      'effort',
       'prefix_sha256',
       'reference',
       'request_in_call',

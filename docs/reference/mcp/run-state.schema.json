@@ -424,6 +424,21 @@
                             "request_strict_sent": {
                               "type": "boolean"
                             },
+                            "effort": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
                             "prompt_tokens": {
                               "type": "number"
                             },
@@ -843,6 +858,21 @@
                                 "request_strict_sent": {
                                   "type": "boolean"
                                 },
+                                "effort": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "low",
+                                        "medium",
+                                        "high"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
                                 "agent_profile_changed": {
                                   "type": "boolean"
                                 }
@@ -1042,6 +1072,84 @@
                             "type": "string"
                           }
                         ]
+                      },
+                      "effort": {
+                        "type": "object",
+                        "properties": {
+                          "asked": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "low",
+                                  "medium",
+                                  "high"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "source": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "step",
+                                  "run",
+                                  "workflow_default",
+                                  "realm_yaml"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "sent": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "low",
+                                      "medium",
+                                      "high"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "why": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "model_replaced",
+                                  "model_takes_none"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "asked",
+                          "source",
+                          "sent"
+                        ],
+                        "additionalProperties": {}
                       }
                     },
                     "required": [
@@ -3618,6 +3726,7 @@
                                           "prompt",
                                           "format",
                                           "cache_settings",
+                                          "effort_changed",
                                           "possibly_expired",
                                           "unexplained"
                                         ]
@@ -4134,6 +4243,84 @@
                                   "type": "string"
                                 }
                               ]
+                            },
+                            "effort": {
+                              "type": "object",
+                              "properties": {
+                                "asked": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "low",
+                                        "medium",
+                                        "high"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "source": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "step",
+                                        "run",
+                                        "workflow_default",
+                                        "realm_yaml"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "sent": {
+                                  "anyOf": [
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "low",
+                                            "medium",
+                                            "high"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "why": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "model_replaced",
+                                        "model_takes_none"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "asked",
+                                "source",
+                                "sent"
+                              ],
+                              "additionalProperties": {}
                             }
                           },
                           "required": [
@@ -5873,6 +6060,7 @@
                                     "prompt",
                                     "format",
                                     "cache_settings",
+                                    "effort_changed",
                                     "possibly_expired",
                                     "unexplained"
                                   ]

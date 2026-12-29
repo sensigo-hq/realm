@@ -28,6 +28,7 @@ import {
 } from '../types/workflow-definition.js';
 import { WorkflowError } from '../types/workflow-error.js';
 import {
+  DEFAULT_EFFORT_ALONE,
   DEFAULTS_WITHOUT_MODEL,
   findUnknownKeys,
   renderLoaderWarning,
@@ -46,7 +47,7 @@ import type { WhenLeaf } from './when-paths.js';
 import { checkProvidedNames, type DeclaredNames } from './name-check.js';
 import { checkTemplates } from './template-check.js';
 import { checkStepFieldTypes, checkWorkflowFieldTypes, kindOf } from './field-types.js';
-import { isModelValue, modelValueRefusal } from './step-models.js';
+import { effortRefusal, isEffort, isModelValue, modelValueRefusal } from './step-models.js';
 import { checkWorkflowId } from './workflow-id.js';
 import { templateLeaves } from './template-paths.js';
 import type { ExtensionRegistry } from '../extensions/registry.js';
@@ -2278,6 +2279,11 @@ function parseWorkflowString(
         );
       }
 
+      if ('effort' in step && step['execution'] === 'agent' && !isEffort(step['effort'])) {
+        const why = effortRefusal(`Step '${stepName}': 'effort'`, step['effort']);
+        errors.push(withKeyLine(stepName, 'effort', why));
+      }
+
       // Gap 2, units (ii-b2) and (iii): on_model_failure takes 'fail' or 'default'. As
       // structured_output's value check: only on an agent step (a wrong-kind step gets only the
       // minted refusal, never the value noise).
@@ -4100,8 +4106,12 @@ function parseWorkflowString(
       const refuse = (path: readonly string[], message: string): void => {
         errors.push(withTopLevelLine(path, message));
       };
+      if ('effort' in defaults && !isEffort(defaults['effort'])) {
+        refuse(['defaults', 'effort'], effortRefusal(`'defaults.effort'`, defaults['effort']));
+      }
       if (!('model' in defaults)) {
-        refuse(['defaults'], DEFAULTS_WITHOUT_MODEL);
+        const isEffortAlone = 'effort' in defaults;
+        refuse(['defaults'], isEffortAlone ? DEFAULT_EFFORT_ALONE : DEFAULTS_WITHOUT_MODEL);
       } else if (!isModelValue(defaults['model'])) {
         refuse(['defaults', 'model'], modelValueRefusal(`'defaults.model'`, defaults['model']));
       } else if (

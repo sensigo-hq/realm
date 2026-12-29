@@ -1,7 +1,7 @@
 // step-key-registry.test.ts — issue #417 PR-2: the core half of the bidirectional conformance
 // lock. Four instruments, run against the registry declared in step-key-registry.ts:
 //   (1) the derived-count pin — the registry's key set is read FROM KNOWN_STEP_KEYS, never typed
-//       by hand, and the 40×4=160 arithmetic is asserted so a missing mode is visible in a report
+//       by hand, and the 41×4=164 arithmetic is asserted so a missing mode is visible in a report
 //       even though the `satisfies` clause already turns it into a compile error;
 //   (2) the behavioral cells — every prohibited / inert / blocked_transitive cell is driven
 //       through the REAL loader on a purpose-built fixture:
@@ -118,6 +118,7 @@ const VALUE_TABLE: Record<string, unknown> = {
   structured_output: 'strict',
   llm_timeout_seconds: 5,
   model: 'claude-haiku-5-5',
+  effort: 'low',
   on_model_failure: 'fail',
   remember: { as: 'm', key: { k: 'run.params.k' }, keep_days: 1 },
   recall: { memory: 'm', key: { k: 'run.params.k' }, within_days: 1 },
@@ -170,9 +171,9 @@ const cellOf = (key: string, mode: ExecutionMode): StepKeyCell =>
   (STEP_KEY_REGISTRY as Record<string, Record<ExecutionMode, StepKeyCell>>)[key]![mode];
 
 describe('#417-PR2 — the step-key consumption registry (core conformance)', () => {
-  it('takes its key set from KNOWN_STEP_KEYS, and covers all 40 × 4 = 160 cells', () => {
+  it('takes its key set from KNOWN_STEP_KEYS, and covers all 41 × 4 = 164 cells', () => {
     expect(Object.keys(STEP_KEY_REGISTRY).sort()).toEqual([...KNOWN_STEP_KEYS].sort());
-    expect(Object.keys(STEP_KEY_REGISTRY).length * MODES.length).toBe(160);
+    expect(Object.keys(STEP_KEY_REGISTRY).length * MODES.length).toBe(164);
   });
 
   it("the companion-pattern lock: a companion-shaped rule is never spelled 'prohibited' (D4-4)", () => {

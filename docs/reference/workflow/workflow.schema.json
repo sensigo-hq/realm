@@ -1030,6 +1030,10 @@
                     "type": "string",
                     "pattern": "\\S"
                   },
+                  "effort": {
+                    "description": "How hard that model is asked to think: `low`, `medium` or `high`.",
+                    "$ref": "#/$defs/effort"
+                  },
                   "on_model_failure": {
                     "description": "What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure).",
                     "$ref": "#/$defs/on_model_failure"
@@ -1656,7 +1660,7 @@
       "$ref": "#/$defs/open_runs"
     },
     "defaults": {
-      "description": "What agent steps get that name nothing themselves: the model.",
+      "description": "What agent steps get that name nothing themselves: the model, and how hard it thinks.",
       "type": "object",
       "required": [
         "model"
@@ -1666,6 +1670,9 @@
         "model": {
           "type": "string",
           "pattern": "\\S"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
         }
       }
     },
@@ -2197,6 +2204,14 @@
       "enum": [
         "warn",
         "enforce"
+      ]
+    },
+    "effort": {
+      "description": "The words this release accepts. A later release may add words; that release's schema carries them.",
+      "enum": [
+        "low",
+        "medium",
+        "high"
       ]
     },
     "on_model_failure": {
