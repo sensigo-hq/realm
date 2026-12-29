@@ -561,9 +561,16 @@ const MODEL_SOURCE_WORDS: Readonly<Record<string, string>> = {
 function modelLineOf(entry: Pick<EvidenceSnapshot, 'model_choice'>): string | undefined {
   const view = modelChoiceOf(entry);
   if (!('choice' in view)) return undefined;
-  const { model, source } = view.choice;
-  const why = Object.hasOwn(MODEL_SOURCE_WORDS, source) ? ` (${MODEL_SOURCE_WORDS[source]})` : '';
-  return `Model: ${writerCtx().value(model)}${why}`;
+  const { model, vendor, source, replaced } = view.choice;
+  const words = Object.hasOwn(MODEL_SOURCE_WORDS, source) ? MODEL_SOURCE_WORDS[source] : undefined;
+  const own = vendor.startsWith('name:') ? ` at ${vendor.slice('name:'.length)}` : '';
+  let why = words;
+  if (replaced !== undefined) {
+    const was = writerCtx().value(replaced);
+    const asked = source === 'run' ? `${was}, ${words}` : `${words ?? ''} ${was}`.trim();
+    why = `realm.yaml replaces ${asked}`;
+  }
+  return `Model: ${writerCtx().value(model)}${own}${why === undefined ? '' : ` (${why})`}`;
 }
 
 /**

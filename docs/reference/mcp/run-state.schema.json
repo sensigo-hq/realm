@@ -1023,6 +1023,9 @@
                       },
                       "wrote": {
                         "type": "string"
+                      },
+                      "replaced": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -4044,6 +4047,9 @@
                               ]
                             },
                             "wrote": {
+                              "type": "string"
+                            },
+                            "replaced": {
                               "type": "string"
                             }
                           },

@@ -381,7 +381,8 @@ const MODEL_CHOICE = {
   model: 'claude-haiku-5-5',
   vendor: 'anthropic',
   source: 'step',
-  wrote: 'anthropic:claude-haiku-5-5',
+  wrote: 'claude-sonnet-4-6',
+  replaced: 'claude-sonnet-4-6',
 };
 
 // #828 unit 3a-ii: recorded code sources, so every word a reply's `code_source` can carry is carried
@@ -1868,9 +1869,9 @@ describe('Q1 (#592) d2a — the published schema of get_run_state', () => {
         // preview. #828 unit 3a-ii, correction 1: `code_source`'s one table, in its two places, adds
         // three bounded rows (`from.declared`, `from.use`, `realm_version`) and six word rows
         // (`ownWordsRow`) in each place, each a string; `replaces_built_in` is a fact.
-        // A model choice, in its two places, adds two value rows and one word row in each.
-        met: { value: 16, bounded: 35, choose: 34, question: 2 },
-        shapedLeaves: { numberOrBoolean: 0, string: 84 },
+        // A model choice, in its two places, adds three value rows and one word row in each.
+        met: { value: 18, bounded: 35, choose: 34, question: 2 },
+        shapedLeaves: { numberOrBoolean: 0, string: 86 },
         questions: ['pending_gate.resolution_messages', 'pending_gate.resolved_message'],
         watchShapes: ['params', 'pending_gate.preview'],
       },

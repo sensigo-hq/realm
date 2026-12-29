@@ -14,6 +14,7 @@ import {
 import { OPENAI_DEFAULT_BASE_URL } from './openai-provider.js';
 // caching 3-B (D2): the one cache-key rule, shared with the Chat Completions provider.
 import { openAiCachePlan, openAiSplitFacts, withCacheKey } from './openai-provider.js';
+import { makeClient, type OwnPlace } from './own-place.js';
 import { openAiEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import {
   buildSystemPrompt,
@@ -137,6 +138,8 @@ export class OpenAIReasoningProvider extends LlmProvider {
   private readonly model: string;
   /** Caching 3-B (D1): resolved once by `resolveProvider` (the client reads `OPENAI_BASE_URL`). */
   private readonly endpoint: RequestEndpoint;
+  /** The key of a name in `realm.yaml`, when it has its own. */
+  private readonly own: OwnPlace | undefined;
   /** Caching 3-B (D3): the runner's setting, which decides whether the cache key is sent. */
   private readonly promptCache: PromptCacheRequest | undefined;
   /** Caching 3-B (E3): this drive's memory of a gateway's refusal of the cache key. */
@@ -144,10 +147,15 @@ export class OpenAIReasoningProvider extends LlmProvider {
 
   constructor(
     model: string,
-    opts?: { endpoint?: RequestEndpoint; promptCache?: PromptCacheRequest },
+    opts?: {
+      endpoint?: RequestEndpoint;
+      promptCache?: PromptCacheRequest;
+      own?: OwnPlace | undefined;
+    },
   ) {
     super();
     this.model = model;
+    this.own = opts?.own;
     this.endpoint = opts?.endpoint ?? 'default';
     this.promptCache = opts?.promptCache;
   }
@@ -209,14 +217,13 @@ export class OpenAIReasoningProvider extends LlmProvider {
       throw err;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = new (mod.default as new (opts: Record<string, unknown>) => any)({
-      apiKey: process.env['OPENAI_API_KEY'],
+    const options = {
       // issue #401: realm's own bound (see the twin comment in anthropic-provider.ts).
       ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
-    });
+    };
+    const client = makeClient(mod.default, 'openai', options, this.own);
 
     const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.chat.completions.create(b, o);
     // Gap 2, unit (i-b): `resend` names the gateway rule's re-send, which uses no try.

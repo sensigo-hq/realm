@@ -2533,6 +2533,7 @@ ModelChoice · type · public
       vendor: 'anthropic' | 'openai' | (string & {});
       source: 'step' | 'run' | 'workflow_default';
       wrote?: string;
+      replaced?: string;
   }
 
 ModelChoiceAbsentCause · type · internal
@@ -2647,6 +2648,7 @@ NOT_REMEMBERED_REASONS · value · public
 NOT_SECRET_ENV · value · internal
 NO_LEASE_FACTS · value · internal
 NO_REMEDY_CAUSES · value · internal
+NamedModel · type · internal
 Narrowed · type · internal
 NestedClass · type · internal
 NewerDefinitionFacts · type · public
@@ -3642,6 +3644,8 @@ RunStore · type · public (beta: callbacks, claimStep.hold, leases, memory, out
       stampSeal?(runId: string, sealedBy: SealedBy, expectedVersion: number): Promise<StampSealResult>;
   }
 
+RunnerLine · type · internal
+RunnerModels · type · internal
 SAME_LINE_WINDOW_MS · value · internal
 SCAN_MAX_PAGE_SIZE · value · internal
 SCHEMA_KEY_CONSEQUENCE · value · internal
@@ -5145,6 +5149,7 @@ capabilityWarning · value · internal
 captureEngineEvidence · value · internal
 captureEvidence · value · internal
 carriesFailureWords · value · internal
+changeLine · value · internal
 checkBufferBudget · value · internal
 checkCallbackKeyRequest · value · internal
 checkCallbackRequest · value · internal

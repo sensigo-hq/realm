@@ -11,23 +11,45 @@ export interface StepsOfModel {
   readonly model: string | undefined;
   readonly steps: readonly string[];
   readonly provider: LlmProvider;
+  /** Where it is sent, said when that is not one place for the whole run. */
+  readonly at?: string;
 }
 
-/** `steps` by the model each is sent to, with that model's adapter. */
+/** `steps` by the model each is sent to, with that model's adapter; `placeOf` tells two places apart. */
 export async function stepsByModel(
   steps: readonly string[],
   models: Readonly<Record<string, ModelChoice>>,
-  adapterFor: (model: string | undefined) => Promise<LlmProvider>,
+  adapterFor: (step: string) => Promise<LlmProvider>,
+  placeOf: (step: string) => { id: string; at?: string } | undefined = () => undefined,
 ): Promise<StepsOfModel[]> {
   const byModel: StepsOfModel[] = [];
-  for (const model of new Set(steps.map((step) => models[step]?.model))) {
+  const idOf = (step: string): string | undefined => placeOf(step)?.id ?? models[step]?.model;
+  for (const id of new Set(steps.map(idOf))) {
+    const its = steps.filter((step) => idOf(step) === id);
+    const at = placeOf(its[0]!)?.at;
     byModel.push({
-      model,
-      steps: steps.filter((step) => models[step]?.model === model),
-      provider: await adapterFor(model),
+      model: models[its[0]!]?.model,
+      steps: its,
+      provider: await adapterFor(its[0]!),
+      ...(at !== undefined ? { at } : {}),
     });
   }
   return byModel;
+}
+
+/** What `realm.yaml` put in the place of the models that were asked for, one line for each. */
+function replacedLines(
+  steps: readonly StepsOfModel[],
+  choices: Readonly<Record<string, ModelChoice>>,
+): string[] {
+  const by = new Map<string, string[]>();
+  for (const step of steps.flatMap((of) => of.steps)) {
+    const { replaced, model } = choices[step] ?? {};
+    if (replaced === undefined || model === undefined) continue;
+    const line = `realm.yaml replaces ${capText(replaced)} with ${capText(model)}`;
+    by.set(line, [...(by.get(line) ?? []), step]);
+  }
+  return [...by].map(([line, its]) => `${line} (${its.join(', ')})`);
 }
 
 /** `definition`'s steps, only those named. */
@@ -44,7 +66,7 @@ export const onlySteps = (
  * model. Nothing when no step still to come needs a model.
  */
 export function modelLines(
-  deps: Pick<AgentDeps, 'provider' | 'stepModels' | 'promptCache' | 'providerId'>,
+  deps: Pick<AgentDeps, 'provider' | 'stepModels' | 'modelChoices' | 'promptCache' | 'providerId'>,
   definition: Pick<WorkflowDefinition, 'steps'>,
 ): string[] {
   const { stepModels, promptCache, providerId: moduleProviderId } = deps;
@@ -58,12 +80,14 @@ export function modelLines(
   if (stepModels === undefined)
     return deps.provider === undefined ? [] : [caching(deps.provider, definition)];
   if (stepModels.length === 0) return [];
-  const shown = ({ model }: StepsOfModel): string =>
-    model === undefined ? "the module's own" : capText(model);
+  const shown = ({ model, at }: StepsOfModel): string =>
+    (model === undefined ? "the module's own" : capText(model)) +
+    (at === undefined ? '' : ` at ${at}`);
   const models = stepModels.map((of) => `${shown(of)} (${of.steps.join(', ')})`);
   const lines = stepModels.map((of) => caching(of.provider, onlySteps(definition, of.steps)));
   return [
     `Models: ${models.join(', ')}`,
+    ...replacedLines(stepModels, deps.modelChoices ?? {}),
     ...(new Set(lines).size === 1
       ? lines.slice(0, 1)
       : lines.map(
