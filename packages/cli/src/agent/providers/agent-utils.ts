@@ -1058,6 +1058,17 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** `err`, with the time of its whole request in place of its last send's. */
+function tookInAll(err: unknown, elapsedMs: number): unknown {
+  try {
+    const payload = (err as { driveCall?: { elapsed_ms?: unknown } } | null)?.driveCall;
+    if (typeof payload?.elapsed_ms === 'number') payload.elapsed_ms = elapsedMs;
+  } catch {
+    /* the error is thrown as it is */
+  }
+  return err;
+}
+
 /**
  * Gap 2, unit (i-b): one model request of an agent step that declares `retry`, tried as the policy
  * says. A send that is not a re-send begins a new request: its cap starts, and its first send is
@@ -1103,15 +1114,7 @@ export async function tryModelRequest<T>(
   // its `elapsed_ms` (its tries, waits and re-sends), as a step without `retry` records the
   // client's tries and waits; the send's own span is only the last send's. TOTAL: an error Realm
   // did not make cannot out-throw the failure it carries.
-  const ends = (err: unknown): unknown => {
-    try {
-      const payload = (err as { driveCall?: { elapsed_ms?: unknown } } | null)?.driveCall;
-      if (typeof payload?.elapsed_ms === 'number') payload.elapsed_ms = requestElapsed();
-    } catch {
-      /* the error is thrown as it is */
-    }
-    return err;
-  };
+  const ends = (err: unknown): unknown => tookInAll(err, requestElapsed());
   // The request's last try, when it is this request's: nothing follows it once the cap has fired
   // (no wait and no re-send), so it is the try that ended the request.
   const capFired = (last: ModelAttempt | undefined): Error => {

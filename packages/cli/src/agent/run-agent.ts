@@ -2135,6 +2135,23 @@ async function driveRun(
         const retryBlock = stepDef.execution === 'agent' ? stepDef.retry : undefined;
         const fromModule = deps.providerId !== undefined;
         const stepHasTools = (stepDef.tools?.length ?? 0) > 0;
+        /** Whether the step's request may be sent again after a pause: it is still this drive's to run. */
+        const mayResend = async (): Promise<boolean> => {
+          if (stopCause !== undefined) return false;
+          const { record } = await deps.store.get(runId);
+          if (held !== undefined && held.step === stepName) {
+            return (
+              record.in_progress_steps.includes(stepName) &&
+              record.claims?.[stepName]?.lease?.id === held.hold.id
+            );
+          }
+          return (
+            !record.terminal_state &&
+            !record.completed_steps.includes(stepName) &&
+            !record.failed_steps.includes(stepName) &&
+            !record.skipped_steps.includes(stepName)
+          );
+        };
         retryForStep =
           retryBlock === undefined
             ? undefined
@@ -2143,22 +2160,7 @@ async function driveRun(
                 // The per-attempt timeout the try's own timer uses (the step's, the flag's, or
                 // the 600 s default), read once above.
                 ...deriveRetryCap(retryBlock, derivedClock.declaredPerAttemptMs),
-                mayResend: async () => {
-                  if (stopCause !== undefined) return false;
-                  const { record } = await deps.store.get(runId);
-                  if (held !== undefined && held.step === stepName) {
-                    return (
-                      record.in_progress_steps.includes(stepName) &&
-                      record.claims?.[stepName]?.lease?.id === held.hold.id
-                    );
-                  }
-                  return (
-                    !record.terminal_state &&
-                    !record.completed_steps.includes(stepName) &&
-                    !record.failed_steps.includes(stepName) &&
-                    !record.skipped_steps.includes(stepName)
-                  );
-                },
+                mayResend,
               });
         const stepRetry = retryForStep;
         const moduleRetries = fromModule && caps.handlesRetries !== true;
