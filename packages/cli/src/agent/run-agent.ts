@@ -170,7 +170,7 @@ import {
 import type { ResolvedPromptCache } from './prompt-cache.js';
 import { moveCommand } from './model-look.js';
 import { mayWait, ModelWait, waitStartLine, waitUnder, type ModelWaits } from './model-wait.js';
-import { modelLines, type StepsOfModel } from './step-providers.js';
+import { changedModelLines, modelLines, type StepsOfModel } from './step-providers.js';
 import { terminalRunRefusal } from './run-attach.js';
 import {
   answerNotRecordedLine,
@@ -1407,6 +1407,9 @@ async function driveRun(
     const saidOfModels = modelsSaid ? [] : modelLines(deps, definition);
     modelsSaid ||= saidOfModels.length > 0;
     for (const line of saidOfModels) console.log(line);
+    if (soFar === undefined) {
+      for (const line of changedModelLines(currentRun, deps.modelChoices ?? {})) console.log(line);
+    }
     const ofWaits = waitStartLine(
       deps.modelWaits,
       Object.values(definition.steps).filter((step) => mayWait(step) && !isNeverSentAgain(step)),

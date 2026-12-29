@@ -7,6 +7,7 @@ import {
   bindsNotAsked,
   capText,
   changeLine,
+  closestKey,
   collectManifestSecretRefs,
   MODEL_VENDORS,
   parseDeploymentManifest,
@@ -280,6 +281,51 @@ export function unusedBinds(...[run, vendor]: Parameters<typeof bindsNotAsked>):
     const shown = capText(key);
     return `--bind ${shown}=…: no step asks for '${shown}'. ${ask}`;
   });
+}
+
+const meant = (key: string, keys: readonly string[]): string => {
+  const near = closestKey(key, keys);
+  return near === undefined ? '' : ` Did you mean '${capText(near)}'?`;
+};
+
+/**
+ * The lines under `runner.steps` that a workflow has no use for: a step it doesn't have, or one that
+ * asks no model. `whose` is what has the steps, as a person reads it.
+ */
+export function stepLinesNotUsed(
+  { id, steps }: Pick<WorkflowDefinition, 'id' | 'steps'>,
+  { steps: lines = {} }: RunnerModels,
+  whose = 'this workflow',
+): string[] {
+  const its = Object.hasOwn(lines, id) ? Object.keys(lines[id]!) : [];
+  const ofModels = Object.keys(steps).filter((name) => steps[name]!.execution === 'agent');
+  return its.flatMap((step) => {
+    if (ofModels.includes(step)) return [];
+    const why = Object.hasOwn(steps, step)
+      ? `step '${capText(step)}' asks no model.`
+      : `${whose} has no step '${capText(step)}'.` +
+        meant(
+          step,
+          ofModels.filter((name) => !its.includes(name)),
+        );
+    return [`realm.yaml: runner.steps.${capText(id)}.${capText(step)} is not used: ${why}`];
+  });
+}
+
+/** The same of a workflow's own name: only one that is near this one's, and that no workflow has. */
+export async function workflowLinesNotUsed(
+  id: string,
+  { steps: lines = {} }: RunnerModels,
+  registered: { get(id: string): Promise<unknown> },
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const other of Object.hasOwn(lines, id) ? [] : Object.keys(lines)) {
+    const near = meant(other, [id]);
+    if (near === '' || (await registered.get(other).then(Boolean, () => false))) continue;
+    const at = `realm.yaml: runner.steps.${capText(other)}`;
+    found.push(`${at} is not used: no workflow has that ID.${near}`);
+  }
+  return found;
 }
 
 /** A step's model as it is sent. */

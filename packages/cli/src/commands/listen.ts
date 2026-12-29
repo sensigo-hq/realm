@@ -57,6 +57,7 @@ import {
   type ProviderName,
 } from '../agent/providers/llm-provider.js';
 import {
+  listenLinesNotUsed,
   cachedModels,
   eachRunRefused,
   eachRunRefusedAnyway,
@@ -2825,6 +2826,15 @@ export const listenCommand = new Command('listen')
         }
       };
 
+      const saidOfLines = new Set<string>();
+      /** Once the workflows are registered: what `realm.yaml` says for a step that none of them has. */
+      const sayLinesNotUsed = async (of: ListenJudgement): Promise<void> => {
+        for (const line of await listenLinesNotUsed(of, mounted, deps.workflowStore)) {
+          if (!saidOfLines.has(line)) logger.warn(`listen: ${line}`);
+          saidOfLines.add(line);
+        }
+      };
+
       let routes: Map<string, WorkflowEntry>;
       try {
         routes = buildRouteTable(inputs, { env: process.env, logger });
@@ -2886,6 +2896,7 @@ export const listenCommand = new Command('listen')
             if (workflow !== undefined) logger.warn(eachRunRefusedAnyway(workflow, why));
           }
           sayModels(now);
+          await sayLinesNotUsed(now);
           for (const { workflow, why } of found.gone) logger.warn(eachRunRefused(workflow, why));
           for (const warning of found.warnings) logger.warn(warning);
         },
@@ -2951,6 +2962,7 @@ export const listenCommand = new Command('listen')
       // Without an agent step its agents ask nobody to cache anything, as `realm agent` says of itself.
       const hasAgentSteps = mounted.some((definition) => agentStepsOf(definition).length > 0);
       sayModels(judged);
+      await sayLinesNotUsed(judged);
       if (hasAgentSteps || model !== undefined) {
         logger.info(
           'listen: caching',

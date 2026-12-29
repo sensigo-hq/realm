@@ -29,7 +29,9 @@ import {
   readProjectRunner,
   refusedInAnyCase,
   sentModels,
+  stepLinesNotUsed,
   vendorOfRun,
+  workflowLinesNotUsed,
   type Place,
   type ProjectRunner,
   type SentModel,
@@ -161,6 +163,21 @@ export function modelsSaid({
       },
     ];
   });
+}
+
+/** The lines under `runner.steps` of these projects that none of their workflows here has a use for. */
+export async function listenLinesNotUsed(
+  { workflows }: ListenJudgement,
+  definitions: readonly WorkflowDefinition[],
+  registered: { get(id: string): Promise<unknown> },
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const { id, project } of workflows) {
+    const definition = definitions.find((of) => capText(of.id) === id)!;
+    found.push(...stepLinesNotUsed(definition, project.runner));
+    found.push(...(await workflowLinesNotUsed(definition.id, project.runner, registered)));
+  }
+  return [...new Set(found)];
 }
 
 /** What the agents of these workflows are asked to cache for: the models, each at its place. */

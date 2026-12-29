@@ -380,6 +380,7 @@ The step `answer` of the workflow whose `id` is `refund` runs on Claude Sonnet 4
 - The value is a model's id, an id with its vendor, or a name defined under `models`. An id without a vendor goes to the vendor the run was started with.
 - The line wins over the step's own `model`, over `--model` and over `defaults.model`. A line under `models` doesn't replace what it says.
 - The step's name is the one in the version of the workflow that the run uses. After a rename, a run that began before it still needs the old line.
+- A line for a step that the workflow doesn't have, or that asks no model, stops nothing. The line isn't used, and one sentence says so: `⚠ realm.yaml: runner.steps.refund.anwser is not used: this run has no step 'anwser'. Did you mean 'answer'?` `realm agent` prints it when it starts a run, `realm listen` at its start and at its daily check, and `realm workflow validate` when you check the file. A workflow's name that is close to this one's, and that no registered workflow has, is said by the first two.
 - The run's record says it: `realm run inspect` prints `Model: claude-sonnet-4-6 (realm.yaml's line for this step; its own is claude-haiku-5-5)`.
 
 To try another model for one run without changing this file, start it with [`--bind` or `--force-model`](../guides/realm-agent.md#try-another-model-for-one-run).
