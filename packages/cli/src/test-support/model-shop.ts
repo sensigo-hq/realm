@@ -24,12 +24,53 @@ export const BOTH_KEYS = { ANTHROPIC_API_KEY: 'anthropic-key', OPENAI_API_KEY: '
 const PLAIN =
   /^(accept|accept-.*|anthropic-version|connection|content-length|content-type|host|sec-fetch-mode|user-agent|x-stainless-.*)$/;
 
-export const step = (name: string, after: string, model?: string): string =>
+export const step = (name: string, after: string, model?: string, more = ''): string =>
   `  ${name}: { description: ${name}., execution: agent, prompt: STEP ${name}` +
-  `${after === '' ? '' : `, depends_on: [${after}]`}${model === undefined ? '' : `, model: '${model}'`} }\n`;
+  `${after === '' ? '' : `, depends_on: [${after}]`}${model === undefined ? '' : `, model: '${model}'`}${more} }\n`;
 /** The lines of what was said that are errors. */
 export const errors = (said: string): string[] =>
   said.split('\n').filter((line) => /^Error|^Nothing/.test(line));
+
+/** What a model answers: a text, or that it wants a tool. */
+export type Answer = string | { tool: string; args: object };
+
+/** `answer` in the shape of the interface that was asked. */
+function inShapeOf(path: string, model: string, answer: Answer): object {
+  const [text, call] =
+    typeof answer === 'string'
+      ? [answer]
+      : [undefined, { name: answer.tool, arguments: JSON.stringify(answer.args) }];
+  if (path.includes('chat/completions')) {
+    const tool_calls = call && [{ id: 'call_1', type: 'function', function: call }];
+    const message = { role: 'assistant', content: text ?? null, ...(call ? { tool_calls } : {}) };
+    return { model, choices: [{ message, finish_reason: call ? 'tool_calls' : 'stop' }] };
+  }
+  if (path.endsWith('/responses')) {
+    const said = { type: 'output_text', text, annotations: [] };
+    const item = call
+      ? { type: 'function_call', id: 'fc_1', call_id: 'call_1', ...call }
+      : { type: 'message', id: 'msg_1', role: 'assistant', content: [said] };
+    return { id: 'r', object: 'response', model, status: 'completed', output: [item] };
+  }
+  const usage = { input_tokens: 1, output_tokens: 1 };
+  const [name, input] = typeof answer === 'string' ? [] : [answer.tool, answer.args];
+  const block = call ? { type: 'tool_use', id: 'toolu_1', name, input } : { type: 'text', text };
+  const stop_reason = call ? 'tool_use' : 'end_turn';
+  return {
+    id: 'm',
+    type: 'message',
+    role: 'assistant',
+    model,
+    usage,
+    content: [block],
+    stop_reason,
+  };
+}
+/** How hard a request asks its model to think, in each vendor's own words. */
+const effortOf = (body: Record<string, { effort?: string } | string | undefined>) =>
+  [body['output_config'], body['reasoning']]
+    .map((of) => (of as { effort?: string })?.effort)
+    .find(Boolean) ?? (body['reasoning_effort'] as string | undefined);
 
 export type ModelShop = Awaited<ReturnType<typeof makeModelShop>>;
 
@@ -38,10 +79,16 @@ export async function makeModelShop() {
   // The project is this folder: `realm.yaml` is looked for up to the repository's root.
   mkdirSync(join(h.root, '.git'));
   writeFileSync(join(h.root, 'preload.mjs'), PRELOAD);
-  /** Every request: `<who> <- <step or question> <model>`, and what it says of the sender. */
+  /** Every request: `<who> <- <step or question> <model>`, with its effort, and what it says of the sender. */
   const got: [string, Record<string, unknown>][] = [];
+  /** Each step's request as it came. */
+  const bodies: { step: string; raw: string }[] = [];
   /** The steps whose request is refused. */
   const refuses = new Set<string>();
+  /** The models that take no effort, as Anthropic says it. */
+  const takeNoEffort = new Set<string>();
+  /** What each step's model answers, one after the other; after that, that it is done. */
+  const answers: Record<string, Answer[]> = {};
   const service = createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk: Buffer) => (raw += String(chunk)));
@@ -57,20 +104,18 @@ export async function makeModelShop() {
       if (req.method === 'GET') {
         const id = decodeURIComponent(req.url!.split('/').at(-1)!);
         got.push([`${who} <- is there ${id}?`, said]);
-        return reply({ id, type: 'model', lifecycle: 'active' });
+        const capabilities = { effort: { supported: !takeNoEffort.has(id) } };
+        return reply({ id, type: 'model', lifecycle: 'active', capabilities });
       }
-      const { model } = JSON.parse(raw) as { model: string };
+      const body = JSON.parse(raw) as { model: string };
+      const { model } = body;
       const itsStep = /STEP (\w+)/.exec(raw)![1]!;
-      got.push([`${who} <- ${itsStep} ${model}`, said]);
+      const effort = effortOf(body as object as Parameters<typeof effortOf>[0]);
+      got.push([`${who} <- ${itsStep} ${model}${effort === undefined ? '' : `, ${effort}`}`, said]);
+      bodies.push({ step: itsStep, raw });
       if (refuses.has(itsStep)) return reply({ error: { message: 'no' } }, 400);
       if (who === 'moved') return reply({}, 307, { location: `${address}/second/v1` });
-      const [text, usage] = ['{"done":true}', { input_tokens: 1, output_tokens: 1 }];
-      const anthropics = { id: 'm', type: 'message', role: 'assistant', model, usage };
-      return reply(
-        req.url!.includes('chat/completions')
-          ? { model, choices: [{ message: { content: text }, finish_reason: 'stop' }] }
-          : { ...anthropics, content: [{ type: 'text', text }], stop_reason: 'end_turn' },
-      );
+      return reply(inShapeOf(req.url!, model, answers[itsStep]?.shift() ?? '{"done":true}'));
     });
   });
   await new Promise<void>((ready) => service.listen(0, '127.0.0.1', ready));
@@ -108,7 +153,10 @@ export async function makeModelShop() {
   return {
     h,
     got,
+    bodies,
     refuses,
+    takeNoEffort,
+    answers,
     address,
     realm,
     agent: (env: Record<string, string>, ...args: string[]) =>

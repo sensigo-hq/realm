@@ -5,6 +5,7 @@ import type {
   CacheControlsRejected,
   CacheReference,
   DriveFailureRecord,
+  Effort,
   ExecuteChainOptions,
   ModelAttempt,
   RequestEndpoint,
@@ -1626,16 +1627,24 @@ export function attachRecordedReference(
  * record, and never at a write boundary: one in-memory request is written into more than one record
  * (the step's evidence, a drive-failure entry), and `sameRequest` matches them by this id.
  *
+ * `effort` is what Realm asked for on the call: it too overwrites any the usage held, and absent
+ * leaves none.
+ *
  * Pure and total, like `stampRequestProvider`: returns new objects and never mutates its input (a
  * frozen input is fine); an entry that is not a plain object (a provider module's `null`) passes
  * through unchanged; an empty array returns an empty array.
  */
-export function mintRequestIds(requests: readonly UsageRecord[]): UsageRecord[] {
-  return requests.map((entry, slot) =>
-    entry === null || typeof entry !== 'object' || Array.isArray(entry)
-      ? entry
-      : { ...entry, request_id: crypto.randomUUID(), request_in_call: slot },
-  );
+export function mintRequestIds(requests: readonly UsageRecord[], effort?: Effort): UsageRecord[] {
+  return requests.map((entry, slot) => {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+    const { effort: _its, ...rest } = entry;
+    return {
+      ...rest,
+      ...(effort !== undefined ? { effort } : {}),
+      request_id: crypto.randomUUID(),
+      request_in_call: slot,
+    };
+  });
 }
 
 // =================================================================================================

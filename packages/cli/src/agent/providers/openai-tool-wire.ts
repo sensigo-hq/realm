@@ -2,6 +2,7 @@
 // `/v1/responses`, the only place where the current models take tools; at any other address it asks
 // `/v1/chat/completions`, which every service that copies OpenAI has. The loop in openai-provider.ts is
 // one: a way says only how a request is written and how its answer is read.
+import type { Effort } from '@sensigo/realm';
 import {
   openAiEndedEarly,
   openAiResponsesEndedEarly,
@@ -54,6 +55,8 @@ export interface ToolWire {
   /** The answer as it came; one that says OpenAI's server failed is thrown, as its HTTP error is. */
   check(answer: Promise<unknown>, counters: WireCounters): Promise<unknown>;
   body(ask: ToolAsk): Rec;
+  /** What asks for an effort. */
+  effort(effort: Effort): Rec;
   endedEarly(response: unknown): EndedEarly | undefined;
   read(response: unknown): ToolAnswer;
   toolResult(id: string, content: string): Rec;
@@ -85,6 +88,7 @@ const CHAT: ToolWire = {
       : {}),
     ...(json ? { response_format: { type: 'json_object' } } : {}),
   }),
+  effort: (effort) => ({ reasoning_effort: effort }),
   endedEarly: (response) => openAiEndedEarly(response as Parameters<typeof openAiEndedEarly>[0]),
   read: (response) => {
     const { message } = (response as { choices: Array<{ message: ChatMessage }> }).choices[0]!;
@@ -101,6 +105,10 @@ const CHAT: ToolWire = {
   sentText: openAiSentText,
   answeredText: openAiAnsweredText,
 };
+
+/** `body` of `/v1/chat/completions`, asking for the step's effort. Without one it stays as it is. */
+export const withChatEffort = (body: Rec, effort: Effort | undefined): Rec =>
+  effort === undefined ? body : { ...body, ...CHAT.effort(effort) };
 
 /** An item of an answer on `/v1/responses`, with what Realm reads of it. */
 interface OutputItem {
@@ -142,6 +150,7 @@ const RESPONSES: ToolWire = {
       : {}),
     ...(json ? { text: { format: { type: 'json_object' } } } : {}),
   }),
+  effort: (effort) => ({ reasoning: { effort } }),
   endedEarly: openAiResponsesEndedEarly,
   read: (response) => {
     const { output } = response as { output: OutputItem[] };

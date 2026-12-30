@@ -6,6 +6,7 @@ import type {
   CacheAutoPrices,
   CacheChoice,
   CacheRequestSource,
+  Effort,
   PromptCacheSetting,
   RequestEndpoint,
   StructuredOutputMeta,
@@ -103,6 +104,12 @@ export interface ProviderCapabilities {
    * each is made for one model and given none.
    */
   stepModel?: boolean;
+  /**
+   * Whether this provider asks its model for the effort it is given (`opts.effort` of the three calls).
+   * A provider module declares `true` when it does. Absent: a run in which a step asks for one is
+   * refused. Realm's own providers leave it out: they do.
+   */
+  stepEffort?: boolean;
 }
 
 /**
@@ -207,6 +214,8 @@ export abstract class LlmProvider {
        * the module's.
        */
       model?: string;
+      /** How hard the model is to think on this step. Absent: nothing is asked, the model's own way. */
+      effort?: Effort;
     },
   ): Promise<Record<string, unknown>>;
 
@@ -247,6 +256,8 @@ export abstract class LlmProvider {
       cacheChoice?: CallCacheChoice;
       /** The model the workflow names for this step: as `callStep`'s. */
       model?: string;
+      /** As `callStep`'s. */
+      effort?: Effort;
     },
   ): Promise<CallStepWithMetaResult> {
     // issue #401: the clock is PASSED THROUGH here. This base delegation is the route every
@@ -256,6 +267,7 @@ export abstract class LlmProvider {
     const output = await this.callStep(prompt, inputSchema, agentProfileInstructions, {
       ...(opts?.llmClock !== undefined ? { llmClock: opts.llmClock } : {}),
       ...(opts?.model !== undefined ? { model: opts.model } : {}),
+      ...(opts?.effort !== undefined ? { effort: opts.effort } : {}),
     });
     return { output };
   }
@@ -337,6 +349,8 @@ export abstract class ToolCapableLlmProvider extends LlmProvider {
       cacheChoice?: CallCacheChoice;
       /** The model the workflow names for this step: as `callStep`'s. */
       model?: string;
+      /** As `callStep`'s. */
+      effort?: Effort;
     },
   ): Promise<StepWithToolsResult>;
 }

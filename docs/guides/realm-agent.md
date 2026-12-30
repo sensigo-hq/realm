@@ -142,6 +142,30 @@ A run that is open keeps the models it began with when you change the workflow. 
 
 This was added after version 0.51.0, which runs every step on the one `--model`.
 
+## How hard a model thinks
+
+A model that thinks longer costs more and answers later. Sorting an e-mail doesn't need it; deciding on Maria's money does. Write [`effort`](../reference/workflow/step-fields.md#effort) beside the model of a step, `low`, `medium` or `high`:
+
+```yaml
+sort:
+  description: Say what the customer asks for.
+  execution: agent
+  model: claude-haiku-5-5
+  effort: low
+```
+
+The start says it, and so does `realm run inspect` later:
+
+```text
+Models: claude-haiku-5-5, effort low (sort), claude-sonnet-5-5 (decide), claude-sonnet-4-6 (write)
+```
+
+When is `low` enough? We had Sonnet 5.5 write the same 15 short answers to customers twice. With `low` they cost 37% less and came 1.4 seconds sooner than with the model's own way, and a judge that compared them in pairs found no clear difference (December 2026; one kind of text, so try your own). On sorting e-mails `low` changed nothing: Sonnet 5.5 didn't think there anyway.
+
+When do you want `high`? A model can also think too little by itself. GPT-5.4 doesn't think at all unless it is asked to: in our one try it worked out a refund as 75.29 in place of 78.68, and called the refund tool with it. With `high` it was right. So write `high` on the step where a wrong answer costs money, and check what comes out.
+
+Without `effort` Realm asks for nothing, and each model keeps its own way. Added after version 0.51.0.
+
 ## Use another model without editing the workflow
 
 A workflow you got from someone else names their models. You have an account with OpenAI, or a machine of your own, and don't want to change their file. Write it in your project's `realm.yaml`, the file that holds [the settings of a project](deploy.md). It belongs in the project's top folder: the nearest one, from the workflow's folder up, that has a `package.json` or a `.git`.

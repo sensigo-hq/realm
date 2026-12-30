@@ -6,12 +6,15 @@ import {
   evidenceToday,
   modelChoiceOf,
   MODEL_VENDORS,
+  type Effort,
   type ModelChoice,
+  type ModelEffort,
   type RunRecord,
   type WorkflowDefinition,
 } from '@sensigo/realm';
 import { vendorName } from './model-look.js';
 import { promptCacheStartLine } from './prompt-cache.js';
+import { extractHttpStatus } from './providers/agent-utils.js';
 import type { LlmProvider } from './providers/llm-provider.js';
 import type { AgentDeps } from './run-agent.js';
 
@@ -73,25 +76,106 @@ export function replacedLines(
   return [...by].map(([line, its]) => (its.length === 0 ? line : `${line} (${its.join(', ')})`));
 }
 
+/** The word each step's model is really asked for; a step that asks for none has no entry. */
+export const effortsSent = (
+  steps: Readonly<Record<string, { effort?: ModelEffort }>>,
+): Record<string, Effort> =>
+  Object.fromEntries(
+    Object.entries(steps).flatMap(([step, { effort }]) =>
+      effort === undefined || effort.sent === null ? [] : [[step, effort.sent as Effort]],
+    ),
+  );
+
+/** What put a step's model there, when it isn't the one that the step or `defaults` names. */
+export const putBy = ({ source, replaced_by }: ModelChoice): string =>
+  replaced_by === 'bind'
+    ? '--bind'
+    : source === 'force_model' && replaced_by === undefined
+      ? '--force-model'
+      : source === 'run' && replaced_by === undefined
+        ? '--model'
+        : 'realm.yaml';
+
+/** Which effort somebody asked for and isn't sent, and why; one line for each reason. */
+export function effortLines(
+  steps: readonly string[],
+  choices: Readonly<Record<string, ModelChoice>>,
+): string[] {
+  const by = new Map<string, { asked: string; steps: string[]; why: (them: string) => string }>();
+  for (const step of steps) {
+    const choice = choices[step];
+    const effort = choice?.effort;
+    if (choice === undefined || effort?.why === undefined) continue;
+    const model = capText(choice.model);
+    const who = putBy(choice);
+    const isOption = who === '--model' || who === '--force-model';
+    const why = (them: string): string =>
+      effort.why === 'model_takes_none'
+        ? `${model} takes none.`
+        : effort.sent !== null
+          ? `${who} sends ${them} to ${model} with effort ${effort.sent}.`
+          : `${who} sends ${them} to ${model}, and an effort belongs to the model it was written ` +
+            `with. To send one, ${isOption ? 'add --effort' : 'give a name in realm.yaml an effort'}.`;
+    const key = effort.asked + why('it');
+    const { steps: its } =
+      by.get(key) ?? by.set(key, { asked: effort.asked, steps: [], why }).get(key)!;
+    its.push(capText(step));
+  }
+  return [...by.values()].map(
+    ({ asked, steps: its, why }) =>
+      `Effort ${asked} is not sent for ${its.join(', ')}: ${why(its.length > 1 ? 'them' : 'it')}`,
+  );
+}
+
+/** What to do when the vendor refused a request for its effort; nothing when it refused something else. */
+export function effortRefused(
+  err: unknown,
+  effort: Effort,
+  { effort: its, source }: Partial<ModelChoice> = {},
+): string | undefined {
+  if (extractHttpStatus(err) !== 400 || !/effort/i.test(String(err))) return undefined;
+  const from =
+    its?.why !== 'model_replaced' ? its?.source : source === 'force_model' ? 'run' : 'realm_yaml';
+  const where = {
+    step: ' (written on the step)',
+    run: ' (given with --effort)',
+    workflow_default: ` (written in 'defaults')`,
+    realm_yaml: ' (written in realm.yaml)',
+  }[from as Exclude<typeof from, undefined>];
+  return `The request asked for effort '${effort}'${where ?? ''}. Remove it, or name a model that takes it.`;
+}
+
 type ShownModel = Pick<StepsOfModel, 'model' | 'steps' | 'at'>;
 
-const shown = ({ model, at }: Omit<ShownModel, 'steps'>): string =>
+const shown = ({ model, at }: Omit<ShownModel, 'steps'>, effort?: string): string =>
   (model === undefined ? "the module's own" : capText(model)) +
-  (at === undefined ? '' : ` at ${at}`);
+  (at === undefined ? '' : ` at ${at}`) +
+  (effort === undefined ? '' : `, effort ${effort}`);
 
-/** Each model with its place and its steps, as a person reads it. */
-export const modelsText = (models: readonly ShownModel[]): string =>
-  models.map((of) => `${shown(of)} (${of.steps.join(', ')})`).join(', ');
+/** Each model with its place, its effort and its steps, as a person reads it. */
+export const modelsText = (
+  models: readonly ShownModel[],
+  efforts: Readonly<Record<string, string>> = {},
+): string =>
+  models
+    .flatMap((of) =>
+      [...new Set(of.steps.map((step) => efforts[step]))].map((effort) => {
+        const its = of.steps.filter((step) => efforts[step] === effort);
+        return `${shown(of, effort)} (${its.join(', ')})`;
+      }),
+    )
+    .join(', ');
 
 /** Whose service a recorded choice was sent to, as a person reads it. */
-function placeOf({ model, vendor }: ModelChoice): string {
+function placeOf({ model, vendor, effort }: ModelChoice): string {
   const [, kind, name] = /^(name|module):(.*)$/s.exec(vendor) ?? [];
   const known = MODEL_VENDORS.find((of) => of === vendor);
   const at =
     kind === 'module'
       ? `the provider module '${capText(name!)}'`
       : (name ?? (known === undefined ? vendor : vendorName(known)));
-  return `${capText(model)} at ${at}`;
+  const word = effort?.sent ?? undefined;
+  return `${capText(model)} at ${at}${word === undefined ? '' : ` with effort ${word}`}`;
 }
 
 /**
@@ -122,9 +206,13 @@ export function changedModelLines(
   const before = tries.find(({ choice }) => isShared(choice))?.choice;
   for (const [step, now] of Object.entries(choices)) {
     const [to, was] = [placeOf(now), tries.find((of) => of.step === step)?.choice];
-    if (before !== undefined && isShared(now) && placeOf(before) !== to) {
+    // An effort of a step's own is not what the others share.
+    const isItsOwn = [before, now].some((of) => of?.effort?.source === 'step');
+    const shared = ({ effort, ...of }: ModelChoice): string =>
+      placeOf(isItsOwn || effort === undefined ? of : { ...of, effort });
+    if (before !== undefined && isShared(now) && shared(before) !== shared(now)) {
       add(
-        `Before, the steps that name no model went to ${placeOf(before)}. Now they go to ${to}`,
+        `Before, the steps that name no model went to ${shared(before)}. Now they go to ${shared(now)}`,
         step,
       );
     } else if (was !== undefined && placeOf(was) !== to) {
@@ -152,7 +240,10 @@ export const onlySteps = (
  * model. Nothing when no step still to come needs a model.
  */
 export function modelLines(
-  deps: Pick<AgentDeps, 'provider' | 'stepModels' | 'modelChoices' | 'promptCache' | 'providerId'>,
+  deps: Pick<
+    AgentDeps,
+    'provider' | 'stepModels' | 'modelChoices' | 'efforts' | 'promptCache' | 'providerId'
+  >,
   definition: Pick<WorkflowDefinition, 'steps'>,
 ): string[] {
   const { stepModels, promptCache, providerId: moduleProviderId } = deps;
@@ -167,12 +258,11 @@ export function modelLines(
     return deps.provider === undefined ? [] : [caching(deps.provider, definition)];
   if (stepModels.length === 0) return [];
   const lines = stepModels.map((of) => caching(of.provider, onlySteps(definition, of.steps)));
+  const steps = stepModels.flatMap((of) => of.steps);
   return [
-    `Models: ${modelsText(stepModels)}`,
-    ...replacedLines(
-      stepModels.flatMap((of) => of.steps),
-      deps.modelChoices ?? {},
-    ),
+    `Models: ${modelsText(stepModels, deps.efforts)}`,
+    ...replacedLines(steps, deps.modelChoices ?? {}),
+    ...effortLines(steps, deps.modelChoices ?? {}),
     ...(new Set(lines).size === 1
       ? lines.slice(0, 1)
       : lines.map(
