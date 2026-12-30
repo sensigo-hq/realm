@@ -117,6 +117,8 @@ secrets:
 
 `sources` lists where Realm looks, in order: `dotenv` for the `.env` file, `env` for the environment of the Realm process. Without the block, Realm looks in `.env` only. To use a file elsewhere, set `secrets.dotenv` to its path.
 
+A password service can fill that environment, so that no readable key file is left: see [Keep your keys in a password service](keys-from-a-password-service.md).
+
 ## Give your own code a secret
 
 A handler that needs a secret is built from `realm.yaml` too. Export a function that receives the settings and returns the handler:

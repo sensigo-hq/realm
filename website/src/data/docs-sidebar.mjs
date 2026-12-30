@@ -47,6 +47,7 @@ const SIDEBAR = [
       'docs/guides/test-a-workflow',
       'docs/guides/operate-runs',
       'docs/guides/deploy',
+      'docs/guides/keys-from-a-password-service',
       'docs/guides/agent-created-workflows',
       'docs/guides/upgrade',
     ],

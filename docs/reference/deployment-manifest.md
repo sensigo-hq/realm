@@ -215,6 +215,8 @@ The `realm` command also loads a file named `.env` in the folder it is started i
 
 Without a `dotenv` key, a missing `.env` is not an error: it is a source with nothing in it.
 
+To have a password service such as SOPS or 1Password fill the environment, see [Keep your keys in a password service](../guides/keys-from-a-password-service.md).
+
 ### A secret that is not found
 
 A command that runs steps refuses to start:
