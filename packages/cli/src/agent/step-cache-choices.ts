@@ -49,7 +49,7 @@ export async function chooseStepCaches(input: {
     .map(([name, step]) => ({
       name,
       // `run-agent.ts`'s path test, as `cacheableStepCounts` reads it.
-      tools: step.tools !== undefined && step.tools.length > 0,
+      tools: (step.tools?.length ?? 0) > 0,
       gaps: stepCacheGaps(
         (input.earlierRuns?.get(name) ?? []).map((found) => found.request.request_start),
         endMs,

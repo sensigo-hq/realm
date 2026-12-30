@@ -56,7 +56,7 @@ export function cacheableStepCounts(definition: Pick<WorkflowDefinition, 'steps'
   let withTools = 0;
   for (const step of Object.values(definition.steps)) {
     if (step.execution !== 'agent') continue;
-    if (step.tools !== undefined && step.tools.length > 0) withTools += 1;
+    if ((step.tools?.length ?? 0) > 0) withTools += 1;
     else singleShot += 1;
   }
   return { singleShot, withTools };
