@@ -526,6 +526,11 @@ export interface LlmClock {
   ceilingMs: number;
   declaredPerAttemptMs?: number;
   /**
+   * The limit on one try where nobody chose one and the model client's own ten minutes are too short
+   * (the two highest efforts). It is not a declaration, so it is not recorded.
+   */
+  defaultPerAttemptMs?: number;
+  /**
    * WHERE the per-attempt value came from. Set once, at run-agent's clock construction, and read
    * only by the disclosure: it decides whether `declared_per_attempt_ms` is recorded at all (a
    * default nobody chose is not a declaration) and which lever the abort message names.
@@ -626,6 +631,16 @@ export function modelAttemptsOf(policy: ModelRetryPolicy): ModelAttempt[] {
 export function clientRetries(clock: LlmClock | undefined): number {
   return clock?.retry !== undefined ? 0 : MAX_RETRIES;
 }
+
+/** The limit on one try of a model request; `undefined` leaves it to the model client. */
+export const perAttemptMsOf = (clock: LlmClock | undefined): number | undefined =>
+  clock?.declaredPerAttemptMs ?? clock?.defaultPerAttemptMs;
+
+/** That limit, as the option a model client takes. */
+export const timeoutOf = (clock: LlmClock | undefined): { timeout?: number } => {
+  const timeout = perAttemptMsOf(clock);
+  return timeout === undefined ? {} : { timeout };
+};
 
 /**
  * The largest delay a timer can hold. Past it `setTimeout` overflows and fires ~immediately,

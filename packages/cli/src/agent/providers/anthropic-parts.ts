@@ -8,6 +8,7 @@ import {
   clientRetries,
   levers,
   passedSnippet,
+  perAttemptMsOf,
   sleep,
   type LlmClock,
   type WireCounters,
@@ -131,6 +132,12 @@ function brokenBy(err: unknown): Error {
   return typeof type === 'string' ? new FailedMidway(type, said?.message, err) : new BrokeOff(err);
 }
 
+/** What to raise: of a limit that nobody chose, the step's own too. */
+const leversOf = ({ perAttemptSource, ...clock }: LlmClock): string =>
+  levers(
+    perAttemptSource === 'default' ? clock : { ...clock, perAttemptSource: perAttemptSource! },
+  );
+
 /** The requests of one call whose answers come in parts. */
 export class AnswersInParts {
   /** An answer that began and has not ended. */
@@ -189,7 +196,7 @@ export class AnswersInParts {
     maxRetries: number,
   ): Promise<unknown> {
     const { clock } = this;
-    const limitMs = clock?.declaredPerAttemptMs;
+    const limitMs = perAttemptMsOf(clock);
     const limit = new AbortController();
     const timer = limitMs === undefined ? undefined : setTimeout(() => limit.abort(), limitMs);
     const answer = new Assembly();
@@ -219,7 +226,7 @@ export class AnswersInParts {
     } finally {
       clearTimeout(timer);
     }
-    if (limit.signal.aborted) throw new StepLimitPassed(limitMs!, levers(clock!));
+    if (limit.signal.aborted) throw new StepLimitPassed(limitMs!, leversOf(clock!));
     if (!hasBegun) throw failure;
     const broken = brokenBy(failure);
     if (broken instanceof FailedMidway && broken.status !== undefined) {

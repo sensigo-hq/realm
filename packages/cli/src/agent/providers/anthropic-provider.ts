@@ -60,6 +60,7 @@ import {
   type CacheFieldMemory,
   thinksLong,
   toolErrorForModel,
+  timeoutOf,
 } from './agent-utils.js';
 import { SUBMIT_TOOL_NAME, buildSubmitTool } from './request-layout.js';
 import { makeClient, type OwnPlace } from './own-place.js';
@@ -1074,7 +1075,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       // SDK default that could change. `fetch` counts the wire attempts and observes the
       // rate-limit headers so a fired bound can say WHY; a step that declares `retry` honours
       // the Retry-After within its cap (gap 2, unit (i-b)), and the client's own retries are off.
-      ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
+      ...timeoutOf(clock),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
       // Issue #1122: `anthropic-workspace-id` on every request, when ANTHROPIC_WORKSPACE_ID is set.
@@ -1458,7 +1459,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       // SDK default that could change. `fetch` counts the wire attempts and observes the
       // rate-limit headers so a fired bound can say WHY; a step that declares `retry` honours
       // the Retry-After within its cap (gap 2, unit (i-b)), and the client's own retries are off.
-      ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
+      ...timeoutOf(clock),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
       // Issue #1122: `anthropic-workspace-id` on every request, when ANTHROPIC_WORKSPACE_ID is set.

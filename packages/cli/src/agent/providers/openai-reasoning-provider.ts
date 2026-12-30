@@ -31,6 +31,7 @@ import {
   passedSnippet,
   sendUnderGatewayRule,
   type CacheFieldMemory,
+  timeoutOf,
 } from './agent-utils.js';
 import {
   carryTexts,
@@ -220,7 +221,7 @@ export class OpenAIReasoningProvider extends LlmProvider {
 
     const options = {
       // issue #401: realm's own bound (see the twin comment in anthropic-provider.ts).
-      ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
+      ...timeoutOf(clock),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
     };

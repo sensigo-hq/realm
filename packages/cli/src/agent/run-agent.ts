@@ -2163,7 +2163,8 @@ async function driveRun(
 
         // issue #401 — the clock for THIS step's model requests. The step's own authored key
         // WINS; the CLI flag fills in for a step that never authored one; 600s if neither
-        // did, or an hour at the two highest efforts (the --schema-retries precedent, exactly). `deriveLlmClock` turns the per-ATTEMPT
+        // did, or an hour at the two highest efforts (the --schema-retries precedent, exactly).
+        // `deriveLlmClock` turns the per-ATTEMPT
         // seconds into the whole-create ceiling — per-attempt × (retries + 1), plus the SDK's
         // own worst-case backoff sleeping, plus a download allowance for a slow response body.
         //
@@ -2321,6 +2322,9 @@ async function driveRun(
           perAttemptSource,
           ...(perAttemptSource !== 'default' && derivedClock.declaredPerAttemptMs !== undefined
             ? { declaredPerAttemptMs: derivedClock.declaredPerAttemptMs }
+            : {}),
+          ...(perAttemptSource === 'default' && thinksLong(deps.efforts?.[stepName])
+            ? { defaultPerAttemptMs: derivedClock.declaredPerAttemptMs }
             : {}),
           ...(stepRetry !== undefined && !moduleRetries ? { retry: stepRetry } : {}),
         };
