@@ -474,15 +474,12 @@ describe('caching 3-M D-2 — check 6: OpenAI in the explicit set chooses for ea
 // In process: the real `openai` package with the global `fetch` stubbed, as unit A's checks are.
 let sent: Body[] = [];
 let script: unknown[] = [];
-const completion = (message: Record<string, unknown>) => ({
-  ...REPLY,
-  choices: [
-    {
-      ...REPLY.choices[0],
-      message: { role: 'assistant', refusal: null, ...message },
-      finish_reason: message['tool_calls'] !== undefined ? 'tool_calls' : 'stop',
-    },
-  ],
+/** A step with tools asks on `/v1/responses`: its answers have that shape. */
+const ofToolStep = (item: Record<string, unknown>) => ({
+  object: 'response',
+  model: MODEL,
+  status: 'completed',
+  output: [item],
 });
 beforeEach(() => {
   sent = [];
@@ -494,7 +491,13 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (_input: unknown, init?: { body?: unknown }) => {
       sent.push(JSON.parse(String(init?.body)) as Body);
-      const next = script.shift() ?? completion({ content: '{"summary":"ok"}' });
+      const next =
+        script.shift() ??
+        ofToolStep({
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: '{"summary":"ok"}' }],
+        });
       return new Response(JSON.stringify(next), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -528,12 +531,7 @@ describe('#896 unit B — a tool step', () => {
       endpoint: 'default',
       promptCache: { value: 'auto', source: 'runner_default', by: 'realm listen' },
     });
-    script = [
-      completion({
-        content: null,
-        tool_calls: [{ id: 'call_1', type: 'function', function: { name: 't', arguments: '{}' } }],
-      }),
-    ];
+    script = [ofToolStep({ type: 'function_call', call_id: 'call_1', name: 't', arguments: '{}' })];
     const r = await provider.callStepWithTools(`${HEAD}${TICKET}`, [tool], EXECUTOR, {
       cachePrefixChars: HEAD.length,
       cacheChoice: { choice: 'off', auto: { basis: 'step_gaps', gaps_s: [2400, 7200] } },

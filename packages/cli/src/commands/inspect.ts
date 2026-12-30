@@ -610,6 +610,7 @@ function modelLineOf(entry: Pick<EvidenceSnapshot, 'model_choice'>): string | un
   }
   const reason: Readonly<Record<string, string>> = {
     model_takes_none: `: ${shown} takes none`,
+    level_not_taken: `: ${shown} doesn't take ${effort.asked}`,
     model_replaced: ': another model is in the place of the one it was written for',
   };
   const because = Object.hasOwn(reason, effort.why) ? reason[effort.why] : '';

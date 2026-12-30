@@ -886,7 +886,7 @@ export interface UsageRecord {
    * How hard the model was asked to think on this request ({@link ModelEffort}'s `sent`). Absent: it was
    * not asked. Stamped by `realm agent`, never by an adapter. Added after version 0.51.0.
    */
-  effort?: 'low' | 'medium' | 'high';
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /**
    * Issue #600 PR 2 — what realm asked the provider to cache on this request. Written by the
    * adapter; bounded where it enters the record (`boundRequestFacts`).
@@ -1146,7 +1146,7 @@ export type OutputSource = (typeof OUTPUT_SOURCES)[number];
  * `tools`, and carries its `request_id` (the id of its entry in `diagnostics.cache.requests`). On
  * the error entry of a step whose model request failed and that settled through `on_model_failure`
  * (`fail` or `default`), the last request may have had no answer: its `request_id` and `reply` are
- * `null`.
+ * `null`. A request whose answer broke off in the middle has its `request_id`, and `reply` `null`.
  *
  * A message's text is its parts in order with no separator: a text part as it is; any other part
  * as compact JSON, of a tool part's `type`, `id`, `tool_use_id`, `tool_call_id`, `name`, `input`,
@@ -2287,19 +2287,20 @@ export interface ModelChoice {
  * @public
  */
 export interface ModelEffort {
-  asked: 'low' | 'medium' | 'high';
+  asked: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /**
    * Who asked: the step itself, the run's `--effort`, the workflow's `defaults`, or the block of a
    * name in `realm.yaml`.
    */
   source: 'step' | 'run' | 'workflow_default' | 'realm_yaml';
   /** The word that went with each request, or `null` when none did. */
-  sent: 'low' | 'medium' | 'high' | null;
+  sent: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   /**
    * Written when the two differ. `model_replaced`: another model took the place of the one it was
-   * written for. `model_takes_none`: the model has no such setting.
+   * written for. `model_takes_none`: the model has no such setting. `level_not_taken`: it has, but
+   * not this level, so the highest it takes below it was sent.
    */
-  why?: 'model_replaced' | 'model_takes_none';
+  why?: 'model_replaced' | 'model_takes_none' | 'level_not_taken';
 }
 
 /**

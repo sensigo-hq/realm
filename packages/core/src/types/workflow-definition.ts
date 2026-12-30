@@ -894,7 +894,7 @@ export interface StepDefinition {
    * asks for: when another one takes that place, it is not sent. Absent: the model's own way. Only valid
    * on `execution: agent` steps. Added after version 0.51.0.
    */
-  effort?: 'low' | 'medium' | 'high';
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /**
    * Gap 2, unit (ii-b2): what happens to this agent step when its model request fails for good
    * (`STEP_RETRY_EXHAUSTED` or `MODEL_REQUEST_FAILED`, with `$settlement.<step>.failure_kind`).
@@ -1301,7 +1301,7 @@ export interface WorkflowDefaults {
   /** The model of every agent step that names none. */
   model: string;
   /** How hard that model is asked to think, on a step that names neither. */
-  effort?: 'low' | 'medium' | 'high';
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 }
 /** Every key {@link WorkflowDefaults} declares. */
 export const KNOWN_DEFAULTS_KEYS = [

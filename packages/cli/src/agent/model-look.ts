@@ -6,8 +6,10 @@
 // or none, says nothing about it, and the first real request tells.
 import {
   capText,
+  EFFORTS,
   isO1Model,
   takesNoEffort,
+  type Effort,
   type ModelChoice,
   type ModelVendor,
 } from '@sensigo/realm';
@@ -45,8 +47,10 @@ export interface ModelLook {
   gone: ReadonlyMap<string, string>;
   ending: string[];
   unanswered: string[];
-  /** The models that refuse to be told how hard to think. */
-  takeNoEffort: ReadonlySet<string>;
+  /** The efforts each model takes, none for one that refuses to be told; no entry: nobody says. */
+  takes: ReadonlyMap<string, readonly Effort[]>;
+  /** The most each model may write in one answer, as Anthropic says it. */
+  rooms: ReadonlyMap<string, number>;
   /** Requests go to another address than the vendor's own, so nothing was asked. */
   isElsewhere?: true;
 }
@@ -98,10 +102,19 @@ function readModel(vendor: ModelVendor, id: string, body: unknown): Answer {
     : { is: 'there' };
 }
 
-/** Whether Anthropic's answer about a model says that it takes no effort. */
-const saysNoEffort = (body: unknown): boolean =>
-  (body as { capabilities?: { effort?: { supported?: unknown } } } | null | undefined)?.capabilities
-    ?.effort?.supported === false;
+/**
+ * The efforts that a model takes, as Anthropic's answer about it says; `undefined` when it says nothing.
+ * A level that the answer leaves out counts as taken: Anthropic then judges the request itself.
+ */
+function effortsIn(body: unknown): Effort[] | undefined {
+  type Said = { supported?: unknown } | null;
+  const { effort } =
+    (body as { capabilities?: { effort?: Said & Partial<Record<Effort, Said>> } } | null)
+      ?.capabilities ?? {};
+  if (effort === undefined || effort === null) return undefined;
+  if (effort.supported === false) return [];
+  return EFFORTS.filter((word) => effort[word] === undefined || effort[word]?.supported === true);
+}
 
 /** What an answer of OpenAI's chat says of the model that was asked: that it is there. */
 function readChat(body: unknown): Answer {
@@ -200,8 +213,9 @@ export async function lookAtModels(
   const gone = new Map<string, string>();
   const ending: string[] = [];
   const unanswered: string[] = [];
-  const takeNoEffort = new Set<string>();
-  const look = { gone, ending, unanswered, takeNoEffort };
+  const takes = new Map<string, readonly Effort[]>();
+  const rooms = new Map<string, number>();
+  const look = { gone, ending, unanswered, takes, rooms };
   if (ids.length === 0) return look;
   let client: Awaited<ReturnType<typeof clientOf>>;
   let answers: Answer[];
@@ -216,7 +230,7 @@ export async function lookAtModels(
     why = `the ${VENDORS[vendor].sdk} package can't be loaded`;
   }
   // OpenAI's answer about a model doesn't say it.
-  if (vendor === 'openai') ids.filter(takesNoEffort).forEach((id) => takeNoEffort.add(id));
+  if (vendor === 'openai') ids.filter(takesNoEffort).forEach((id) => takes.set(id, []));
   if (typeof client?.models?.retrieve !== 'function') {
     answers = ids.map(() => ({ is: 'unknown', why }));
   } else {
@@ -252,7 +266,10 @@ export async function lookAtModels(
             ? client.models.retrieve(id, {}, options)
             : client.models.retrieve(id, options),
         (body) => {
-          if (vendor === 'anthropic' && saysNoEffort(body)) takeNoEffort.add(id);
+          const efforts = vendor === 'anthropic' ? effortsIn(body) : undefined;
+          if (efforts !== undefined) takes.set(id, efforts);
+          const room = (body as { max_tokens?: unknown } | null)?.max_tokens;
+          if (typeof room === 'number' && room > 0) rooms.set(id, room);
           return readModel(vendor, id, body);
         },
       );

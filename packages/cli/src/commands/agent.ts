@@ -81,6 +81,7 @@ import {
   NAME_ONE_IN_THE_WORKFLOW,
   NO_DEFAULT_MODEL,
   checkProvider,
+  hasOutputRoom,
   hasText,
   missingModelMessage,
   readProviderKeys,
@@ -216,13 +217,18 @@ export function parseProvider(value: string): ProviderName {
   throw new InvalidArgumentError('--provider must be openai or anthropic.');
 }
 
-/** Commander argParser for `realm agent`'s `--model`: a second one is refused, not taken in silence. */
-function parseModel(value: string, before: string | undefined): string {
-  if (before === undefined) return value;
-  throw new InvalidArgumentError(
-    `--model was given twice, '${capText(before)}' first. To give one step another model, use --bind, or runner.steps in realm.yaml.`,
-  );
-}
+/**
+ * Commander argParser for `--model`, used by `realm agent` and `realm listen`: a second one is refused,
+ * not taken in silence. `use` is what the command has for the model of one step.
+ */
+export const parseModel =
+  (use: string) =>
+  (value: string, before: string | undefined): string => {
+    if (before === undefined) return value;
+    throw new InvalidArgumentError(
+      `--model was given twice, '${capText(before)}' first. To give one step another model, use ${use}.`,
+    );
+  };
 
 const oneEffort = parseOneOf('--effort', EFFORTS);
 
@@ -399,10 +405,10 @@ export const agentCommand = new Command('agent')
   .option(
     '--model <model>',
     "The model, as the provider names it, for every agent step that names none. Needed when a step names none and the workflow has no 'defaults.model'; not with --provider-module.",
-    parseModel,
+    parseModel('--bind, or runner.steps in realm.yaml'),
   )
   .option(
-    '--effort <low|medium|high>',
+    '--effort <low|medium|high|xhigh|max>',
     "How hard --model, or the workflow's 'defaults.model', is asked to think, on the steps that name neither a model nor an effort. By default nothing is asked, and the model keeps its own way. Not with --provider-module.",
     parseEffort,
   )
@@ -465,10 +471,10 @@ export const agentCommand = new Command('agent')
     '--llm-timeout <seconds>',
     'Per-attempt ceiling for each model request, in seconds (issue #401). A step that authors ' +
       "its own `llm_timeout_seconds` WINS; this fills in for every step that doesn't. Default " +
-      '600. When the ceiling fires the drive stops and records why, naming this lever.',
+      '600, or 3600 for a step whose effort is xhigh or max. When the ceiling fires the drive stops and records why, naming this lever.',
     parseLlmTimeout,
     // NO default argument, deliberately (issue #401 DQ5). The help text above stays true —
-    // run-agent's own `?? 600` supplies the fallback — but a Commander default would hand the
+    // run-agent's own fallback is 600, or 3600 — but a Commander default would hand the
     // drive 600 whether or not an operator typed it, and the drive would then record
     // `declared_per_attempt_ms: 600000` for a value nobody chose. Unset means unset, which is
     // what lets the recorded provenance tell a declaration from a fallback.
@@ -879,8 +885,8 @@ export const agentCommand = new Command('agent')
           const isModelEmpty = opts.model !== undefined && model === undefined;
           /** The models the vendor was already asked about; a run moved to others has those asked. */
           const asked = new Set<string>();
-          /** The places whose model takes no effort, as the vendor says. */
-          const takeNoEffort = new Set<string>();
+          /** By place: the efforts its model takes, as the vendor says. */
+          const takenAt = new Map<string, readonly Effort[]>();
           const isElsewhereSaid = new Set<ModelVendor>();
           let areOwnSaid = false;
           /**
@@ -906,10 +912,16 @@ export const agentCommand = new Command('agent')
             );
             for (const place of Object.values(places)) {
               const { look } = looks.find(({ of }) => of === askOf(place)) ?? {};
-              if (look?.takeNoEffort.has(place.model)) takeNoEffort.add(place.id);
+              const taken = look?.takes.get(place.model);
+              if (taken !== undefined) takenAt.set(place.id, taken);
+              const adapter = adapters.get(place.id);
+              const room = look?.rooms.get(place.model);
+              if (room !== undefined && adapter !== undefined && hasOutputRoom(adapter)) {
+                adapter.outputRoom = room;
+              }
             }
             const judged = judgeEfforts({ models, via, efforts }, (step) =>
-              takeNoEffort.has(places[step]?.id ?? ''),
+              takenAt.get(places[step]?.id ?? ''),
             );
             const together = judged.refusals.flatMap(saidBy);
             // Beside a refusal, only what stops the start is said.

@@ -71,8 +71,8 @@ export function modelWaitWords(wait: ClaimModelWait, now: Date): string {
 /** Said at the start of a run whose `waiting` steps may wait. `requestMs`: the longest limit of one request. */
 export function waitStartLine(
   waits: ModelWaits | undefined,
-  waiting: readonly StepDefinition[],
-  requestMs: ((step: StepDefinition) => number) | undefined,
+  waiting: ReadonlyArray<[string, StepDefinition]>,
+  requestMs: ((step: [string, StepDefinition]) => number) | undefined,
 ): string | undefined {
   if (waits === undefined || waiting.length === 0) return undefined;
   const line = `If a model is overloaded, a step waits up to ${waits.said} for it (wait_for_model in realm.yaml)`;

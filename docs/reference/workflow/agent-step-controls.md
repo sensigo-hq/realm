@@ -211,7 +211,7 @@ If Anthropic refuses the tools with strict mode, Realm sends the request again w
 
 ## `llm_timeout_seconds`
 
-- **Type:** whole number above 0. **Default:** 600, or the value of `realm agent --llm-timeout`.
+- **Type:** whole number above 0. **Default:** the value of `realm agent --llm-timeout`; without it 600, or 3600 for a step whose [`effort`](step-fields.md#effort) is `xhigh` or `max` (added after version 0.51.0).
 - The longest one request to the model may take. A request that takes longer is abandoned and sent again, up to three times in all; on a step that declares retry, up to its max_attempts (see [Retry and timeouts](retry-and-timeouts.md#on-an-agent-step)). If every one runs out of time, `realm agent` stops and the run stays open.
 
 With `llm_timeout_seconds: 1` and a model that did not answer, `realm agent` printed:
@@ -228,6 +228,14 @@ Drive failures:
 ```
 
 `declared` is the limit for one request. `ceiling` is the longest the three requests together are allowed, which Realm works out from it; on a step that declares retry, the cap of its tries. The run was still `running`, so it can be driven again. See [Operate runs](../../guides/operate-runs.md#open-with-no-driver).
+
+A Claude model at `xhigh` or `max` sends its answer in parts, and the limit covers the whole answer, to its last part. When it passes while the answer still comes, the request isn't made again: it would cost the same and end the same. The step fails, or its [`on_model_failure`](#on_model_failure) applies:
+
+```text
+✗ Step 'decide' LLM call failed: Anthropic had not finished its answer after 3600 s, so Realm did not use it; raise llm_timeout_seconds on the step or pass a larger --llm-timeout
+```
+
+Added after version 0.51.0.
 
 ## `on_model_failure`
 

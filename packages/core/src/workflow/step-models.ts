@@ -46,14 +46,24 @@ export function readModelValue(value: string): ModelValue {
 export const isO1Model = (id: string): boolean => /^o1(-|$)/i.test(id);
 
 /** The words for how hard a model is asked to think. Append-only. */
-export const EFFORTS = ['low', 'medium', 'high'] as const satisfies readonly ModelEffort['asked'][];
+export const EFFORTS = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const satisfies readonly ModelEffort['asked'][];
 export type Effort = (typeof EFFORTS)[number];
 
 export const isEffort = (value: unknown): value is Effort => EFFORTS.some((word) => word === value);
 
+/** `low, medium and high`. */
+const listOf = (words: readonly string[]): string =>
+  [words.slice(0, -1).join(', '), ...words.slice(-1)].filter(Boolean).join(' and ');
+
 /** The refusal of a value {@link isEffort} turns down; `where` is what the file calls it. */
 export const effortRefusal = (where: string, value: unknown): string =>
-  `${where} must be low, medium or high (got ${capText(JSON.stringify(value) ?? String(value))}).`;
+  `${where} must be low, medium, high, xhigh or max (got ${capText(JSON.stringify(value) ?? String(value))}).`;
 
 /** Whether OpenAI's model `id` is of a family that never thinks, so that OpenAI refuses an effort. */
 export const takesNoEffort = (id: string): boolean => /^(ft:)?(gpt-3\.5|gpt-4|chatgpt-)/i.test(id);
@@ -210,7 +220,7 @@ export type StepModelRefusal =
   /** `realm.yaml` would send it to another model, but a provider module gets everything. */
   | { code: 'replaced_for_module'; step?: string; value: string; message: string }
   | { code: 'effort_not_used'; step: string; message: string }
-  /** The model and the effort were chosen together, and the model takes none. */
+  /** The model and the effort were chosen together, and the model takes none, or not this one. */
   | { code: 'takes_no_effort'; step: string; message: string };
 
 /** Who can ask for an effort, and why it isn't sent as asked. Append-only. */
@@ -223,6 +233,7 @@ export const EFFORT_SOURCES = [
 export const EFFORT_NOT_SENT = [
   'model_replaced',
   'model_takes_none',
+  'level_not_taken',
 ] as const satisfies readonly ModelEffort['why'][];
 
 /** What a step has beside its model: how hard it is asked to think. */
@@ -600,18 +611,32 @@ export function stepModels(run: {
 
 /**
  * The models of {@link stepModels}, each with the effort that is really sent: none where the model
- * takes none. Chosen together with such a model, in one place, it is a mistake: a reason not to start.
+ * takes none, and the highest it takes below the one asked for where it doesn't take that one. Chosen
+ * together with such a model, in one place, it is a mistake: a reason not to start. `takenBy`: the
+ * efforts that a step's model takes; `undefined` when nobody says.
  */
 export function judgeEfforts(
   { models, via, efforts }: Exclude<ReturnType<typeof stepModels>, { refusals: unknown }>,
-  takesNone: (step: string, choice: ModelChoice) => boolean,
+  takenBy: (step: string, choice: ModelChoice) => readonly Effort[] | undefined,
 ): { models: Record<string, ModelChoice>; refusals: StepModelRefusal[] } {
   const judged = { ...models };
   const refusals = new Map<string, StepModelRefusal>();
   for (const [step, { effort, from, isWithModel }] of Object.entries(efforts)) {
     const choice = models[step];
-    if (choice === undefined || from === undefined || !takesNone(step, choice)) continue;
-    judged[step] = { ...choice, effort: { ...effort, sent: null, why: 'model_takes_none' } };
+    const { sent } = effort;
+    if (choice === undefined || from === undefined || sent === null) continue;
+    const taken = takenBy(step, choice);
+    if (taken === undefined || taken.includes(sent)) continue;
+    const isNone = taken.length === 0;
+    const below = EFFORTS.slice(0, EFFORTS.indexOf(sent)).filter((word) => taken.includes(word));
+    judged[step] = {
+      ...choice,
+      effort: {
+        ...effort,
+        sent: below.at(-1) ?? null,
+        why: isNone ? 'model_takes_none' : (effort.why ?? 'level_not_taken'),
+      },
+    };
     if (!isWithModel) continue;
     const who = {
       step: `Step '${capText(step)}'`,
@@ -620,8 +645,10 @@ export function judgeEfforts(
       realm_yaml: `'${capText(via[step]?.name ?? '')}' in realm.yaml`,
     }[from];
     const message =
-      `${who} asks for effort '${effort.sent}', and its model ${capText(choice.model)} takes none. ` +
-      'Remove the effort, or name another model.';
+      `${who} asks for effort '${sent}', and its model ${capText(choice.model)} takes ` +
+      (isNone
+        ? 'none. Remove the effort, or name another model.'
+        : `${listOf(taken)}. Write one of these, or name another model.`);
     if (!refusals.has(message)) refusals.set(message, { code: 'takes_no_effort', step, message });
   }
   return { models: judged, refusals: [...refusals.values()] };

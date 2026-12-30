@@ -91,6 +91,7 @@ import type { EarlierRuns } from './earlier-runs.js';
 import type { StepCacheChoices } from './step-cache-choices.js';
 import type { LlmProvider, ProviderCapabilities } from './providers/llm-provider.js';
 import {
+  thinksLong,
   sanitizeError,
   discloseForAgent,
   discloseForAgentSplit,
@@ -462,7 +463,8 @@ export interface AgentDeps {
    * `llm_timeout_seconds` WINS; this fills in for every step that did not author one (the
    * `--schema-retries` precedent). Absent ⇒ 600 (ten minutes), which is what the SDKs already
    * used as their own default request timeout — so the default drive behaves as it did, except
-   * that the bound is now realm's, is attributed when it fires, and covers retries too.
+   * that the bound is now realm's, is attributed when it fires, and covers retries too. For a step
+   * at one of the two highest efforts it is 3600.
    */
   llmTimeoutSeconds?: number;
   /**
@@ -789,8 +791,10 @@ async function driveRun(
   // issue #401 — the per-ATTEMPT ceiling in seconds, before the per-step key overrides it.
   // 600s is the SDKs' own default request timeout, so an unconfigured drive keeps today's
   // per-attempt patience; what changes is that the bound is realm's, it also covers the SDK's
-  // internal retries, and a fired bound says which lever to raise.
-  const fallbackLlmTimeoutSeconds = deps.llmTimeoutSeconds ?? 600;
+  // internal retries, and a fired bound says which lever to raise. A step whose model is asked to
+  // think as long as it can has an hour, as an `auto` step does: nobody chose the ten minutes.
+  const llmTimeoutSecondsOf = (step: string): number =>
+    deps.llmTimeoutSeconds ?? (thinksLong(deps.efforts?.[step]) ? 3600 : 600);
 
   // issue #236 — sticky downgrade (design §4 [Rv8]): per step, homed HERE (run-agent scope,
   // beside the verdict) — survives BOTH remaining loops (the provider ladder ⊂ the #217 repair
@@ -1420,12 +1424,14 @@ async function driveRun(
     }
     const ofWaits = waitStartLine(
       deps.modelWaits,
-      Object.values(definition.steps).filter((step) => mayWait(step) && !isNeverSentAgain(step)),
+      Object.entries(definition.steps).filter(
+        ([, step]) => mayWait(step) && !isNeverSentAgain(step),
+      ),
       // A provider module keeps its own time.
       deps.providerId !== undefined
         ? undefined
-        : (step) =>
-            deriveLlmClock((step.llm_timeout_seconds ?? fallbackLlmTimeoutSeconds) * 1000)
+        : ([name, step]) =>
+            deriveLlmClock((step.llm_timeout_seconds ?? llmTimeoutSecondsOf(name)) * 1000)
               .ceilingMs,
     );
     if (saidOfModels.length > 0 && ofWaits !== undefined) console.log(ofWaits);
@@ -2157,7 +2163,8 @@ async function driveRun(
 
         // issue #401 — the clock for THIS step's model requests. The step's own authored key
         // WINS; the CLI flag fills in for a step that never authored one; 600s if neither
-        // (the --schema-retries precedent, exactly). `deriveLlmClock` turns the per-ATTEMPT
+        // did, or an hour at the two highest efforts (the --schema-retries precedent, exactly).
+        // `deriveLlmClock` turns the per-ATTEMPT
         // seconds into the whole-create ceiling — per-attempt × (retries + 1), plus the SDK's
         // own worst-case backoff sleeping, plus a download allowance for a slow response body.
         //
@@ -2173,7 +2180,7 @@ async function driveRun(
               ? 'flag'
               : 'default';
         const derivedClock = deriveLlmClock(
-          (stepDef.llm_timeout_seconds ?? fallbackLlmTimeoutSeconds) * 1000,
+          (stepDef.llm_timeout_seconds ?? llmTimeoutSecondsOf(stepName)) * 1000,
         );
         // Gap 2, unit (i-b): an agent step that declares `retry` is tried again as it says. Realm's
         // own providers follow the policy on the clock inside each model request; a provider
@@ -2315,6 +2322,9 @@ async function driveRun(
           perAttemptSource,
           ...(perAttemptSource !== 'default' && derivedClock.declaredPerAttemptMs !== undefined
             ? { declaredPerAttemptMs: derivedClock.declaredPerAttemptMs }
+            : {}),
+          ...(perAttemptSource === 'default' && thinksLong(deps.efforts?.[stepName])
+            ? { defaultPerAttemptMs: derivedClock.declaredPerAttemptMs }
             : {}),
           ...(stepRetry !== undefined && !moduleRetries ? { retry: stepRetry } : {}),
         };

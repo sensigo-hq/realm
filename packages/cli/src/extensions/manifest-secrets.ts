@@ -15,7 +15,6 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { parse as parseDotenv } from 'dotenv';
-import type { Environment } from '../lib/agent-environment.js';
 import type { ManifestSecretsConfig, parseDeploymentManifest, SecretRefSite } from '@sensigo/realm';
 
 export type SecretMode = 'real' | 'sentinel';
@@ -75,7 +74,7 @@ export function resolveManifestSecrets(
   secretsConfig: ManifestSecretsConfig | undefined,
   manifestDir: string,
   mode: SecretMode,
-  env: Environment = process.env,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ResolvedSecrets {
   const names = [...new Set(refs.map((r) => r.name))];
 

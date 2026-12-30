@@ -272,3 +272,15 @@ it('check 6: Maria’s refund went to Sonnet 5.5 for its first step; whoever goe
     ]),
   });
 }, 90_000);
+
+it('`--model` given twice is refused by `realm agent` and by `realm listen`, each with what it has for one step', async () => {
+  const two = ['--model', HAIKU, '--model', SONNET];
+  const said = [await shop.realm({}, ['agent', ...two]), await shop.realm({}, ['listen', ...two])];
+  const refusal = (use: string): string =>
+    `error: option '--model <model>' argument '${SONNET}' is invalid. --model was given twice, '${HAIKU}' first. To give one step another model, use ${use}.`;
+  // Red if: one of the two takes the last in silence. On failure prints: what each command said.
+  expect(said.map((one) => one.said.trim())).toEqual([
+    refusal('--bind, or runner.steps in realm.yaml'),
+    refusal('runner.steps in realm.yaml'),
+  ]);
+}, 30_000);

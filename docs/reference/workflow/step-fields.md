@@ -100,25 +100,25 @@ See [Input maps, template expressions and filters](input-map-and-templates.md) (
 
 ## What an agent step is given and must return
 
-| Field                   | Type                              | Default     | What it does                                                                                                                                    |
-| ----------------------- | --------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prompt`                | string, with `{{ … }}` references | None        | The task, sent with the step when it becomes the next action.                                                                                   |
-| `instructions`          | string                            | None        | Standing instructions for the step, returned by `get_workflow_protocol`.                                                                        |
-| `agent_profile`         | string                            | None        | The name of a profile file whose text is given to the agent.                                                                                    |
-| `input_schema`          | JSON Schema                       | None        | On an agent step, the shape the answer must have. On an auto step, the shape the step's input must have.                                        |
-| `output_schema`         | JSON Schema                       | None        | Also checks the answer. If both schemas are declared, the answer must fit both, and the loader advises keeping one.                             |
-| `structured_output`     | `strict`                          | None        | Asks the model provider to hold answers to the schema, under `realm agent`.                                                                     |
-| `validation_exhaustion` | map                               | threshold 6 | How many refused answers end the step, and what happens then.                                                                                   |
-| `llm_timeout_seconds`   | whole number                      | None        | The longest one model request may take, under `realm agent`.                                                                                    |
-| `model`                 | string                            | None        | The model that answers this step, under `realm agent`.                                                                                          |
-| `effort`                | `low`, `medium` or `high`         | None        | How hard that model is asked to think: `low`, `medium` or `high`.                                                                               |
-| `on_model_failure`      | `fail` or `default`               | None        | What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure). |
-| `tools`                 | list of `server:tool`             | None        | The tools the model may call, under `realm agent`.                                                                                              |
-| `max_tool_calls`        | whole number                      | 20          | The most tool calls in one run of the step.                                                                                                     |
-| `max_fan_out`           | whole number                      | No limit    | The most `start_run` and `start_run_batch` tool calls.                                                                                          |
-| `tool_timeout`          | whole number                      | 30          | The longest one tool call may take, in seconds. Requires `tools`.                                                                               |
-| `trace_schema`          | JSON Schema                       | None        | The shape of the trace entries an assistant records for the step.                                                                               |
-| `trace_validation_mode` | `warn` or `enforce`               | `warn`      | Whether a trace that does not fit is reported or refused.                                                                                       |
+| Field                   | Type                                      | Default     | What it does                                                                                                                                    |
+| ----------------------- | ----------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`                | string, with `{{ … }}` references         | None        | The task, sent with the step when it becomes the next action.                                                                                   |
+| `instructions`          | string                                    | None        | Standing instructions for the step, returned by `get_workflow_protocol`.                                                                        |
+| `agent_profile`         | string                                    | None        | The name of a profile file whose text is given to the agent.                                                                                    |
+| `input_schema`          | JSON Schema                               | None        | On an agent step, the shape the answer must have. On an auto step, the shape the step's input must have.                                        |
+| `output_schema`         | JSON Schema                               | None        | Also checks the answer. If both schemas are declared, the answer must fit both, and the loader advises keeping one.                             |
+| `structured_output`     | `strict`                                  | None        | Asks the model provider to hold answers to the schema, under `realm agent`.                                                                     |
+| `validation_exhaustion` | map                                       | threshold 6 | How many refused answers end the step, and what happens then.                                                                                   |
+| `llm_timeout_seconds`   | whole number                              | None        | The longest one model request may take, under `realm agent`.                                                                                    |
+| `model`                 | string                                    | None        | The model that answers this step, under `realm agent`.                                                                                          |
+| `effort`                | `low`, `medium`, `high`, `xhigh` or `max` | None        | How hard that model is asked to think: `low`, `medium`, `high`, `xhigh` or `max`.                                                               |
+| `on_model_failure`      | `fail` or `default`                       | None        | What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure). |
+| `tools`                 | list of `server:tool`                     | None        | The tools the model may call, under `realm agent`.                                                                                              |
+| `max_tool_calls`        | whole number                              | 20          | The most tool calls in one run of the step.                                                                                                     |
+| `max_fan_out`           | whole number                              | No limit    | The most `start_run` and `start_run_batch` tool calls.                                                                                          |
+| `tool_timeout`          | whole number                              | 30          | The longest one tool call may take, in seconds. Requires `tools`.                                                                               |
+| `trace_schema`          | JSON Schema                               | None        | The shape of the trace entries an assistant records for the step.                                                                               |
+| `trace_validation_mode` | `warn` or `enforce`                       | `warn`      | Whether a trace that does not fit is reported or refused.                                                                                       |
 
 See [Agent-step controls](agent-step-controls.md) and [JSON Schema blocks](json-schema-blocks.md).
 
@@ -164,7 +164,7 @@ Under MCP the assistant's own model does the step; `model` changes nothing there
 
 ### `effort`
 
-How hard the step's model is asked to think: `low`, `medium` or `high`. Added after version 0.51.0. Sorting Maria's e-mail needs no long thinking; deciding on her money does:
+How hard the step's model is asked to think: `low`, `medium`, `high`, `xhigh` or `max`. Added after version 0.51.0. Sorting Maria's e-mail needs no long thinking; deciding on her money does:
 
 ```yaml
 steps:
@@ -184,7 +184,7 @@ steps:
     effort: high
 ```
 
-Every request of the step asks for it, also the one after a tool and the one after a wrong answer. Without the field Realm asks for nothing, and the model thinks as its vendor decided. [How hard a model thinks](../../guides/realm-agent.md#how-hard-a-model-thinks) says when `low` is enough.
+Every request of the step asks for it, also the one after a tool and the one after a wrong answer. Without the field Realm asks for nothing, and the model thinks as its vendor decided. [How hard a model thinks](../../guides/realm-agent.md#how-hard-a-model-thinks) says when `low` is enough, and when `xhigh` and `max` are worth it.
 
 The effort belongs to the model it was written for:
 
@@ -197,6 +197,10 @@ The effort belongs to the model it was written for:
 What isn't sent is said when the run starts, and stands on the run's record.
 
 Some models take no effort. Where the step names both, `realm agent` refuses to start: `Step 'sort' asks for effort 'low', and its model claude-haiku-4-5 takes none. Remove the effort, or name another model.` Where the model comes from somewhere else, the step runs without the effort. Realm knows it from Anthropic's answer about the model, and at OpenAI for the models `gpt-3.5…`, `gpt-4…` and `chatgpt-…`; at another address it doesn't judge, and sends the effort.
+
+Other models take an effort, but not every one. Claude Sonnet 4.6, for example, takes `max` and not `xhigh`. Where the step names both, `realm agent` refuses to start: `Step 'decide' asks for effort 'xhigh', and its model claude-sonnet-4-6 takes low, medium, high and max. Write one of these, or name another model.` Where the model comes from somewhere else, the highest it takes below the one asked for is sent, and the start says `Effort xhigh is not sent for decide: claude-sonnet-4-6 doesn't take it. It gets high.` Realm knows this from Anthropic's answer too. OpenAI's answer doesn't say it: the effort is sent, and OpenAI refuses the request if the model doesn't take it.
+
+At `xhigh` and `max` a model can think for many minutes. When neither the step nor the run names a limit, a request of such a step has 3600 seconds in place of 600 (see [`llm_timeout_seconds`](agent-step-controls.md#llm_timeout_seconds)). Anthropic sends these answers in parts, and with more room: as much as the model may write. Realm waits for the last part, and uses nothing of an answer that breaks off before it.
 
 Under MCP the assistant's own model does the step; `effort` changes nothing there, and `create_workflow` leaves it out, with a warning.
 

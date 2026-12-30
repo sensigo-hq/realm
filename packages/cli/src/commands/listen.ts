@@ -48,7 +48,7 @@ import { join, resolve } from 'node:path';
 import { Command, InvalidArgumentError } from 'commander';
 // issue #409: the SAME parser `realm agent --llm-timeout` uses — never a second copy, so the two
 // flags cannot drift on what they accept. The listen→agent edge is one-way and cycle-free.
-import { parseEffort, parseLlmTimeout, parseProvider } from './agent.js';
+import { parseEffort, parseLlmTimeout, parseModel, parseProvider } from './agent.js';
 import {
   hasText,
   openAiExplicitCacheModel,
@@ -2618,9 +2618,10 @@ export const listenCommand = new Command('listen')
   .option(
     '--model <model>',
     "The model for every agent step that names none, passed to each realm agent it starts. Needed when a step names none and the workflow has no 'defaults.model'.",
+    parseModel('runner.steps in realm.yaml'),
   )
   .option(
-    '--effort <low|medium|high>',
+    '--effort <low|medium|high|xhigh|max>',
     "Passed to each realm agent it starts: how hard --model, or the workflow's 'defaults.model', is asked to think, on the steps that name neither a model nor an effort.",
     parseEffort,
   )
@@ -2633,7 +2634,7 @@ export const listenCommand = new Command('listen')
     '--llm-timeout <seconds>',
     'Per-attempt fallback ceiling for model requests on spawned drives (issue #409). A step ' +
       "that authors its own `llm_timeout_seconds` WINS; this fills in for those that don't. " +
-      'No default: absent means each drive uses its own 600s fallback.',
+      'No default: absent means each drive uses its own fallback: 600s, or 3600s at effort xhigh or max.',
     parseLlmTimeout,
   )
   // issue #600 PR 2: no Commander default. Unstated, nothing is passed and each child uses
