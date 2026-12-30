@@ -45,7 +45,7 @@ describe('gap 2, unit (i-b) — check 13: the words', () => {
           '### On an agent step',
           'A request is tried again only after a failure another try can fix: a 408, 409, 429 or 5xx answer, a timeout, or a lost connection.',
           'When it declares none of `backoff`, `base_delay_ms` and `max_delay_ms`, it waits as the model client did: 500 ms, doubling, at most 8 s.',
-          'otherwise `max_attempts` times the timeout of one try (`llm_timeout_seconds`, `--llm-timeout`, or 600 s), plus the waits, plus 60 s. A wait that would pass the limit is not taken: the drive stops at once.',
+          'otherwise `max_attempts` times the timeout of one try (`llm_timeout_seconds`, `--llm-timeout`, or 600 s; 3600 s at the efforts `xhigh` and `max`), plus the waits, plus 60 s. A wait that would pass the limit is not taken: the drive stops at once.',
           'so a tool the model already called never runs again.',
           // Gap 2, unit (iii), Words 15: the sentence names both values of the key.
           'After the last try, the drive stops and the run stays open, as after any failed model call, unless the step declares [`on_model_failure`](agent-step-controls.md#on_model_failure): `fail` fails the step (`STEP_RETRY_EXHAUSTED`), `default` completes it with its default answer, and either way the tries stay on its error entry.',

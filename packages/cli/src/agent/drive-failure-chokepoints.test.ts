@@ -1317,7 +1317,7 @@ describe('#401 DQ5 — a flag nobody passed is not a declaration', () => {
     const opt = agentCommand.options.find((o) => o.long === '--llm-timeout')!;
     expect(opt.defaultValue).toBeUndefined();
     expect(opt.parseArg).toBeDefined();
-    expect(opt.description).toContain('Default 600.');
+    expect(opt.description).toContain('Default 600, or 3600 for');
   });
 });
 
