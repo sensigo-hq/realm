@@ -59,10 +59,11 @@ function finding(
   key: string,
   at: SourcePosition | undefined,
   names: { id?: string | undefined; step?: string | undefined },
+  code: 'FIELD_TYPE_MISMATCH' | 'TOOLS_NOT_A_LIST' = 'FIELD_TYPE_MISMATCH',
 ): LoaderWarning {
   const w: LoaderWarning = {
-    code: 'FIELD_TYPE_MISMATCH',
-    severity: resolveSeverity('FIELD_TYPE_MISMATCH'),
+    code,
+    severity: resolveSeverity(code),
     message,
     scope,
     key,
@@ -201,6 +202,27 @@ export function checkStepFieldTypes(
   const gate = step['gate'];
   if (isWalkable(gate) && has(gate, 'owner')) {
     mismatch('gate.owner', gate['owner'], 'a string');
+  }
+  // On any other step the loader refuses `tools` itself. Empty means no tools.
+  const tools = step['tools'];
+  const canHaveTools = ctx.kind === 'agent' && step['handler'] === undefined;
+  if (canHaveTools && has(step, 'tools') && tools !== null && !Array.isArray(tools)) {
+    const isOneTool = typeof tools === 'string' && /^[\w./-]+:[\w./-]+$/.test(tools);
+    findings.push(
+      finding(
+        `Step '${capText(stepName)}': 'tools' must be a list, not ${kindOf(tools)}; realm agent ` +
+          `can't use it like this. ` +
+          (isOneTool
+            ? `Write tools: [${capText(tools)}]. `
+            : 'Write a list, such as tools: [server_id:tool_name]. ') +
+          `From 0.53.0 on, validate, register and watch refuse it${clause}`,
+        'step',
+        'tools',
+        at,
+        { id: ctx.workflowId, step: stepName },
+        'TOOLS_NOT_A_LIST',
+      ),
+    );
   }
   return findings;
 }

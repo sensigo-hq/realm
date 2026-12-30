@@ -264,7 +264,7 @@ describe('fix 1, piece 3a-ii-a — the words the docs and the changelog carry (c
     }).toEqual({ now: true, old: false });
   });
 
-  it('loader-diagnostics.md: 46 codes, sixteen of them errors, the errors list, the three rows and the not_checked row', () => {
+  it('loader-diagnostics.md: 47 codes, sixteen of them errors, the errors list, the three rows and the not_checked row', () => {
     const raw = readFileSync(join(ROOT, 'docs/reference/workflow/loader-diagnostics.md'), 'utf8');
     const page = flat(raw);
     const rows = raw
@@ -279,8 +279,8 @@ describe('fix 1, piece 3a-ii-a — the words the docs and the changelog carry (c
     const at = rows.findIndex((r) => r[0] === '`TEMPLATED_FIELD_NOT_TEXT`');
     // (1) red when a count, the list, a row or the not_checked row is missing or changed; (2) prints them.
     expect({
-      lists: page.includes('lists all 46 warning codes'),
-      count: page.includes('The loader has 46 warning codes. Sixteen of them count as errors'),
+      lists: page.includes('lists all 47 warning codes'),
+      count: page.includes('The loader has 47 warning codes. Sixteen of them count as errors'),
       list: page.includes(
         'or leaves a required one unfilled; a template that uses a filter Realm does not have, gives a filter an argument no value accepts, or is not text; a path in an approval question, `display`, a prompt or step instructions that can never be found, or one in an approval question that may be missing, unless `| default` comes first in its filters and the filters after it take its value; a `remember` key or value path that can never be found; a `recall` key path that can never be found; a loop or a condition in a text that Realm cannot run, or that a schema says cannot work; and, in most fields, a value whose type is not the one its reference page gives it, or a tool server without `command` or with a `transport` other than `stdio`. The others are advice',
       ),
@@ -294,7 +294,7 @@ describe('fix 1, piece 3a-ii-a — the words the docs and the changelog carry (c
       lists: true,
       count: true,
       list: true,
-      rows: 46,
+      rows: 47,
       errors: 16,
       three: [
         [

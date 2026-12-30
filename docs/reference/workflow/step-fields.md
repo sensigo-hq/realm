@@ -57,6 +57,7 @@ For the fields at the top of the file, see [Top-level fields](top-level-fields.m
 Six fields have a further condition:
 
 - `tools` needs `input_schema` on the same step, and `mcp_servers` at the top of the file.
+- `tools` is a list, also when it names one tool: `tools: [shop:get_order]`. Text in its place gets the warning [`TOOLS_NOT_A_LIST`](loader-diagnostics.md#warning-codes). `tools:` with nothing behind it means no tools, as `tools: []` does. (Both added after version 0.51.0.)
 - `tool_timeout` needs `tools` on the same step.
 - `structured_output` needs an `input_schema` or `output_schema` that the model provider can enforce.
 - `gate` needs `trust: human_confirmed` or `trust: human_reviewed` on the same step.

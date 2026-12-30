@@ -40,7 +40,7 @@ import {
   type LoaderWarning,
 } from './diagnostics.js';
 import { createSourcePositionCollector, type SourcePositionMap } from './source-positions.js';
-import { resolveTemplates } from './template-resolver.js';
+import { resolveTemplates, usedTemplateProblems } from './template-resolver.js';
 import { checkInputTexts } from '../engine/workflow-context-loader.js';
 import { checkInputMapPaths, type LoaderNote, type NotCheckedPath } from './input-map-paths.js';
 import type { WhenLeaf } from './when-paths.js';
@@ -1410,6 +1410,9 @@ function parseWorkflowString(
       return line !== undefined ? `${message} (line ${line})` : message;
     };
 
+    const notAStepObject = (stepName: string): string =>
+      withStepLine(stepName, `Step '${stepName}' must be an object`);
+
     // Step 2: Top-level validation
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
       throw new WorkflowError('Invalid workflow: Workflow must be a non-null object', {
@@ -1559,7 +1562,23 @@ function parseWorkflowString(
     // Step 1b: Resolve template instantiations before validation.
     const rawTemplates = (doc['templates'] ?? {}) as Record<string, TemplateDefinition>;
     if (Object.keys(rawTemplates).length > 0 || hasUseTemplateInSteps(doc['steps'])) {
-      doc['steps'] = resolveTemplates(doc['steps'] as Record<string, unknown>, rawTemplates);
+      const steps = doc['steps'] as Record<string, unknown>;
+      // Their kinds first: filling in stops at the first fault. The steps that are no map are listed
+      // with them here, or by the per-step check below when the templates have no fault.
+      const templateErrors = usedTemplateProblems(steps, rawTemplates, withTopLevelLine);
+      if (templateErrors.length > 0) {
+        for (const [name, step] of Object.entries(steps)) {
+          if (kindOf(step) !== 'a map') templateErrors.push(notAStepObject(name));
+        }
+        throw new WorkflowError(`Invalid workflow: ${templateErrors.join('; ')}`, {
+          errors: templateErrors,
+          code: 'VALIDATION_WORKFLOW_SCHEMA',
+          category: 'VALIDATION',
+          agentAction: 'report_to_user',
+          retryable: false,
+        });
+      }
+      doc['steps'] = resolveTemplates(steps, rawTemplates);
     }
 
     const stepsRaw = doc['steps'] as Record<string, unknown>;
@@ -1961,7 +1980,7 @@ function parseWorkflowString(
     const savedMemories = new Set<string>();
     for (const [stepName, stepRaw] of Object.entries(stepsRaw)) {
       if (typeof stepRaw !== 'object' || stepRaw === null || Array.isArray(stepRaw)) {
-        errors.push(withStepLine(stepName, `Step '${stepName}' must be an object`));
+        errors.push(notAStepObject(stepName));
         continue;
       }
       const step = stepRaw as Record<string, unknown>;
@@ -3409,7 +3428,9 @@ function parseWorkflowString(
                   `Step '${stepName}': depends_on references unknown step '${dep}'`,
                 ),
               );
-            } else if ((stepsRaw[dep] as Record<string, unknown>)['execution'] === 'finalizer') {
+            } else if (
+              (stepsRaw[dep] as Record<string, unknown> | null)?.['execution'] === 'finalizer'
+            ) {
               // A domain step depending on a held-out finalizer would deadlock: the finalizer
               // never enters the eligible set, so this step never becomes eligible and the run
               // never seals.
@@ -3779,8 +3800,16 @@ function parseWorkflowString(
 
       // Validate tools: entries must be in server_id:tool_name format.
       if (step['tools'] !== undefined && Array.isArray(step['tools'])) {
-        for (const entry of step['tools'] as string[]) {
-          if (!/^[^:]+:[^:]+$/.test(entry)) {
+        for (const [i, entry] of (step['tools'] as unknown[]).entries()) {
+          if (typeof entry !== 'string') {
+            errors.push(
+              withStepLine(
+                stepName,
+                `Step '${stepName}': tools entry ${i + 1} must be a string in ` +
+                  `'server_id:tool_name' format, not ${kindOf(entry)}`,
+              ),
+            );
+          } else if (!/^[^:]+:[^:]+$/.test(entry)) {
             errors.push(
               withStepLine(
                 stepName,
@@ -3818,8 +3847,11 @@ function parseWorkflowString(
         Array.isArray(step['tools']) &&
         Array.isArray(doc['mcp_servers'])
       ) {
-        const serverIds = new Set((doc['mcp_servers'] as Array<{ id: string }>).map((s) => s.id));
-        for (const entry of step['tools'] as string[]) {
+        const serverIds = new Set(
+          (doc['mcp_servers'] as Array<{ id: string } | null>).map((s) => s?.id),
+        );
+        for (const entry of step['tools'] as unknown[]) {
+          if (typeof entry !== 'string') continue;
           const serverId = entry.split(':')[0] ?? '';
           if (!serverIds.has(serverId)) {
             errors.push(
@@ -3921,7 +3953,7 @@ function parseWorkflowString(
           typeof dep === 'string' &&
           dep !== stepName &&
           dep in stepsRaw &&
-          (stepsRaw[dep] as Record<string, unknown>)['execution'] !== 'finalizer'
+          (stepsRaw[dep] as Record<string, unknown> | null)?.['execution'] !== 'finalizer'
         ) {
           dependencyEdges.get(stepName)!.push(dep);
         }
@@ -3955,7 +3987,16 @@ function parseWorkflowString(
     // Validate mcp_servers: ids must be unique (workflow-level check).
     if (Array.isArray(doc['mcp_servers'])) {
       const seen = new Set<string>();
-      for (const server of doc['mcp_servers'] as Array<{ id: string }>) {
+      for (const [i, server] of (doc['mcp_servers'] as Array<{ id: string } | null>).entries()) {
+        if (server === null) {
+          errors.push(
+            withTopLevelLine(
+              ['mcp_servers', String(i)],
+              `mcp_servers entry ${i + 1} must be a map, not empty`,
+            ),
+          );
+          continue;
+        }
         if (seen.has(server.id)) {
           errors.push(`mcp_servers: duplicate server id '${server.id}'`);
         }
@@ -4132,7 +4173,11 @@ function parseWorkflowString(
       }
     }
     const workflowContextRaw = doc['workflow_context'];
-    if (workflowContextRaw !== undefined) {
+    if (workflowContextRaw === null) {
+      errors.push(
+        withTopLevelLine(['workflow_context'], `'workflow_context' must be a map, not empty`),
+      );
+    } else if (workflowContextRaw !== undefined) {
       for (const [name, entry] of Object.entries(workflowContextRaw as Record<string, unknown>)) {
         if (name.endsWith('.raw')) {
           errors.push(
@@ -4151,7 +4196,8 @@ function parseWorkflowString(
           );
         }
         const rawEntry = entry as Record<string, unknown> | null;
-        const rawSource = rawEntry?.['source'] as Record<string, unknown> | undefined;
+        const rawSource = (rawEntry?.['source'] ?? undefined) as
+          Record<string, unknown> | undefined;
         const listed = `workflow_context.${name}.source`;
         const programFault = rawSource && programFaultOf(rawSource);
         if (programFault) {
@@ -4254,6 +4300,10 @@ function parseWorkflowString(
     }
     // Step 4: Stamp schema version and return typed result
     const definition = doc as unknown as WorkflowDefinition;
+    // `tools:` left empty means no tools. Last, so that the checks above judge the file's own value.
+    for (const step of Object.values(stepsRaw) as Record<string, unknown>[]) {
+      if (step['tools'] === null) step['tools'] = [];
+    }
     definition.schema_version = CURRENT_WORKFLOW_SCHEMA_VERSION;
     return {
       definition,

@@ -111,7 +111,10 @@ export type WarningCode =
   | 'FIELD_TYPE_MISMATCH'
   // An `id` that contains `/`, the character Realm keeps for a project's name in front of a
   // workflow's (`workflow-id.ts`). A warning; a later release refuses it.
-  | 'ID_RESERVED_CHARACTER';
+  | 'ID_RESERVED_CHARACTER'
+  // An agent step's `tools` that is text, a number or a map (`field-types.ts`). A warning; from
+  // 0.53.0 on, validate, register and watch refuse it.
+  | 'TOOLS_NOT_A_LIST';
 
 /**
  * A single structured diagnostic. `message` is the full human-readable text, minted once at the
@@ -242,6 +245,8 @@ export const DEFAULT_POLICY: Record<WarningCode, 'warn' | 'error'> = {
   FIELD_TYPE_MISMATCH: 'error',
   // A warning until ids carry a project's name; `--strict` fails on it as on any warning.
   ID_RESERVED_CHARACTER: 'warn',
+  // A warning in 0.52.0, 'error' in 0.53.0: a run driven over MCP doesn't read the field.
+  TOOLS_NOT_A_LIST: 'warn',
 };
 
 /**
