@@ -1506,7 +1506,7 @@ export const STEP_KEY_REGISTRY = {
       where: [
         {
           file: RA,
-          pattern: '(stepDef.llm_timeout_seconds ?? fallbackLlmTimeoutSeconds) * 1000,',
+          pattern: '(stepDef.llm_timeout_seconds ?? llmTimeoutSecondsOf(stepName)) * 1000,',
         },
       ],
     },

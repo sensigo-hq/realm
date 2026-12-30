@@ -147,7 +147,7 @@ A request is tried again only after a failure another try can fix: a 408, 409, 4
 
 Between tries the step waits as its block says. When it declares none of `backoff`, `base_delay_ms` and `max_delay_ms`, it waits as the model client did: 500 ms, doubling, at most 8 s. Each wait is shortened at random by up to a quarter, and is never shorter than a `Retry-After` the provider sends.
 
-Each request has one time limit, for all its tries, waits and re-sends: `total_timeout_seconds` when the block declares it; otherwise `max_attempts` times the timeout of one try (`llm_timeout_seconds`, `--llm-timeout`, or 600 s), plus the waits, plus 60 s. A wait that would pass the limit is not taken: the drive stops at once.
+Each request has one time limit, for all its tries, waits and re-sends: `total_timeout_seconds` when the block declares it; otherwise `max_attempts` times the timeout of one try (`llm_timeout_seconds`, `--llm-timeout`, or 600 s; 3600 s at the efforts `xhigh` and `max`), plus the waits, plus 60 s. A wait that would pass the limit is not taken: the drive stops at once.
 
 Only the request that failed is sent again, with the conversation as it stood before it, so a tool the model already called never runs again.
 
@@ -158,6 +158,12 @@ After the last try, the drive stops and the run stays open, as after any failed 
 A provider module (`--provider-module`) that says it handles retries is given the block and the time limit, and tries again itself. For a module that does not, Realm tries its whole call again on a step without tools, and tries nothing again on a step with tools; the drive then says so once.
 
 A run an assistant drives over MCP makes no model call through Realm, so `retry` on an agent step does nothing there.
+
+### An answer that breaks off
+
+A Claude model at the efforts `xhigh` and `max` sends its answer in parts (added after version 0.51.0). Such an answer can break in the middle: the connection drops, Anthropic reports an overload, or nothing arrives for five minutes, not even the signs of life that Anthropic sends while the model thinks. Realm uses nothing of it: a tool isn't called with half of its arguments. The request is made again, as after a failure before an answer: up to three times in all, or as `retry` or `wait_for_model` says.
+
+What a broken answer read was paid for. It stands on the step's record as a request of its own, and `realm run inspect` says that its output isn't known: `at least 154 output tokens (2 of 5 requests reported output)`.
 
 ## Wait for an overloaded model
 

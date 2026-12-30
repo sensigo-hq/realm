@@ -1031,7 +1031,7 @@
                     "pattern": "\\S"
                   },
                   "effort": {
-                    "description": "How hard that model is asked to think: `low`, `medium` or `high`.",
+                    "description": "How hard that model is asked to think: `low`, `medium`, `high`, `xhigh` or `max`.",
                     "$ref": "#/$defs/effort"
                   },
                   "on_model_failure": {

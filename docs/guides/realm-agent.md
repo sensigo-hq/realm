@@ -144,7 +144,7 @@ This was added after version 0.51.0, which runs every step on the one `--model`.
 
 ## How hard a model thinks
 
-A model that thinks longer costs more and answers later. Sorting an e-mail doesn't need it; deciding on Maria's money does. Write [`effort`](../reference/workflow/step-fields.md#effort) beside the model of a step, `low`, `medium` or `high`:
+A model that thinks longer costs more and answers later. Sorting an e-mail doesn't need it; deciding on Maria's money does. Write [`effort`](../reference/workflow/step-fields.md#effort) beside the model of a step, `low`, `medium`, `high`, `xhigh` or `max`:
 
 ```yaml
 sort:
@@ -163,6 +163,8 @@ Models: claude-haiku-5-5, effort low (sort), claude-sonnet-5-5 (decide), claude-
 When is `low` enough? We had Sonnet 5.5 write the same 15 short answers to customers twice. With `low` they cost 37% less and came 1.4 seconds sooner than with the model's own way, and a judge that compared them in pairs found no clear difference (December 2026; one kind of text, so try your own). On sorting e-mails `low` changed nothing: Sonnet 5.5 didn't think there anyway.
 
 When do you want `high`? A model can also think too little by itself. GPT-5.4 doesn't think at all unless it is asked to: in our one try it worked out a refund as 75.29 in place of 78.68, and called the refund tool with it. With `high` it was right. So write `high` on the step where a wrong answer costs money, and check what comes out.
+
+`xhigh` and `max` are for the few steps where high isn't enough: a claim with ten documents, say, where a wrong answer costs 400 EUR. They cost more, since what a model thinks is paid for as output, and one answer can take many minutes. A request of such a step has an hour, unless you name a limit. Not every model has both words; the start of the run says it when one hasn't.
 
 To try it on one run first, start the run with `--effort low`: it is for the steps that name neither a model nor an effort. When the run stops before its end, the command it prints has it too.
 
@@ -398,7 +400,7 @@ The model's name changes nothing. Steps without tools are asked on Chat Completi
 
 ## Limit how long a model request may take
 
-Each model request is given up to 600 seconds. Change that for a whole run with `--llm-timeout <seconds>`, or for one step with `llm_timeout_seconds` in the workflow.
+Each model request is given up to 600 seconds, or 3600 on a step whose [`effort`](../reference/workflow/step-fields.md#effort) is `xhigh` or `max`. Change that for a whole run with `--llm-timeout <seconds>`, or for one step with `llm_timeout_seconds` in the workflow.
 
 ## If you see something else
 

@@ -200,12 +200,12 @@ export function refusedInAnyCase(
   const { provider, env, model, effort } = flags;
   // At another address the vendor's families say nothing.
   const isElsewhere = hasText(process.env['OPENAI_BASE_URL']);
-  const takesNone = (_step: string, { model: id, vendor }: ModelChoice): boolean =>
-    vendor === 'openai' && !isElsewhere && takesNoEffort(id);
+  const takenBy = (_step: string, { model: id, vendor }: ModelChoice): [] | undefined =>
+    vendor === 'openai' && !isElsewhere && takesNoEffort(id) ? [] : undefined;
   const refusedAs = (vendor: Parameters<typeof stepModels>[0]['vendor']): StepModelRefusal[] => {
     const run = { definition, vendor, runner: project.runner, effort, ...(model ? { model } : {}) };
     const got = stepModels(run);
-    const { refusals } = 'refusals' in got ? got : judgeEfforts(got, takesNone);
+    const { refusals } = 'refusals' in got ? got : judgeEfforts(got, takenBy);
     return refusals.filter(({ code }) => code !== 'no_model');
   };
   const run = { provider, baseUrl: undefined, env: env ?? NO_KEYS };

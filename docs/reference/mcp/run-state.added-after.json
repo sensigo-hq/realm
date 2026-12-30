@@ -1015,7 +1015,8 @@
       },
       "drive_failures.entries[].model_choice.effort.why": {
         "model_replaced": "0.51.0",
-        "model_takes_none": "0.51.0"
+        "model_takes_none": "0.51.0",
+        "level_not_taken": "0.51.0"
       },
       "failures[].unknown[]": {
         "code": "0.50.0",
@@ -1536,7 +1537,8 @@
       },
       "steps.*.attempts[].model_choice.choice.effort.why": {
         "model_replaced": "0.51.0",
-        "model_takes_none": "0.51.0"
+        "model_takes_none": "0.51.0",
+        "level_not_taken": "0.51.0"
       },
       "steps.*.attempts[].model_choice.absent_cause": {
         "not_recorded": "0.51.0",

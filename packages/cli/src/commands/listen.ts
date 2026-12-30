@@ -2634,7 +2634,7 @@ export const listenCommand = new Command('listen')
     '--llm-timeout <seconds>',
     'Per-attempt fallback ceiling for model requests on spawned drives (issue #409). A step ' +
       "that authors its own `llm_timeout_seconds` WINS; this fills in for those that don't. " +
-      'No default: absent means each drive uses its own 600s fallback.',
+      'No default: absent means each drive uses its own fallback: 600s, or 3600s at effort xhigh or max.',
     parseLlmTimeout,
   )
   // issue #600 PR 2: no Commander default. Unstated, nothing is passed and each child uses
