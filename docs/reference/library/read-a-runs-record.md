@@ -572,9 +572,9 @@ How hard the model of a step was asked to think: what was asked for, and what wa
 
 ```ts
 interface ModelEffort {
-    asked: 'low' | 'medium' | 'high';
+    asked: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     source: 'step' | 'run' | 'workflow_default' | 'realm_yaml';
-    sent: 'low' | 'medium' | 'high' | null;
+    sent: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
     why?: 'model_replaced' | 'model_takes_none';
 }
 ```
@@ -998,7 +998,7 @@ interface UsageRecord {
         ephemeral_1h_input_tokens?: number;
     };
     model?: string;
-    effort?: 'low' | 'medium' | 'high';
+    effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     cache_requested?: CacheRequest;
     cache_lifetime_s?: number;
     cache_ttl_sent?: boolean;
@@ -1375,7 +1375,7 @@ one request sent and what came back by their places in `messages`, its tool list
 `tools`, and carries its `request_id` (the id of its entry in `diagnostics.cache.requests`). On
 the error entry of a step whose model request failed and that settled through `on_model_failure`
 (`fail` or `default`), the last request may have had no answer: its `request_id` and `reply` are
-`null`.
+`null`. A request whose answer broke off in the middle has its `request_id`, and `reply` `null`.
 
 A message's text is its parts in order with no separator: a text part as it is; any other part
 as compact JSON, of a tool part's `type`, `id`, `tool_use_id`, `tool_call_id`, `name`, `input`,

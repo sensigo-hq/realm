@@ -2211,7 +2211,9 @@
       "enum": [
         "low",
         "medium",
-        "high"
+        "high",
+        "xhigh",
+        "max"
       ]
     },
     "on_model_failure": {

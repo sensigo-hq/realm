@@ -30,7 +30,7 @@ interface CanonicalMessage {
 
 /**
  * A request reduced to what Realm keeps of it, not yet masked. Gap 1, unit A2b: `reply` is `null` for
- * a request that got no answer (the last send of a call that failed).
+ * a request that got no answer (the last send of a call that failed), or whose answer broke off.
  */
 interface CanonicalRequest {
   sent: CanonicalMessage[];
@@ -349,13 +349,22 @@ export function joinModelTexts(minted: readonly UsageRecord[], reports: unknown)
       const id = isPlain(usage) ? usage['request_id'] : undefined;
       const text = canonicalRequest(reports[slot]);
       if (typeof id !== 'string' || text === undefined) return { reported: false };
-      requests.push({ request_id: id, text });
+      const isBroken = BROKEN_OFF.has(reports[slot] as ModelTextReport);
+      requests.push({ request_id: id, text: isBroken ? { ...text, reply: null } : text });
     }
     return { reported: true, requests };
   } catch {
     return { reported: false };
   }
 }
+
+const BROKEN_OFF = new WeakSet<ModelTextReport>();
+/** What a request was sent, whose answer broke off: it was paid for, and it has no reply. */
+export const brokenOff = ({ sent, tools }: ModelTextReport): ModelTextReport => {
+  const report = { sent, ...(tools !== undefined ? { tools } : {}), reply: [] };
+  BROKEN_OFF.add(report);
+  return report;
+};
 
 /** Adds one call's texts to the step's, in wire order, as `appendRequests` adds its usage. */
 export function appendModelTexts(

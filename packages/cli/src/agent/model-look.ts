@@ -47,6 +47,8 @@ export interface ModelLook {
   unanswered: string[];
   /** The models that refuse to be told how hard to think. */
   takeNoEffort: ReadonlySet<string>;
+  /** The most each model may write in one answer, as Anthropic says it. */
+  rooms: ReadonlyMap<string, number>;
   /** Requests go to another address than the vendor's own, so nothing was asked. */
   isElsewhere?: true;
 }
@@ -201,7 +203,8 @@ export async function lookAtModels(
   const ending: string[] = [];
   const unanswered: string[] = [];
   const takeNoEffort = new Set<string>();
-  const look = { gone, ending, unanswered, takeNoEffort };
+  const rooms = new Map<string, number>();
+  const look = { gone, ending, unanswered, takeNoEffort, rooms };
   if (ids.length === 0) return look;
   let client: Awaited<ReturnType<typeof clientOf>>;
   let answers: Answer[];
@@ -253,6 +256,8 @@ export async function lookAtModels(
             : client.models.retrieve(id, options),
         (body) => {
           if (vendor === 'anthropic' && saysNoEffort(body)) takeNoEffort.add(id);
+          const room = (body as { max_tokens?: unknown } | null)?.max_tokens;
+          if (typeof room === 'number' && room > 0) rooms.set(id, room);
           return readModel(vendor, id, body);
         },
       );

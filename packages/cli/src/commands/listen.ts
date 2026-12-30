@@ -2621,7 +2621,7 @@ export const listenCommand = new Command('listen')
     parseModel('runner.steps in realm.yaml'),
   )
   .option(
-    '--effort <low|medium|high>',
+    '--effort <low|medium|high|xhigh|max>',
     "Passed to each realm agent it starts: how hard --model, or the workflow's 'defaults.model', is asked to think, on the steps that name neither a model nor an effort.",
     parseEffort,
   )

@@ -58,14 +58,17 @@ import {
   sha256Hex,
   sendUnderGatewayRule,
   type CacheFieldMemory,
+  thinksLong,
   toolErrorForModel,
 } from './agent-utils.js';
 import { SUBMIT_TOOL_NAME, buildSubmitTool } from './request-layout.js';
 import { makeClient, type OwnPlace } from './own-place.js';
 import { anthropicEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
+import { AnswersInParts, failedOf, whole } from './anthropic-parts.js';
 import {
   anthropicAnsweredText,
   anthropicSentText,
+  brokenOff,
   carryTexts,
   newCallTexts,
   pushAnswered,
@@ -365,10 +368,7 @@ function markLastMessage(messages: readonly any[], cacheControl: Record<string, 
  * confusing abort — so it fires ONLY when a clock was threaded (no clock ⇒ no realm timeout ⇒ the
  * SDK's own guard is still live and will raise this itself).
  *
- * STREAMING FORK: realm's Anthropic path never sets `stream: true` on any request, so in practice
- * this is unconditional. If a streaming path is ever added it must NOT call this — the rule is
- * about non-streaming requests only, and inheriting it would refuse a request that is perfectly
- * legal when streamed.
+ * It is about whole answers only: an answer that comes in parts has its own room (`AnswersInParts`).
  *
  * Realm re-imposes the RATIO rule ONLY. The SDK additionally carries per-model
  * MODEL_NONSTREAMING_TOKENS caps; those are deliberately not duplicated — a per-model table
@@ -463,6 +463,9 @@ const withEffort = (body: Rec, effort: Effort | undefined): Rec =>
           : {}),
         output_config: { effort },
       };
+
+/** The room of an answer in parts, until Anthropic says what the model allows. */
+const LONG_ANSWER_TOKENS = 64_000;
 
 /**
  * issue #600 PR 1a — the response's usage block, typed LOCALLY. The Anthropic client is `any` on
@@ -732,10 +735,11 @@ async function createMessageWithLadder(
   // caching 3-M (B2a): the drive's state of asking why a request missed.
   ask: CacheAsk = { asking: false, probed: false },
   effort?: Effort,
+  parts?: AnswersInParts,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<any> {
   // ONE signature fits every create site: the body, plus the per-create options driveCreate adds.
-  const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.messages.create(b, o);
+  const rawCreate = whole(parts, (b, o) => client.messages.create(b, o));
   // Gap 2, unit (i-b): `resend` names a re-send of the request before it (the gateway rule, the
   // cache probe, the strict ladder), which uses no try of a step that declares `retry`.
   // A grammar-unavailable 503 on a request sent while strict is on goes to the ladder at once.
@@ -824,6 +828,8 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
   private readonly cacheFields: CacheFieldMemory = {};
   /** Caching 3-M (B2a): this drive's state of asking why a request missed. */
   private readonly cacheAsk: CacheAsk;
+  /** The most the model may write in an answer that comes in parts. */
+  outputRoom = LONG_ANSWER_TOKENS;
   /**
    * `promptCache` (issue #600): what it asks to cache on each request it marks: a single-shot
    * request, and every main turn of a tool step. Without it the provider asks for nothing (`off`) —
@@ -867,6 +873,15 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
    */
   private autoPrior(): 'short' | 'long' {
     return this.promptCache.by === 'realm listen' ? 'long' : 'short';
+  }
+
+  /** What reads the answers of one call, when they come in parts. */
+  private partsFor(
+    effort: Effort | undefined,
+    clock: LlmClock | undefined,
+    counters: WireCounters,
+  ): AnswersInParts | undefined {
+    return thinksLong(effort) ? new AnswersInParts(this.outputRoom, clock, counters) : undefined;
   }
 
   /** Caching 3-M (D-1): the choice a request of this call follows: the call's own, else the provider's. */
@@ -1096,6 +1111,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     const counters: WireCounters = { attempts: 0 };
     const client = await this.getClient(clock, counters);
     assertMaxTokensCoherent(resolveMaxTokens(this.model), clock);
+    const parts = this.partsFor(effort, clock, counters);
     const state: LadderState = { strict: strictRequested === true, meta: undefined };
 
     // P0: offer a schema-typed __realm_submit__ tool at tool_choice:'auto' (never forced — see the
@@ -1130,7 +1146,7 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     // Caching 3-M (B2a): this call's last checked answer id; `null` opts the call's first request in.
     let previousAnswerId: string | null = null;
     const makeRequest = async (userContent: string): Promise<CallResult> => {
-      const requestStart = new Date().toISOString();
+      let requestStart = new Date().toISOString();
       // caching 3-B (C3): the head block, when the step's prompt was split. The JSON retry and a
       // repair attempt both START with the prompt, so they send the same head seconds later.
       const shaped = userContentWithHead(userContent, cachePrefixChars, this.choiceFor(call));
@@ -1165,40 +1181,9 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
         sentWithCache = withCache;
         return opts;
       };
-      // Gap 1, unit A2b: while the ladder has no answer, the call's unanswered request is the body
-      // last built (`sent`: the ladder's drop-retry, a gateway re-send), each build followed by its send.
-      // A listener is told before the ladder builds one, so the body is built for it here.
-      if (callTexts.beforeSend !== undefined) buildOpts(state.strict, true);
-      const response = await trackSend(
-        callTexts,
-        () => (Object.keys(sent).length > 0 ? anthropicSentText(sent) : undefined),
-        () =>
-          createMessageWithLadder(
-            client,
-            buildOpts,
-            state,
-            clock,
-            counters,
-            { memory: this.cacheFields, endpoint: this.endpoint },
-            this.cacheAsk,
-            effort,
-          ),
-      );
-      // Caching 3-M (B2a): whichever send answered (a ladder's retry included); a refused send has no id.
-      previousAnswerId = checkedResponseId(response) ?? null;
-      const blocks = response.content as Array<{
-        type: string;
-        text?: string;
-        name?: string;
-        input?: unknown;
-      }>;
-      const toolUse = blocks.find((b) => b.type === 'tool_use' && b.name === SUBMIT_TOOL_NAME);
-      const textBlock = blocks.find((b) => b.type === 'text');
-      const usage = readAnthropicUsage(response);
-      // Gap 1, unit A1: the request's text beside its record, in the same statement.
-      pushAnswered(
-        requests,
-        toUsageRecord(requests.length, requestStart, usage, {
+      /** The request's record: what it was asked with, and what `response` says of its cost. */
+      const recordOf = (response: unknown): UsageRecord =>
+        toUsageRecord(requests.length, requestStart, readAnthropicUsage(response), {
           // caching 3-B (E3; MA2-3B-IA1-12): sent without the cache fields after an endpoint refused
           // them, the request records no ask, as #899's final request does: any ask would be false.
           ...(sentWithCache
@@ -1217,10 +1202,47 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
           ...responseIdFacts(response),
           // caching 3-M (piece B3a): what this send asked, and what came back.
           ...cacheDiagnosticsFacts(this.cacheAsk, sent, response, this.choiceFor(call)),
-        }),
-        texts,
-        anthropicAnsweredText(sent, response),
-      );
+        });
+      if (parts !== undefined) {
+        // An answer that broke is a request of its own: it was paid for, and nothing of it is used.
+        parts.keep = (message) => {
+          pushAnswered(requests, recordOf(message), texts, brokenOff(anthropicSentText(sent)));
+          requestStart = new Date().toISOString();
+        };
+      }
+      // Gap 1, unit A2b: while the ladder has no answer, the call's unanswered request is the body
+      // last built (`sent`: the ladder's drop-retry, a gateway re-send), each build followed by its send.
+      // A listener is told before the ladder builds one, so the body is built for it here.
+      if (callTexts.beforeSend !== undefined) buildOpts(state.strict, true);
+      const response = await trackSend(
+        callTexts,
+        () => (Object.keys(sent).length > 0 ? anthropicSentText(sent) : undefined),
+        () =>
+          createMessageWithLadder(
+            client,
+            buildOpts,
+            state,
+            clock,
+            counters,
+            { memory: this.cacheFields, endpoint: this.endpoint },
+            this.cacheAsk,
+            effort,
+            parts,
+          ),
+      ).catch(failedOf(parts, callTexts));
+      // Caching 3-M (B2a): whichever send answered (a ladder's retry included); a refused send has no id.
+      previousAnswerId = checkedResponseId(response) ?? null;
+      const blocks = response.content as Array<{
+        type: string;
+        text?: string;
+        name?: string;
+        input?: unknown;
+      }>;
+      const toolUse = blocks.find((b) => b.type === 'tool_use' && b.name === SUBMIT_TOOL_NAME);
+      const textBlock = blocks.find((b) => b.type === 'text');
+      const usage = readAnthropicUsage(response);
+      // Gap 1, unit A1: the request's text beside its record, in the same statement.
+      pushAnswered(requests, recordOf(response), texts, anthropicAnsweredText(sent, response));
       const endedEarly = anthropicEndedEarly(response);
       return {
         ...(toolUse !== undefined ? { toolInput: toolUse.input as Record<string, unknown> } : {}),
@@ -1445,12 +1467,13 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
     const client = makeClient(mod.default, 'anthropic', clientOptions, this.own);
     assertMaxTokensCoherent(resolveMaxTokens(this.model), clock);
 
+    const parts = this.partsFor(options.effort, clock, counters);
     // Caching 3-M (B2a): this call's last checked answer id; `null` opts the call's first turn in.
     let previousAnswerId: string | null = null;
     // ONE signature fits every create site on this path (issue #401): body + the per-create
     // options driveCreate adds (the abort signal). Bypassed when no clock was threaded — a
     // direct caller of this provider gets the record, never the bound (record R-14).
-    const rawCreate = (b: Rec, o: Rec): Promise<unknown> => client.messages.create(b, o);
+    const rawCreate = whole(parts, (b, o) => client.messages.create(b, o));
     // A grammar-unavailable 503 on a turn sent while tool strict is on goes to the ladder at once.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const send = (asked: Rec, resend?: ModelResend): Promise<any> => {
@@ -1481,20 +1504,30 @@ export class AnthropicProvider extends ToolCapableLlmProvider {
       if (resend === undefined || firstSendStart === undefined) {
         firstSendStart = new Date().toISOString();
       }
-      const requestStart = firstSendStart;
+      let requestStart = firstSendStart;
+      const recordOf = (response: unknown): UsageRecord =>
+        toUsageRecord(requests.length, requestStart, readAnthropicUsage(response), {
+          ...facts(response, client),
+          ...responseIdFacts(response),
+        });
+      if (parts !== undefined) {
+        // As on the single request's path: an answer that broke is a request of its own.
+        parts.keep = (message) => {
+          const text = brokenOff(anthropicSentText(body));
+          pushAnswered(requests, recordOf(message), callTexts.answered, text);
+          requestStart = firstSendStart = new Date().toISOString();
+        };
+      }
       // Gap 1, unit A2b: while this send has no answer, it is the call's unanswered request.
       const response = await trackSend(
         callTexts,
         () => anthropicSentText(body),
         () => send(body, resend),
-      );
+      ).catch(failedOf(parts, callTexts));
       // Gap 1, unit A1: the request's text beside its record, in the same statement.
       pushAnswered(
         requests,
-        toUsageRecord(requests.length, requestStart, readAnthropicUsage(response), {
-          ...facts(response, client),
-          ...responseIdFacts(response),
-        }),
+        recordOf(response),
         callTexts.answered,
         anthropicAnsweredText(body, response),
       );

@@ -66,7 +66,7 @@ it('check 4: `--effort` is for the steps that name neither; one that no step use
   // (1) red when the last of two counts in silence; (2) prints both commands' refusals and what was sent.
   expect({ twice: twice.map(({ said }) => said.trim()), sent: sent() }).toEqual({
     twice: Array(2).fill(
-      "error: option '--effort <low|medium|high>' argument 'high' is invalid. --effort was given twice, 'low' first. To give one step another effort, write it on the step.",
+      "error: option '--effort <low|medium|high|xhigh|max>' argument 'high' is invalid. --effort was given twice, 'low' first. To give one step another effort, write it on the step.",
     ),
     sent: [],
   });

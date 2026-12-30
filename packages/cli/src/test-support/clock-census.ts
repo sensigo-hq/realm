@@ -87,9 +87,9 @@ export const CENSUS: Record<string, Entry> = {
   ],
   'cli/src/agent/providers/anthropic-provider.ts#AnthropicProvider.callStepWithToolsInternal#performance.now()':
     [3, 'duration', MONOTONIC],
-  'cli/src/agent/providers/anthropic-provider.ts#bounded#new Date()': [1, 'outside', REQUEST_START],
+  'cli/src/agent/providers/anthropic-provider.ts#bounded#new Date()': [2, 'outside', REQUEST_START],
   'cli/src/agent/providers/anthropic-provider.ts#makeRequest#new Date()': [
-    1,
+    2,
     'outside',
     REQUEST_START,
   ],

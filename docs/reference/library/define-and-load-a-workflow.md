@@ -452,7 +452,7 @@ interface StepDefinition {
     trust?: TrustLevel;
     llm_timeout_seconds?: number;
     model?: string;
-    effort?: 'low' | 'medium' | 'high';
+    effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     on_model_failure?: 'fail' | 'default';
     remember?: RememberConfig;
     recall?: RecallConfig;
@@ -564,7 +564,7 @@ The `defaults` of a workflow. Added after version 0.51.0.
 ```ts
 interface WorkflowDefaults {
     model: string;
-    effort?: 'low' | 'medium' | 'high';
+    effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 }
 ```
 

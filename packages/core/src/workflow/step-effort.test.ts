@@ -118,14 +118,18 @@ describe('how hard the model of a step is asked to think', () => {
     });
   });
 
-  it('is low, medium or high, on an agent step or beside `defaults.model`', () => {
+  it('is one of the five words, on an agent step or beside `defaults.model`', () => {
     // (1) red when a wrong word, place or kind loads; (2) prints the refusals.
     expect([
-      refusedAs(() => load(step(HAIKU + '    effort: xhigh\n'))),
+      refusedAs(() => load(step(HAIKU + '    effort: extreme\n'))),
       refusedAs(() => load(step(HAIKU), 'defaults:\n  effort: low\n')),
       refusedAs(() => load(step(LOW, 'auto\n    handler: pay'))),
     ]).toEqual([
-      [expect.stringContaining(`Step 'sort': 'effort' must be low, medium or high (got "xhigh").`)],
+      [
+        expect.stringContaining(
+          `Step 'sort': 'effort' must be low, medium, high, xhigh or max (got "extreme").`,
+        ),
+      ],
       [expect.stringContaining("'defaults.effort' would never be used without 'defaults.model'")],
       [expect.stringContaining("'effort' is only valid on execution: agent steps")],
     ]);

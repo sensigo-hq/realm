@@ -502,8 +502,23 @@ export interface WireCounters {
   origin?: string | undefined;
   /** The step waits for its model: Realm, not the model client, follows a long `Retry-After` of it. */
   isWaiting?: boolean;
+  /** The answer is asked for in parts, so five minutes without any of it say that it broke. */
+  isInParts?: boolean;
   lastStatus?: number;
   lastRetryAfterMs?: number;
+}
+
+/**
+ * The step's limit passed while its answer still came. Another try would cost the same and end the
+ * same, so it is an answer that Realm could not use, and there is none.
+ */
+export class StepLimitPassed extends WorkflowError {
+  constructor(limitMs: number, lever: string) {
+    super(
+      `Anthropic had not finished its answer after ${limitMs / 1000} s, so Realm did not use it; ${lever}`,
+      { code: 'ENGINE_STEP_FAILED', category: 'ENGINE', agentAction: 'stop', retryable: false },
+    );
+  }
 }
 
 /** The clock one step drives under. */
@@ -711,18 +726,30 @@ export const originOf = (input: RequestInfo | URL): string | undefined =>
 /** Where Node keeps the dispatcher that sends every `fetch`: its own, or a proxy's from the environment. */
 const DISPATCHER = Symbol.for('undici.globalDispatcher.1');
 
+/** The efforts that can take a model many minutes and a long answer: Anthropic asks to send it in parts. */
+export const thinksLong = (effort: Effort | undefined): boolean =>
+  effort === 'xhigh' || effort === 'max';
+
+/** Node's own limit on an answer that has not begun, or stands still. */
+const NODE_SILENCE_MS = 300_000;
+
 /**
  * `init`, sent by the dispatcher in force but without Node's own two limits: it hangs up when an answer
  * has not begun, or stands still, for five minutes. Realm's limit on the request is the one that counts:
- * a model may think for longer. As it was where no dispatcher is found.
+ * a model may think for longer. They stay for an answer in parts, which is never silent for so long:
+ * they count what arrives, the vendor's keep-alives included. As it was where no dispatcher is found.
  */
-function withoutNodeLimits(init: RequestInit | undefined): RequestInit | undefined {
+function withNodeLimits(
+  init: RequestInit | undefined,
+  { isInParts = false }: WireCounters,
+): RequestInit | undefined {
   const inForce = (
     globalThis as { [DISPATCHER]?: { dispatch(options: object, handler: unknown): boolean } }
   )[DISPATCHER];
   if (inForce === undefined) return init;
+  const limit = isInParts ? NODE_SILENCE_MS : 0;
   const dispatch = (options: object, handler: unknown): boolean =>
-    inForce.dispatch({ ...options, headersTimeout: 0, bodyTimeout: 0 }, handler);
+    inForce.dispatch({ ...options, headersTimeout: limit, bodyTimeout: limit }, handler);
   // `dispatcher` is Node's own addition to `fetch`, which the type leaves out.
   return { ...init, dispatcher: { dispatch } } as RequestInit;
 }
@@ -743,7 +770,7 @@ export function makeCountingFetch(
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     counters.origin = originOf(input);
     try {
-      const res = await innerFetch(input, withoutNodeLimits(init));
+      const res = await innerFetch(input, withNodeLimits(init, counters));
       counters.attempts++;
       counters.lastStatus = res.status;
       const retryAfter = parseRetryAfterMs(res.headers);
@@ -842,6 +869,7 @@ export function safeExplainFailure(
  */
 function shapeClass(err: unknown): string {
   try {
+    if (err instanceof StepLimitPassed) return 'aborted_by_budget';
     const name = (err as { name?: unknown } | null)?.name;
     const ctor = (err as { constructor?: { name?: unknown } } | null)?.constructor?.name;
     if (name === 'APIConnectionTimeoutError' || ctor === 'APIConnectionTimeoutError') {
@@ -938,7 +966,7 @@ export async function sendWaiting<T>(
  * provenance decides which arm renders. With no provenance at all (a hand-built clock) both arms
  * render, because either could be the live one.
  */
-function levers(clock: LlmClock): string {
+export function levers(clock: LlmClock): string {
   const source = clock.perAttemptSource;
   const stepArm = source === undefined || source === 'step';
   const flagArm = source === undefined || source === 'flag' || source === 'default';
@@ -1105,7 +1133,7 @@ function attemptOf(
     should_retry: header,
     workspace_refusal: refusal,
     realm_code: null,
-    phase: 'model_request',
+    phase: err instanceof StepLimitPassed ? 'after_response' : 'model_request',
   });
   return {
     request,
@@ -1132,7 +1160,7 @@ async function beforeDeadline<V>(work: Promise<V>, deadline: number): Promise<V 
 }
 const CAP = Symbol('cap');
 
-function sleep(ms: number): Promise<void> {
+export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -1235,7 +1263,7 @@ export async function tryModelRequest<T>(
       log.lastError = err;
       const entry = attemptOf(err, log.request, options, sentAt);
       log.attempts.push(entry);
-      if (entry.error_class === 'aborted_by_budget') {
+      if (entry.error_class === 'aborted_by_budget' && entry.kind !== 'permanent') {
         entry.exhausted_by = 'total_timeout';
         throw ends(err);
       }

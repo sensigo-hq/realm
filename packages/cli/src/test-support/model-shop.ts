@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { sendInParts, type Halfway, type WholeMessage } from './anthropic-in-parts.js';
 import { makeTempHome } from './temp-home.js';
 
 const CLI = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
@@ -89,6 +90,10 @@ export async function makeModelShop() {
   const takeNoEffort = new Set<string>();
   /** What each step's model answers, one after the other; after that, that it is done. */
   const answers: Record<string, Answer[]> = {};
+  /** Anthropic only: what goes wrong in the middle of each step's answers in parts, one after the other. */
+  const breaks: Record<string, (Halfway | undefined)[]> = {};
+  /** Anthropic only: the most a model may write, and what every answer has beside its own content. */
+  const claude: { room?: number; thinking?: object; usage?: object } = {};
   const service = createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk: Buffer) => (raw += String(chunk)));
@@ -105,7 +110,8 @@ export async function makeModelShop() {
         const id = decodeURIComponent(req.url!.split('/').at(-1)!);
         got.push([`${who} <- is there ${id}?`, said]);
         const capabilities = { effort: { supported: !takeNoEffort.has(id) } };
-        return reply({ id, type: 'model', lifecycle: 'active', capabilities });
+        const max_tokens = claude.room;
+        return reply({ id, type: 'model', lifecycle: 'active', capabilities, max_tokens });
       }
       const body = JSON.parse(raw) as { model: string };
       const { model } = body;
@@ -115,7 +121,21 @@ export async function makeModelShop() {
       bodies.push({ step: itsStep, raw });
       if (refuses.has(itsStep)) return reply({ error: { message: 'no' } }, 400);
       if (who === 'moved') return reply({}, 307, { location: `${address}/second/v1` });
-      return reply(inShapeOf(req.url!, model, answers[itsStep]?.shift() ?? '{"done":true}'));
+      const broken = breaks[itsStep]?.shift();
+      const [answer] = answers[itsStep] ?? [];
+      // The same answer to the next request, when this one breaks.
+      if (broken === undefined || broken === 'keep-alives') answers[itsStep]?.shift();
+      const whole = inShapeOf(req.url!, model, answer ?? '{"done":true}');
+      if (who !== 'anthropic') return reply(whole);
+      const { content, usage } = whole as WholeMessage;
+      const { thinking } = claude;
+      const message = {
+        ...(whole as WholeMessage),
+        content: [...(thinking === undefined ? [] : [thinking as (typeof content)[0]]), ...content],
+        usage: { ...usage, ...claude.usage },
+      };
+      const { stream } = body as { stream?: boolean };
+      return stream === true ? sendInParts(res, message, broken) : reply(message);
     });
   });
   await new Promise<void>((ready) => service.listen(0, '127.0.0.1', ready));
@@ -157,6 +177,8 @@ export async function makeModelShop() {
     refuses,
     takeNoEffort,
     answers,
+    breaks,
+    claude,
     address,
     realm,
     agent: (env: Record<string, string>, ...args: string[]) =>
