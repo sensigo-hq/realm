@@ -46,14 +46,20 @@ export function readModelValue(value: string): ModelValue {
 export const isO1Model = (id: string): boolean => /^o1(-|$)/i.test(id);
 
 /** The words for how hard a model is asked to think. Append-only. */
-export const EFFORTS = ['low', 'medium', 'high'] as const satisfies readonly ModelEffort['asked'][];
+export const EFFORTS = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const satisfies readonly ModelEffort['asked'][];
 export type Effort = (typeof EFFORTS)[number];
 
 export const isEffort = (value: unknown): value is Effort => EFFORTS.some((word) => word === value);
 
 /** The refusal of a value {@link isEffort} turns down; `where` is what the file calls it. */
 export const effortRefusal = (where: string, value: unknown): string =>
-  `${where} must be low, medium or high (got ${capText(JSON.stringify(value) ?? String(value))}).`;
+  `${where} must be low, medium, high, xhigh or max (got ${capText(JSON.stringify(value) ?? String(value))}).`;
 
 /** Whether OpenAI's model `id` is of a family that never thinks, so that OpenAI refuses an effort. */
 export const takesNoEffort = (id: string): boolean => /^(ft:)?(gpt-3\.5|gpt-4|chatgpt-)/i.test(id);

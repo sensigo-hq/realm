@@ -635,6 +635,10 @@ export async function resolveOpenAiEndpoint(): Promise<RequestEndpoint> {
   return resolvedEndpoint('openai', undefined, OPENAI_DEFAULT_BASE_URL);
 }
 
+/** Whether an adapter asks for as much room for an answer in parts as it is told: `outputRoom`, in tokens. */
+export const hasOutputRoom = (one: LlmProvider): one is LlmProvider & { outputRoom: number } =>
+  'outputRoom' in one;
+
 /**
  * Resolves the correct LLM provider from environment and CLI flags.
  *

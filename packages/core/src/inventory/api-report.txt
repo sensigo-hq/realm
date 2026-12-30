@@ -2557,9 +2557,9 @@ ModelChoiceAbsentCause · type · internal
 ModelChoiceView · type · internal
 ModelEffort · type · public
   interface ModelEffort {
-      asked: 'low' | 'medium' | 'high';
+      asked: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
       source: 'step' | 'run' | 'workflow_default' | 'realm_yaml';
-      sent: 'low' | 'medium' | 'high' | null;
+      sent: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
       why?: 'model_replaced' | 'model_takes_none';
   }
 
@@ -4147,7 +4147,7 @@ StepDefinition · type · public
       trust?: TrustLevel;
       llm_timeout_seconds?: number;
       model?: string;
-      effort?: 'low' | 'medium' | 'high';
+      effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
       on_model_failure?: 'fail' | 'default';
       remember?: RememberConfig;
       recall?: RecallConfig;
@@ -4827,7 +4827,7 @@ UsageRecord · type · public
           ephemeral_1h_input_tokens?: number;
       };
       model?: string;
-      effort?: 'low' | 'medium' | 'high';
+      effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
       cache_requested?: CacheRequest;
       cache_lifetime_s?: number;
       cache_ttl_sent?: boolean;
@@ -4980,7 +4980,7 @@ WorkflowCopyParseFault · type · internal
 WorkflowDefaults · type · public
   interface WorkflowDefaults {
       model: string;
-      effort?: 'low' | 'medium' | 'high';
+      effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   }
 
 WorkflowDefinition · type · public

@@ -81,6 +81,7 @@ import {
   NAME_ONE_IN_THE_WORKFLOW,
   NO_DEFAULT_MODEL,
   checkProvider,
+  hasOutputRoom,
   hasText,
   missingModelMessage,
   readProviderKeys,
@@ -407,7 +408,7 @@ export const agentCommand = new Command('agent')
     parseModel('--bind, or runner.steps in realm.yaml'),
   )
   .option(
-    '--effort <low|medium|high>',
+    '--effort <low|medium|high|xhigh|max>',
     "How hard --model, or the workflow's 'defaults.model', is asked to think, on the steps that name neither a model nor an effort. By default nothing is asked, and the model keeps its own way. Not with --provider-module.",
     parseEffort,
   )
@@ -912,6 +913,11 @@ export const agentCommand = new Command('agent')
             for (const place of Object.values(places)) {
               const { look } = looks.find(({ of }) => of === askOf(place)) ?? {};
               if (look?.takeNoEffort.has(place.model)) takeNoEffort.add(place.id);
+              const adapter = adapters.get(place.id);
+              const room = look?.rooms.get(place.model);
+              if (room !== undefined && adapter !== undefined && hasOutputRoom(adapter)) {
+                adapter.outputRoom = room;
+              }
             }
             const judged = judgeEfforts({ models, via, efforts }, (step) =>
               takeNoEffort.has(places[step]?.id ?? ''),

@@ -863,7 +863,9 @@
       "drive_failures.entries[].usage[].effort": {
         "low": "0.51.0",
         "medium": "0.51.0",
-        "high": "0.51.0"
+        "high": "0.51.0",
+        "xhigh": "0.51.0",
+        "max": "0.51.0"
       },
       "drive_failures.entries[].usage[].cache_requested_source": {
         "stated": "0.50.0",
@@ -947,7 +949,9 @@
       "drive_failures.entries[].usage[].reference.effort": {
         "low": "0.51.0",
         "medium": "0.51.0",
-        "high": "0.51.0"
+        "high": "0.51.0",
+        "xhigh": "0.51.0",
+        "max": "0.51.0"
       },
       "drive_failures.entries[].model_attempts[].kind": {
         "transient": "0.50.0",
@@ -992,7 +996,9 @@
       "drive_failures.entries[].model_choice.effort.asked": {
         "low": "0.51.0",
         "medium": "0.51.0",
-        "high": "0.51.0"
+        "high": "0.51.0",
+        "xhigh": "0.51.0",
+        "max": "0.51.0"
       },
       "drive_failures.entries[].model_choice.effort.source": {
         "step": "0.51.0",
@@ -1003,7 +1009,9 @@
       "drive_failures.entries[].model_choice.effort.sent": {
         "low": "0.51.0",
         "medium": "0.51.0",
-        "high": "0.51.0"
+        "high": "0.51.0",
+        "xhigh": "0.51.0",
+        "max": "0.51.0"
       },
       "drive_failures.entries[].model_choice.effort.why": {
         "model_replaced": "0.51.0",
@@ -1509,7 +1517,9 @@
       "steps.*.attempts[].model_choice.choice.effort.asked": {
         "low": "0.51.0",
         "medium": "0.51.0",
-        "high": "0.51.0"
+        "high": "0.51.0",
+        "xhigh": "0.51.0",
+        "max": "0.51.0"
       },
       "steps.*.attempts[].model_choice.choice.effort.source": {
         "step": "0.51.0",
@@ -1520,7 +1530,9 @@
       "steps.*.attempts[].model_choice.choice.effort.sent": {
         "low": "0.51.0",
         "medium": "0.51.0",
-        "high": "0.51.0"
+        "high": "0.51.0",
+        "xhigh": "0.51.0",
+        "max": "0.51.0"
       },
       "steps.*.attempts[].model_choice.choice.effort.why": {
         "model_replaced": "0.51.0",

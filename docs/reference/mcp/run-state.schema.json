@@ -431,7 +431,9 @@
                                   "enum": [
                                     "low",
                                     "medium",
-                                    "high"
+                                    "high",
+                                    "xhigh",
+                                    "max"
                                   ]
                                 },
                                 {
@@ -865,7 +867,9 @@
                                       "enum": [
                                         "low",
                                         "medium",
-                                        "high"
+                                        "high",
+                                        "xhigh",
+                                        "max"
                                       ]
                                     },
                                     {
@@ -1083,7 +1087,9 @@
                                 "enum": [
                                   "low",
                                   "medium",
-                                  "high"
+                                  "high",
+                                  "xhigh",
+                                  "max"
                                 ]
                               },
                               {
@@ -1116,7 +1122,9 @@
                                     "enum": [
                                       "low",
                                       "medium",
-                                      "high"
+                                      "high",
+                                      "xhigh",
+                                      "max"
                                     ]
                                   },
                                   {
@@ -4254,7 +4262,9 @@
                                       "enum": [
                                         "low",
                                         "medium",
-                                        "high"
+                                        "high",
+                                        "xhigh",
+                                        "max"
                                       ]
                                     },
                                     {
@@ -4287,7 +4297,9 @@
                                           "enum": [
                                             "low",
                                             "medium",
-                                            "high"
+                                            "high",
+                                            "xhigh",
+                                            "max"
                                           ]
                                         },
                                         {
