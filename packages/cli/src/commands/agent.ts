@@ -203,13 +203,18 @@ export function parseProvider(value: string): ProviderName {
   throw new InvalidArgumentError('--provider must be openai or anthropic.');
 }
 
-/** Commander argParser for `realm agent`'s `--model`: a second one is refused, not taken in silence. */
-function parseModel(value: string, before: string | undefined): string {
-  if (before === undefined) return value;
-  throw new InvalidArgumentError(
-    `--model was given twice, '${capText(before)}' first. To give one step another model, use --bind, or runner.steps in realm.yaml.`,
-  );
-}
+/**
+ * Commander argParser for `--model`, used by `realm agent` and `realm listen`: a second one is refused,
+ * not taken in silence. `use` is what the command has for the model of one step.
+ */
+export const parseModel =
+  (use: string) =>
+  (value: string, before: string | undefined): string => {
+    if (before === undefined) return value;
+    throw new InvalidArgumentError(
+      `--model was given twice, '${capText(before)}' first. To give one step another model, use ${use}.`,
+    );
+  };
 
 /** Commander argParser for `--bind <asked>=<sent>`, several times. The first `=` splits it. */
 function parseBind(
@@ -374,7 +379,7 @@ export const agentCommand = new Command('agent')
   .option(
     '--model <model>',
     "The model, as the provider names it, for every agent step that names none. Needed when a step names none and the workflow has no 'defaults.model'; not with --provider-module.",
-    parseModel,
+    parseModel('--bind, or runner.steps in realm.yaml'),
   )
   .option(
     '--bind <asked>=<sent>',

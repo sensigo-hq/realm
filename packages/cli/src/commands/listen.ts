@@ -48,7 +48,7 @@ import { join, resolve } from 'node:path';
 import { Command, InvalidArgumentError } from 'commander';
 // issue #409: the SAME parser `realm agent --llm-timeout` uses — never a second copy, so the two
 // flags cannot drift on what they accept. The listen→agent edge is one-way and cycle-free.
-import { parseLlmTimeout, parseProvider } from './agent.js';
+import { parseLlmTimeout, parseModel, parseProvider } from './agent.js';
 import {
   hasText,
   readProviderKeys,
@@ -2613,6 +2613,7 @@ export const listenCommand = new Command('listen')
   .option(
     '--model <model>',
     "The model for every agent step that names none, passed to each realm agent it starts. Needed when a step names none and the workflow has no 'defaults.model'.",
+    parseModel('runner.steps in realm.yaml'),
   )
   // issue #409. NO Commander default, and here that is not style. A defaulted flag would make
   // listen pass `--llm-timeout 600` to every child, and every spawned drive would then persist
