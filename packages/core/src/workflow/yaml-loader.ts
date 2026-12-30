@@ -59,9 +59,10 @@ import {
   SERVICE_METHODS,
 } from './word-lists.js';
 import { checkParamsMap } from './params-map-check.js';
-import { isCredentialName } from '../utils/redaction.js';
+import { capText, isCredentialName } from '../utils/redaction.js';
 import { splitComparison, isPathShaped } from '../engine/comparison-expr.js';
 import { DEFAULT_EXECUTION_TIMEOUT_SECONDS } from '../engine/claim-liveness.js';
+import { VERSION_WORDS } from '../engine/programs.js';
 import { holdsFailureMessages } from '../engine/render-template.js';
 import {
   isRememberBlock,
@@ -1276,8 +1277,12 @@ function programFaultOf(source: Record<string, unknown>): string | undefined {
     return `.program must be a program's name, such as wkhtmltopdf, or its full path`;
   if (program.includes('/') && !program.startsWith('/'))
     return `.program is '${program}', which is neither a name nor a full path. List a script of the project as a file, with 'path: ${program}'`;
-  if (version !== undefined && (typeof version !== 'string' || !/^\S+$/.test(version)))
-    return `.version must be the one word that makes the program say its version, such as --version`;
+  if (version !== undefined && !VERSION_WORDS.includes(version as string))
+    return (
+      `.version is ${typeof version === 'string' ? `'${capText(version)}'` : capText(JSON.stringify(version))}, ` +
+      `and Realm asks a program for its version only with ${VERSION_WORDS.slice(0, -1).join(', ')} or ${VERSION_WORDS.at(-1)!}. ` +
+      `Leave 'version' out for a program that answers to none of them: Realm still says when its file changes.`
+    );
   const keys = ['program', 'version'];
   const other = Object.keys(source).find((key) => !keys.includes(key));
   if (other === undefined) return undefined;

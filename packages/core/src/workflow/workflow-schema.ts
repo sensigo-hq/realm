@@ -30,6 +30,7 @@ import {
 import { EXTENSION_KEY_PREFIX, RESERVED_EXTENSION_PREFIX } from './diagnostics.js';
 import { REMEMBER_JSON_SCHEMA } from './remember-block.js';
 import { NEVER_BESIDE_RECALL, RECALL_JSON_SCHEMA } from './recall-block.js';
+import { VERSION_WORDS } from '../engine/programs.js';
 import { prohibitedKeysFor } from './step-key-registry.js';
 import { EFFORTS } from './step-models.js';
 import { TRIGGER_JSON_SCHEMA } from './trigger-schema.js';
@@ -177,7 +178,7 @@ const ROWS = {
     path: 'The file, relative to the workflow file.',
     program: 'In place of a file, a program of the machine: its name, or its full path.',
     version:
-      'With `program`, the one word that makes it say its version, such as `--version`. Without it, Realm never starts the program.',
+      'With `program`, the word that it answers with its version: `--version`, `-version`, `version`, `-V` or `-v`. Without it, Realm never starts the program.',
   },
   retry: {
     max_attempts: 'How many times the step is tried, counting the first.',
@@ -525,7 +526,7 @@ const WORKFLOW_SHAPES = {
               {
                 path: text,
                 program: { type: 'string', pattern: '^(/.*|[^/]+)$' },
-                version: { type: 'string', pattern: '^\\S+$' },
+                version: { enum: VERSION_WORDS },
               },
               ROWS.source,
             ),

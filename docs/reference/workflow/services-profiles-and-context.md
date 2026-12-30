@@ -166,12 +166,12 @@ workflow_context:
     description: Terms used in the notes.
 ```
 
-| Key              | Required                 | What it holds                                                                                                                |
-| ---------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `source.path`    | Yes, or `source.program` | The file, relative to the workflow file.                                                                                     |
-| `source.program` | No                       | In place of a file, a program of the machine: its name, or its full path.                                                    |
-| `source.version` | No                       | With `program`, the one word that makes it say its version, such as `--version`. Without it, Realm never starts the program. |
-| `description`    | No                       | What the file contains. For readers of the workflow.                                                                         |
+| Key              | Required                 | What it holds                                                                                                                                            |
+| ---------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source.path`    | Yes, or `source.program` | The file, relative to the workflow file.                                                                                                                 |
+| `source.program` | No                       | In place of a file, a program of the machine: its name, or its full path.                                                                                |
+| `source.version` | No                       | With `program`, the word that it answers with its version: `--version`, `-version`, `version`, `-V` or `-v`. Without it, Realm never starts the program. |
+| `description`    | No                       | What the file contains. For readers of the workflow.                                                                                                     |
 
 A prompt includes the text with `{{ workflow.context.glossary }}`. `context_wrapper` decides how it is marked off:
 
@@ -315,7 +315,7 @@ wkhtmltopdf is not the one this run began with on 22 Dec: it was replaced on 23 
 
 - **`program` is a name,** looked for in the folders of `PATH` of the Realm that runs the steps, or a full path. A script of your project is a file: list it with `path`.
 - **It goes by the file, not by its number.** Realm compares the content. An update often leaves the number as it was, and the line then ends with `(it still calls itself jq-1.7)`. The same file installed again is no change.
-- **`version` starts the program.** It is the one word that makes it say its version, so it must be a word that the program answers without doing its work. The line has the first line of its answer with a number such as `1.7` in it. Realm starts it with that word alone, for 3 seconds at most, once for each new file. Without `version` Realm never starts the program, and `realm workflow validate` and `register` never do.
+- **`version` starts the program.** It is the word that the program answers with its version: `--version`, `-version`, `version`, `-V` or `-v`. Any other word is refused, because it could make the program do something else. A program that answers to none of them can be listed without `version`: Realm still says when its file changes. The line has the first line of its answer with a number such as `1.7` in it. Realm starts it with that word alone, in the root folder `/`, for 3 seconds at most, once for each new file. Without `version` Realm never starts the program, and `realm workflow validate` and `register` never do.
 
 Where you see it:
 

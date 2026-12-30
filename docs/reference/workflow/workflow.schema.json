@@ -1638,9 +1638,14 @@
                 "pattern": "^(/.*|[^/]+)$"
               },
               "version": {
-                "description": "With `program`, the one word that makes it say its version, such as `--version`. Without it, Realm never starts the program.",
-                "type": "string",
-                "pattern": "^\\S+$"
+                "description": "With `program`, the word that it answers with its version: `--version`, `-version`, `version`, `-V` or `-v`. Without it, Realm never starts the program.",
+                "enum": [
+                  "--version",
+                  "-version",
+                  "version",
+                  "-V",
+                  "-v"
+                ]
               }
             }
           },

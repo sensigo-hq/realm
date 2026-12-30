@@ -1238,6 +1238,7 @@ export {
   programLines,
   programLinesNow,
   programsOf,
+  VERSION_WORDS,
   type ListedProgram,
   type LookAtProgram,
 } from './engine/programs.js';

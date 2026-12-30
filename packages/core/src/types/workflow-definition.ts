@@ -1316,8 +1316,9 @@ export const KNOWN_DEFAULTS_KEYS = [
 export interface WorkflowContextEntry {
   /**
    * A file or a folder, by its absolute path — resolved from the YAML-relative path at registration
-   * time. Or a program of the machine, by its name in `PATH` or its full path, with the one word that
-   * makes it say its version (`--version`), if Realm may start it for that (added after 0.51.0).
+   * time. Or a program of the machine, by its name in `PATH` or its full path, with the word that it
+   * answers with its version (`--version`, `-version`, `version`, `-V` or `-v`), if Realm may start it for
+   * that (added after 0.51.0). With any other word, Realm never starts it.
    */
   source:
     | { path: string; program?: undefined; version?: undefined }

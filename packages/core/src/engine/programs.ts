@@ -8,10 +8,16 @@ import { dayWords, momentWords, timeWords } from '../utils/moment-words.js';
 import { contextTextsOf } from './input-map.js';
 import { resumeWay } from './pending.js';
 
+/**
+ * The only words with which Realm starts a program to ask its version. Any other word could make it do
+ * something else: `node --eval=…` runs code.
+ */
+export const VERSION_WORDS: readonly string[] = ['--version', '-version', 'version', '-V', '-v'];
+
 /** How a workflow names a program: by a name that is looked for in `PATH`, or by its full path. */
 export interface ListedProgram {
   program: string;
-  /** The one word that makes the program say its version. Without it Realm never starts the program. */
+  /** The one of `VERSION_WORDS` that the program answers. Without it Realm never starts the program. */
   version?: string;
 }
 /**
