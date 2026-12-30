@@ -1,8 +1,8 @@
 // agent-environment.ts — the environment a `realm agent` has once it is started in a folder: the one it is
 // given, with the `.env` of that folder read into it. As a value: this process keeps its own.
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import dotenv from 'dotenv';
+import { realmHomePath } from '@sensigo/realm';
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -21,7 +21,8 @@ export function agentEnvironment(
   given: Environment = process.env,
 ): AgentEnvironment {
   const path = given['DOTENV_CONFIG_PATH'] || '.env';
-  const file = path.startsWith('~') ? join(homedir(), path.slice(1)) : resolve(folder, path);
+  const isHome = path.startsWith('~');
+  const file = isHome ? join(dirname(realmHomePath()), path.slice(1)) : resolve(folder, path);
   // The loader prints when the environment, or the file, turns its messages on.
   const silent = { DOTENV_CONFIG_DEBUG: 'false', DOTENV_CONFIG_QUIET: 'true' };
   const env: Record<string, string> = { ...definedOf(given), ...silent };
