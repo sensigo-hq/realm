@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { closeModelChoice, modelChoiceOf } from '../engine/model-choice.js';
 import type { ModelChoice } from '../types/run-record.js';
-import { judgeEfforts, stepModels, type RunnerModels } from './step-models.js';
+import { judgeEfforts, stepModels, type Effort, type RunnerModels } from './step-models.js';
 import { loadWorkflowFromStringWithDiagnostics } from './yaml-loader.js';
 
 const load = (steps: string, defaults = '') =>
@@ -23,7 +23,7 @@ type Run = Omit<Parameters<typeof stepModels>[0], 'definition'>;
 const sent = (definition: ReturnType<typeof load>, run: Run = {}, none: readonly string[] = []) => {
   const got = stepModels({ definition, vendor: 'anthropic', ...run });
   if ('refusals' in got) return got.refusals;
-  const judged = judgeEfforts(got, (_step, { model }) => none.includes(model));
+  const judged = judgeEfforts(got, (_step, { model }) => (none.includes(model) ? [] : undefined));
   if (judged.refusals.length > 0) return judged.refusals;
   const { model, effort } = judged.models['sort']!;
   return [model, effort];
@@ -116,6 +116,31 @@ describe('how hard the model of a step is asked to think', () => {
         { asked: 'low', source: 'step', sent: null, why: 'model_takes_none' },
       ],
     });
+  });
+
+  it('isn’t sent to a model that takes others, and the highest below it goes in its place', () => {
+    const asked = (effort: string, taken: readonly Effort[]) => {
+      const run = { definition: load(step(`    effort: ${effort}\n`)), model: 'claude-x' };
+      const got = stepModels({ vendor: 'anthropic', ...run });
+      return 'refusals' in got
+        ? got.refusals
+        : judgeEfforts(got, () => taken).models['sort']!.effort;
+    };
+    const source = 'step';
+    const why = 'level_not_taken';
+    // (1) red when the nearest word above is taken, or `max` for the lowest; when a word that it takes is
+    // changed; (2) prints what is kept of each.
+    expect([
+      asked('xhigh', ['low', 'high', 'max']),
+      asked('max', ['low', 'medium']),
+      asked('low', ['medium', 'high']),
+      asked('max', ['high', 'max']),
+    ]).toEqual([
+      { asked: 'xhigh', source, sent: 'high', why },
+      { asked: 'max', source, sent: 'medium', why },
+      { asked: 'low', source, sent: null, why },
+      { asked: 'max', source, sent: 'max' },
+    ]);
   });
 
   it('is one of the five words, on an agent step or beside `defaults.model`', () => {

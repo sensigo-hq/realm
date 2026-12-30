@@ -239,7 +239,7 @@ export interface ListenLook {
 
 /**
  * Asks each vendor listen has a key for about the models of these workflows' agent steps, and takes the
- * effort from those that take none.
+ * effort from those that don't take it.
  */
 export async function lookAtListenModels(
   { workflows, refusals }: ListenJudgement,
@@ -275,7 +275,7 @@ export async function lookAtListenModels(
     const { id, places, ...its } = workflow;
     const judged = judgeEfforts(its, (step, { model }) => {
       const place = places[step];
-      return place !== undefined && looks.get(askOf(place))?.takeNoEffort.has(model) === true;
+      return place === undefined ? undefined : looks.get(askOf(place))?.takes.get(model);
     });
     // Beside a refusal, none is said to go without its effort: no run starts.
     if (judged.refusals.length === 0) workflow.models = judged.models;

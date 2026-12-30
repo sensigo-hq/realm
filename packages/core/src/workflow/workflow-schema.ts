@@ -283,7 +283,7 @@ const ROWS = {
     validation_exhaustion: 'How many refused answers end the step, and what happens then.',
     llm_timeout_seconds: 'The longest one model request may take, under `realm agent`.',
     model: 'The model that answers this step, under `realm agent`.',
-    effort: 'How hard that model is asked to think: `low`, `medium` or `high`.',
+    effort: 'How hard that model is asked to think: `low`, `medium`, `high`, `xhigh` or `max`.',
     on_model_failure:
       'What happens to the step when its model request fails, under `realm agent`: see [Agent-step controls](agent-step-controls.md#on_model_failure).',
     remember: 'What the step keeps for later runs of its workflow.',

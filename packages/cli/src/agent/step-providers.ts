@@ -112,10 +112,15 @@ export function effortLines(
     const why = (them: string): string =>
       effort.why === 'model_takes_none'
         ? `${model} takes none.`
-        : effort.sent !== null
-          ? `${who} sends ${them} to ${model} with effort ${effort.sent}.`
-          : `${who} sends ${them} to ${model}, and an effort belongs to the model it was written ` +
-            `with. To send one, ${isOption ? 'add --effort' : 'give a name in realm.yaml an effort'}.`;
+        : effort.why === 'level_not_taken'
+          ? `${model} doesn't take it. ` +
+            (effort.sent === null
+              ? 'It takes only higher ones.'
+              : `${them === 'it' ? 'It gets' : 'They get'} ${effort.sent}.`)
+          : effort.sent !== null
+            ? `${who} sends ${them} to ${model} with effort ${effort.sent}.`
+            : `${who} sends ${them} to ${model}, and an effort belongs to the model it was written ` +
+              `with. To send one, ${isOption ? 'add --effort' : 'give a name in realm.yaml an effort'}.`;
     const key = effort.asked + why('it');
     const { steps: its } =
       by.get(key) ?? by.set(key, { asked: effort.asked, steps: [], why }).get(key)!;

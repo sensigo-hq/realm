@@ -88,6 +88,8 @@ export async function makeModelShop() {
   const refuses = new Set<string>();
   /** The models that take no effort, as Anthropic says it. */
   const takeNoEffort = new Set<string>();
+  /** The efforts a model takes, as Anthropic says it of each word. */
+  const takes = new Map<string, readonly string[]>();
   /** What each step's model answers, one after the other; after that, that it is done. */
   const answers: Record<string, Answer[]> = {};
   /** Anthropic only: what goes wrong in the middle of each step's answers in parts, one after the other. */
@@ -109,7 +111,14 @@ export async function makeModelShop() {
       if (req.method === 'GET') {
         const id = decodeURIComponent(req.url!.split('/').at(-1)!);
         got.push([`${who} <- is there ${id}?`, said]);
-        const capabilities = { effort: { supported: !takeNoEffort.has(id) } };
+        const its = takes.get(id);
+        const each = its === undefined ? [] : ['low', 'medium', 'high', 'xhigh', 'max'];
+        const words = each.map((word) => {
+          const isTaken = its!.includes(word);
+          return [word, word === 'xhigh' && !isTaken ? null : { supported: isTaken }];
+        });
+        const effort = { supported: !takeNoEffort.has(id), ...Object.fromEntries(words) } as object;
+        const capabilities = { effort };
         const max_tokens = claude.room;
         return reply({ id, type: 'model', lifecycle: 'active', capabilities, max_tokens });
       }
@@ -176,6 +185,7 @@ export async function makeModelShop() {
     bodies,
     refuses,
     takeNoEffort,
+    takes,
     answers,
     breaks,
     claude,

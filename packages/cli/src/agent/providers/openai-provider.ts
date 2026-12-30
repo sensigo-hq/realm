@@ -51,6 +51,7 @@ import {
   attachBilledUsage,
   passedSnippet,
   toolErrorForModel,
+  timeoutOf,
 } from './agent-utils.js';
 import { makeClient, type OwnPlace } from './own-place.js';
 import {
@@ -536,7 +537,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     const options = {
       ...(this.baseUrl !== undefined ? { baseURL: this.baseUrl } : {}),
       // issue #401: realm's own bound (see the twin comment in anthropic-provider.ts).
-      ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
+      ...timeoutOf(clock),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
     };
@@ -801,7 +802,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     const options = {
       ...(this.baseUrl !== undefined ? { baseURL: this.baseUrl } : {}),
       // issue #401: realm's own bound (see the twin comment in anthropic-provider.ts).
-      ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
+      ...timeoutOf(clock),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
     };
@@ -1044,7 +1045,7 @@ export class OpenAIProvider extends ToolCapableLlmProvider {
     const clientOptions = {
       ...(this.baseUrl !== undefined ? { baseURL: this.baseUrl } : {}),
       // issue #401: realm's own bound (see the twin comment in anthropic-provider.ts).
-      ...(clock?.declaredPerAttemptMs !== undefined ? { timeout: clock.declaredPerAttemptMs } : {}),
+      ...timeoutOf(clock),
       maxRetries: clientRetries(clock),
       fetch: makeCountingFetch(counters),
     };

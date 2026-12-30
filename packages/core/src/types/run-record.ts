@@ -2297,9 +2297,10 @@ export interface ModelEffort {
   sent: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   /**
    * Written when the two differ. `model_replaced`: another model took the place of the one it was
-   * written for. `model_takes_none`: the model has no such setting.
+   * written for. `model_takes_none`: the model has no such setting. `level_not_taken`: it has, but
+   * not this level, so the highest it takes below it was sent.
    */
-  why?: 'model_replaced' | 'model_takes_none';
+  why?: 'model_replaced' | 'model_takes_none' | 'level_not_taken';
 }
 
 /**

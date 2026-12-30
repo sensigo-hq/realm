@@ -575,7 +575,7 @@ interface ModelEffort {
     asked: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     source: 'step' | 'run' | 'workflow_default' | 'realm_yaml';
     sent: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
-    why?: 'model_replaced' | 'model_takes_none';
+    why?: 'model_replaced' | 'model_takes_none' | 'level_not_taken';
 }
 ```
 

@@ -1143,7 +1143,8 @@
                                 "type": "string",
                                 "enum": [
                                   "model_replaced",
-                                  "model_takes_none"
+                                  "model_takes_none",
+                                  "level_not_taken"
                                 ]
                               },
                               {
@@ -4318,7 +4319,8 @@
                                       "type": "string",
                                       "enum": [
                                         "model_replaced",
-                                        "model_takes_none"
+                                        "model_takes_none",
+                                        "level_not_taken"
                                       ]
                                     },
                                     {
