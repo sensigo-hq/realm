@@ -14,6 +14,7 @@ import {
   endShop,
   machine,
   mariasShop,
+  pays,
   put,
   realm,
   stored,
@@ -270,4 +271,77 @@ it('check 5: a program is started only with the word of the workflow: without `v
   expect((await yes(again, one)) + (await look(again, two.id))).toMatch(
     /\(pdftool 1\.3 then, pdftool 1\.4 now\).*From here.*\(pdftool 1\.3 then, pdftool 1\.4 now\)/,
   );
+}, 120_000);
+
+const [NODE, MARKER] = [process.execPath, 'did-something.txt'];
+/** A script that writes the marker, as one word without a space, in either kind of module. */
+const WRITES = (): string =>
+  `import('node:fs').then((fs)=>fs.writeFileSync('${join(T, MARKER)}','x'))`;
+const onNode = (version: string): void =>
+  put(
+    'shop/refund.yaml',
+    workflow('').replace('program: pdftool', `program: '${NODE}', version: "${version}"`),
+  );
+const isMarked = (): boolean => fs.existsSync(join(T, MARKER));
+
+it('a word that is not one of the five: `validate` refuses it, and a workflow stored with it starts the program nowhere', async () => {
+  const h = await shopWithProgram();
+  const word = `--eval=${WRITES()}`;
+  onNode(word);
+  const refusal = "workflow_context.pdftool.source.version is '--eval=import('node:fs').then(";
+  const { code, said } = await realm(h, 'workflow', 'validate', 'refund.yaml');
+  // (1) red when any word without a space loads; (2) prints the exit code and what was said.
+  expect([code, said]).toEqual([1, expect.stringContaining(refusal)]);
+  expect(said).toContain(
+    "Realm asks a program for its version only with --version, -version, version, -V or -v. Leave 'version' out for a program that answers to none of them: Realm still says when its file changes.",
+  );
+
+  onNode('--version');
+  await realm(h, 'workflow', 'register', 'refund.yaml');
+  const definition = await h.home.workflowStore.get('refund');
+  await h.home.workflowStore.register({
+    ...definition,
+    version: 2,
+    workflow_context: { pdftool: { source: { program: NODE, version: word } } },
+  });
+  const inApp = await asked(await app(h));
+  const typed = await realm(h, 'run', 'inspect', inApp.id);
+  // (1) red when only the loader judges the word; (2) prints whether the script ran, and what both said.
+  expect([isMarked(), inApp.said, typed]).toEqual([
+    false,
+    expect.stringContaining('"gate_id"'),
+    { code: 0, said: expect.stringContaining('Question opened') },
+  ]);
+  // (1) red when the program isn't looked at any more; (2) prints what the record holds: no version.
+  expect(await seen(h, inApp.id)).toEqual([
+    { at: expect.any(String), path: NODE, sha: expect.any(String), since: expect.any(String) },
+  ]);
+}, 120_000);
+
+it('each of the five words loads, and the program that answers to it says its version', async () => {
+  const words = ['--version', '-version', 'version', '-V', '-v'];
+  const h = await shopWithProgram();
+  const versions: unknown[] = [];
+  for (const [i, word] of words.entries()) {
+    install(`build ${i}`, `1.${i}`);
+    put(
+      'shop/refund.yaml',
+      workflow(`, version: ${word}`).replace('version: 1\n', `version: ${i + 1}\n`),
+    );
+    await realm(h, 'workflow', 'register', 'refund.yaml');
+    const { id } = await asked(await app(h));
+    const [first] = (await seen(h, id)) as [{ version?: string }];
+    versions.push(first?.version);
+  }
+  // (1) red when a word is missing in the list; (2) prints the version each one gave, and each start.
+  expect([versions, starts()]).toEqual([words.map((_, i) => `pdftool 1.${i}`), words]);
+}, 120_000);
+
+it('the program is not started in the folder where Realm stands: a file named `version` there is not run', async () => {
+  const h = await shopWithProgram();
+  onNode('version');
+  put('shop/version', WRITES());
+  const { said } = await pays(h, 'refund.yaml');
+  // (1) red when it starts in the current folder; (2) prints whether the file ran, and what was said.
+  expect([isMarked(), said]).toEqual([false, expect.stringContaining('Waiting for approval')]);
 }, 120_000);

@@ -9,6 +9,7 @@ import {
   notFoundWords,
   programFolders,
   programsOf,
+  VERSION_WORDS,
   type LookAtProgram,
   type WorkflowDefinition,
 } from '@sensigo/realm';
@@ -44,7 +45,8 @@ export const lookAtProgram: LookAtProgram = async ({ program, version: word }, k
     // Realm may start it, and not read it; or it went away just now.
     return since === undefined ? {} : { path, since };
   }
-  if (word === undefined) return { path, sha, since };
+  // A workflow stored by an earlier build can hold another word, which could make the program do anything.
+  if (word === undefined || !VERSION_WORDS.includes(word)) return { path, sha, since };
   const had = known.find((seen) => seen.sha === sha && seen.version !== undefined)?.version;
   const version = had ?? (await versionOnce(path, word, sha));
   return { path, sha, since, ...(version !== undefined && { version }) };
@@ -62,8 +64,13 @@ function versionOnce(path: string, word: string, sha: string): Promise<string | 
 /** Starts a program with one word, for three seconds at most: the first line with a number like `1.2`. */
 const askVersion = (path: string, word: string): Promise<string | undefined> =>
   new Promise((done) => {
-    // A group of its own, so that what it starts ends with it.
-    const child = spawn(path, [word], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    // A group of its own, so that what it starts ends with it. Not in the project's folder: `node version`
+    // runs a file named `version` that stands where it is started.
+    const child = spawn(path, [word], {
+      cwd: '/',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    });
     let said = '';
     const end = (): void => {
       clearTimeout(timer);
