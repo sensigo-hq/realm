@@ -38,6 +38,7 @@ Realm is a workflow engine that an AI agent calls. These pages describe Realm 0.
 - [Test a workflow](guides/test-a-workflow.md)
 - [Operate runs](guides/operate-runs.md)
 - [Deploy a project](guides/deploy.md)
+- [Keep your keys in a password service](guides/keys-from-a-password-service.md)
 - [Let an assistant plan its own workflow](guides/agent-created-workflows.md)
 - [Upgrade Realm](guides/upgrade.md)
 
