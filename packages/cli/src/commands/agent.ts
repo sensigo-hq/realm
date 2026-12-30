@@ -20,6 +20,7 @@ import {
   shellWord,
   getWorkflowForRun,
   heldVersionHash,
+  EFFORTS,
   isModelValue,
   judgeEfforts,
   lineOfStep,
@@ -30,6 +31,7 @@ import {
   workflowVersionOf,
 } from '@sensigo/realm';
 import { renderLoadFailure } from '../lib/loader-warnings.js';
+import { parseOneOf } from '../lib/option-parsers.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
 import { agentStepsOf, stillToCome } from '../lib/steps-to-come.js';
 import { priceFileOnce } from '../agent/auto-prices.js';
@@ -42,6 +44,7 @@ import {
 import { lookAtModels, moveCommand, notAsked } from '../agent/model-look.js';
 import {
   askOf,
+  effortNotUsed,
   forOneRun,
   forWorkflow,
   goneReasons,
@@ -63,6 +66,7 @@ import type {
   WorkflowDefinition,
   ExtensionRegistry,
   Attributed,
+  Effort,
   ModelChoice,
   ModelVendor,
   PromptCacheSetting,
@@ -225,6 +229,16 @@ export const parseModel =
     );
   };
 
+const oneEffort = parseOneOf('--effort', EFFORTS);
+
+/** Commander argParser for `--effort`, used by `realm agent` and `realm listen`. */
+export function parseEffort(value: string, before: string | undefined): string {
+  if (before === undefined) return oneEffort(value);
+  throw new InvalidArgumentError(
+    `--effort was given twice, '${before}' first. To give one step another effort, write it on the step.`,
+  );
+}
+
 /** Commander argParser for `--bind <asked>=<sent>`, several times. The first `=` splits it. */
 function parseBind(
   value: string,
@@ -272,7 +286,7 @@ const SCHEMA_RETRIES_DEFAULT = 2;
  * continue the SAME drive: realm has no default model, and a step blocked on a missing handler is
  * usually fixed through `--extensions-module`, so a command that dropped either would be refused or
  * blocked again. Repeated, each when given: `--provider-module <path>`, or `--provider`, `--model`,
- * `--bind`, `--force-model`, `--allow-vendor`, `--base-url`, `--strict-base-url`; then `--extensions-module`, `--project`, `--schema-retries`
+ * `--effort` (the caller leaves out one that no step uses: it would be refused), `--bind`, `--force-model`, `--allow-vendor`, `--base-url`, `--strict-base-url`; then `--extensions-module`, `--project`, `--schema-retries`
  * (only when it differs from its default, so the command never shows a value nobody typed),
  * `--llm-timeout`, `--mint-writer-nonce` and `--prompt-cache` (issue #600 PR 2: only when it was
  * stated and the provider can apply it — there is no Commander default, so a default is never
@@ -294,6 +308,7 @@ const SCHEMA_RETRIES_DEFAULT = 2;
 export function buildReattachFlags(opts: {
   provider?: string;
   model?: string;
+  effort?: string | undefined;
   bind?: Readonly<Record<string, string>>;
   forceModel?: string;
   allowVendor?: readonly string[];
@@ -317,6 +332,7 @@ export function buildReattachFlags(opts: {
   } else {
     if (opts.provider !== undefined) words.push('--provider', shellWord(opts.provider));
     if (opts.model !== undefined) words.push('--model', shellWord(opts.model));
+    if (opts.effort !== undefined) words.push('--effort', opts.effort);
     for (const [asked, sent] of Object.entries(opts.bind ?? {})) {
       words.push('--bind', shellWord(`${asked}=${sent}`));
     }
@@ -389,6 +405,11 @@ export const agentCommand = new Command('agent')
     '--model <model>',
     "The model, as the provider names it, for every agent step that names none. Needed when a step names none and the workflow has no 'defaults.model'; not with --provider-module.",
     parseModel('--bind, or runner.steps in realm.yaml'),
+  )
+  .option(
+    '--effort <low|medium|high>',
+    "How hard --model, or the workflow's 'defaults.model', is asked to think, on the steps that name neither a model nor an effort. By default nothing is asked, and the model keeps its own way. Not with --provider-module.",
+    parseEffort,
   )
   .option(
     '--bind <asked>=<sent>',
@@ -499,6 +520,7 @@ export const agentCommand = new Command('agent')
       params: string;
       provider?: ProviderName;
       model?: string;
+      effort?: Effort;
       bind?: Record<string, string>;
       forceModel?: string;
       allowVendor?: ModelVendor[];
@@ -635,6 +657,8 @@ export const agentCommand = new Command('agent')
         let isUnderway = false;
         /** The lines under `runner.steps` that were said not to be used. */
         const saidOfLines = new Set<string>();
+        /** `--effort`, as long as a step of the run's version uses it: a printed command repeats it. */
+        let printedEffort: Effort | undefined;
         /** The addresses that have answered in this drive, the start's look for models included. */
         const answered = new Set<string>();
         let modelsFor: (
@@ -706,13 +730,14 @@ export const agentCommand = new Command('agent')
           if (
             opts.provider !== undefined ||
             opts.model !== undefined ||
+            opts.effort !== undefined ||
             opts.baseUrl !== undefined ||
             opts.strictBaseUrl === true ||
             opts.promptCache !== undefined ||
             refusesDiagnosticsOn
           ) {
             console.error(
-              'Error: --provider-module cannot be combined with --provider, --model, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on',
+              'Error: --provider-module cannot be combined with --provider, --model, --effort, --base-url, --strict-base-url, --prompt-cache, or --cache-diagnostics on',
             );
             exitProcess(1);
           }
@@ -935,6 +960,11 @@ export const agentCommand = new Command('agent')
             const isOpen = definition !== undefined && !hasEnded(run);
             const asks = isOpen ? { definition, model, runner } : undefined;
             const noOneAsks = asks === undefined ? [] : unusedBinds(asks, whose);
+            const { effort } = opts;
+            const notUsed = asks && effortNotUsed({ ...asks, vendor, effort });
+            printedEffort = notUsed === undefined ? effort : undefined;
+            // A child of `realm listen` got it for all of listen's workflows.
+            if (notUsed !== undefined && opts.spawnedByListen !== true) noOneAsks.push(notUsed);
             // Once the drive is under way, a move can take away what an option was given for.
             if (isUnderway) for (const why of noOneAsks) console.warn(`⚠ ${why}`);
             else if (noOneAsks.length > 0) return { modelRefusals: noOneAsks };
@@ -964,6 +994,7 @@ export const agentCommand = new Command('agent')
               vendor,
               steps,
               ...(model !== undefined ? { model } : {}),
+              effort,
               hasOtherAddress: opts.baseUrl !== undefined,
               runner,
             };
@@ -1055,11 +1086,13 @@ export const agentCommand = new Command('agent')
         // provider applies it — a listen child that picked OpenAI was given the flag, and repeating
         // it would print a command C3b refuses. #729 PR-0: the rule is the builder's; this caller
         // says only where the setting came from and whether the provider applies it.
-        const reattachFlags = buildReattachFlags({
-          ...opts,
-          promptCacheSource: 'stated',
-          providerAppliesPromptCache: appliesPromptCache,
-        });
+        const reattachFlags = (): string =>
+          buildReattachFlags({
+            ...opts,
+            effort: printedEffort,
+            promptCacheSource: 'stated',
+            providerAppliesPromptCache: appliesPromptCache,
+          });
         // issue #600 PR 2: the setting the provider was built with, for the start line. A
         // `--provider-module` run has none: the module asks for what it asks.
         const promptCacheFor = (): { promptCache?: typeof promptCache } =>
@@ -1174,7 +1207,7 @@ export const agentCommand = new Command('agent')
             // always supplies a value (the option's own default), so this is never undefined.
             schemaRetries: opts.schemaRetries,
             llmTimeoutSeconds: opts.llmTimeout,
-            reattachFlags,
+            reattachFlags: reattachFlags(),
             ...(loaded.waitForModel !== undefined
               ? { modelWaits: { ...loaded.waitForModel, answered } }
               : {}),

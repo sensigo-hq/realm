@@ -71,7 +71,7 @@ describe('#960 U2 — realm-listen.md', () => {
     // (R1.2 added `--max-wait` and `--max-waiting`).
     claim(LISTEN, ROW);
     // Callback C2c adds `--callback-allow` and `--callback-allow-private`: the table's 21 rows.
-    claim(LISTEN, 'This page lists its argument and 21 flags (13 in version 0.49.0),');
+    claim(LISTEN, 'This page lists its argument and 22 flags (13 in version 0.49.0),');
     claim(
       LISTEN,
       `### \`--shutdown-drain\` ${DRAIN('realm listen', 'under _How it stops_')} This flag was added after version 0.49.0.`,

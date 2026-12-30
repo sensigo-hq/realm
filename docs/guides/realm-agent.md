@@ -164,6 +164,8 @@ When is `low` enough? We had Sonnet 5.5 write the same 15 short answers to custo
 
 When do you want `high`? A model can also think too little by itself. GPT-5.4 doesn't think at all unless it is asked to: in our one try it worked out a refund as 75.29 in place of 78.68, and called the refund tool with it. With `high` it was right. So write `high` on the step where a wrong answer costs money, and check what comes out.
 
+To try it on one run first, start the run with `--effort low`: it is for the steps that name neither a model nor an effort. When the run stops before its end, the command it prints has it too.
+
 Without `effort` Realm asks for nothing, and each model keeps its own way. Added after version 0.51.0.
 
 ## Use another model without editing the workflow

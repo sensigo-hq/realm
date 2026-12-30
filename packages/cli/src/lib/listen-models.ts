@@ -3,10 +3,13 @@
 // would refuse is said here. And what the vendors say of those models. Both at the start and once a day.
 import {
   capText,
+  judgeEfforts,
   namesAModel,
   stepModels,
+  type Effort,
   type ModelChoice,
   type RunnerLine,
+  type StepEffort,
   type WorkflowDefinition,
 } from '@sensigo/realm';
 import { lookAtModels, notAsked, vendorName, type ModelLook } from '../agent/model-look.js';
@@ -18,9 +21,10 @@ import {
   type ProviderKeys,
   type ProviderName,
 } from '../agent/providers/llm-provider.js';
-import { modelsText, replacedLines } from '../agent/step-providers.js';
+import { effortLines, effortsSent, modelsText, replacedLines } from '../agent/step-providers.js';
 import {
   askOf,
+  effortNotUsed,
   goneReasons,
   messageOf,
   notAskedAtOwn,
@@ -43,6 +47,7 @@ export interface ListenModelFlags {
   provider?: ProviderName | undefined;
   /** `--model` as given: empty is not absent. */
   model?: string | undefined;
+  effort?: Effort | undefined;
   /** The API keys of listen's own environment; a workflow's folder can bring another. */
   env: ProviderKeys;
 }
@@ -62,6 +67,7 @@ interface ListenWorkflow {
   sent: Map<string, SentModel>;
   models: Record<string, ModelChoice>;
   via: Record<string, RunnerLine>;
+  efforts: Record<string, StepEffort>;
   /** Where a step goes, and those whose key isn't here. */
   places: Record<string, Place>;
   keyless: Record<string, Place>;
@@ -80,13 +86,15 @@ export interface ListenJudgement {
 /** Reads each workflow's `realm.yaml`, and judges its models by it. */
 export function judgeListenModels(
   workflows: readonly WorkflowDefinition[],
-  { provider, model: given, env }: ListenModelFlags,
+  { provider, model: given, effort, env }: ListenModelFlags,
 ): ListenJudgement {
   const found: ListenJudgement = { refusals: [], warnings: [], broken: [], workflows: [] };
   const { refusals, warnings } = found;
   const model = hasText(given) ? given : undefined;
   const flags = { provider, baseUrl: undefined, env };
   let unnamed: { step: string; workflow: string } | undefined;
+  /** For each workflow why `--effort` changes nothing there, or that it does. */
+  const notUsed: (string | undefined)[] = [];
   for (const definition of workflows) {
     const id = capText(definition.id);
     const project = readProjectRunner(definition.trust_root!);
@@ -95,24 +103,27 @@ export function judgeListenModels(
       continue;
     }
     const { runner, isUsed } = project;
-    const judged = { definition, runner, ...(model !== undefined ? { model } : {}) };
+    const judged = { definition, runner, effort, ...(model !== undefined ? { model } : {}) };
     const steps = agentStepsOf(definition);
-    const inAnyCase = refusedInAnyCase(definition, project, { provider, env, model });
+    const inAnyCase = refusedInAnyCase(definition, project, { provider, env, model, effort });
     refusals.push(...inAnyCase.map((why) => ({ workflow: id, why })));
 
     // From here, as a run with the keys that are set here has it.
     const checked = isUsed ? vendorOfRun(flags, runner, definition.id) : checkProvider(flags);
     const vendor = checked.ok ? checked.provider : provider;
     const sent = sentModels(steps, { ...judged, vendor });
+    notUsed.push(effortNotUsed({ ...judged, vendor }));
     const without = steps.find((step) => !sent.has(step));
     if (without !== undefined) unnamed ??= { step: capText(without), workflow: id };
     const [models, via]: [ListenWorkflow['models'], ListenWorkflow['via']] = [{}, {}];
+    const efforts: ListenWorkflow['efforts'] = {};
     for (const [step, one] of sent) {
       if (one.choice !== undefined) models[step] = one.choice;
       if (one.via !== undefined) via[step] = one.via;
+      if (one.effort !== undefined) efforts[step] = one.effort;
     }
     const { places, keyless, refusals: withoutKey } = placesOfSteps(models, via, project, flags);
-    found.workflows.push({ id, project, sent, models, via, places, keyless });
+    found.workflows.push({ id, project, sent, models, via, efforts, places, keyless });
     if (inAnyCase.length > 0) continue;
     if (hasText(env.ANTHROPIC_API_KEY) || hasText(env.OPENAI_API_KEY)) {
       const got = provider === undefined ? stepModels({ ...judged, vendor }) : { models };
@@ -137,15 +148,21 @@ export function judgeListenModels(
   } else if (given !== undefined && model === undefined) {
     refusals.push({ why: EMPTY_MODEL });
   }
+  if (notUsed[0] !== undefined && notUsed.every((why) => why !== undefined)) {
+    warnings.push(`listen: '${found.workflows[0]!.id}': ${notUsed[0]}`);
+  }
   return found;
 }
 
-/** For each workflow whose `realm.yaml` decides a model: where its steps go, and what was replaced. */
+/** For each workflow whose `realm.yaml` decides a model, or that asks for an effort: where its steps go. */
 export function modelsSaid({
   workflows,
-}: ListenJudgement): { workflow: string; models: string; replaced?: string }[] {
+}: ListenJudgement): { workflow: string; models: string; replaced?: string; effort?: string }[] {
   return workflows.flatMap(({ id, sent, models, via, places, keyless }) => {
-    if (Object.keys(via).length === 0) return [];
+    const efforts = effortsSent(models);
+    const notSent = effortLines([...sent.keys()], models).join(' ');
+    const isAny = [via, efforts].some((of) => Object.keys(of).length > 0);
+    if (!isAny && notSent === '') return [];
     const groups = new Map<string, { model: string; at?: string; steps: string[] }>();
     for (const [step, { model }] of sent) {
       const place = places[step] ?? keyless[step];
@@ -158,8 +175,9 @@ export function modelsSaid({
     return [
       {
         workflow: id,
-        models: modelsText([...groups.values()]),
+        models: modelsText([...groups.values()], efforts),
         ...(replaced === '' ? {} : { replaced }),
+        ...(notSent === '' ? {} : { effort: notSent }),
       },
     ];
   });
@@ -219,9 +237,12 @@ export interface ListenLook {
   notChecked: string[];
 }
 
-/** Asks each vendor listen has a key for about the models of these workflows' agent steps. */
+/**
+ * Asks each vendor listen has a key for about the models of these workflows' agent steps, and takes the
+ * effort from those that take none.
+ */
 export async function lookAtListenModels(
-  { workflows }: ListenJudgement,
+  { workflows, refusals }: ListenJudgement,
   signal?: AbortSignal,
 ): Promise<ListenLook> {
   const found: ListenLook = { gone: [], warnings: [], notChecked: [] };
@@ -250,7 +271,17 @@ export async function lookAtListenModels(
   );
   const own = new Set(users.flatMap(([, { ownAddress }]) => ownAddress ?? []));
   if (own.size > 0) notChecked.add(`listen: ${notAskedAtOwn([...own])}`);
-  for (const { id, places, ...its } of workflows) {
+  for (const workflow of workflows) {
+    const { id, places, ...its } = workflow;
+    const judged = judgeEfforts(its, (step, { model }) => {
+      const place = places[step];
+      return place !== undefined && looks.get(askOf(place))?.takeNoEffort.has(model) === true;
+    });
+    // Beside a refusal, none is said to go without its effort: no run starts.
+    if (judged.refusals.length === 0) workflow.models = judged.models;
+    for (const why of judged.refusals.flatMap(messageOf)) {
+      if (!refusals.some((of) => of.why === why)) found.gone.push({ workflow: id, why });
+    }
     for (const { place, uses } of questionsOf(Object.entries(places)).values()) {
       for (const [model, steps] of uses) {
         const why = looks.get(askOf(place))!.gone.get(model);
