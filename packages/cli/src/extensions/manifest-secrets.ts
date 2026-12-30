@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { parse as parseDotenv } from 'dotenv';
+import type { Environment } from '../lib/agent-environment.js';
 import type { ManifestSecretsConfig, parseDeploymentManifest, SecretRefSite } from '@sensigo/realm';
 
 export type SecretMode = 'real' | 'sentinel';
@@ -66,12 +67,15 @@ export function sentinelValue(name: string): string {
  * @param manifestDir  Directory of the manifest file — the dotenv path anchor.
  * @param mode         'real' resolves from sources (loud aggregate error on any miss);
  *                     'sentinel' resolves every name to `<sentinel:NAME>`.
+ * @param env          What the source `env` is: this process's environment, or that of the one that
+ *                     will run.
  */
 export function resolveManifestSecrets(
   refs: SecretRefSite[],
   secretsConfig: ManifestSecretsConfig | undefined,
   manifestDir: string,
   mode: SecretMode,
+  env: Environment = process.env,
 ): ResolvedSecrets {
   const names = [...new Set(refs.map((r) => r.name))];
 
@@ -116,7 +120,7 @@ export function resolveManifestSecrets(
       }
     } else {
       searched.push('env (process.env)');
-      layers.push(process.env);
+      layers.push(env);
     }
   }
 

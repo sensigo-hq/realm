@@ -35,6 +35,7 @@ import {
 } from '../agent/providers/llm-provider.js';
 import { placesOf, vendorName } from '../agent/model-look.js';
 import { putBy } from '../agent/step-providers.js';
+import type { Environment } from './agent-environment.js';
 import { agentStepsOf } from './steps-to-come.js';
 import {
   manifestError,
@@ -51,18 +52,21 @@ export interface ProjectRunner {
   isUsed: boolean;
   /** Why it can't be read, as the project's loader says it. */
   broken?: string | undefined;
+  /** `OPENAI_BASE_URL` sends OpenAI's own steps to another address. */
+  isOpenaiElsewhere: boolean;
   /** A name's key, or why it has none; `where` begins the sentence. */
   keyOf(name: string, where: string): { key?: string } | KeyRefusal;
 }
 
-/** Why a step's key is missing. `inEnv`: the variable that would bring it, where the environment is read. */
+/** Why a step's key is missing. */
 export interface KeyRefusal {
   refusal: string;
-  inEnv?: string;
 }
 
-/** Reads `<root>/realm.yaml`. Runs no code of the project, and says nothing. */
-export function readProjectRunner(root: string): ProjectRunner {
+/**
+ * Reads `<root>/realm.yaml`, for a process that has `env`. Runs no code of the project, and says nothing.
+ */
+export function readProjectRunner(root: string, env: Environment = process.env): ProjectRunner {
   let document: DeploymentManifest | undefined;
   let broken: string | undefined;
   const path = join(root, 'realm.yaml');
@@ -86,23 +90,29 @@ export function readProjectRunner(root: string): ProjectRunner {
       vendors !== undefined ||
       [models, steps].some((lines) => Object.keys(lines ?? {}).length > 0),
     broken,
+    isOpenaiElsewhere: hasText(env['OPENAI_BASE_URL']),
     keyOf(name, where) {
       const refs = collectManifestSecretRefs({ version: 1, runner });
       const its = refs.filter(({ path }) => path === `runner.models.${name}.key`);
       if (its[0] === undefined) return {};
       try {
-        const { values, searched } = resolveManifestSecrets(its, document?.secrets, root, 'real');
+        const { values, searched } = resolveManifestSecrets(
+          its,
+          document?.secrets,
+          root,
+          'real',
+          env,
+        );
         const key = values[its[0].name];
         if (hasText(key)) return { key };
         const sources = document?.secrets?.sources ?? ['dotenv'];
-        const isFromEnv = sources.includes('env');
-        const declare = isFromEnv ? '' : ` declare 'env' in secrets.sources and`;
+        const declare = sources.includes('env') ? '' : ` declare 'env' in secrets.sources and`;
         const add = `Add it to your dotenv file, or${declare} export it`;
         const refusal =
           `${where} uses '${name}' of realm.yaml, and its key \${secret:${its[0].name}} is not set. ` +
           `Searched sources (in precedence order): ${searched.join(', ')}. ` +
           `${sources.includes('dotenv') ? add : 'Export it'}.`;
-        return { refusal, ...(isFromEnv ? { inEnv: its[0].name } : {}) };
+        return { refusal };
       } catch (err) {
         if (err instanceof ManifestSecretsError) return { refusal: err.message };
         throw err;
@@ -144,7 +154,7 @@ export function vendorOfRun(
   return { ok: true, ...(isManyPlaces ? {} : { provider: 'openai' }) };
 }
 
-const KEYS = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' } as const;
+export const KEYS = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' } as const;
 
 /** Why the bare id `id` can't be sent: with both keys set it could be either vendor's, or no key is. */
 export function noVendorMessage(id: string, flags: RunFlags, runner: RunnerModels): string {
@@ -199,9 +209,8 @@ export function refusedInAnyCase(
 ): string[] {
   const { provider, env, model, effort } = flags;
   // At another address the vendor's families say nothing.
-  const isElsewhere = hasText(process.env['OPENAI_BASE_URL']);
   const takesNone = (_step: string, { model: id, vendor }: ModelChoice): boolean =>
-    vendor === 'openai' && !isElsewhere && takesNoEffort(id);
+    vendor === 'openai' && !project.isOpenaiElsewhere && takesNoEffort(id);
   const refusedAs = (vendor: Parameters<typeof stepModels>[0]['vendor']): StepModelRefusal[] => {
     const run = { definition, vendor, runner: project.runner, effort, ...(model ? { model } : {}) };
     const got = stepModels(run);
@@ -469,11 +478,10 @@ export interface Place {
   baseUrl?: string | undefined;
 }
 
-/** Why a step can't be sent: no key. `inEnv` as in {@link KeyRefusal}; `isVendors`: the vendor's own key. */
+/** Why a step can't be sent: no key. `vendor`: it is this vendor's own key. */
 export interface Keyless {
   why: string;
-  inEnv?: string | undefined;
-  isVendors?: true;
+  vendor?: ModelVendor;
 }
 
 /** The place of each step in `models`; `keyless` has those that can't be sent there for want of a key. */
@@ -502,14 +510,14 @@ export function placesOfSteps(
     const itsVendors = baseUrl === undefined ? vendorName(vendor) : 'the --base-url address';
     let refusal: [of: string, why: Keyless] | undefined;
     if ('refusal' in key) {
-      refusal = [`name:${name}`, { why: key.refusal, inEnv: key.inEnv }];
+      refusal = [`name:${name}`, { why: key.refusal }];
     } else if (own === undefined && !hasText(flags.env[KEYS[vendor]])) {
       const goes =
         baseUrl === undefined
           ? `sends to ${vendorName(vendor)} (model '${capText(model)}'), and ${KEYS[vendor]}`
           : `goes to the --base-url address with ${KEYS[vendor]}, which`;
       const why = `${where} ${goes} is not set or is empty. Set ${KEYS[vendor]}.`;
-      refusal = [vendor, { why, isVendors: true }];
+      refusal = [vendor, { why, vendor }];
     }
     if (refusal !== undefined && !refusals.has(refusal[0])) refusals.set(...refusal);
     (refusal === undefined ? places : keyless)[step] = {

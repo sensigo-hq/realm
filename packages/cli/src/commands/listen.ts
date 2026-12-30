@@ -51,7 +51,6 @@ import { Command, InvalidArgumentError } from 'commander';
 import { parseEffort, parseLlmTimeout, parseProvider } from './agent.js';
 import {
   hasText,
-  readProviderKeys,
   openAiExplicitCacheModel,
   resolveOpenAiEndpoint,
   type ProviderName,
@@ -68,6 +67,7 @@ import {
   type ListenJudgement,
   type ListenLook,
 } from '../lib/listen-models.js';
+import { agentEnvironment } from '../lib/agent-environment.js';
 import { agentStepsOf } from '../lib/steps-to-come.js';
 // issue #600 PR 2: the SAME parser `realm agent --prompt-cache` uses.
 import {
@@ -2785,10 +2785,10 @@ export const listenCommand = new Command('listen')
 
       // issue #676: the models, once the files are read and before anything is mounted, registered
       // or opened: a workflow with a step that has none would have each of its runs refused by the
-      // `realm agent` it starts. No API key is needed here. Every agent starts with listen's
-      // environment, which includes the keys listen loaded from the `.env` of the folder it is
-      // started in (or from the file `DOTENV_CONFIG_PATH` names). Those win over a workflow
-      // folder's `.env`, which only adds unset keys, unless `DOTENV_CONFIG_OVERRIDE` is set.
+      // `realm agent` it starts. The same for its API key, judged by the environment that agent will
+      // have (`agentEnvironment`): listen's own, which includes what listen loaded from the `.env` of
+      // the folder it is started in (or from the file `DOTENV_CONFIG_PATH` names). Those win over a
+      // workflow folder's `.env`, which only adds unset keys, unless `DOTENV_CONFIG_OVERRIDE` is set.
       // `DOTENV_CONFIG_OVERRIDE` and `DOTENV_CONFIG_PATH` are read from the environment a process
       // starts with: set in the shell that starts listen, they apply to listen and to every agent;
       // written as a line in the `.env` listen loads, they leave listen's own load alone but apply
@@ -2806,9 +2806,17 @@ export const listenCommand = new Command('listen')
         provider: opts.provider,
         model: opts.model,
         effort: opts.effort,
-        env: readProviderKeys(),
       };
-      const judged = judgeListenModels(mounted, modelFlags);
+      /** Each workflow as its agents have it, by the files as they are now. */
+      const judge = (): ListenJudgement =>
+        judgeListenModels(
+          mounted.map((definition) => ({
+            definition,
+            ...agentEnvironment(definition.source_dir!),
+          })),
+          modelFlags,
+        );
+      const judged = judge();
       const { warnings } = judged;
       const refusals = judged.refusals.map(({ workflow, why }) =>
         workflow === undefined ? why : `workflow '${workflow}': ${why}`,
@@ -2905,11 +2913,12 @@ export const listenCommand = new Command('listen')
         home: home.path,
         lookAtModels: async (signal) => {
           // Each run reads realm.yaml again, so this does too.
-          const now = judgeListenModels(mounted, modelFlags);
+          const now = judge();
           const found = await lookAtListenModels(now, signal);
           if (signal.aborted) return;
-          for (const { workflow, why } of [...now.broken, ...now.refusals]) {
-            if (workflow !== undefined) logger.warn(eachRunRefusedAnyway(workflow, why));
+          const refused: ListenJudgement['refusals'] = [...now.broken, ...now.refusals];
+          for (const { workflow, why, onceRunning = why } of refused) {
+            if (workflow !== undefined) logger.warn(eachRunRefusedAnyway(workflow, onceRunning));
           }
           sayModels(now);
           await sayLinesNotUsed(now);

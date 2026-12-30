@@ -19,6 +19,7 @@ import type { RequestAdapter } from './request-layout.js';
 import { makeClient, type OwnPlace } from './own-place.js';
 import type { CacheDiagnosticsSetting } from '../prompt-cache.js';
 import type { ModelTextReport } from './model-text.js';
+import type { Environment } from '../../lib/agent-environment.js';
 
 /**
  * Describes the optional feature set that an LLM provider supports.
@@ -394,12 +395,12 @@ export interface ProviderKeys {
 /**
  * Issue #676: the one place realm reads the two API keys for choosing a provider. `realm agent`
  * reads them through this (its command file reads no environment variable), and so does
- * `resolveProvider`.
+ * `resolveProvider`. `realm listen` reads them so from the environment its agents will have.
  */
-export function readProviderKeys(): ProviderKeys {
+export function readProviderKeys(env: Environment = process.env): ProviderKeys {
   return {
-    OPENAI_API_KEY: process.env['OPENAI_API_KEY'],
-    ANTHROPIC_API_KEY: process.env['ANTHROPIC_API_KEY'],
+    OPENAI_API_KEY: env['OPENAI_API_KEY'],
+    ANTHROPIC_API_KEY: env['ANTHROPIC_API_KEY'],
   };
 }
 

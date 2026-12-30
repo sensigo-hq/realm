@@ -104,7 +104,7 @@ it('check 2: two projects behind one `realm listen`, each judged by its own `rea
   });
 }, 60_000);
 
-it('check 3: `realm listen` does not start when no key can help, and starts with a warning when one can', async () => {
+it('check 3: `realm listen` does not start on a name that nobody defined, a vendor that is left out, or a missing key', async () => {
   shop.write(WEBHOOK, step('answer', '', 'shop'));
   const unknown = await listen(BOTH_KEYS, LISTEN);
   shop.write(WEBHOOK, step('answer', '', 'openai:gpt-6.1'));
@@ -113,14 +113,12 @@ it('check 3: `realm listen` does not start when no key can help, and starts with
   shop.write(WEBHOOK, step('answer', '', SONNET));
   shop.swap(`${SONNET}: openai:gpt-6.1`);
   const noKey = await listen({ ANTHROPIC_API_KEY: 'anthropic-key' }, LISTEN);
-  // Red if: a refusal is left to the first webhook, or made a warning; a missing key stops the start,
-  // or isn't said. On failure prints: what each start said, and whether it served.
+  // Red if: a refusal is left to the first webhook, or made a warning. On failure prints: what each
+  // start said.
   expect({
     unknown: errors(unknown.said),
     leftOut: errors(leftOut.said),
-    noKey: lines(noKey.said, 'Error', 'refused', 'realm listen on').map((line) =>
-      line.replace(/on 127.*/, 'on …'),
-    ),
+    noKey: errors(noKey.said),
   }).toEqual({
     unknown: [
       "Error: workflow 'refund': Step 'answer': 'shop' is not read as a model id, because a value of only letters and underscores is a name, and no such name is defined. Write the full id, for example 'shop:latest' for a model on Ollama. Nothing was started.",
@@ -129,8 +127,7 @@ it('check 3: `realm listen` does not start when no key can help, and starts with
       "Error: workflow 'refund': Step 'answer' asks for OpenAI (model 'openai:gpt-6.1'), and this run sends data only to Anthropic. To allow both, write 'vendors: [anthropic, openai]' under 'runner' in realm.yaml. Or give the step a model of Anthropic. Nothing was started.",
     ],
     noKey: [
-      "listen: with the API key set here, each run of 'refund' will be refused: Step 'answer' sends to OpenAI (model 'gpt-6.1'), and OPENAI_API_KEY is not set or is empty. Set OPENAI_API_KEY.",
-      'realm listen on …',
+      "Error: workflow 'refund': Step 'answer' sends to OpenAI (model 'gpt-6.1'), and OPENAI_API_KEY is not set or is empty. Set OPENAI_API_KEY. Nothing was started.",
     ],
   });
 }, 90_000);

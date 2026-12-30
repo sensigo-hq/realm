@@ -361,7 +361,7 @@ describe('the model-not-found sentence, against a local stand-in (issue #676)', 
   }, 30_000);
 });
 
-describe('realm listen requires --model and checks no API key (issue #676)', () => {
+describe('realm listen requires --model (issue #676)', () => {
   it('E4 --provider anthropic, no --model, only OPENAI_API_KEY → the --provider anthropic line; nothing registered', async () => {
     const r = await runCli(
       ['listen', 'wf', '--port', '0', '--provider', 'anthropic'],
@@ -815,7 +815,7 @@ describe('realm listen started inside its workflow folder, the folder removed (i
       // `realm listen ./` does.
       listen = await startListen(
         ['--port', '0', '--model', 'm-744', '--dedup-store', 'memory'],
-        env(),
+        env({ ANTHROPIC_API_KEY: 'k-744', ANTHROPIC_BASE_URL: CLOSED_PORT }),
         dir,
       );
       rmSync(dir, { recursive: true, force: true });
@@ -873,7 +873,7 @@ describe('realm listen started inside its workflow folder, the folder removed (i
       //     or "no such line" — or, with no reply, `status: 'no reply'`, listen's exit code and its
       //     last `Error`/`node:` line. Never the whole output, never the environment: `startListen`
       //     prints listen's whole output only when listen never starts, and this cell's environment
-      //     holds no secret (`env()` = PATH and HOME).
+      //     holds no secret (PATH, HOME and a made-up key).
       expect({
         status: res.status,
         body: { error: body['error'], status: body['status'], run_id: typeof body['run_id'] },
