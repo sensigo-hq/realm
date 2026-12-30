@@ -36,6 +36,7 @@ import { LlmProvider } from './providers/llm-provider.js';
 import { buildReattachFlags } from '../commands/agent.js';
 import { lagless } from '../test-support/lag.js';
 import type { Snapshot } from '@sensigo/realm';
+import { MODELS_THERE } from '../test-support/models-there.js';
 import { makeTempHome, type TempHome, runsOf } from '../test-support/temp-home.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1317,6 +1318,8 @@ describe(
               HOME: home,
               NO_COLOR: '1',
               WH_SECRET: 's3cret',
+              ANTHROPIC_API_KEY: 'k-made-up',
+              ...MODELS_THERE,
             },
           },
         );
