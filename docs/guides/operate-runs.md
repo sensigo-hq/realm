@@ -354,6 +354,16 @@ When the program reading a piped output falls behind, the command waits for it i
 
 Output that is piped or redirected reads as a log, so to see the full values, run the command on a terminal. A variable whose value is the working folder is not treated as a secret: npm's `INIT_CWD` and `npm_config_local_prefix` under `npx`, and a CI runner's workspace variable (`GITHUB_WORKSPACE`, `CI_PROJECT_DIR`) when the job runs in that folder. A variable that names a different folder still is, so paths under it read `[REDACTED]/…` in the log, and in the export file when the folder is not under your home folder, until you name the variable in `REALM_NOT_SECRET`. The home folder stays hidden in a log, so a path under it reads `[REDACTED]/…` for the home folder's part only. For a `realm mcp` that an MCP client starts, set `REALM_NOT_SECRET` in that client's settings for the server (its `env` block): the client starts the server with its own environment. The program label `user@host` that names who took a step is attribution, shown whole everywhere, as are a run's phase and the commands Realm prints; a secret whose value is your user name shows inside the label. A declared secret or an environment value printed in pieces, or relayed from a child program chunk by chunk, is hidden as one (unless another hidden value inside it ends before the pieces split): a log keeps back the unfinished end of a line for up to 200 ms, or until the next piece arrives; a line written to the other stream in the meantime comes first in a combined log.
 
+## A command that doesn't end
+
+Up to version 0.52.0, on Node 24, a `realm` command could do its work, print its last line and then never end. It is [a bug in Node](https://github.com/nodejs/node/issues/64274), and later versions of Realm avoid it. The sign: the last line is there, and minutes later the program still is, using no processor time.
+
+1. Stop it once, with `kill <pid>` or Ctrl+C, and wait fifteen seconds. For `realm agent` in a nightly job, whose output goes to a file or to another program, this is enough.
+2. Only if it's still there, use `kill -9 <pid>`. At a terminal you need this, and for most other commands too. Don't begin with it: with its output in a file, `realm agent` is two programs, and the second one would stay.
+3. Look at the run with `realm run inspect <run-id>` before you start the work again. The job counts as failed, but the run has usually ended: started again, the refunds would be paid a second time.
+
+Then upgrade Realm.
+
 ## Two rarer cases
 
 - **A step was started and never finished**, for example because the process running it was killed. `realm run reclaim <run-id>` lists such steps, each with what holds for it and the command that makes it runnable again. The step's work may then happen twice, so read what it lists first. For a step `realm agent` was driving, `realm run inspect <run-id>` shows [which tools it had called](../reference/cli/realm-run-reading.md#a-try-that-is-not-on-the-record) (added after version 0.51.0).

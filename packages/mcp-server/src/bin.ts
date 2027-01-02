@@ -4,6 +4,7 @@
 // the server, so nothing imports it; the library is `server.ts`, reached through the package's index.
 // npm and npx start it through a bin shim (a symlink); it carries no "was I run as main" check, so a
 // symlink runs it as the file itself does.
+import './always-ends.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { describeThrown, setClockErrorSink } from '@sensigo/realm';
