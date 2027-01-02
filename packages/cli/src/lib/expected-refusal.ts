@@ -17,6 +17,8 @@
 const EXPECTED_CODES: ReadonlySet<string> = new Set([
   'STATE_TEST_CLOCK_FOREIGN',
   'STATE_HOME_UNUSABLE',
+  // A relative `DOTENV_CONFIG_PATH` that names a file outside the project.
+  'SETTINGS_REFUSED',
   // `realm db backup`: a target inside the home, where anything exists, or that cannot be created;
   // a home with no store file, or an empty one.
   'STATE_STORE_BACKUP_REFUSED',

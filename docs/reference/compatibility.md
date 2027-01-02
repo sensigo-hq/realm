@@ -35,7 +35,7 @@ Once the release in a row's `goes away` column is out, what the row describes is
 
 ## The record so far
 
-Sixty-two releases, 0.1.0 (2026-06-01) to 0.51.0 (2026-12-26); eleven of them patch releases, none of which changed any of the above. What a correct workflow file does or may contain changed twenty-seven times, in eight releases; nineteen of the twenty-seven refused a file that was already wrong, each with a message saying what to write instead; one key was removed (0.14.0, `services.auth.token_from`; a file that still has it is refused with a message that says so). The library's exported names and the MCP replies' fields changed more often; the units below are what makes them easy to keep from here. These numbers are refreshed at each release.
+Sixty-three releases, 0.1.0 (2026-06-01) to 0.52.0 (2027-01-02); eleven of them patch releases, none of which changed any of the above. What a correct workflow file does or may contain changed thirty times, in nine releases; twenty of the thirty refused a file that was already wrong, each with a message saying what to write instead; one key was removed (0.14.0, `services.auth.token_from`; a file that still has it is refused with a message that says so). The library's exported names and the MCP replies' fields changed more often; the units below are what makes them easy to keep from here. These numbers are refreshed at each release.
 
 ## The road to 1.0
 

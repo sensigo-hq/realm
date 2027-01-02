@@ -135,7 +135,7 @@ function derived(): Map<Pair, Command[]> {
 }
 
 describe('#920 C-2 — every value-taking option is classified exactly once', () => {
-  it('1. the two tables and the command tree agree (35 + 70 = 105)', () => {
+  it('1. the two tables and the command tree agree (37 + 70 = 107)', () => {
     // (a) red when a guarded row is deleted, an option is added to a command, or a row is in two
     // tables; (b) prints the unclassified, extra and duplicated (leaf, flag) pairs only.
     const tree = derived();
@@ -168,8 +168,9 @@ describe('#920 C-2 — every value-taking option is classified exactly once', ()
       // --callback-allow` and `--callback-allow-private` are guarded, each word of the array judged
       // (30, 63, 93). Gap 2 (iv-b1): `realm mcp` and `realm serve --failure-text` check their own
       // value (66, 96). `realm run move` adds four guarded ones (34, 100).
-      counts: { guarded: 35, ownCheck: 70 },
-      tree: 105,
+      // `realm trust --forget` and the hidden `realm agent --started-in` are guarded (37, 107).
+      counts: { guarded: 37, ownCheck: 70 },
+      tree: 107,
       inTwo: [],
       unclassified: [],
       notInTree: [],

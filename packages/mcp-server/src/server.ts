@@ -33,6 +33,7 @@ import { STORE_ORDER, joinStoreNames, type StoreName } from './tools/assert-tool
 import { registerAdvanceRun } from './tools/advance-run.js';
 import { registerExecuteStep } from './tools/execute-step.js';
 import { registerSubmitHumanResponse } from './tools/submit-human-response.js';
+import { noteNotices } from './tools/thrown-error.js';
 import { registerGetRunState } from './tools/get-run-state.js';
 import { registerAbandonRun } from './tools/abandon-run.js';
 import { registerCreateWorkflow } from './tools/create-workflow.js';
@@ -98,6 +99,14 @@ export interface RealmMcpServerOptions {
     listed: { program: string; version?: string },
     known: readonly ProgramSeen[],
   ) => Promise<Omit<ProgramSeen, 'at'>>;
+  /**
+   * What a person should know of a workflow's project, for the `warnings` of a reply that starts or goes
+   * on with a run: asked once in each such call, after its registry was loaded or couldn't be. The
+   * `realm` program says here which `.env` it doesn't use. A line must hold no secret: in the reply of a
+   * load that failed it is shown as it is. Absent ⇒ nothing is said.
+   * @beta
+   */
+  noticesFor?: (definition: WorkflowDefinition) => Promise<readonly string[]>;
   /**
    * #616 PR-2a (ii-b): the four stores are required — the library has no default store. A
    * JavaScript caller that omits one is refused at construction, before anything is opened
@@ -335,15 +344,21 @@ export { createDefaultRegistry };
  */
 function judgingFailureWords(
   provider: NonNullable<RealmMcpServerOptions['registryProvider']>,
+  noticesFor: RealmMcpServerOptions['noticesFor'],
 ): NonNullable<RealmMcpServerOptions['registryProvider']> {
   return async (definition, forRun) => {
     try {
       return await provider(definition, forRun);
     } catch (err) {
-      if (!isFailureWordsThrow(err, provider)) throw err;
-      throw noteFailureWords(
-        typeof err === 'object' && err !== null ? err : new Error(String(err), { cause: err }),
-      );
+      const thrown = isFailureWordsThrow(err, provider)
+        ? noteFailureWords(
+            typeof err === 'object' && err !== null ? err : new Error(String(err), { cause: err }),
+          )
+        : err;
+      // Only a reply that starts or goes on with a run says these lines, and each is said once.
+      if (forRun?.reading !== true)
+        noteNotices(thrown, (await noticesFor?.(definition).catch(() => [])) ?? []);
+      throw thrown;
     }
   };
 }
@@ -541,7 +556,7 @@ export function createRealmMcpServer(options: RealmMcpServerOptions): McpServer 
     ...options,
     // Gap 2, unit (iv-b2b): the one provider the seven tools that load the project's code reach.
     ...(options.registryProvider !== undefined
-      ? { registryProvider: judgingFailureWords(options.registryProvider) }
+      ? { registryProvider: judgingFailureWords(options.registryProvider, options.noticesFor) }
       : {}),
     registry: effectiveRegistry,
     workflowStore: effectiveWorkflowStore,

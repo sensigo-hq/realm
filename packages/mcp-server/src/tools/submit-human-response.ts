@@ -14,11 +14,16 @@ import {
   WorkflowError,
   boundStatedName,
   identityRefusalLine,
-  buildPreExecutionErrorEnvelope,
   getWorkflowForRun,
   saysHowItEnded,
 } from '@sensigo/realm';
-import { formCallOf, mcpHostOf, principalOfStores, type HandleRunStores } from './start-run.js';
+import {
+  formCallOf,
+  mcpHostOf,
+  noticesOf,
+  principalOfStores,
+  type HandleRunStores,
+} from './start-run.js';
 import type { FormCall } from '../form-path.js';
 import { FORM_WAIT_SECONDS_DEFAULT } from '../door.js';
 import { toolMeta } from '../tool-annotations.js';
@@ -47,7 +52,7 @@ import {
 import { boundedLines, boundedRefusal, moreUnknownKeys } from './refusal-format.js';
 import { ASSISTANT_DOOR_WORDS, renderOutcome } from '../form-path.js';
 import { withoutRunVersion } from './no-run-state.js';
-import { workflowErrorOfThrown } from './thrown-error.js';
+import { failedReply, failedTable, workflowErrorOfThrown } from './thrown-error.js';
 
 /** The answer tool's description: the server lists the tool under `permitted` only. */
 export const SUBMIT_HUMAN_RESPONSE_DESCRIPTION =
@@ -221,6 +226,7 @@ export async function handleSubmitHumanResponse(
       : {}),
     ...answerBudgetOf(stores, call),
   });
+  engineReply.warnings.push(...(await noticesOf(stores, definition)));
   const reply = withOutcomeWords(engineReply);
   // decision C211 (walk c14 W3-4's class): an answer that ended the run with cleanup steps left
   // pending says the command that runs them (the reply carries the resume offer already).
@@ -376,19 +382,13 @@ export function registerSubmitHumanResponse(
               ? `Run '${args.run_id}' not found.`
               : `An error occurred before gate response could be submitted.`;
         const rendered = renderReply(
-          buildPreExecutionErrorEnvelope(
-            'submit_human_response',
-            args.run_id,
-            0,
-            workflowErr,
-            contextHint,
-          ),
+          failedReply('submit_human_response', args.run_id, 0, workflowErr, contextHint),
           mcpHostOf(opts),
         );
         return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
           set: await setForSubject(door, await replySubject(opts, { runId: args.run_id })),
           audience: 'agent',
-          table: MCP_ENVELOPE_TABLE,
+          table: failedTable(workflowErr),
         });
       },
     ),

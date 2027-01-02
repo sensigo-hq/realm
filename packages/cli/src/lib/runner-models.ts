@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  isO1Model,
   askedOf,
   bindsNotAsked,
   capText,
@@ -35,7 +36,7 @@ import {
 } from '../agent/providers/llm-provider.js';
 import { placesOf, vendorName } from '../agent/model-look.js';
 import { putBy } from '../agent/step-providers.js';
-import type { Environment } from './agent-environment.js';
+import type { Environment } from './settings-start.js';
 import { agentStepsOf } from './steps-to-come.js';
 import {
   manifestError,
@@ -476,6 +477,8 @@ export interface Place {
   ownAddress?: string | undefined;
   own?: OwnPlace | undefined;
   baseUrl?: string | undefined;
+  /** The settings of the vendors that it is asked with, when they are not this program's own. */
+  settings?: Environment | undefined;
 }
 
 /** Why a step can't be sent: no key. `vendor`: it is this vendor's own key. */
@@ -490,6 +493,7 @@ export function placesOfSteps(
   via: Readonly<Record<string, RunnerLine>>,
   project: ProjectRunner,
   flags: RunFlags,
+  settings?: Environment,
 ): { places: Record<string, Place>; keyless: Record<string, Place>; refusals: Keyless[] } {
   const places: Record<string, Place> = {};
   const keyless: Record<string, Place> = {};
@@ -506,7 +510,9 @@ export function placesOfSteps(
     const itsKey = 'refusal' in key ? {} : key;
     const own =
       address === undefined && itsKey.key === undefined ? undefined : { address, ...itsKey };
-    const baseUrl = named === undefined && vendor === 'openai' ? flags.baseUrl : undefined;
+    // OpenAI's o1 models never go to `--base-url`.
+    const takesFlag = named === undefined && vendor === 'openai' && !isO1Model(model);
+    const baseUrl = takesFlag ? flags.baseUrl : undefined;
     const itsVendors = baseUrl === undefined ? vendorName(vendor) : 'the --base-url address';
     let refusal: [of: string, why: Keyless] | undefined;
     if ('refusal' in key) {
@@ -528,13 +534,15 @@ export function placesOfSteps(
       ownAddress: address === undefined ? undefined : name,
       own,
       baseUrl,
+      settings,
     };
   }
   return { places, keyless, refusals: [...refusals.values()] };
 }
 
 /** Which question a place's model is asked with: one for each vendor and key. */
-export const askOf = ({ vendor, own }: Place): string => JSON.stringify([vendor, own]);
+export const askOf = ({ vendor, own, settings }: Place): string =>
+  JSON.stringify([vendor, own, settings]);
 
 /** The questions to ask about these models, each with who uses it; a name's own address isn't asked. */
 export function questionsOf(users: Iterable<readonly [user: string, place: Place]>) {

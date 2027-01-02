@@ -42,6 +42,7 @@ import {
 } from '../extensions/load-project-extensions.js';
 import { notLoadedLine } from '../extensions/run-code.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import { setSettingsDoor } from '../lib/settings-in.js';
 import {
   PEOPLE_DOOR_WORDS,
   accountPhrase,
@@ -619,6 +620,7 @@ export const respondCommand = new Command('respond')
       // masks — decided after the `--by` refusal (it needs no identity and prints once either way)
       // and before the identity and the store; this process then never returns from it.
       await relayIfLogged();
+      setSettingsDoor('asks');
       // `REALM_OPERATOR` here names the PROGRAM on the cleanup steps this answer drains — never
       // the person who answered; the answer itself never carries it. It is checked before the run
       // is read, so it refuses on a workflow with no cleanup steps too — the refusal says both, so

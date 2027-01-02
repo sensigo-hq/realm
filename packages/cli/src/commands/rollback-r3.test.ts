@@ -559,7 +559,7 @@ describe('#616 R3 — realm rollback, on the built CLI', { timeout: 120_000 }, (
         'back to the version before it, using the record realm db migrate kept; stop every Realm ' +
         'process first Options: -h, --help display help for command',
       listed: true,
-      store: ['rollback'],
+      store: ['rollback', 'trust'],
       cloud: false,
       options: [],
       flag: { code: 1, stderr: "error: unknown option '--to'\n" },

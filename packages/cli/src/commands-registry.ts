@@ -38,6 +38,7 @@ import { dbMigrateCommand } from './commands/db-migrate.js';
 import { dbCheckCommand } from './commands/db-check.js';
 import { dbRestoreCommand } from './commands/db-restore.js';
 import { rollbackCommand } from './commands/rollback.js';
+import { trustCommandLine } from './commands/trust.js';
 import { callbackKeyCommand } from './commands/callback-key.js';
 import { memoryForgetCommand } from './commands/memory-forget.js';
 import { memoryListCommand, memoryPurgeCommand } from './commands/memory.js';
@@ -92,9 +93,9 @@ export const dbCommands = [dbBackupCommand, dbMigrateCommand, dbCheckCommand, db
 /**
  * Top-level commands that maintain this machine's store file (#616 R3: `realm rollback`). A list of
  * their own, beside `dbCommands`, and not in `topLevelCommands`: realm-cloud's CLI registers that list,
- * and a command that steps a local store file back has no place in it.
+ * and a command that steps a local store file back has no place in it, nor has one about its `.env` files.
  */
-export const storeTopLevelCommands = [rollbackCommand];
+export const storeTopLevelCommands = [rollbackCommand, trustCommandLine];
 
 /**
  * Commands that manage the keys callbacks are signed with (realm callback <cmd>; callback K2a-2). Not

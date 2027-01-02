@@ -64,6 +64,7 @@ import {
 } from './agent-utils.js';
 import { SUBMIT_TOOL_NAME, buildSubmitTool } from './request-layout.js';
 import { makeClient, type OwnPlace } from './own-place.js';
+import type { Environment } from '../../lib/settings-start.js';
 import { anthropicEndedEarly, refuseEndedEarly, type EndedEarly } from './answer-end.js';
 import { AnswersInParts, failedOf, whole } from './anthropic-parts.js';
 import {
@@ -574,8 +575,8 @@ export function readAnthropicUsage(response: unknown): AnthropicUsage | undefine
  * given. Unset, empty or only spaces is `undefined`: nothing is sent for it. A key that is not tied
  * to a workspace is refused by Anthropic on every request that names none.
  */
-function anthropicWorkspaceId(): string | undefined {
-  const value = process.env['ANTHROPIC_WORKSPACE_ID'];
+function anthropicWorkspaceId(env: Environment): string | undefined {
+  const value = env['ANTHROPIC_WORKSPACE_ID'];
   return value === undefined || value.trim() === '' ? undefined : value;
 }
 
@@ -584,8 +585,8 @@ function anthropicWorkspaceId(): string | undefined {
  * Anthropic's own documented `defaultHeaders` (present since SDK 0.20.0). The SDK merges
  * `ANTHROPIC_CUSTOM_HEADERS` under it, so this value wins over the same header given there.
  */
-export function workspaceClientOptions(): Record<string, unknown> {
-  const workspace = anthropicWorkspaceId();
+export function workspaceClientOptions(env: Environment = process.env): Record<string, unknown> {
+  const workspace = anthropicWorkspaceId(env);
   return workspace === undefined ? {} : { defaultHeaders: { 'anthropic-workspace-id': workspace } };
 }
 
@@ -624,7 +625,7 @@ export function apiErrorParts(err: unknown): {
  */
 export function workspaceRefusal(
   err: unknown,
-  workspaceSet: boolean = anthropicWorkspaceId() !== undefined,
+  workspaceSet: boolean = anthropicWorkspaceId(process.env) !== undefined,
 ): 'missing' | 'invalid' | 'unknown' | undefined {
   try {
     const { status, type, message } = apiErrorParts(err);

@@ -48,6 +48,7 @@ import {
   writerCtx,
 } from '../output/writer.js';
 import { openCliHome } from '../lib/home.js';
+import { shownEnvironment } from '../lib/settings-file.js';
 
 /** Fixed redaction marker (issue #197 PR-2, design §6) — replaces every `nonce` value belonging
  *  to a step currently in `in_progress_steps` on a NON-terminal export (the claimant-nonce
@@ -568,7 +569,7 @@ export const exportCommand = new Command('export')
         return;
       }
       const set = buildDisclosureSet({
-        env: process.env,
+        env: shownEnvironment(),
         cwd: process.cwd(),
         declared: manifest.declared,
         declaredState: manifest.declaredState,

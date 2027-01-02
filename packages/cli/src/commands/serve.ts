@@ -18,6 +18,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { makeProjectProviders } from '../extensions/load-project-extensions.js';
 import { lookAtProgram } from '../extensions/program-look.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import { serverRefusal, setSettingsDoor } from '../lib/settings-in.js';
 import { hostRefusalLine } from '../lib/host-refusal-line.js';
 import { openCliHome, type CliHome } from '../lib/home.js';
 import { parseHost, parseWholeNumber } from '../lib/option-parsers.js';
@@ -110,6 +111,8 @@ export type StartServerOptions = ServeStores & {
   priceSourceProvider?: (definition: WorkflowDefinition) => Promise<PriceSource>;
   /** The look at a program that a workflow lists, for `get_run_state`. */
   lookAtProgram?: LookAtProgram;
+  /** What a person should know of a workflow's project, for the reply that starts or goes on with a run. */
+  noticesFor?: RealmMcpServerOptions['noticesFor'];
   /**
    * Issue #625 (holder slice): the program this server runs as (channel `mcp-http`) — made ONCE at
    * startup and handed to every per-request MCP server. One shared bearer secret authenticates a
@@ -160,6 +163,7 @@ export async function startHttpMcpServer(options: StartServerOptions): Promise<S
     registryProvider,
     priceSourceProvider,
     lookAtProgram: look,
+    noticesFor,
     driver,
     gateAnswersFlag,
     failureTextFlag,
@@ -181,6 +185,7 @@ export async function startHttpMcpServer(options: StartServerOptions): Promise<S
     ...(registryProvider !== undefined ? { registryProvider } : {}),
     ...(priceSourceProvider !== undefined ? { priceSourceProvider } : {}),
     ...(look !== undefined ? { lookAtProgram: look } : {}),
+    ...(noticesFor !== undefined ? { noticesFor } : {}),
     ...(driver !== undefined ? { driver } : {}),
     // #729 PR-0 (P-6): the CLI's renderer as the operator route — an operator's command reaches
     // only the block addressed to the person.
@@ -459,6 +464,13 @@ async function serveAction(options: Record<string, unknown>, keyCommands: boolea
     console.error(settings.line);
     process.exit(1);
   }
+  const project = (options.project as string | undefined) ?? process.cwd();
+  const refusal = await serverRefusal(project, true);
+  if (refusal !== undefined) {
+    console.error(`Error: ${refusal}`);
+    process.exit(1);
+  }
+  setSettingsDoor('says');
   // The gate-answers default (2026-11-14; PR #1167 correction 1, item 11): the old name
   // `offered`, given as the flag or the variable, through the deprecation channel (CP-W) — once
   // per command, at start and under --check.
@@ -471,7 +483,7 @@ async function serveAction(options: Record<string, unknown>, keyCommands: boolea
     const evidence = await measureSeparation({
       probes: systemProbes(),
       value: { value: settings.answers.value, source: settings.answers.source },
-      roots: [(options.project as string | undefined) ?? process.cwd()],
+      roots: [project],
       // Correction 1 (D3, D5): the code file this command line names, and this door.
       extensionsModule: options.extensionsModule as string | undefined,
       door: 'serve',
@@ -488,9 +500,9 @@ async function serveAction(options: Record<string, unknown>, keyCommands: boolea
   const token = process.env.REALM_SERVE_TOKEN;
   const tokenSet = token !== undefined && token !== '';
   // issue #600 caching PR P: the registry and the prices share one load per definition call.
-  const { registryProvider, priceSourceProvider } = makeProjectProviders(
+  const { registryProvider, priceSourceProvider, noticesFor } = makeProjectProviders(
     options.extensionsModule as string | undefined,
-    (options.project as string | undefined) ?? process.cwd(),
+    project,
   );
 
   // #625 PR-2b, named keys (outside dev mode, which reads no key file): the key file at start. It
@@ -574,6 +586,7 @@ async function serveAction(options: Record<string, unknown>, keyCommands: boolea
       registryProvider,
       priceSourceProvider,
       lookAtProgram,
+      noticesFor,
       ...(driver !== undefined ? { driver } : {}),
       ...(options.gateAnswers !== undefined
         ? { gateAnswersFlag: options.gateAnswers as string }

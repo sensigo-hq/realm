@@ -201,6 +201,7 @@ describe('every workflow-loading command rejects an orphaned manifest (behaviora
     webhook: "removed alias (use 'realm listen'); loads no workflow",
     rollback:
       'steps the store file back from the record realm db migrate kept; loads no workflow (#616 R3)',
+    trust: "keeps a person's yes or no to a folder's .env; loads no workflow",
   };
   const GUARDED_VIA_CHOKEPOINT_NOT_SPAWN_TESTED: Record<string, string> = {
     watch: 'loads via register.ts (functionally guarded through register); not spawn-tested here',

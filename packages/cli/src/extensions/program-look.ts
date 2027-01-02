@@ -13,6 +13,7 @@ import {
   type LookAtProgram,
   type WorkflowDefinition,
 } from '@sensigo/realm';
+import { startEnvironment } from '../lib/settings-file.js';
 
 /** Where a program is, by its full path or as the first of that name in `PATH`. */
 function placeOf(program: string): string | undefined {
@@ -69,6 +70,7 @@ const askVersion = (path: string, word: string): Promise<string | undefined> =>
     const child = spawn(path, [word], {
       cwd: '/',
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: startEnvironment(),
       detached: true,
     });
     let said = '';

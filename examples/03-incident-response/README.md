@@ -69,7 +69,7 @@ npm install  # from repo root — installs all workspace packages
 
 ## Prerequisites
 
-Create a `.env` file in the repo root (the CLI loads it automatically):
+Create a `.env` file in the repo root (the CLI loads it when you start it there, as the commands below do):
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-...   # or OPENAI_API_KEY

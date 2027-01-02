@@ -10,6 +10,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { makeProjectProviders } from '../extensions/load-project-extensions.js';
 import { lookAtProgram } from '../extensions/program-look.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import { serverRefusal, setSettingsDoor } from '../lib/settings-in.js';
 import { hostRefusalLine } from '../lib/host-refusal-line.js';
 import { openCliHome } from '../lib/home.js';
 import { cliOperatorRoute } from './ways-renderer.js';
@@ -83,6 +84,12 @@ export const mcpCommand = new Command('mcp')
         console.error(settings.line);
         process.exit(1);
       }
+      const refusal = await serverRefusal(options.project, false);
+      if (refusal !== undefined) {
+        console.error(`Error: ${refusal}`);
+        process.exit(1);
+      }
+      setSettingsDoor('says');
       // The gate-answers default (2026-11-14; PR #1167 correction 1, item 11): the old name
       // `offered`, given as the flag or the variable, through the deprecation channel (CP-W) — once
       // per command, at start and under --check.
@@ -122,7 +129,7 @@ export const mcpCommand = new Command('mcp')
         // copied test location prints `realm mcp: …`. The library takes all four of its stores.
         const home = await openCliHome();
         // issue #600 caching PR P: the registry and the prices share one load per definition call.
-        const { registryProvider, priceSourceProvider } = makeProjectProviders(
+        const { registryProvider, priceSourceProvider, noticesFor } = makeProjectProviders(
           options.extensionsModule,
           options.project,
         );
@@ -134,6 +141,7 @@ export const mcpCommand = new Command('mcp')
           registryProvider,
           priceSourceProvider,
           lookAtProgram,
+          noticesFor,
           ...(driver !== undefined ? { driver } : {}),
           // #729 PR-0 (P-6): the CLI's renderer as the operator route — an operator's command reaches
           // only the block addressed to the person.

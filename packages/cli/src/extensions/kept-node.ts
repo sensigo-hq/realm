@@ -19,10 +19,11 @@ import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { keepsItsCode, type RunRecord } from '@sensigo/realm';
 import { compareNames, markUsed } from './old-copies.js';
+import { startEnvironment } from '../lib/settings-file.js';
 
 /** Asks a Node something. A file that the person preloads could print a line of its own into the answer. */
 const ask = async (node: string, ...args: string[]): Promise<string> => {
-  const { NODE_OPTIONS: _, ...env } = process.env;
+  const { NODE_OPTIONS: _, ...env } = startEnvironment();
   return (await promisify(execFile)(node, args, { env, timeout: 30_000 })).stdout;
 };
 const VERSION = process.versions.node;

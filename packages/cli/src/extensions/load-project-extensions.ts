@@ -90,10 +90,14 @@ import { oldCodeWords } from './code-change.js';
 import { keepListedFiles, keepProjectCode, type KeptCode } from './keep-project-code.js';
 import { lookAtProgram } from './program-look.js';
 import { manifestError, resolveManifestSecrets, type SecretMode } from './manifest-secrets.js';
-import { importOldCode } from './old-code.js';
+import { importOldCode, type Copy, type Folder } from './old-code.js';
 import { isModuleRef } from './project-code.js';
 import { codeForRun, isCodeRefused, jitiDoesNotFit, type ForRun } from './run-code.js';
 import { namesSlackAccount } from '../agent/gate/slack-accounts.js';
+import { shownEnvironment } from '../lib/settings-file.js';
+import { bringIn, environmentFor, noticesFor, runsHere } from '../lib/settings-in.js';
+import { setOf, type Settings } from '../lib/settings-file.js';
+import type { Environment } from '../lib/settings-start.js';
 import {
   addDeclaredDisclosure,
   noteDeclaredStanding,
@@ -501,11 +505,18 @@ export async function loadProjectExtensions(
   definition: WorkflowDefinition,
   opts?: LoadProjectExtensionsOptions,
 ): Promise<LoadedProjectExtensions> {
-  const forRun = opts?.overrideModule === undefined ? opts?.forRun : undefined;
-  if (forRun === undefined) return loadFrom(undefined, definition, opts);
-  const { kept, said, name } = await codeForRun(definition, opts?.projectDir, forRun);
+  const { projectDir, forRun: whatFor } = opts ?? {};
+  const settings = await bringIn(definition, {
+    projectDir,
+    run: whatFor?.run,
+    many: whatFor?.many,
+  });
+  const its = settings && setOf(settings);
+  const forRun = opts?.overrideModule === undefined ? whatFor : undefined;
+  if (forRun === undefined) return loadFrom(undefined, definition, settings, opts);
+  const { kept, said, name } = await codeForRun(definition, projectDir, { ...forRun, its });
   if (kept !== undefined && forRun.reading === true) return namesOf(kept, definition, opts);
-  const loaded = await loadFrom(kept, definition, opts).catch((err: unknown) => {
+  const loaded = await loadFrom(kept, definition, settings, opts).catch((err: unknown) => {
     // Old code is refused with a way out, and only here is the run known, or that there is none yet.
     const jiti = err instanceof WorkflowError && err.details['project_code_jiti'];
     if (typeof jiti === 'string') throw jitiDoesNotFit(jiti, forRun.run?.id);
@@ -542,10 +553,11 @@ function namesOf(
   return { registry, manifest: emptyManifest(), ...runnerSettingsOf(manifestCtx) };
 }
 
-/** Loads from the project's folder, or from `kept`. */
+/** Loads from the project's folder, or from `kept`, with what the project's `.env` says. */
 async function loadFrom(
   kept: KeptCode | undefined,
   definition: WorkflowDefinition,
+  settings: Settings | undefined,
   opts: LoadProjectExtensionsOptions | undefined,
 ): Promise<LoadedProjectExtensions> {
   const secretMode: SecretMode = opts?.secretMode ?? 'real';
@@ -574,8 +586,20 @@ async function loadFrom(
   const useModuleRefs =
     manifestCtx !== undefined ? resolveUseModuleRefs(manifestCtx) : new Map<string, string>();
 
+  const its = settings && setOf(settings);
+  // `on`: the program of its own that the code runs in.
+  let on: Copy | Folder | undefined = kept && { ...kept, ...its };
+  if (kept === undefined && (moduleRefs !== undefined || useModuleRefs.size > 0)) {
+    const folder =
+      opts?.overrideModule !== undefined
+        ? moduleRefs![0]!.resolved
+        : (definition.trust_root ?? opts?.projectDir ?? '');
+    if (!(await runsHere(settings))) on = { folder, ...its! };
+  }
+
   const cacheKey = [
     `mode:${secretMode}`,
+    `set:${its?.set}`,
     ...(kept?.node !== undefined ? [`node:${kept.node}`] : []),
     `manifest:${manifestCtx?.realPath ?? '\u0000none'}`,
     `root:${manifestCtx?.rootReal ?? '\u0000none'}`,
@@ -635,9 +659,9 @@ async function loadFrom(
     let imported: Awaited<ReturnType<ImportModule>>;
     try {
       imported =
-        kept === undefined
+        on === undefined
           ? await importModuleNamespace(resolvedPath, label)
-          : await importOldCode(kept, resolvedPath, label);
+          : await importOldCode(on, resolvedPath, label);
     } catch (err) {
       hashes.importFailed(resolvedPath);
       throw err;
@@ -695,6 +719,8 @@ async function loadFrom(
       manifest,
       secretMode,
       sentinelWarnings,
+      environmentFor(settings),
+      on !== undefined,
     );
     notifiers = applied.notifiers;
     // All that today's realm.yaml names, also for a handler that a copy doesn't have.
@@ -755,7 +781,7 @@ async function loadFrom(
     const masked = disclose(
       `identity capture failed: ${errMsg(err)}`,
       buildDisclosureSet({
-        env: process.env,
+        env: shownEnvironment(),
         cwd: process.cwd(),
         declared: Object.fromEntries(
           (secretValues ?? []).map((value, i) => [`manifest#${i + 1}`, value]),
@@ -862,6 +888,8 @@ async function applyDeploymentManifest(
   manifest: ExtensionManifest,
   secretMode: SecretMode,
   sentinelWarnings: string[],
+  env: Environment,
+  isElsewhere: boolean,
 ): Promise<{
   notifiers?: LoadedProjectExtensions['notifiers'];
   secretNames: string[];
@@ -871,7 +899,7 @@ async function applyDeploymentManifest(
   const refs = collectManifestSecretRefs(ctx.document);
   let resolved: ReturnType<typeof resolveManifestSecrets>;
   try {
-    resolved = resolveManifestSecrets(refs, ctx.document.secrets, ctx.dir, secretMode);
+    resolved = resolveManifestSecrets(refs, ctx.document.secrets, ctx.dir, secretMode, env);
   } catch (err) {
     // H-10: a secret it names could not be resolved — its declared values are not known.
     noteDeclaredStanding(ctx.path, MANIFEST_LOAD_FAILED);
@@ -884,7 +912,7 @@ async function applyDeploymentManifest(
   // identity's `error`) or printed. A value too short to hide is said at load, with the four clauses
   // (I8), naming the manifest and the `config` keys that refer to it (F37).
   const declared = buildDisclosureSet({
-    env: process.env,
+    env: shownEnvironment(),
     cwd: process.cwd(),
     declared: resolved.values,
     declaredState: 'resolved',
@@ -953,7 +981,7 @@ async function applyDeploymentManifest(
       let instance: unknown;
       try {
         instance = factory({ id: name, config });
-        if (ctx.codeRoot !== undefined) instance = await instance; // a stand-in comes from its process
+        if (isElsewhere) instance = await instance; // a stand-in comes from its process
       } catch (err) {
         const redacted = maskDeclared(
           `Deployment manifest '${ctx.path}': constructing ${site} (use: ${entry.use}) failed: ${errMsg(err)}`,
@@ -1571,6 +1599,7 @@ export function makeProjectProviders(
     forRun?: Pick<ForRun, 'run' | 'reading'>,
   ) => Promise<ExtensionRegistry>;
   priceSourceProvider: (definition: WorkflowDefinition) => Promise<PriceSource>;
+  noticesFor: (definition: WorkflowDefinition) => Promise<string[]>;
 } {
   const load = deps?.load ?? loadProjectExtensions;
   const opts: LoadProjectExtensionsOptions = {
@@ -1588,6 +1617,7 @@ export function makeProjectProviders(
   // Gap 2, unit (iv-b2b): both are Realm's own providers, so a throw the loader did not mark is
   // Realm's own sentence; a load that failed on the project's code marks the price source it gives.
   return {
+    noticesFor: (definition) => noticesFor(definition, projectDir),
     registryProvider: noteRealmProvider(
       async (definition: WorkflowDefinition, forRun?: Pick<ForRun, 'run' | 'reading'>) => {
         const promise = loadFor(definition, {

@@ -38,6 +38,7 @@ import {
   type WorkflowDefinition,
 } from '@sensigo/realm';
 import { resolveManifestSecrets } from '../extensions/manifest-secrets.js';
+import { environmentOf } from './settings-file.js';
 
 /** What a read command knows of a run's declared secrets. */
 export interface RunManifest {
@@ -123,7 +124,7 @@ function webhookSecret(
 export async function readRunManifest(
   definition: WorkflowDefinition | undefined,
   run?: RunRecord,
-  env: Readonly<Record<string, string | undefined>> = process.env,
+  given?: Readonly<Record<string, string | undefined>>,
 ): Promise<RunManifest> {
   // The manifest to read: the one the run's record names (its path and content hash), else the
   // deployment root's. H-7: the record's path is read even when the workflow copy cannot be.
@@ -137,6 +138,11 @@ export async function readRunManifest(
       copy_unread: true,
     };
   }
+  const itsProject = definition ?? {
+    id: run?.workflow_id ?? '',
+    trust_root: dirname(recorded!.path),
+  };
+  const env = given ?? (await environmentOf(itsProject, { run }));
   const webhook = definition !== undefined ? webhookSecret(definition, env) : {};
   const root = definition?.trust_root;
   const path = recorded?.path ?? (root !== undefined ? join(root, 'realm.yaml') : undefined);
@@ -203,7 +209,7 @@ export async function readRunManifest(
   let values: Record<string, string>;
   try {
     const refs = collectManifestSecretRefs(document);
-    values = resolveManifestSecrets(refs, document.secrets, dirname(path!), 'real').values;
+    values = resolveManifestSecrets(refs, document.secrets, dirname(path!), 'real', env).values;
   } catch {
     return {
       declaredState: 'unknown',

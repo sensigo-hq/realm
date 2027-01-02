@@ -100,7 +100,11 @@ Realm runs the command each time `realm callback key` looks for the key (not for
 
 There is no command that seals the stored keys under a new master key. To keep the keys you have, put the same 64 characters in the new place (a file, a secret, a command's output) and set the setting that names it: nothing needs making again. To move to a new key, run `--delete` for each key (`realm db check` says how many are left), move `encryption.key` out of the home if it is there (while it holds a different key than your setting, Realm refuses to make or replace a key, and it never replaces the file itself), set the new master key, make each key again, and give each receiver the new key. Keep the old master key with the backups made before the move.
 
-`realm listen` leaves the three settings out of the environment it gives each agent. A `.env` file in a workflow's folder is read by the agent itself and still reaches it.
+`realm listen` leaves the three settings out of the environment it gives each agent. Realm doesn't take them from a `.env` that it finds either (added after version 0.51.0): `realm callback key` then stops with the line below, and no key is changed. Set them in the shell or in the service's settings, or name the file by its full path in `DOTENV_CONFIG_PATH`.
+
+```text
+Error: REALM_ENCRYPTION_KEY is set in /srv/shop/.env. Realm doesn't take its own settings from a .env that it finds. Set it in the shell or in the service's settings. No key was changed.
+```
 
 ## Recipes
 

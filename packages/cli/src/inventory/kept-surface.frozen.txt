@@ -1,4 +1,4 @@
-# frozen at v0.51.0
+# frozen at v0.52.0
 # The kept surface of realm's CLI and of `realm listen` / `realm serve`: the commands, flags, exit
 # codes and reply codes the compatibility page promises to keep. kept-surface.test.ts, beside this
 # file, regenerates it from the code and fails when it differs.
@@ -16,9 +16,13 @@ realm — command
 realm --help — option, short -h, no value
 realm --version — option, short -V, no value
 realm agent — command
+realm agent --allow-vendor — option, takes a value
 realm agent --base-url — option, takes a value
+realm agent --bind — option, takes a value
 realm agent --cache-diagnostics — option, takes a value
+realm agent --effort — option, takes a value
 realm agent --extensions-module — option, takes a value
+realm agent --force-model — option, takes a value
 realm agent --help — option, short -h, no value
 realm agent --llm-timeout — option, takes a value
 realm agent --log-mode — option, no value
@@ -35,6 +39,7 @@ realm agent --register — option, no value
 realm agent --run-id — option, takes a value
 realm agent --schema-retries — option, takes a value, default 2
 realm agent --spawned-by-listen — option, no value, hidden
+realm agent --started-in — option, takes a value, hidden
 realm agent --strict-base-url — option, no value
 realm agent --workflow — option, takes a value
 realm callback — command
@@ -79,6 +84,7 @@ realm listen --cache-diagnostics — option, takes a value
 realm listen --callback-allow — option, takes a value
 realm listen --callback-allow-private — option, takes a value
 realm listen --dedup-store — option, takes a value, default "file"
+realm listen --effort — option, takes a value
 realm listen --help — option, short -h, no value
 realm listen --host — option, takes a value, default "127.0.0.1"
 realm listen --llm-timeout — option, takes a value
@@ -184,6 +190,14 @@ realm run migrate --detailed-exitcode — option, no value
 realm run migrate --force — option, no value
 realm run migrate --help — option, short -h, no value
 realm run migrate --stamp-seals — option, no value, mandatory
+realm run move — command
+realm run move <run-id> — argument 1, optional
+realm run move --dropped — option, takes a value, default computed
+realm run move --force — option, no value
+realm run move --help — option, short -h, no value
+realm run move --renamed — option, takes a value, default computed
+realm run move --take — option, takes a value, default computed
+realm run move --workflow — option, takes a value
 realm run purge — command
 realm run purge <run-id> — argument 1, optional
 realm run purge --force — option, no value
@@ -247,6 +261,11 @@ realm serve key list --help — option, short -h, no value
 realm serve key remove — command
 realm serve key remove <name> — argument 1, required
 realm serve key remove --help — option, short -h, no value
+realm trust — command
+realm trust <folders> — argument 1, optional, variadic
+realm trust --forget — option, takes a value
+realm trust --help — option, short -h, no value
+realm trust --list — option, no value
 realm webhook — command
 realm webhook --help — option, short -h, no value
 realm workflow — command
@@ -313,6 +332,7 @@ exit site cli/src/commands/run-import.ts — 1 call with a computed code
 exit site cli/src/commands/run-migrate.ts — 1 call with a computed code
 exit site cli/src/commands/run.ts — 1 call with a computed code
 exit site cli/src/commands/test.ts — 1 call with a computed code
+exit site cli/src/lib/settings-in.ts — 1 call with a computed code
 exit site cli/src/output/relay.ts — 1 call with a computed code
 exit site cli/src/output/writer.ts — 1 call with a computed code
 exit site mcp-server/src/bin-identity.ts — 1 call with a computed code

@@ -88,7 +88,7 @@ describe('callback K2c — realm-listen.md: the environment an agent gets (E3)',
     // Pinned by: listen-master-key-k1 'none of the three names reaches the agent; every other variable does'; the .env: CB-K2B-LB-04.
     claim(
       LISTEN,
-      "The new process has the environment of `realm listen`, except `REALM_ENCRYPTION_KEY`, `REALM_ENCRYPTION_KEY_FILE` and `REALM_ENCRYPTION_KEY_COMMAND`, which Realm leaves out; it loads the `.env` file in the workflow's folder when it starts, and that file can set them. Leaving out those three settings was added after version 0.50.0.",
+      "The new process has the environment that `realm listen` was started with, except `REALM_ENCRYPTION_KEY`, `REALM_ENCRYPTION_KEY_FILE` and `REALM_ENCRYPTION_KEY_COMMAND`, which Realm leaves out (added after version 0.50.0). It loads the `.env` of its workflow's project when it starts; that file can't set those three (added after version 0.51.0).",
     );
   });
 });
@@ -405,7 +405,7 @@ describe('callback K2c — realm-callback.md, the new page (E5)', () => {
     // Pinned by: listen-master-key-k1 'none of the three names reaches the agent; every other variable does'; the .env: CB-K2B-LB-04.
     claim(
       PAGE,
-      "`realm listen` leaves the three settings out of the environment it gives each agent. A `.env` file in a workflow's folder is read by the agent itself and still reaches it.",
+      "`realm listen` leaves the three settings out of the environment it gives each agent. Realm doesn't take them from a `.env` that it finds either (added after version 0.51.0): `realm callback key` then stops with the line below, and no key is changed.",
     );
   });
   it("56. These are examples with each tool's own commands: Realm's tests do not", () => {

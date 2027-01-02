@@ -138,6 +138,21 @@ export const registerCommand = new Command('register')
           code.isOnOldCode,
         );
         if (behind !== undefined) console.log(behind.line);
+        // `realm listen` starts runs on the copy it read at its start: said when that copy is replaced.
+        if (
+          definition.trigger !== undefined &&
+          before !== undefined &&
+          before !== (await newestVersionHash(store, definition.id)) &&
+          // Runs that follow take the newest by themselves; listen's do so only if its own copy says it.
+          !(
+            definition.open_runs === 'follow' &&
+            (await store.getVersion(definition.id, before))?.open_runs === 'follow'
+          )
+        ) {
+          console.log(
+            'A realm listen that is already running starts new runs on the version it read at its start. Restart it, so that they use this one.',
+          );
+        }
         if (definition.description !== undefined) {
           console.log(`  ${definition.description}`);
         }

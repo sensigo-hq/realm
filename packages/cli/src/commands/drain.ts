@@ -56,6 +56,7 @@ import {
 import { loadProjectExtensions } from '../extensions/load-project-extensions.js';
 import { notLoadedLine, type ForRun } from '../extensions/run-code.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import { setSettingsDoor } from '../lib/settings-in.js';
 import { agentReadyReason, inFlightReasons } from './run-advance.js';
 import { RUN_PHASE_WORDS, exitProcess, writerCtx } from '../output/writer.js';
 import { relayIfLogged } from '../output/relay.js';
@@ -1107,6 +1108,7 @@ export const drainCommand = new Command('drain')
     // masks — decided here, before the identity, the runtime import and the store; this process then
     // never returns from it.
     await relayIfLogged();
+    setSettingsDoor('says');
     // issue #625 (holder slice): this program's name, made once, before any other output. A name
     // that cannot be used prints one line and exits 1 here; nothing has been started.
     const driver = resolveProgramIdentity('drain');

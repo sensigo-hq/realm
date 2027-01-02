@@ -1266,6 +1266,8 @@ describe("#790 — the probes: the spy, the one spawn site, the runner's refusal
         // CP-W: the deprecation door; imports node:fs and @sensigo/realm, starts no process
         '../output/deprecations.ts',
         '../output/writer.ts',
+        // the writer hides the values of a found `.env`; the four below start no process
+        'home.ts',
         'program-identity.ts',
         'read-run-manifest.ts',
         'separation-check.ts',
@@ -1279,6 +1281,9 @@ describe("#790 — the probes: the spy, the one spawn site, the runner's refusal
         'separation/ssh.ts',
         'separation/su.ts',
         'separation/sudo.ts',
+        'settings-file.ts',
+        'settings-start.ts',
+        'settings-yes.ts',
       ],
       spawning: ['separation/runner.ts'],
     });

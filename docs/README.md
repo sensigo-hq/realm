@@ -2,7 +2,7 @@
 
 <!-- description: Documentation for Realm, the workflow engine an AI agent calls: getting started, concepts, guides, and reference for the workflow file, CLI and MCP tools. -->
 
-Realm is a workflow engine that an AI agent calls. These pages describe Realm 0.51.0; on GitHub's `main` branch they also carry what has been added since. Where a page shows something added after a version, it says so: an addition marked as after an earlier version is in 0.51.0, and one marked as after 0.51.0 is on `main` only, not released yet. Every command and output in them came from a run. User names, host names and folders in the outputs may be placeholders, such as `ops@server-1`, `/srv/shop` or `/home/you`.
+Realm is a workflow engine that an AI agent calls. These pages describe Realm 0.52.0; on GitHub's `main` branch they also carry what has been added since. Where a page shows something added after a version, it says so: an addition marked as after an earlier version is in 0.52.0, and one marked as after 0.52.0 is on `main` only, not released yet. Every command and output in them came from a run. User names, host names and folders in the outputs may be placeholders, such as `ops@server-1`, `/srv/shop` or `/home/you`.
 
 ## Start here
 
@@ -64,6 +64,7 @@ Realm is a workflow engine that an AI agent calls. These pages describe Realm 0.
 - [`realm db` and `realm rollback`](reference/cli/realm-db.md)
 - [`realm callback`](reference/cli/realm-callback.md)
 - [`realm memory`](reference/cli/realm-memory.md)
+- [`realm trust`](reference/cli/realm-trust.md)
 - [`realm agent`](reference/cli/realm-agent.md)
 - [`realm listen`](reference/cli/realm-listen.md)
 - [`realm mcp` and `realm serve`](reference/cli/realm-mcp-and-serve.md)

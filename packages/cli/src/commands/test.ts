@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { setSettingsDoor } from '../lib/settings-in.js';
 import {
   entriesHandedTo,
   loadWorkflowFromFileWithDiagnostics,
@@ -69,6 +70,7 @@ export const testCommand = new Command('test')
     }
 
     let results: TestResult[];
+    setSettingsDoor('says');
     try {
       // issue #450: load SILENTLY and render once. The default `loadWorkflowFromFile` prints as
       // it loads, and the fixture runner loaded the same file again — so every warning appeared

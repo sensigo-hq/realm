@@ -223,6 +223,12 @@ realm.yaml replaces claude-sonnet-4-6 with gpt-6.1 (write)
 
 Your keys for OpenAI and Anthropic are not sent to that machine. If it needs a key, add `key: '${secret:SHOP_LLM_KEY}'` under the name and put the value in your project's `.env`. If the address only points to another one, the step fails: write the final address.
 
+To send a vendor's own requests elsewhere, set `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL`, and put the key in the same place: both in the shell, or both in the project's `.env`. With the address in the file and the key in the shell, Realm stops before anything is sent, so that a sample you try can't get your key. When both are in the file, a line says where your words go. This was added after version 0.51.0.
+
+```text
+The prompts of 'refund' go to models.example.com (ANTHROPIC_BASE_URL in /srv/shop/.env), not to Anthropic itself.
+```
+
 Weeks later the run still says it. Under `write`, `realm run inspect <run-id>` prints:
 
 ```text

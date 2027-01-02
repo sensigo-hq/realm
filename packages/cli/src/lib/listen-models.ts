@@ -24,7 +24,7 @@ import {
   type ProviderName,
 } from '../agent/providers/llm-provider.js';
 import { effortLines, effortsSent, modelsText, replacedLines } from '../agent/step-providers.js';
-import type { AgentEnvironment } from './agent-environment.js';
+import { listensEnvironment, vendorSettings, type AgentEnvironment } from './agent-environment.js';
 import {
   askOf,
   effortNotUsed,
@@ -44,6 +44,8 @@ import {
   type ProjectRunner,
   type SentModel,
 } from './runner-models.js';
+import { addressLines, addressRefusals, inert, type Found } from './settings-file.js';
+import { pathOf, trustCommand, withPaths } from './settings-in.js';
 import { agentStepsOf } from './steps-to-come.js';
 
 /** What `realm listen` was started with, as far as models go. */
@@ -96,16 +98,27 @@ export interface ListenJudgement {
 }
 
 /** The refusal of a workflow whose agents find no key: `lacking` are the vendors whose key would do. */
-function noKey(lacking: readonly ModelVendor[], isEither: boolean, file: string) {
+function noKey(lacking: readonly ModelVendor[], isEither: boolean, file: string, inFile?: Found) {
   const keys = lacking.map((vendor) => KEYS[vendor]);
   const isOne = keys.length === 1;
   const what = isEither ? 'no API key' : `no ${keys.join(' and no ')}`;
   const all = keys.join(isEither ? ' or ' : ' and ');
+  if (inFile !== undefined) {
+    const name = keys.filter((key) => inFile.values[key]).join(' and ');
+    const command = trustCommand('', [inFile]);
+    const way =
+      `${name} is in ${pathOf(inFile)}. Realm may use that file from here once you say yes to it ` +
+      `in a terminal${command === '' ? '' : ` (${command})`}.`;
+    return {
+      why: `${what}, so each of its runs would be refused. ${way}`,
+      onceRunning: `${what}. ${way}`,
+    };
+  }
   return {
     why:
       `${what}, so each of its runs would be refused. ` +
-      `Set ${isOne ? 'it' : all} here, or in ${file}.`,
-    onceRunning: `${what}. Set ${isOne ? 'it' : all} in ${file}.`,
+      `Set ${isOne ? 'it' : all} here, or in ${inert(file)}.`,
+    onceRunning: `${what}. Set ${isOne ? 'it' : all} in ${inert(file)}.`,
   };
 }
 
@@ -117,11 +130,10 @@ export function judgeListenModels(
   const found: ListenJudgement = { refusals: [], warnings: [], broken: [], workflows: [] };
   const { refusals, warnings } = found;
   const model = hasText(given) ? given : undefined;
-  const flagsHere = { provider, baseUrl: undefined, env: readProviderKeys() };
   let unnamed: { step: string; workflow: string } | undefined;
   /** For each workflow why `--effort` changes nothing there, or that it does. */
   const notUsed: (string | undefined)[] = [];
-  for (const { definition, env, file } of workflows) {
+  for (const { definition, env, file, settings: its } of workflows) {
     const id = capText(definition.id);
     const root = definition.trust_root!;
     const project = readProjectRunner(root, env);
@@ -150,7 +162,14 @@ export function judgeListenModels(
       if (one.effort !== undefined) efforts[step] = one.effort;
     }
     const { places, keyless, refusals: withoutKey } = placesOfSteps(models, via, project, flags);
-    const here = placesOfSteps(models, via, readProjectRunner(root), flagsHere);
+    const listens = listensEnvironment(definition);
+    const flagsHere = { provider, baseUrl: undefined, env: readProviderKeys(listens) };
+    const settings = listens && vendorSettings(listens);
+    const here = placesOfSteps(models, via, readProjectRunner(root, listens), flagsHere, settings);
+    const goesTo = Object.values(places);
+    const wrong = addressRefusals(goesTo, its, env);
+    refusals.push(...wrong.map((why) => ({ workflow: id, why: withPaths(why, its) })));
+    warnings.push(...addressLines(id, goesTo, its, env).map((line) => withPaths(line, its)));
     found.workflows.push({ id, project, sent, models, via, efforts, places, keyless, here });
     if (inAnyCase.length > 0) continue;
     const lacking = withoutKey.flatMap((of) => of.vendor ?? []);
@@ -159,7 +178,9 @@ export function judgeListenModels(
     const isEither = lacking.length === 0 && [...sent.values()].some((one) => !one.vendor);
     let whys: string[] = [];
     if (hasNone ? isEither || lacking.length > 0 : lacking.join() === provider) {
-      refusals.push({ workflow: id, ...noKey(isEither ? MODEL_VENDORS : lacking, isEither, file) });
+      const vendors = isEither ? MODEL_VENDORS : lacking;
+      const inFile = its?.waiting.find(({ values }) => vendors.some((of) => values[KEYS[of]]));
+      refusals.push({ workflow: id, ...noKey(vendors, isEither, file, inFile) });
     } else {
       const got = provider === undefined ? stepModels({ ...judged, vendor }) : { models };
       if ('refusals' in got) whys = got.refusals.flatMap(messageOf);
@@ -287,8 +308,8 @@ export async function lookAtListenModels(
   const looks = new Map<string, ModelLook>();
   await Promise.all(
     [...questionsOf(users)].map(async ([by, { place, uses }]) => {
-      const { vendor, own } = place;
-      const seen = await lookAtModels(vendor, uses, { own, ...(signal ? { signal } : {}) });
+      const { vendor, own, settings: env } = place;
+      const seen = await lookAtModels(vendor, uses, { own, env, ...(signal ? { signal } : {}) });
       looks.set(by, seen);
       found.warnings.push(...[...seen.ending, ...seen.unanswered].map((line) => `listen: ${line}`));
       if (seen.isElsewhere) notChecked.add(`listen: ${notAsked(vendor)}`);

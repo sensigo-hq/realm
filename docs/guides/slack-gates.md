@@ -36,7 +36,7 @@ Then install the app to the workspace, and add it to the channel where gates sho
 - An **app-level token**, from Basic Information → App-Level Tokens. Socket Mode uses it to open the connection. It starts with `xapp-`.
 - The **channel ID**, from the channel's details in Slack. It looks like `C08V0S1ABCD`.
 
-Put them in a file named `.env` in your project's top folder: the nearest folder at or above your workflow that holds a `package.json` or a `.git`. A workflow with neither above it is its own project, so there `.env` goes beside it. Keep this file out of version control.
+Put them in a file named `.env` in your project's top folder: the nearest folder at or above your workflow that holds a `package.json` or a `.git`. A workflow with neither above it is its own project, so there `.env` goes beside it. Realm reads these three wherever you start it, because `realm.yaml` names them (next section). Keep this file out of version control.
 
 ```text
 SLACK_BOT_TOKEN=xoxb-your-bot-token

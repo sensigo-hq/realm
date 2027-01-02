@@ -891,6 +891,35 @@ describe('U1b Unit 2 — Ctrl-Z at a `realm workflow run` prompt (D5)', () => {
     });
   }, 60_000);
 
+  it('(z2b) the same at the question whether a `.env` counts: `fg` → the question is redrawn and the answer typed then is taken', () => {
+    const wf = wfFile('z2b', autoStep('s', 'quiet'));
+    writeFileSync(join(wf, '.env'), 'SHOP=maria\n');
+    const question = 'Use them wherever you start it? (y/N) ';
+    const r = talk(
+      'tty',
+      runArgs(wf),
+      [
+        ['expect', 'question', question, 1, 20],
+        ['send', '\x1a'],
+        ['stopped', 'stop', 3],
+        ['fg'],
+        ['expect', 'redrawn', question, 2, 3],
+        ['send', 'n\r'],
+        ['expect', 'prompt', MOCK_PROMPT, 1, 10],
+        ['send', '\r'],
+      ],
+      { exitTimeout: 10 },
+    );
+    // (a) red when that question leaves Ctrl-Z to readline: its input stays paused, and the command
+    //     ends with 13; (b) prints the stop signal, the question's count, the ending and the answer.
+    expect({
+      stop: r.events['stop'],
+      redrawn: drawn(r.tty, question),
+      code: r.code,
+      answered: r.tty.includes('Not used. To change that: '),
+    }).toEqual({ stop: 'SIGTSTP', redrawn: 2, code: 0, answered: true });
+  }, 60_000);
+
   it('(z3) Ctrl-Z while a handler runs between prompts, then `fg`: the run goes on, no prompt redrawn; Ctrl-Z at the next prompt works again', () => {
     const go = join(root, 'z3-go');
     const wf = wfFile('z3', [...autoStep('first', 'slow'), ...agentStep('second', 'first')]);

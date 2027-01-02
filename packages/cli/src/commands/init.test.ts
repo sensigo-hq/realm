@@ -374,7 +374,7 @@ describe('inside a project (#878)', { timeout: 60_000 }, () => {
       ],
       [
         'docs/guides/slack-gates.md',
-        "Put them in a file named `.env` in your project's top folder: the nearest folder at or above your workflow that holds a `package.json` or a `.git`. A workflow with neither above it is its own project, so there `.env` goes beside it. Keep this file out of version control.",
+        "Put them in a file named `.env` in your project's top folder: the nearest folder at or above your workflow that holds a `package.json` or a `.git`. A workflow with neither above it is its own project, so there `.env` goes beside it. Realm reads these three wherever you start it, because `realm.yaml` names them (next section). Keep this file out of version control.",
       ],
       [
         'docs/guides/slack-gates.md',

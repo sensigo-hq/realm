@@ -1394,12 +1394,12 @@ describe(
       });
     });
 
-    it('advance, L183: the steps run in this shell’s environment (its secrets, its .env); two programs with the same code and different secrets look the same to the preview', async () => {
+    it('advance, L183: the steps run in this shell’s environment, with its secrets and the project’s .env; two programs with the same code and different secrets look the same to the preview', async () => {
       claim(
         PAGE,
-        "The steps run in this shell's environment (its secrets, its `.env`); two programs with the same code and different secrets look the same to the preview (#592).",
+        "The steps run in this shell's environment, with its secrets, and with the project's `.env` when [that counts](../environment-and-files.md#the-env-file-in-the-current-folder); two programs with the same code and different secrets look the same to the preview (#592).",
       );
-      const { def } = await project(
+      const { def, dir } = await project(
         'acting-env',
         [
           autoStep('a', [], ['handler: env']),
@@ -1412,11 +1412,9 @@ describe(
       // (a) red when the first program's call fails (fixture); (b) prints the exit.
       expect(realm(['run', 'advance', id], { env: { SECRET_625: 'from the shell' } }).code).toBe(0);
       await answer(id);
-      // Another shell: no SECRET_625 set, a .env in its folder that holds another value.
-      const other = realpathSync(mkdtempSync(join(tmpdir(), 'realm-625-acting-dotenv-')));
-      folders.push(other);
-      writeFileSync(join(other, '.env'), 'SECRET_625=from the dotenv\n', 'utf8');
-      const second = realm(['run', 'advance', id], { cwd: other });
+      // Another shell: no SECRET_625 set, in the project's folder, whose .env holds another value.
+      writeFileSync(join(dir, '.env'), 'SECRET_625=from the dotenv\n', 'utf8');
+      const second = realm(['run', 'advance', id], { cwd: dir });
       const outputs = (await runStore.get(id)).record.evidence
         .filter((e) => e.step_id === 'a' || e.step_id === 'b')
         .map((e) => [e.step_id, e.output_summary]);

@@ -69,7 +69,7 @@ ProtocolStep · type · internal
 READING_TOOLS · value · beta
   const READING_TOOLS: readonly string[];
 
-RealmMcpServerOptions · type · public (beta: limits, lookAtProgram)
+RealmMcpServerOptions · type · public (beta: limits, lookAtProgram, noticesFor)
   interface RealmMcpServerOptions {
       registry?: ExtensionRegistry;
       registryProvider?: (definition: WorkflowDefinition, forRun?: {
@@ -81,6 +81,7 @@ RealmMcpServerOptions · type · public (beta: limits, lookAtProgram)
           program: string;
           version?: string;
       }, known: readonly ProgramSeen[]) => Promise<Omit<ProgramSeen, 'at'>>;
+      noticesFor?: (definition: WorkflowDefinition) => Promise<readonly string[]>;
       workflowStore: WorkflowRegistrar;
       runStore: RunStore;
       traceBufferStore: TraceBufferStore;

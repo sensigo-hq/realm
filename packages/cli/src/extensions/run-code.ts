@@ -10,6 +10,7 @@ import { keptNode, NODE_HERE, otherNodeOf } from './kept-node.js';
 import { runsOldCode } from './old-code.js';
 import { isNeededBy } from './old-copies.js';
 import type { ProjectCode } from './project-code.js';
+import type { ValueSet } from '../lib/settings-file.js';
 
 /** What project code is loaded for. With neither `run` nor `starting`: for no run, as `realm.yaml` alone. */
 export interface ForRun {
@@ -23,11 +24,14 @@ export interface ForRun {
   reading?: boolean;
   /** This program goes on to load code for other runs too. */
   many?: boolean;
+  /** What the project's `.env` says; absent when this program has read a file of its own. */
+  its?: ValueSet | undefined;
 }
 
 /**
  * The name each folder's code had when this program first loaded it; `undefined` when that was not
- * looked at. Node loads a module once, so the folder stays that code in this program.
+ * looked at. Node loads a module once, so the folder stays that code in this program, and in those that it
+ * starts for the folder's projects.
  */
 const firstLoaded = new Map<string, string | undefined>();
 
@@ -38,7 +42,7 @@ const firstLoaded = new Map<string, string | undefined>();
 export async function codeForRun(
   definition: WorkflowDefinition,
   projectDir: string | undefined,
-  { run, starting = false, many = false }: ForRun,
+  { run, starting = false, many = false, its }: ForRun,
 ): Promise<{ kept?: KeptCode; said?: RunProjectCode; name?: string }> {
   const root = realOrSelf(resolve(definition.trust_root ?? projectDir ?? '.'));
   // A run that no longer needs its copy runs nothing of it, and the copy may be gone (`old-copies.ts`).
@@ -64,7 +68,7 @@ export async function codeForRun(
   }
   const found = keptCodeNamed(name);
   const kept = found && { ...found, ...(node !== undefined && { node }) };
-  if (kept === undefined || !runsOldCode(kept)) {
+  if (kept === undefined || !runsOldCode({ ...kept, ...its })) {
     if (kept?.files.every(({ path }) => existsSync(join(kept.copy, path))) !== true)
       throw codeIsGone(name, root, kept, code, run?.id, node);
     if (node !== undefined && keptNode(realHome(), node) === undefined)

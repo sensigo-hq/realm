@@ -52,6 +52,7 @@ import {
   StepOutcomeUnknown,
 } from '@sensigo/realm';
 import { readRunManifest, type RunManifest } from '../lib/read-run-manifest.js';
+import { shownEnvironment } from '../lib/settings-file.js';
 import { deprecationWriterInstalled, isKnownDeprecation } from './deprecations.js';
 
 // ─── Spans ──────────────────────────────────────────────────────────────────────────────────────
@@ -321,11 +322,12 @@ export function noteLoadedEnvironment(): void {
     sentEnvironment.has(name) ? sentEnvironment.get(name) : startEnvironment.env[name];
   const env: Record<string, string> = {};
   const unset: string[] = [];
-  for (const [name, value] of Object.entries(process.env)) {
+  const now = shownEnvironment();
+  for (const [name, value] of Object.entries(now)) {
     if (value !== undefined && value !== known(name)) env[name] = value;
   }
   for (const name of new Set([...Object.keys(startEnvironment.env), ...sentEnvironment.keys()])) {
-    if (process.env[name] === undefined && known(name) !== undefined) unset.push(name);
+    if (now[name] === undefined && known(name) !== undefined) unset.push(name);
   }
   const cwd = currentCwd();
   const cwdChanged = cwd !== undefined && cwd !== (sentCwd ?? startEnvironment.cwd);
@@ -724,7 +726,7 @@ function setFor(audience: DisclosureAudience): DisclosureSet {
 /** The environment the sweep and `REALM_NOT_SECRET` are read from: this process's own; in a relay,
  *  with its worker's changes over it (the worker's value winning, a name it removed gone). */
 function environmentOf(s: WriterState): Readonly<Record<string, string | undefined>> {
-  if (s.worker === undefined) return process.env;
+  if (s.worker === undefined) return shownEnvironment();
   const env: Record<string, string | undefined> = { ...process.env };
   for (const [name, value] of s.worker.env) {
     if (value === undefined) delete env[name];
@@ -1291,7 +1293,8 @@ export function installWriter(mode: WriterMode = 'default'): void {
   process.once('exit', onExit);
   // F32: a name REALM_NOT_SECRET lists that is not set has no effect — said once per process; in a
   // relay's worker, the relay has said it (U1b).
-  const unset = notSecretNames(process.env).filter((name) => process.env[name] === undefined);
+  const env = shownEnvironment();
+  const unset = notSecretNames(env).filter((name) => env[name] === undefined);
   if (unset.length > 0 && !relayWorker) process.stderr.write(`${notSecretUnsetWarning(unset)}\n`);
   // CP-W (W2): a deprecation raised before this install goes out now, through the patched stderr.
   deprecationWriterInstalled(true);
@@ -1343,13 +1346,18 @@ export function warnManifestNotSecretUnset(
   listed: readonly string[] | undefined,
 ): void {
   if (manifest === undefined || listed === undefined) return;
+  const env = shownEnvironment();
   const unset = listed.filter(
-    (name) =>
-      process.env[name] === undefined && !warnedManifestNotSecret.has(`${manifest}\u0000${name}`),
+    (name) => env[name] === undefined && !warnedManifestNotSecret.has(`${manifest}\u0000${name}`),
   );
   if (unset.length === 0) return;
   for (const name of unset) warnedManifestNotSecret.add(`${manifest}\u0000${name}`);
   process.stderr.write(`${manifestNotSecretUnsetWarning(manifest, unset, writerCtx())}\n`);
+}
+
+/** The sets are built again at their next use: the values of a `.env` are known now. */
+export function forgetSets(): void {
+  state?.sets.clear();
 }
 
 /** Whether this process's writer is installed. */

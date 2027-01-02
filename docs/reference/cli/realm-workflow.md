@@ -307,6 +307,13 @@ Registered: refund v1 (2 steps)
 
 When some runs are behind in the version and others only in the code, the line says `2 open runs stay on an earlier version or on earlier code, …`.
 
+When you register a new version of a workflow with a [`trigger`](../workflow/webhook-trigger.md), one line says to restart a [`realm listen`](realm-listen.md) that is running, unless both this version and the one before say `open_runs: follow` (added after version 0.51.0):
+
+```text
+Registered: refund v2 (3 steps)
+A realm listen that is already running starts new runs on the version it read at its start. Restart it, so that they use this one.
+```
+
 Three lines say what a run started from now on will not keep (added after version 0.51.0). The first is for a project that is too big to copy, and names the folder that holds the most:
 
 ```text

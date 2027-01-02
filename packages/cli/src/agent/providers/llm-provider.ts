@@ -550,10 +550,8 @@ export function missingModelMessage(flags: Omit<ProviderFlags, 'model'>): string
  * Issue #676 — why `realm listen` does not start without `--model`: a workflow it would mount has an
  * agent step without a model, so every `realm agent` it starts for that workflow would refuse. `of`
  * names that step, where another step or workflow does name a model. The caller adds `Error: ` and the
- * closing sentence. No API key is checked: each child runs in the workflow's folder and adds that
- * folder's `.env` to its environment only for keys listen's own environment does not set, unless
- * `DOTENV_CONFIG_OVERRIDE` reaches it (with `DOTENV_CONFIG_PATH` set to a full path, that file
- * instead; #748).
+ * closing sentence. The API keys are judged apart, by each
+ * workflow's own environment (`listen-models.ts`).
  */
 export function listenModelRefusal(
   provider: ProviderName | undefined,

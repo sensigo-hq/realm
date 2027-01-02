@@ -1,5 +1,6 @@
-// old-code-process.ts — the process of one kept copy of a project's code (`old-code.ts` starts it). It
-// imports the copy's files the ordinary way, says what they export, and calls it when asked.
+// old-code-process.ts — the process of one kept copy of a project's code (`old-code.ts` starts it), or of
+// today's code in its own folder. It imports the files the ordinary way, says what they export, and calls it
+// when asked.
 import { mkdirSync, readFileSync } from 'node:fs';
 import Module, { registerHooks, type ResolveFnOutput } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -14,9 +15,13 @@ import { copyOf, inProject, inStep, place, seeCodeOf, whileLoading } from './old
 import { TYPESCRIPT } from './project-code.js';
 import type { Ask, Described, Exports, Format, Told, What } from './old-code.js';
 
-const copy = process.argv[2]!;
-const kept = JSON.parse(readFileSync(join(copy, 'code.json'), 'utf8')) as KeptCode;
-seeCodeOf({ ...kept, copy });
+// Absent for today's code, which is seen, found and compiled where it lies.
+const [, , copy] = process.argv;
+const kept =
+  copy === undefined
+    ? undefined
+    : { ...(JSON.parse(readFileSync(join(copy, 'code.json'), 'utf8')) as KeptCode), copy };
+if (kept) seeCodeOf(kept);
 
 // ─── When it ends ───────────────────────────────────────────────────────────────────────────────
 
@@ -96,7 +101,8 @@ function seek<T>(
 }
 const pathOfUrl = (url: string | undefined): string | undefined =>
   url?.startsWith('file:') === true ? fileURLToPath(url) : undefined;
-registerHooks({
+const hook = kept && registerHooks;
+hook?.({
   resolve(spec, context, next) {
     const isUrl = spec.startsWith('file:');
     const tail = isUrl ? (/[?#].*$/.exec(spec)?.[0] ?? '') : '';
@@ -116,7 +122,7 @@ registerHooks({
 });
 // Node 22 does not ask the hook for `require.resolve`, which is where jiti looks last; 24 does. What is
 // replaced here is not documented.
-if (Number(process.versions.node.split('.')[0]) < 24) {
+if (kept && Number(process.versions.node.split('.')[0]) < 24) {
   type Resolve = (spec: string, parent?: { filename?: string }, ...rest: unknown[]) => string;
   const finder = Module as unknown as { _resolveFilename: Resolve };
   const node = finder._resolveFilename;
@@ -134,15 +140,16 @@ if (Number(process.versions.node.split('.')[0]) < 24) {
 }
 // jiti finds the project's TypeScript by itself, so it is told where that is; and it keeps what it
 // compiles beside the copies, never in one.
-const major = process.versions.node.split('.')[0]!;
-const caches = join(copy, '../../code-cache');
-const cache = join(caches, `node-${major}`);
-mkdirSync(cache, { recursive: true, mode: 0o700 });
-const toTry = filesToTry(caches);
-const alias = Object.fromEntries(
-  [{ ...kept, copy }, toTry].flatMap((c) => c.own.map((o) => [o, c.copy + o])),
-);
-setJitiOptions({ alias, cache });
+let toTry: ReturnType<typeof filesToTry> | undefined;
+if (kept) {
+  const major = process.versions.node.split('.')[0]!;
+  const caches = join(kept.copy, '../../code-cache');
+  const cache = join(caches, `node-${major}`);
+  mkdirSync(cache, { recursive: true, mode: 0o700 });
+  toTry = filesToTry(caches);
+  const alias = Object.fromEntries([kept, toTry].flatMap((c) => c.own.map((o) => [o, c.copy + o])));
+  setJitiOptions({ alias, cache });
+}
 
 // ─── What it answers ────────────────────────────────────────────────────────────────────────────
 
@@ -171,7 +178,7 @@ class NotLoaded {
 }
 async function exportsOf({ path, label }: What): Promise<{ all: Thing; format: Format }> {
   const load = async (): ReturnType<typeof importModuleNamespace> => {
-    if (TYPESCRIPT.test(path)) await tryJiti(path, toTry);
+    if (toTry && TYPESCRIPT.test(path)) await tryJiti(path, toTry);
     return importModuleNamespace(path, label);
   };
   const { namespace, format } = await load().catch((err: unknown) => {
@@ -232,6 +239,10 @@ function thrown(err: unknown): NonNullable<Told['error']> {
 }
 process.on('message', (asked: Ask) => {
   const { id } = asked;
+  if ('settings' in asked) {
+    for (const env of [process.env, known]) Object.assign(env, asked.settings);
+    return;
+  }
   if ('stop' in asked) {
     tell({ id, heard: true });
     return stops.get(id)?.abort();

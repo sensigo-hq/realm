@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @sensigo/realm-cli — command-line interface for Realm
-import 'dotenv/config';
+import './lib/settings-entry.js';
 import { existsSync } from 'node:fs';
 import { shellWord } from '@sensigo/realm';
 import { buildRealmProgram, runCommands, installClockErrorSink } from './commands-registry.js';

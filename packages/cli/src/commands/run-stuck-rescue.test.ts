@@ -3,7 +3,7 @@
 // the runs it leaves on an earlier version. The real commands on a real home.
 //
 // Each assertion carries (1) the break that turns it red and (2) what it prints when it fails.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import { advanceRun, ExtensionRegistry, type RunRecord } from '@sensigo/realm';
@@ -201,4 +201,84 @@ it('check 3: registering says how many open runs stay on an earlier version: thr
       '1 open run stays on an earlier version, changed today. See what moving it would change: realm run move --workflow refund',
     ],
   });
+});
+
+it('registering a new version of a workflow with a trigger says to restart a realm listen that is running; nothing is said when that changes nothing', async () => {
+  const TRIGGER = `trigger:
+  type: webhook
+  path: /refund
+  auth: { mode: none }
+  dedup: { id_from: body.id }
+  params_map: { order: body.order }
+params_schema: { type: object, properties: { order: { type: string } } }
+`;
+  const PAY = '    handler: pay\n';
+  const finance = (id: string, more = '') =>
+    `  ${id}: { description: Ask finance., execution: agent, depends_on: [pay]${more} }\n`;
+  /** Writes each text in `folder`, registers it, and gives what each registering said of listen. */
+  const say = async (folder: string, ...files: [string, string?][]): Promise<string[][]> => {
+    const answers: string[][] = [];
+    for (const [more, flag] of files) {
+      write(PAY, more);
+      const dir = join(h.root, folder);
+      if (folder !== 'refund') cpSync(join(h.root, 'refund'), dir, { recursive: true });
+      const lines = await realm(`realm workflow register ${dir}${flag ?? ''}`);
+      answers.push(lines.filter((line) => line.includes('realm listen that')));
+    }
+    return answers;
+  };
+  const one = finance('one') + TRIGGER;
+  const two = finance('two') + TRIGGER;
+
+  const [first, newText, sameAgain] = await say('refund', [one], [two], [two]);
+  const [newFolder] = await say('refund-copy', [two]);
+  const [refused] = await say('refund-copy', [`${finance('three')}${TRIGGER}no_such_field: 1\n`]);
+  const why = [said.join('\n')];
+  const [strict] = await say('refund-copy', [
+    finance('three', ', model: nobody_named_it') + TRIGGER,
+    ' --strict',
+  ]);
+  why.push(said.join('\n'));
+  const [, noTrigger] = await say('refund', [finance('four')], [finance('five')]);
+  const [, toFollow, follows, fromFollow] = await say(
+    'refund',
+    [one],
+    [`${one}open_runs: follow\n`],
+    [`${two}open_runs: follow\n`],
+    [two],
+  );
+  const line =
+    'A realm listen that is already running starts new runs on the version it read at its start. Restart it, so that they use this one.';
+  // (1) red when the line is missing, or when one part of its condition is taken out: the trigger,
+  // `open_runs` in the new copy or in the one before, a copy before this one, another version than
+  // that one; (2) prints the lines of each.
+  expect({
+    newText,
+    newFolder,
+    toFollow,
+    fromFollow,
+    sameAgain,
+    first,
+    noTrigger,
+    follows,
+    refused,
+    strict,
+  }).toEqual({
+    newText: [line],
+    newFolder: [line],
+    toFollow: [line],
+    fromFollow: [line],
+    sameAgain: [],
+    first: [],
+    noTrigger: [],
+    follows: [],
+    refused: [],
+    strict: [],
+  });
+  // (1) red when those two were registered, or refused for another reason; (2) prints what they said.
+  expect(why).toEqual([
+    expect.stringContaining('no_such_field'),
+    expect.stringContaining('refusing to register due to --strict'),
+  ]);
+  expect(why.join()).not.toContain('Registered:');
 });

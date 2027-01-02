@@ -61,6 +61,7 @@ import { deadlineSignal, readWithin, SLACK_CALL_DEADLINE_MS } from './slack-call
 import { scheduleGateExpiryTimer } from './gate-expiry-timer.js';
 import type { ReadRunVersion } from './run-version.js';
 import { OUTBOUND_LEASE_SECONDS, sendOnce } from './outbound-send.js';
+import { shownEnvironment } from '../../lib/settings-file.js';
 import {
   createSlackPostFile,
   readSlackPostFile,
@@ -83,7 +84,7 @@ function slackSet(): DisclosureSet {
   return (
     writerSetFor('broadcast') ??
     buildDisclosureSet({
-      env: process.env,
+      env: shownEnvironment(),
       cwd: process.cwd(),
       declared: {},
       declaredState: 'unknown',

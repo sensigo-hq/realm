@@ -74,6 +74,7 @@ import { fileRunSharesMemoryLine } from '../lib/two-projects.js';
 import { programReader } from '../lib/program-lines.js';
 import { replacedBuiltInReader } from '../lib/replaced-lines.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import { setSettingsDoor } from '../lib/settings-in.js';
 import { beforeResume, cutLines, registerFirstLine } from '../lib/stop-lines.js';
 import type {
   WorkflowDefinition,
@@ -730,6 +731,7 @@ export const runCommand = new Command('run')
       // masks — decided before the identity and the store; this process then never returns from it.
       // The stdin refusal below runs in that process (stdin is passed on) and prints once.
       await relayIfLogged();
+      setSettingsDoor('asks');
       // issue #625 (holder slice): this program's name, made once, before any other output. A name
       // that cannot be used prints one line and exits 1 here; nothing has been started.
       const driver = resolveProgramIdentity('run');

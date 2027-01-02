@@ -11,7 +11,6 @@ import {
   composeWaysOn,
   waysStoreOf,
   hashParams,
-  buildPreExecutionErrorEnvelope,
   unmetCapabilities,
   capabilityWarning,
   createDefaultRegistry,
@@ -169,7 +168,7 @@ import {
 } from '@sensigo/realm';
 import { boundedLines, boundedRefusal, moreUnmetSteps } from './refusal-format.js';
 import { withoutRunVersion } from './no-run-state.js';
-import { workflowErrorOfThrown } from './thrown-error.js';
+import { failedReply, failedTable, workflowErrorOfThrown } from './thrown-error.js';
 
 /**
  * The hint of a reply that hands back a run on which this call ran nothing (decisions C45, C57, C64,
@@ -243,6 +242,8 @@ export interface HandleRunStores extends WithDoorDisclosure {
    * Wins over `registry` when both are supplied.
    */
   registryProvider?: RealmMcpServerOptions['registryProvider'];
+  /** Lines for the reply that starts or goes on with a run ({@link noticesOf}). */
+  noticesFor?: RealmMcpServerOptions['noticesFor'];
   /** Trace buffer store for incremental WAL-based trace ingestion (B-lite). */
   traceBufferStore?: TraceBufferStore;
   /** Durable per-run sidecar for failed agent-attempt telemetry (observability P3). */
@@ -276,6 +277,12 @@ export interface HandleRunStores extends WithDoorDisclosure {
    */
   principal?: Principal;
 }
+
+/** What a person should know of the workflow's project, for a reply's `warnings`. */
+export const noticesOf = async (
+  { noticesFor }: Pick<HandleRunStores, 'noticesFor'>,
+  definition: WorkflowDefinition,
+): Promise<readonly string[]> => (await noticesFor?.(definition)) ?? [];
 
 /**
  * Business logic for the start_run tool.
@@ -367,7 +374,7 @@ export async function handleStartRun(
   // (the ran path, the block path after its blocked step is dropped, the rest).
   const shownUnmet = (requirements: readonly Requirement[]): string[] =>
     boundedLines(requirements, (req) => capabilityWarning(req, run), moreUnmetSteps);
-  const otherWarnings: string[] = [...numberWarnings];
+  const otherWarnings: string[] = [...numberWarnings, ...(await noticesOf(stores, definition))];
   if (deduped) {
     // Observational only — a legitimate same-caller retry also hits an active run. Keyed on
     // terminal_state, never the persisted run_phase.
@@ -657,7 +664,7 @@ export function registerStartRun(
             ? `Workflow '${args.workflow_id}' not found.`
             : `An error occurred before the run could be started.`;
         const rendered = renderReply(
-          buildPreExecutionErrorEnvelope('start_run', '', 0, workflowErr, contextHint),
+          failedReply('start_run', '', 0, workflowErr, contextHint),
           mcpHostOf(opts),
         );
         return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
@@ -666,7 +673,7 @@ export function registerStartRun(
             await replySubject(opts, { workflowId: args.workflow_id }),
           ),
           audience: 'agent',
-          table: MCP_ENVELOPE_TABLE,
+          table: failedTable(workflowErr),
         });
       },
       SAFE_TOOL_CONSTANT_RUNLESS,

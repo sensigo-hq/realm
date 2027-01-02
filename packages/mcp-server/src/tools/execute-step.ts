@@ -4,7 +4,6 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   executeChain,
   WorkflowError,
-  buildPreExecutionErrorEnvelope,
   buildFailedAttemptRecord,
   validationListOf,
   serializeFailedAttemptLine,
@@ -25,6 +24,7 @@ import {
   formCallOf,
   formDepsOf,
   mcpHostOf,
+  noticesOf,
   type HandleRunStores,
   type FailedAttemptStoreLike,
 } from './start-run.js';
@@ -56,7 +56,7 @@ import {
 } from '@sensigo/realm';
 import { boundedRefusal } from './refusal-format.js';
 import { withoutRunVersion } from './no-run-state.js';
-import { workflowErrorOfThrown } from './thrown-error.js';
+import { failedReply, failedTable, workflowErrorOfThrown } from './thrown-error.js';
 
 /** Maximum `writer_nonce` length (issue #197 PR-2, design §6). */
 const WRITER_NONCE_MAX_LENGTH = 128;
@@ -355,6 +355,7 @@ export async function handleExecuteStep(
     party: 'agent',
     disclosure,
   });
+  result.warnings.push(...(await noticesOf(stores, definition)));
 
   // P2/P3 observability: on a pre-claim validation rejection, fan a metadata-only record out to the
   // ephemeral stderr line (P2) and the durable per-run sidecar (P3, when wired). Reads the pre-strip
@@ -477,13 +478,13 @@ export async function handleExecuteStepTool(
             ? `Run '${args.run_id}' not found.`
             : `An error occurred before step '${args.command}' could begin.`;
       const rendered = renderReply(
-        buildPreExecutionErrorEnvelope(args.command, args.run_id, 0, workflowErr, contextHint),
+        failedReply(args.command, args.run_id, 0, workflowErr, contextHint),
         mcpHostOf(stores),
       );
       return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
         set: await setForSubject(door, await replySubject(stores, { runId: args.run_id })),
         audience: 'agent',
-        table: MCP_ENVELOPE_TABLE,
+        table: failedTable(workflowErr),
       });
     },
   )();

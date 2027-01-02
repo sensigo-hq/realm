@@ -57,6 +57,12 @@ export function sentinelValue(name: string): string {
   return `<sentinel:${name}>`;
 }
 
+/** The file that the source `dotenv` reads. */
+export const dotenvPathOf = (secrets: ManifestSecretsConfig | undefined, dir: string): string =>
+  isAbsolute(secrets?.dotenv ?? '')
+    ? resolvePath(secrets!.dotenv!)
+    : join(dir, secrets?.dotenv ?? '.env');
+
 /**
  * Resolves every referenced secret name from the manifest-declared sources.
  *
@@ -86,9 +92,7 @@ export function resolveManifestSecrets(
 
   const sources = secretsConfig?.sources ?? ['dotenv'];
   const dotenvDeclared = secretsConfig?.dotenv !== undefined;
-  const dotenvPath = isAbsolute(secretsConfig?.dotenv ?? '')
-    ? resolvePath(secretsConfig!.dotenv!)
-    : join(manifestDir, secretsConfig?.dotenv ?? '.env');
+  const dotenvPath = dotenvPathOf(secretsConfig, manifestDir);
 
   const searched: string[] = [];
   const layers: Array<Record<string, string | undefined>> = [];

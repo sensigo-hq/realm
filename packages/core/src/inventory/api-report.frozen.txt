@@ -1,4 +1,4 @@
-# frozen at v0.51.0
+# frozen at v0.52.0
 # The tagged rows of an API report as of that release: name · kind · tag · the first 10 hex
 # characters of the sha256 of the row's block. Written by scripts/freeze-api-report.mjs; the
 # changelog cell of packages/core/src/inventory/api-report.test.ts compares the live report with it.
@@ -72,7 +72,7 @@ CacheDiagnosticsWord · type · public · d0f20f3c50
 CacheMarkedPart · type · public · b9604ce04a
 CacheMissReason · type · public · 62a7b4cf13
 CacheMissType · type · public · 275ee52a62
-CacheReference · type · public · 4f597d060e
+CacheReference · type · public · 9bb046c5ee
 CacheReferenceSource · type · public · 1518c41fda
 CacheRequest · type · public · 49c78b7786
 CacheRequestSource · type · public · 55c95e3cff
@@ -109,7 +109,8 @@ CappedRead · type · public · 548a003833
 ChainCaller · type · public · 27f058e9fc
 ChannelEvidence · type · public · 210fe8e8db
 ClaimDeadlineAbsent · type · public · dae1780c77
-ClaimRecord · type · public · a2d551e20b
+ClaimModelWait · type · public · 25ae9d3468
+ClaimRecord · type · public · 8202e5bb43
 ClaimState · type · public · 761ceb486b
 ClaimStepForDriveOptions · type · beta · fa629e81d3
 ClaimableErrorClass · type · public · 9d419e1e14
@@ -122,7 +123,7 @@ Cond · type · public · e8f375a487
 CondTag · type · public · 1d894b4b48
 ContextWrapperFormat · type · public · 006069396b
 CreateResult · type · public · 8190f115b8
-CreateRunOptions · type · public (beta: callback) · 2743c0fea5
+CreateRunOptions · type · public (beta: callback) · 8a1a4acf8a
 DECLARED_CAUSES · value · public · 7d8dc8ac8e
 DECLARED_STATES · value · public · 564918cdae
 DEFINITION_ABSENCES · value · public · 8d3d379d04
@@ -141,7 +142,7 @@ DisclosureSet · type · public · ab00865805
 DisclosureTier · type · public · 0472ac5991
 DriveClaim · type · beta · f6f8ccd203
 DriveFailureModelText · type · public · 1a327badd4
-DriveFailureRecord · type · public · f09c752cf8
+DriveFailureRecord · type · public · 49e5cda4e2
 DriveFailuresField · type · public · c93d16877a
 DriveRelease · type · beta · 52ae3c3660
 DueExpiry · type · public · b8edc30f40
@@ -156,24 +157,24 @@ EngineStepCaller · type · public · 7d56439fa0
 EnvironmentCause · type · public · b7626e1b7d
 EnvironmentState · type · public · 69f56719e8
 ErrorCategory · type · public · abf1b7c390
-ErrorCode · type · public · 71f04ac866
+ErrorCode · type · public · 5b3d53239c
 ErrorFacts · type · public · e31ddeb514
 ErrorFactsByCode · type · public · 7d4befdebf
-EvidenceSnapshot · type · public (beta: code_source) · c4a691144a
+EvidenceSnapshot · type · public (beta: code_source) · 377e2fe9b0
 ExecuteChainOptions · type · public (beta: heldClaim) · cd43409b62
 ExecuteEngineStepOptions · type · public · dd9f8d86f1
 ExecuteStepOptions · type · public · 84316e1d71
 ExecutionMode · type · public · 1dd512ee78
 ExpireGateDelta · type · public · fd898d0bd3
 ExpiryReceipt · type · public · 770940598c
-ExtensionIdentityEntry · type · public · 4aab3277c4
+ExtensionIdentityEntry · type · public · 12b9ec48bd
 ExtensionIdentityLockfile · type · public · d6d9359e59
 ExtensionIdentityModule · type · public · 955ef9379e
 ExtensionIdentitySignals · type · public · 51c3d12b7f
 ExtensionIdentityTree · type · public · 33ce602f9e
 ExtensionRegistry · both · public (beta: entry, entry.name, entry.type, register.source, register.source, register.source) · 232bfc5128
 FENCE_TARGETS_STEP · value · public · c4c814f586
-FactsByCode · type · public · f78d1f13aa
+FactsByCode · type · public · 9014b8559d
 FactsOf · type · public · d8fb98adfc
 FailedAttemptReadResult · type · public · 370fb09622
 FailedAttemptRecord · type · public · 868f477451
@@ -201,13 +202,13 @@ InspectWay · type · public · 7ac29029c6
 JsonFileFailedAttemptStore · both · public · 724120f25f
 JsonFileStore · both · public · 9b9436623e
 JsonSchema · type · public · 633c10025c
-JsonWorkflowStore · both · public · 017e0eff4d
+JsonWorkflowStore · both · public · 1fa79b61e4
 KIND · value · public · 0b87a1539b
 KeyAnswer · type · public · f88e6f0385
 LEASE_PROBE_REASONS · value · public · 33efad6e0f
 LEASE_UNAVAILABLE_REASONS · value · beta · 43944acc9d
 LIBRARY_WORDS · value · public · f9318fcc51
-LOAD_ERROR_CODES · value · public · e99e178043
+LOAD_ERROR_CODES · value · public · a8bb98b083
 LeaseFact · type · public · 77f2322c54
 LeaseFacts · type · public · 7d59145333
 LeaseFinalizerDelta · type · public · da8cf8fedd
@@ -223,10 +224,11 @@ ListedScanPage · type · public · ae90d283fa
 ListedSnapshot · type · public · ad10a192de
 Listing · type · public · acbfcb795d
 LiteralNode · type · public · d8748b2009
-LoadBearingRunRecordField · type · public · 792565b6f1
+LoadBearingRunRecordField · type · public · 119b1fca0c
 LoadErrorCode · type · public · eb05f21fc4
 LoaderNote · type · public · 30cd1724bd
 LoaderWarning · type · public · 8022ef5803
+MODEL_ATTEMPT_EXHAUSTED_BY_WORDS · value · public · 02e7a5304c
 MODEL_ATTEMPT_THEN_WORDS · value · public · 16f6666a05
 MODEL_FAILURE_KINDS · value · public · 304597f165
 MarkFinalizerDelta · type · public · bb382da9fe
@@ -240,10 +242,14 @@ MemoryReserveAnswer · type · beta · 3d9dc24678
 MemoryReserveRequest · type · beta · 46bb04ff5e
 MemoryRow · type · beta · 6dcad26c7f
 MemoryStore · type · beta · 169ebe6bfa
-ModelAttempt · type · public · 060a19dc00
+ModelAttempt · type · public · 558bd9d742
+ModelChoice · type · public · 42b0b5dd56
+ModelEffort · type · public · c7242ee4c3
 ModelFailureFacts · type · public · c426fbd417
 ModelFailureKind · type · public · b8558dc2e2
 ModelText · type · public · 5873a94972
+MoveRunDelta · type · public · ff4dd97f6e
+MoveWay · type · public · 9dad850e56
 NOT_PRICED_CAUSES · value · public · a565586b44
 NOT_REMEMBERED_REASONS · value · public · 8790bc9439
 NewerDefinitionFacts · type · public · 0d1acd38f4
@@ -295,6 +301,7 @@ ProbeResult · type · public · a3c0c37235
 Processor · type · public · 07992f751d
 ProcessorInput · type · public · f171e6bed6
 ProcessorOutput · type · public · a80e00100d
+ProgramSeen · type · public · 19f74c5654
 ProjectSource · type · beta · bd22c68c92
 ProtocolConfig · type · public · bc66a1c50a
 PurgedItem · type · public · 0947598f97
@@ -312,13 +319,14 @@ RaceStopKind · type · public · eec6609b47
 RateLimitConfig · type · public · 8b8cdc4265
 RateLimiter · type · public · 29416c9969
 RealmBrand · type · public · 0d9115a44f
-RealmWorkflowRegistrar · type · public · 4b06b50a21
+RealmWorkflowRegistrar · type · public · 1ae1195229
 RecallConfig · type · public · 224b7bd810
 ReclaimOutcome · type · public · 92356f04d3
 ReclaimResult · type · public (beta: conditionsDischarged, refusal) · c3f8d43aac
 ReclaimStepOptions · type · public (beta: claimed_at, definition, force) · d0b451abb3
 ReclaimWay · type · public · e0dd4bd643
 ReconcileSummary · type · public · 9995f419d0
+RecordedWorkflowCheck · type · public · 8f8825fbf2
 RefusedCheck · type · public · 5b37bd842e
 RegisterWay · type · public · f2b9b7992b
 RegistryListing · type · public · 0c4c14255c
@@ -337,14 +345,16 @@ RespondWay · type · public · d8a3b6b800
 RetryConfig · type · public · 450eab395d
 RunHealthFinding · type · public · 7ae55dc0a2
 RunListing · type · public · 85d83b4b4d
+RunMove · type · public · ad751b0add
 RunPhase · type · public · cae3d220a9
-RunRecord · type · public · 031b7af9f8
+RunProjectCode · type · public · 7354aabefd
+RunRecord · type · public · dc35734ef2
 RunRecordFieldProblem · type · public · 7c5af0c9af
 RunRow · type · public · 325301aced
 RunScopedFencePredicate · type · public · c25ffcbd56
 RunStatus · type · public · 41e4ed7691
 RunStepWay · type · public · 83bba7d9f0
-RunStore · type · public (beta: callbacks, claimStep.hold, leases, memory, outbound) · 55b5045ba4
+RunStore · type · public (beta: callbacks, claimStep.hold, leases, memory, outbound, unsavedTries) · 04d6750ab9
 SEAL_ARMS · value · public · 3afe43139f
 SEAL_DOORS · value · public · 42c5c57235
 SIDE_FILE_KINDS · value · public · e8e760993f
@@ -371,7 +381,7 @@ SettleGateDelta · type · public · 5933111cf5
 SettleGuardDelta · type · public · ca6fdf2334
 SettleStepDelta · type · public · cc76b2d965
 SettleStepOutcome · type · public · 2772d35d49
-SettlementDelta · type · public · bedfa276b8
+SettlementDelta · type · public · c5050d112e
 SettlementRefusalReason · type · public · 46013a80ae
 SettlementResult · type · public · 355fd11fbc
 SideFileKind · type · public · a16f40bd6d
@@ -387,13 +397,13 @@ StepCacheDetail · type · public · 49ae5fd4e9
 StepCaller · type · public · 61eff361ec
 StepCodeSource · type · beta · 74c76394fd
 StepContext · type · public · 2fba7909d6
-StepDefinition · type · public · ef626934dc
+StepDefinition · type · public · 50bb145e4b
 StepDiagnostics · type · public · b4a09804be
 StepDispatcher · type · public · 2d2a2b5b4d
 StepHandler · type · public · 07a4ff777d
 StepHandlerInputs · type · public · 60b5a5276b
 StepHandlerResult · type · public · 77c6b1d084
-StepMeta · type · public · 87779e1b87
+StepMeta · type · public · aea1c4ceaf
 StepScopedFencePredicate · type · public · 4743761acc
 StepScopedKind · type · public · 57c526a9a0
 StopClassification · type · public · f5f1b4e103
@@ -419,7 +429,7 @@ TriggerDefinition · type · public · 5d815583e0
 TriggerFilter · type · public · 2e66a40add
 TriggerRule · type · public · 7ce2b06a55
 TrustLevel · type · public · f9b1b8079a
-UNAVAILABLE_CODES · value · public · 7c075071a1
+UNAVAILABLE_CODES · value · public · 7409725c5b
 Unavailable · type · public · c8b6466447
 UnavailableCode · type · public · 73b1a2544e
 Unleased · type · public · 7136a21de2
@@ -429,24 +439,33 @@ UnreadableIdEntry · type · public · 81d8db8b20
 UnreadableRegistryEntry · type · public · edddf78692
 UnreadableRunFileEntry · type · public · dbb3d86328
 UnreadableRunFilesFacts · type · public · a529ce8111
-UsageRecord · type · public · e4162cb10e
+UnsavedToolCall · type · beta · fc38f47a3f
+UnsavedTry · type · beta · 2ce87663e5
+UnsavedTryRequest · type · beta · 65c31a058d
+UnsavedTryResult · type · beta · 5b443f88ae
+UnsavedTryStore · type · beta · 966edee229
+UsageRecord · type · public · 580cd28ff1
 ValidationErrorFacts · type · public · fce1ea60af
 ValidationErrorSummaryEntry · type · public · 1d0842db77
-WAY_VERBS · value · public · 3cea3ed9a6
-WarningCode · type · public · 027cbd86cc
+WAY_VERBS · value · public · 64894e2487
+WarningCode · type · public · b0e75cadb8
 WayOf · type · public · f8d54b09fd
-WayOn · type · public · 7eb590a768
+WayOn · type · public · 3c2585f083
 WayRenderer · type · public · e85359ca01
 WayVerb · type · public · 9f2dab576e
 WebhookAuth · type · public · 9f1f9bef32
 WebhookTrigger · type · public · 4574bc8c31
-WorkflowContextEntry · type · public · 9a4e449015
-WorkflowContextSnapshot · type · public · fbbe25d5a6
+WorkflowCheck · type · public · 463d72685f
+WorkflowCheckNotRun · type · public · f106b8eae3
+WorkflowContextEntry · type · public · 27d9eedd51
+WorkflowContextSnapshot · type · public · ea873da702
 WorkflowCopyFault · type · public · 6cdb692e49
-WorkflowDefinition · type · public · f686fc977b
+WorkflowDefaults · type · public · 93f1baeccb
+WorkflowDefinition · type · public · 9b04d83667
 WorkflowError · both · public (beta: refusal) · c1f994b275
 WorkflowErrorOptions · type · public (beta: refusal) · 3056148737
-WorkflowRegistrar · type · public · 2e18a20c9e
+WorkflowRegistrar · type · public · 9044857fc6
+WorkflowVersionPlace · type · public · 59c1ec5b0a
 abandonRun · value · public · ba6f27755f
 advanceRun · value · public · 2b2e9e8d1f
 applySettlement · value · public · 7973689731
@@ -479,13 +498,15 @@ discloseSplit · value · public · 32d7bcea82
 discloseSplitSize · value · public · 0557456c38
 displayId · value · public · 3908d2860d
 drainFinalizers · value · public · 6763a2f1a5
+evidenceToday · value · public · 7e9b3df597
 executeChain · value · public · 9d0b0f7f53
 executeEngineStep · value · public · a2881fe224
 executeStep · value · public · a677bdf0c2
 findEligibleSteps · value · public · 8f4e8280c8
 floorAtHolder · value · public · a9d79a5a76
 floorAtRecord · value · public · dbd872aced
-getWorkflowForRun · value · public · fe0b8fc15f
+getWorkflowForRun · value · public · c4f2fabdc4
+holdWorkflowVersion · value · public · 747312b509
 isCopyOfReadableRun · value · public · 779995d727
 isRunRecordShape · value · public · c11ed39c69
 judgedSnapshotOf · value · public · 76442ba6f9

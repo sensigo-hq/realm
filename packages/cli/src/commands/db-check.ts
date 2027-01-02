@@ -19,7 +19,7 @@
 // fingerprint, how many were recorded under another. The master key is resolved after the store
 // opened and is declared to the writer; a setting that gives no key only means nothing is compared.
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { Command } from 'commander';
 import {
   collectManifestSecretRefs,
@@ -40,6 +40,7 @@ import { addDeclaredDisclosure, printJsonByTable } from '../output/writer.js';
 import { resolveManifestSecrets } from '../extensions/manifest-secrets.js';
 import { declareMasterKey } from '../lib/callback/declare-master-key.js';
 import { resolveMasterKey } from '../lib/callback/master-key.js';
+import { environmentOf } from '../lib/settings-file.js';
 
 /**
  * The class of every key of the report. A key added to the store's report and left out here fails
@@ -236,7 +237,7 @@ function projectRefused(message: string, path: string, reason: string): Workflow
  * The project's declared values: its `realm.yaml`'s `${secret:NAME}` values, resolved from the sources
  * it declares, as the read commands resolve them. Every failure is a refusal that names no value.
  */
-function declaredValuesOf(dir: string): Record<string, string> {
+async function declaredValuesOf(dir: string): Promise<Record<string, string>> {
   const root = resolve(dir);
   const path = join(root, 'realm.yaml');
   let text: string;
@@ -261,9 +262,10 @@ function declaredValuesOf(dir: string): Record<string, string> {
       'manifest_invalid',
     );
   }
+  const env = await environmentOf({ id: basename(root), trust_root: root });
   try {
     const refs = collectManifestSecretRefs(parsed.document);
-    return resolveManifestSecrets(refs, parsed.document.secrets, root, 'real').values;
+    return resolveManifestSecrets(refs, parsed.document.secrets, root, 'real', env).values;
   } catch (err) {
     // The resolver's one error names every `${secret:NAME}` it could not resolve, and no value.
     throw projectRefused(
@@ -285,7 +287,7 @@ export const dbCheckCommand = new Command('check')
   )
   .action(async (opts: { json?: boolean; project?: string }) => {
     // Refused before the store is opened: nothing is scanned.
-    const declared = opts.project === undefined ? undefined : declaredValuesOf(opts.project);
+    const declared = opts.project === undefined ? undefined : await declaredValuesOf(opts.project);
     if (declared !== undefined) addDeclaredDisclosure(declared, undefined);
     const home = await openRealmHomeForMaintenance({ verb: 'check' });
     let status: CheckReport['status'];

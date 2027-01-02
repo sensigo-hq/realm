@@ -298,6 +298,11 @@ export const CENSUS: Record<string, Entry> = {
   'cli/src/lib/result-wait.ts#waitForRun#performance.now()': [1, 'duration', MONOTONIC],
   // R1.1: the read address's 1-second answer of a running or waiting run's phase from memory.
   'cli/src/lib/run-read-address.ts#monotonicNow#performance.now()': [1, 'duration', MONOTONIC],
+  'cli/src/lib/settings-yes.ts#writeAnswers#new Date()': [
+    1,
+    'outside',
+    "the day a person said yes or no to a folder's .env, shown by `realm trust --list`: compared with nothing",
+  ],
   'cli/src/lib/webhook-verifiers.ts#verifyHmac#Date.now()': [
     1,
     'outside',

@@ -86,7 +86,7 @@ listen: mounted {"workflow":"tickets","path":"/tickets","mode":"shared_secret"}
 realm listen on 127.0.0.1:3000 — 1 workflow(s) mounted
 ```
 
-Restart `realm listen` from the workflow's folder after any change to it, an edited `.env` included: it reads the workflow, and the `.env` of the folder it is started in (or the file `DOTENV_CONFIG_PATH` names), once, at start; a key already set in the shell that starts it keeps its value, unless `DOTENV_CONFIG_OVERRIDE` is set in that shell (a line in that `.env` changes only how each agent loads its own folder's `.env`; see [`realm listen`](../reference/cli/realm-listen.md#what-it-does-when-it-starts)).
+Restart `realm listen` from the workflow's folder after any change to it, an edited `.env` included: it reads the workflow, and the project's `.env` (or the file `DOTENV_CONFIG_PATH` names) for the names in `secret_from`, once, at start. A name already set in the shell that starts it keeps its value, unless `DOTENV_CONFIG_OVERRIDE` is set in that shell. Started in another folder, `realm listen` uses the project's `.env` once you have said yes to it: see [`realm trust`](../reference/cli/realm-trust.md), added after version 0.51.0.
 
 You can give `realm listen` several workflow folders. Each must have a `trigger` and its own `path`.
 

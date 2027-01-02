@@ -4,7 +4,6 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   capText,
   advanceRun,
-  buildPreExecutionErrorEnvelope,
   getWorkflowForRun,
   endedRunWaysSentence,
   saysHowItEnded,
@@ -14,7 +13,7 @@ import {
   type ActorAbsent,
   type DisclosureSet,
 } from '@sensigo/realm';
-import { formCallOf, formDepsOf, mcpHostOf, type HandleRunStores } from './start-run.js';
+import { formCallOf, formDepsOf, mcpHostOf, noticesOf, type HandleRunStores } from './start-run.js';
 import { withQuestionForm, type FormCall } from '../form-path.js';
 import { toolMeta } from '../tool-annotations.js';
 import {
@@ -40,7 +39,7 @@ import {
 } from '@sensigo/realm';
 import { boundedLines, boundedRefusal, moreUnknownKeys } from './refusal-format.js';
 import { withoutRunVersion } from './no-run-state.js';
-import { workflowErrorOfThrown } from './thrown-error.js';
+import { failedReply, failedTable, workflowErrorOfThrown } from './thrown-error.js';
 
 /** The arguments this tool takes. Anything else is named in the reply's `warnings`, not dropped. */
 const KNOWN_ARGS = ['run_id'] as const;
@@ -115,6 +114,7 @@ export async function handleAdvanceRun(
     ...(stores?.driver !== undefined ? { driver: stores.driver } : {}),
     disclosure,
   });
+  result.warnings.push(...(await noticesOf(stores, definition)));
   // #627 W (§5.2b): a reply that reached a question this process never sent sends its form here.
   const reply = await withQuestionForm(
     result,
@@ -214,13 +214,13 @@ export function registerAdvanceRun(
               ? `Run '${args.run_id}' not found.`
               : `An error occurred before the run could be advanced.`;
         const envelope = renderReply(
-          buildPreExecutionErrorEnvelope('advance_run', args.run_id, 0, workflowErr, contextHint),
+          failedReply('advance_run', args.run_id, 0, workflowErr, contextHint),
           mcpHostOf(opts),
         );
         return toolContentOf(withoutRunVersion(mcpReplyOf(envelope)), {
           set: await setForSubject(door, await replySubject(opts, { runId: args.run_id })),
           audience: 'agent',
-          table: MCP_ENVELOPE_TABLE,
+          table: failedTable(workflowErr),
         });
       },
     ),

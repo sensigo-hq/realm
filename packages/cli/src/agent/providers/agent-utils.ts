@@ -31,6 +31,7 @@ import {
   type DisclosureSet,
 } from '@sensigo/realm';
 import { stripMarks, writerSetFor } from '../../output/writer.js';
+import { shownEnvironment } from '../../lib/settings-file.js';
 import { toolCallEnd } from '../mcp/mcp-client.js';
 import { answeredUnder, isOutage, waitOf, type ModelWait } from '../model-wait.js';
 
@@ -97,7 +98,7 @@ export function agentDisclosureSet(): DisclosureSet {
   return (
     writerSetFor('agent') ??
     buildDisclosureSet({
-      env: process.env,
+      env: shownEnvironment(),
       cwd: process.cwd(),
       declared: driveDeclared,
       declaredState: 'resolved',

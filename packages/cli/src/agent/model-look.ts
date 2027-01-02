@@ -23,6 +23,7 @@ import {
 import { OPENAI_MODELS_URL, endpointOf } from './providers/llm-provider.js';
 import { originOf } from './providers/agent-utils.js';
 import { makeClient, type OwnPlace } from './providers/own-place.js';
+import type { Environment } from '../lib/settings-start.js';
 import { OPENAI_DEFAULT_BASE_URL } from './providers/openai-provider.js';
 
 /** The longest a look takes, whatever the number of models. */
@@ -153,6 +154,7 @@ async function clientOf(
   baseUrl: string | undefined,
   own: OwnPlace | undefined,
   answered: Set<string> | undefined,
+  env: Environment | undefined,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<any> {
   const sdk: string = VENDORS[vendor].sdk;
@@ -168,9 +170,9 @@ async function clientOf(
       return answer;
     },
     ...(baseUrl !== undefined ? { baseURL: baseUrl } : {}),
-    ...(vendor === 'anthropic' && own === undefined ? workspaceClientOptions() : {}),
+    ...(vendor === 'anthropic' && own === undefined ? workspaceClientOptions(env) : {}),
   };
-  return makeClient(Client, vendor, options, own);
+  return makeClient(Client, vendor, options, own, env);
 }
 
 function endOf(vendor: ModelVendor, id: string, day: string | null | undefined, users: string) {
@@ -202,11 +204,14 @@ export async function lookAtModels(
     signal,
     own,
     answered,
+    env,
   }: {
     baseUrl?: string | undefined;
     signal?: AbortSignal;
     own?: OwnPlace | undefined;
     answered?: Set<string>;
+    /** The settings of the vendors, when they are not this program's own. */
+    env?: Environment | undefined;
   } = {},
 ): Promise<ModelLook> {
   const ids = [...uses.keys()];
@@ -222,7 +227,8 @@ export async function lookAtModels(
   let why = `the installed ${VENDORS[vendor].sdk} package can't ask`;
   try {
     // OpenAI's o1 models never go to `--base-url`.
-    client = await clientOf(vendor, ids.every(isO1Model) ? undefined : baseUrl, own, answered);
+    const address = ids.every(isO1Model) ? undefined : baseUrl;
+    client = await clientOf(vendor, address, own, answered, env);
     if (endpointOf(client, VENDORS[vendor].address) === 'custom') {
       return { ...look, isElsewhere: true };
     }

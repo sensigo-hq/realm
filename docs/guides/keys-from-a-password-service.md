@@ -85,7 +85,7 @@ Searched sources (in precedence order): dotenv (/srv/shop/.env).
 Fix: add the missing name(s) to your dotenv file, or declare 'env' in secrets.sources and export them in the daemon's environment.
 ```
 
-If your keys were in a `.env` until now, delete them there once this works.
+If your keys were in a `.env` until now, delete them there once this works. An address of a model provider moves with its key: when `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` stays in the `.env`, Realm stops before anything is sent (added after version 0.51.0). See [Environment and files](../reference/environment-and-files.md#the-env-file-in-the-current-folder).
 
 ### 4. Write the step and the workflow
 

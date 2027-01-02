@@ -76,6 +76,9 @@ export const GUARDED_OPTIONS: readonly GuardedOption[] = [
   { command: 'move', option: '--dropped' },
   { command: 'move', option: '--renamed' },
   { command: 'move', option: '--take' },
+  { command: 'trust', option: '--forget' },
+  // Hidden: `realm listen` gives it to the agents it starts.
+  { command: 'agent', option: '--started-in' },
 ];
 
 /** A string of two or more characters that starts with `-` (Commander's option-looking token). A lone

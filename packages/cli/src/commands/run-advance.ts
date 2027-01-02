@@ -52,6 +52,7 @@ import {
   loadProjectExtensions,
 } from '../extensions/load-project-extensions.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import { setSettingsDoor } from '../lib/settings-in.js';
 import {
   describeProgram,
   NO_SNAPSHOT,
@@ -853,6 +854,7 @@ export const runAdvanceCommand = new Command('advance')
     // U1b Unit 2 (D1): in log mode the work runs in a second process, which this one relays and
     // masks — decided before the identity and the store; this process then never returns from it.
     await relayIfLogged();
+    setSettingsDoor('asks');
     // The program's name is checked first: a name that cannot be used prints one line and exits 1
     // before any work.
     const driver = resolveProgramIdentity(

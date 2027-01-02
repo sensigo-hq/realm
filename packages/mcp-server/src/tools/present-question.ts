@@ -9,7 +9,6 @@ import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server
 import {
   admitWay,
   assertRegistryLine,
-  buildPreExecutionErrorEnvelope,
   composeWaysOn,
   waysStoreOf,
   deriveRunPhase,
@@ -23,7 +22,7 @@ import {
   type Unavailable,
   type WaysContext,
 } from '@sensigo/realm';
-import { formCallOf, formDepsOf, mcpHostOf, type HandleRunStores } from './start-run.js';
+import { formCallOf, formDepsOf, mcpHostOf, noticesOf, type HandleRunStores } from './start-run.js';
 import { replyAfterForm, sendQuestionForm, type FormCall } from '../form-path.js';
 import {
   disclosureOfTool,
@@ -43,7 +42,7 @@ import { toolMeta } from '../tool-annotations.js';
 import { assertToolStores, markServedByTool, registryRole } from './assert-tool-stores.js';
 import { boundedRefusal } from './refusal-format.js';
 import { withoutRunVersion } from './no-run-state.js';
-import { workflowErrorOfThrown } from './thrown-error.js';
+import { failedReply, failedTable, workflowErrorOfThrown } from './thrown-error.js';
 
 /** The tool's input: exactly `ARGS[present]` (`{ run_id, gate_id }`; the door-schema witness). */
 export const presentQuestionArgsShape = { run_id: z.string(), gate_id: z.string() };
@@ -169,7 +168,7 @@ export async function handlePresentQuestion(
     reply_kind: 'ok',
     data: {},
     evidence: [],
-    warnings: [],
+    warnings: [...(await noticesOf(stores, definition))],
     errors: [],
     context_hint: '',
     run_phase: deriveRunPhase(run),
@@ -278,19 +277,13 @@ export function registerPresentQuestion(
             ? `Run '${args.run_id}' not found.`
             : 'An error occurred before the question could be shown.';
         const rendered = renderReply(
-          buildPreExecutionErrorEnvelope(
-            'present_question',
-            args.run_id,
-            0,
-            workflowErr,
-            contextHint,
-          ),
+          failedReply('present_question', args.run_id, 0, workflowErr, contextHint),
           mcpHostOf(opts),
         );
         return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
           set: await setForSubject(door, await replySubject(opts, { runId: args.run_id })),
           audience: 'agent',
-          table: MCP_ENVELOPE_TABLE,
+          table: failedTable(workflowErr),
         });
       },
     ),

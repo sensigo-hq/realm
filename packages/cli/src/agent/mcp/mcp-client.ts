@@ -1,11 +1,15 @@
 // mcp-client.ts — Manages stdio MCP server subprocess lifecycles.
 // This is the only file in the codebase that imports @modelcontextprotocol/sdk directly.
 import { Client } from '@modelcontextprotocol/sdk/client';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import {
+  DEFAULT_INHERITED_ENV_VARS,
+  StdioClientTransport,
+} from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { Stream } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { WorkflowError } from '@sensigo/realm';
+import { startEnvironment } from '../../lib/settings-file.js';
 import type { McpClient as IMcpClient, McpServerConfig, McpTool } from './mcp-extensions.js';
 
 /**
@@ -77,6 +81,14 @@ export class McpClient implements IMcpClient {
     config: McpServerConfig,
     expandedEnv: Record<string, string>,
   ): Promise<Client> {
+    // The SDK gives every server a few names of this program's environment: those it was started with.
+    const env = startEnvironment();
+    const few = DEFAULT_INHERITED_ENV_VARS.flatMap((name) => {
+      const value = env[name];
+      // One that isn't there is said too: it would be taken from this program's environment.
+      return value === process.env[name] ? [] : [[name, value as string] as const];
+    });
+    const given = { ...Object.fromEntries(few), ...expandedEnv };
     const params: {
       command: string;
       args?: string[];
@@ -85,7 +97,7 @@ export class McpClient implements IMcpClient {
     } = {
       command: config.command ?? '',
       ...(config.args !== undefined ? { args: config.args } : {}),
-      ...(Object.keys(expandedEnv).length > 0 ? { env: expandedEnv } : {}),
+      ...(Object.keys(given).length > 0 ? { env: given } : {}),
       // F6 (#729 PR-3 correction 1): never the inherited fd 2 — see forwardLines.
       stderr: 'pipe',
     };

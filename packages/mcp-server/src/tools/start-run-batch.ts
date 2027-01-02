@@ -3,7 +3,6 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   WorkflowError,
-  buildPreExecutionErrorEnvelope,
   validateRunParams,
   isAsyncSchemaRefusal,
   hashParams,
@@ -27,7 +26,13 @@ import {
   type WorkflowDefinition,
   type RunRecord,
 } from '@sensigo/realm';
-import { composeToolWays, handBackHint, mcpHostOf, type HandleRunStores } from './start-run.js';
+import {
+  composeToolWays,
+  handBackHint,
+  mcpHostOf,
+  noticesOf,
+  type HandleRunStores,
+} from './start-run.js';
 import {
   mcpReplyOf,
   renderReply,
@@ -56,7 +61,7 @@ import {
 } from '@sensigo/realm';
 import { boundedLines, boundedRefusal, moreUnmetSteps } from './refusal-format.js';
 import { withoutRunVersion } from './no-run-state.js';
-import { workflowErrorOfThrown } from './thrown-error.js';
+import { failedReply, failedTable, workflowErrorOfThrown } from './thrown-error.js';
 
 /**
  * Z3 (the zod 4 unit): the most items one `start_run_batch` call may carry — the hard ceiling above
@@ -334,6 +339,8 @@ export async function handleStartRunBatch(
     if (deduped) dedupHits++;
 
     const warnings: string[] = [...capabilityWarnings(run), ...itemNumberWarnings[i]!];
+    // Of the workflow, so with the first run only.
+    if (started.length === 0) warnings.push(...(await noticesOf(stores, definition)));
     // issue #279 (increment 2, PR-C — D-3 leg vi): the start_run_batch REUSE surface — a deduped
     // match can hit a GRANDFATHERED terminal-with-stale-gate record (the #282 class).
     const derivedPhase = deriveRunPhase(run);
@@ -490,7 +497,7 @@ export function registerStartRunBatch(
                 ? `One or more items failed schema validation. No runs were created.`
                 : `An error occurred before any runs were created.`;
         const rendered = renderReply(
-          buildPreExecutionErrorEnvelope('start_run_batch', '', 0, workflowErr, contextHint),
+          failedReply('start_run_batch', '', 0, workflowErr, contextHint),
           mcpHostOf(opts),
         );
         return toolContentOf(withoutRunVersion(mcpReplyOf(rendered)), {
@@ -499,7 +506,7 @@ export function registerStartRunBatch(
             await replySubject(opts, { workflowId: args.workflow_id }),
           ),
           audience: 'agent',
-          table: MCP_ENVELOPE_TABLE,
+          table: failedTable(workflowErr),
         });
       },
       SAFE_TOOL_CONSTANT_RUNLESS,

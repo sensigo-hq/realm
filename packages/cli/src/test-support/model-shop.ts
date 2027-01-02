@@ -20,6 +20,20 @@ globalThis.fetch = (url, init) => {
 };
 globalThis.setInterval = (run, ms, ...more) => every(run, ms === ${DAY_MS} ? 300 : ms, ...more);
 `;
+/** Runs a program at a terminal of its own, and types each answer once its question shows. */
+const TERMINAL = `import json, os, pty, sys
+typed = json.loads(sys.argv[1]); pid, fd = pty.fork()
+if pid == 0: os.execvp(sys.argv[2], sys.argv[2:])
+said = b''
+while True:
+    try: part = os.read(fd, 65536)
+    except OSError: break
+    if not part: break
+    said += part; sys.stdout.buffer.write(part); sys.stdout.flush()
+    if typed and typed[0][0].encode() in said:
+        os.write(fd, typed.pop(0)[1].encode()); said = b''
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) & 255)
+`;
 export const BOTH_KEYS = { ANTHROPIC_API_KEY: 'anthropic-key', OPENAI_API_KEY: 'openai-key' };
 /** What any request says that is nobody's in particular; every other header is shown. */
 const PLAIN =
@@ -150,25 +164,38 @@ export async function makeModelShop() {
   await new Promise<void>((ready) => service.listen(0, '127.0.0.1', ready));
   const address = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
 
-  /** Runs the built `realm` to its end; `until` is asked at each thing it says, and can stop it. */
+  /**
+   * Runs the built `realm` to its end; `until` is asked at each thing it says, and can stop it. `typed`: a
+   * text in its input, or at a terminal the answer to each question.
+   */
   const realm = async (
     env: Record<string, string>,
     args: string[],
     until?: (said: string, stop: () => void) => void,
+    cwd = h.root,
+    typed?: string | [question: string, answer: string][],
   ) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
-      cwd: h.root,
+    const preload = pathToFileURL(join(h.root, 'preload.mjs')).href;
+    // `NODE_OPTIONS` itself can be what a test is about: then only the first process has the stand-in.
+    const { isBare, ...given } = env;
+    const start = isBare === undefined ? [CLI] : ['--import', preload, CLI];
+    const isPiped = !Array.isArray(typed);
+    const program = isPiped ? [] : ['python3', '-c', TERMINAL, JSON.stringify(typed)];
+    const [first, ...rest] = [...program, process.execPath, ...start, ...args];
+    const child = spawn(first!, rest, {
+      cwd,
       env: {
         PATH: process.env['PATH'] ?? '',
         HOME: h.root,
         NO_COLOR: '1',
         REALM_OPERATOR: 'dana',
         STAND_IN: address,
-        NODE_OPTIONS: `--import ${pathToFileURL(join(h.root, 'preload.mjs')).href}`,
-        ...env,
+        ...(isBare === undefined ? { NODE_OPTIONS: `--import ${preload}` } : {}),
+        ...given,
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    child.stdin.on('error', () => {}).end(isPiped ? (typed ?? '') : '');
     let said = '';
     for (const stream of [child.stdout, child.stderr])
       stream.on('data', (chunk: Buffer) => {
@@ -176,7 +203,7 @@ export async function makeModelShop() {
         until?.(said, () => child.kill());
       });
     const code = await new Promise((done) => child.on('close', done));
-    return { code, said };
+    return { code, said: said.replaceAll('\r', '') };
   };
 
   return {

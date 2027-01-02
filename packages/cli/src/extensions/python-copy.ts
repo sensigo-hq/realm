@@ -20,6 +20,7 @@ import {
 } from '@sensigo/realm';
 import { writerCtx } from '../output/writer.js';
 import { sha256 } from './project-code.js';
+import { startEnvironment } from '../lib/settings-file.js';
 
 /** What the copy of `environments` at `copy` has in place of the project's own. */
 export function environmentsInCopy(
@@ -80,7 +81,7 @@ export async function makeCaches(folder: string, program: string): Promise<void>
   const python = realpathSync(join(folder, program));
   const args = '-I -S -B -m compileall -q -j 0 --invalidation-mode unchecked-hash'.split(' ');
   await new Promise<void>((done) => {
-    const { PATH } = process.env;
+    const { PATH } = startEnvironment();
     const child = spawn(python, [...args, join(folder, 'lib')], {
       stdio: 'ignore',
       env: PATH !== undefined ? { PATH } : {},

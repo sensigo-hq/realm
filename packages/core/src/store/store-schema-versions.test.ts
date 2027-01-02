@@ -39,6 +39,12 @@ const RELEASED: readonly {
     statements: 85,
     sha256: 'cdab9d3253fec4ca47bde8a3c317a06a99564fa630fb300d4e84d8a7f679e86d',
   },
+  {
+    release: '0.52.0',
+    version: 4,
+    statements: 95,
+    sha256: '6f3e4914711e3d39fce174b7878873711c0c6e5105a13df185e2c3b5b4956b5c',
+  },
 ];
 
 describe('#597 D1c-1 — the store schema versions', () => {

@@ -27,6 +27,9 @@ import {
 import { createCallbackKeySealer, masterKeyFingerprint } from '@sensigo/realm-store-sqlite';
 import { Command, InvalidArgumentError } from 'commander';
 import { openCliHome, type CliHome } from '../lib/home.js';
+import { readFound } from '../lib/settings-file.js';
+import { ownNames, ownSettingsRefusal } from '../lib/settings-in.js';
+import { startOf } from '../lib/settings-start.js';
 import { parseCallbackEntry } from '../lib/callback/allow-list.js';
 import { declareMasterKey } from '../lib/callback/declare-master-key.js';
 import { entryRefusalPhrase, quotedEntry } from '../lib/callback/entry-words.js';
@@ -202,6 +205,14 @@ export async function callbackKey(
       await home.close();
     }
   }
+
+  // A master key that only the start folder's `.env` names isn't used, and none is made in its place.
+  const start = startOf();
+  const file = start && readFound(start.shell, start.folder, start.path);
+  const own = file
+    ? ownNames(start, file).filter((of) => of.startsWith('REALM_ENCRYPTION_KEY'))
+    : [];
+  if (own.length > 0) return fail(`Error: ${ownSettingsRefusal(own, file!)} ${NOTHING}`);
 
   // ---- the master key: found, none or invalid ----
   const homeDir = realmHomePath();

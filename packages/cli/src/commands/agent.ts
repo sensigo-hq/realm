@@ -9,8 +9,10 @@ import { Command, InvalidArgumentError, Option } from 'commander';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  isO1Model,
   validateRunParams,
   loadWorkflowFromFile,
+  loadWorkflowFromFileWithDiagnostics,
   WorkflowError,
   capText,
   describeUnrecognised,
@@ -33,6 +35,13 @@ import {
 import { renderLoadFailure } from '../lib/loader-warnings.js';
 import { parseOneOf } from '../lib/option-parsers.js';
 import { resolveProgramIdentity } from '../lib/program-identity.js';
+import {
+  addressLines,
+  addressRefusals,
+  SettingsRefusal,
+  type Settings,
+} from '../lib/settings-file.js';
+import { bringIn, setSettingsDoor, withPaths } from '../lib/settings-in.js';
 import { agentStepsOf, stillToCome } from '../lib/steps-to-come.js';
 import { priceFileOnce } from '../agent/auto-prices.js';
 import {
@@ -390,6 +399,15 @@ function withoutErrorPrefix(text: string): string {
 const workflowFileOf = (path: string): string =>
   path.endsWith('.yaml') || path.endsWith('.yml') ? path : join(path, 'workflow.yaml');
 
+/** Its definition, silently; `undefined` when it can't be loaded, which is said later. */
+const definitionIn = (file: string): WorkflowDefinition | undefined => {
+  try {
+    return loadWorkflowFromFileWithDiagnostics(file).definition;
+  } catch {
+    return undefined;
+  }
+};
+
 export const agentCommand = new Command('agent')
   .description('Run a workflow autonomously using an LLM provider')
   .option('--workflow <path>', 'Path to workflow directory or workflow.yaml file')
@@ -506,6 +524,8 @@ export const agentCommand = new Command('agent')
   // spawns (buildAgentArgv), so a step with no earlier run asks for the long lifetime, its runner is
   // recorded as `realm listen`, and a setting it cannot apply is disclosed, not refused.
   .addOption(new Option('--spawned-by-listen').hideHelp())
+  // The folder that listen itself was started in: its `.env` counts for the workflows below it.
+  .addOption(new Option('--started-in <folder>').hideHelp())
   // #729 PR-3 (L-1): this drive's output is a shared log — the broadcast audience, as under
   // listen: a run's values print as their shapes, secrets are hidden as on a log (a gate's
   // question at the declared tier), and one disclosure line is printed per run. Not repeated by the
@@ -537,6 +557,7 @@ export const agentCommand = new Command('agent')
       promptCache?: PromptCacheSetting;
       cacheDiagnostics?: CacheDiagnosticsSetting;
       spawnedByListen?: boolean;
+      startedIn?: string;
       logMode?: boolean;
       releaseLineAdvisory: boolean;
       recordModelText: boolean;
@@ -559,6 +580,7 @@ export const agentCommand = new Command('agent')
       // decided here, after the refusals that need no identity and before the identity and the
       // store; this process then never returns from it.
       await relayIfLogged();
+      setSettingsDoor(opts.spawnedByListen === true ? 'silent' : 'asks');
       // issue #625 (holder slice): this program's name, made once, before any other output of the
       // drive. A name that cannot be used prints one line and exits 1 here; nothing has been started.
       const driver = resolveProgramIdentity('agent');
@@ -628,12 +650,14 @@ export const agentCommand = new Command('agent')
                 message,
                 recordModelText: opts.recordModelText !== false,
               });
+        /** What the project's `.env` files say; absent until they are read, and when one was named. */
+        let settings: Settings | undefined = undefined;
         /** Refuses the start, with each reason on its own line, and marks a run that exists. */
         const refuseStart = async (reasons: readonly string[]): Promise<never> => {
           // Q1 (#592) unit c: with --run-id the closing sentence says what the mark did.
           const closing = (await markStartup(reasons.join('\n'))) ?? tail;
           const move = opts.runId !== undefined ? moveCommand(opts.runId) : undefined;
-          const said = reasons.map((why) => `Error: ${why}`);
+          const said = reasons.map((why) => `Error: ${withPaths(why, settings)}`);
           console.error(
             withCommand(
               reasons.length === 1 ? `${said[0]} ${closing}` : [...said, closing].join('\n'),
@@ -696,6 +720,18 @@ export const agentCommand = new Command('agent')
                 retryVerb: 're-attach',
                 verb: 're-attach',
               }).catch(() => undefined);
+        // The project's `.env`, before anything reads a key, an address or a line of the project's code.
+        const itsFile = opts.workflow === undefined ? undefined : workflowFileOf(opts.workflow);
+        const itsProject = itsFile === undefined ? itsVersion : definitionIn(itsFile);
+        settings =
+          itsProject === undefined
+            ? undefined
+            : await bringIn(itsProject, { projectDir, run: begun, also: opts.startedIn }).catch(
+                (err: unknown) => {
+                  if (err instanceof SettingsRefusal) return refuseStart([err.message]);
+                  throw err;
+                },
+              );
         // What realm.yaml says about models, read once: the drive keeps to it, also after a move.
         const project = forOneRun(
           readProjectRunner(
@@ -863,7 +899,11 @@ export const agentCommand = new Command('agent')
             const { provider, autoRule } = await resolveProvider({
               provider: place.vendor,
               model: place.model,
-              baseUrl: place.baseUrl,
+              // An o1 model doesn't take it, and that is said there.
+              baseUrl:
+                place.vendor === 'openai' && place.own === undefined && isO1Model(place.model)
+                  ? opts.baseUrl
+                  : place.baseUrl,
               own: place.own,
               strictBaseUrl: opts.strictBaseUrl === true,
               promptCache,
@@ -889,6 +929,7 @@ export const agentCommand = new Command('agent')
           const takenAt = new Map<string, readonly Effort[]>();
           const isElsewhereSaid = new Set<ModelVendor>();
           let areOwnSaid = false;
+          const saidOfAddresses = new Set<string>();
           /**
            * Why these steps can't have their models, as the vendor says it, and the models with the
            * effort that each really takes; warns of an announced end.
@@ -1025,6 +1066,9 @@ export const agentCommand = new Command('agent')
             const toJudge = { models: modelChoices, via, efforts };
             const { places, refusals: noKeys } = placesOfSteps(modelChoices, via, project, flags);
             const keyless = noKeys.map(({ why }) => why);
+            const wrong = addressRefusals(Object.values(places), settings);
+            // Nobody is asked: the question itself would take the key along.
+            if (wrong.length > 0) return { modelRefusals: [...keyless, ...wrong] };
             if ('refusals' in got || isModelEmpty || keyless.length > 0) {
               const refusals = 'refusals' in got ? got.refusals : [];
               const isOnAStep = Object.values(definition.steps).some(
@@ -1075,6 +1119,13 @@ export const agentCommand = new Command('agent')
                 "no step of this run goes to Anthropic's own address.",
                 'Remove --cache-diagnostics.',
               );
+            }
+            if (opts.spawnedByListen !== true) {
+              const all = Object.values(places);
+              for (const line of addressLines(definition.id, all, settings)) {
+                if (!saidOfAddresses.has(line)) console.warn(withPaths(line, settings));
+                saidOfAddresses.add(line);
+              }
             }
             const { reasons, models } = await judgeByVendor(toJudge, places, run);
             if (reasons.length > 0) return { modelRefusals: reasons };

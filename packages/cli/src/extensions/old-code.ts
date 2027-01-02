@@ -1,7 +1,9 @@
 // old-code.ts — a kept copy of a project's code runs in a process of its own: one for each copy and Node,
 // from the first step that needs it until this program ends, shared by every run of that code, so what
-// the code remembers between two steps still holds. The loader gets stand-ins for what the code exports;
-// realm.yaml, passwords, masking and the run's record stay in this process.
+// the code remembers between two steps still holds. So does the code of a project whose `.env` gives it
+// other values than this program has, from its folder (`Folder`): one for each folder and values. The
+// loader gets stand-ins for what the code exports; realm.yaml, passwords, masking and the run's record
+// stay in this process.
 import { fork, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -16,7 +18,9 @@ import {
 } from '@sensigo/realm';
 import type { StepHandlerResult } from '@sensigo/realm';
 import { addDeclaredValues, writerSynced } from '../output/writer.js';
+import { realHome } from './keep-project-code.js';
 import { keptNode, NODE_HERE } from './kept-node.js';
+import type { ValueSet } from '../lib/settings-file.js';
 
 export type Format = 'esm' | 'cjs' | 'ts-jiti';
 /** A handler, adapter or processor as its process describes it: its plain fields, and what it does. */
@@ -35,7 +39,8 @@ export interface What {
   op?: string;
   args?: unknown[];
 }
-export type Ask = { id: number } & (What | { stop: true });
+/** Its first message, `settings`: what the project's `.env` says. */
+export type Ask = { id: number } & (What | { stop: true } | { settings: Record<string, string> });
 /**
  * What the process says. Everything crosses as JSON, as a run's record is kept: a Date that a step gives
  * back is text in the record and for the next step in either case.
@@ -63,11 +68,17 @@ export interface Told {
 }
 
 /** A copy, and the major version of the kept Node it runs on; without one, this program's. */
-export interface Copy {
+export interface Copy extends Partial<ValueSet> {
   copy: string;
   node?: string;
 }
-const keyOf = ({ copy, node = '' }: Copy): string => `${copy} ${node}`;
+/** Today's code, run from where it lies. */
+export interface Folder extends ValueSet {
+  folder: string;
+}
+type On = Copy | Folder;
+const keyOf = (on: On): string =>
+  'copy' in on ? `${on.copy} ${on.node ?? ''} ${on.set ?? ''}` : `in ${on.folder} ${on.set}`;
 
 interface Call {
   /** What it runs of a step's code; absent when it only loads it. */
@@ -91,12 +102,12 @@ const startedWith = { ...process.env };
 delete startedWith['NODE_OPTIONS'];
 const live = new Map<string, OldProcess>();
 /** Whether the process of that copy is there. */
-export const runsOldCode = (copy: Copy): boolean => live.has(keyOf(copy));
+export const runsOldCode = (copy: On): boolean => live.has(keyOf(copy));
 let last = 0;
 
-/** The kept module at `path`: a stand-in for each thing it exports. */
+/** The module at `path`: a stand-in for each thing it exports. */
 export async function importOldCode(
-  copy: Copy,
+  copy: On,
   path: string,
   label: string,
 ): Promise<{ namespace: Record<string, unknown>; format: Format }> {
@@ -119,7 +130,7 @@ export async function importOldCode(
   return { namespace, format };
 }
 
-function standIn(copy: Copy, one: What, { does, ...fields }: Described): object {
+function standIn(copy: On, one: What, { does, ...fields }: Described): object {
   const call =
     (op: string) =>
     (...given: unknown[]): Promise<unknown> => {
@@ -129,7 +140,7 @@ function standIn(copy: Copy, one: What, { does, ...fields }: Described): object 
   return { ...fields, ...Object.fromEntries(does.map((op) => [op, call(op)])) };
 }
 
-function ask(copy: Copy, what: What, signal?: AbortSignal): Promise<unknown> {
+function ask(copy: On, what: What, signal?: AbortSignal): Promise<unknown> {
   const p = live.get(keyOf(copy)) ?? start(copy);
   const id = ++last;
   // Nothing hears a send that fails: the process is gone then, and its end answers the call.
@@ -156,16 +167,18 @@ function holdOpen({ child, calls }: OldProcess): void {
   child.channel?.[way]();
 }
 
-function start(on: Copy): OldProcess {
-  const { copy, node } = on;
+function start(on: On): OldProcess {
+  const { copy, node } = 'copy' in on ? on : {};
   // This program's own Node can have been upgraded since it began, and its file be gone.
   const isHere = node === undefined && existsSync(process.execPath);
-  const kept = isHere ? undefined : keptNode(join(copy, '../..'), node ?? NODE_HERE);
+  const home = copy !== undefined ? join(copy, '../..') : realHome();
+  const kept = isHere ? undefined : keptNode(home, node ?? NODE_HERE);
   const execPath = kept ?? (node === undefined ? process.execPath : undefined);
   if (execPath === undefined)
     throw new Error(`The Node ${node} that Realm kept for this run is no longer in Realm's folder`);
   const key = keyOf(on);
-  const child = fork(fileURLToPath(new URL('./old-code-process.js', import.meta.url)), [copy], {
+  const program = fileURLToPath(new URL('./old-code-process.js', import.meta.url));
+  const child = fork(program, copy !== undefined ? [copy] : [], {
     execPath,
     env: startedWith,
     execArgv: [],
@@ -173,6 +186,7 @@ function start(on: Copy): OldProcess {
   });
   const p: OldProcess = { child, calls: new Map(), said: Promise.resolve() };
   live.set(key, p);
+  child.send({ id: 0, settings: on.values ?? {} } satisfies Ask, () => {});
   const forget = (): void => {
     if (live.get(key) === p) live.delete(key);
   };
@@ -217,6 +231,7 @@ function start(on: Copy): OldProcess {
     createInterface({ input: child[name]! }).on('line', (l) => process[name].write(l + '\n'));
     (child[name] as Socket).unref();
   }
+  const whose = copy !== undefined ? 'the code this run began with' : "this project's code";
   const over = (exitCode: number | null, signal: string | null, failed?: Error): void => {
     forget();
     p.said = p.said.then(() => {
@@ -226,7 +241,7 @@ function start(on: Copy): OldProcess {
         // It never started: nothing was done.
         if (op !== undefined && failed === undefined)
           reject(new StepOutcomeUnknown(exitCode, signal));
-        else reject(new Error(`The process for the code this run began with stopped (${how})`));
+        else reject(new Error(`The process for ${whose} stopped (${how})`));
       }
     });
   };

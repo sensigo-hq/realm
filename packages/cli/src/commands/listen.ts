@@ -68,6 +68,9 @@ import {
   type ListenLook,
 } from '../lib/listen-models.js';
 import { agentEnvironment } from '../lib/agent-environment.js';
+import { listenSettings } from '../lib/listen-settings.js';
+import { forgetFiles, inert, startEnvironment } from '../lib/settings-file.js';
+import { startOf, type Environment } from '../lib/settings-start.js';
 import { agentStepsOf } from '../lib/steps-to-come.js';
 // issue #600 PR 2: the SAME parser `realm agent --prompt-cache` uses.
 import {
@@ -1323,13 +1326,13 @@ function isLoopbackHost(host: string): boolean {
  *  - `auth.mode === 'none'` emits a prominent warning.
  */
 export function buildRouteTable(
-  inputs: Array<{ definition: WorkflowDefinition; workflowDir: string }>,
-  deps: { env: Record<string, string | undefined>; logger: Logger },
+  inputs: Array<{ definition: WorkflowDefinition; workflowDir: string; env?: Environment }>,
+  deps: { env: Environment; logger: Logger },
 ): Map<string, WorkflowEntry> {
   const routes = new Map<string, WorkflowEntry>();
   // R1.1: the read address prefix of each workflow with `result_map`, and whose it is.
   const readPrefixes = new Map<string, string>();
-  for (const { definition, workflowDir } of inputs) {
+  for (const { definition, workflowDir, env = deps.env } of inputs) {
     const trigger = definition.trigger;
     if (trigger === undefined) {
       deps.logger.info('listen: workflow has no trigger block — not mounted', {
@@ -1357,7 +1360,7 @@ export function buildRouteTable(
         `listen: workflow '${definition.id}' uses auth.mode 'none' — webhook verification is DISABLED for path '${path}'. Use only on a trusted network.`,
       );
     } else {
-      const value = deps.env[auth.secret_from];
+      const value = env[auth.secret_from];
       if (value === undefined || value === '') {
         throw new Error(
           `listen: workflow '${definition.id}' references secret env var '${auth.secret_from}' which is not set`,
@@ -2283,8 +2286,12 @@ export function defaultSpawnAgent(
         REALM_ENCRYPTION_KEY_FILE: _masterKeyFile,
         REALM_ENCRYPTION_KEY_COMMAND: _masterKeyCommand,
         ...inherited
-      } = process.env;
-      const child = spawnFn(process.execPath, [realmBin, ...buildAgentArgv(runId, opts)], {
+      } = startEnvironment();
+      // It finds the files itself, and this folder's own is one of them.
+      const start = startOf();
+      const startedIn = start === undefined ? [] : ['--started-in', start.folder];
+      const argv = [realmBin, ...buildAgentArgv(runId, opts), ...startedIn];
+      const child = spawnFn(process.execPath, argv, {
         detached: true,
         stdio: 'inherit',
         cwd,
@@ -2786,22 +2793,24 @@ export const listenCommand = new Command('listen')
 
       // issue #676: the models, once the files are read and before anything is mounted, registered
       // or opened: a workflow with a step that has none would have each of its runs refused by the
-      // `realm agent` it starts. The same for its API key, judged by the environment that agent will
-      // have (`agentEnvironment`): listen's own, which includes what listen loaded from the `.env` of
-      // the folder it is started in (or from the file `DOTENV_CONFIG_PATH` names). Those win over a
-      // workflow folder's `.env`, which only adds unset keys, unless `DOTENV_CONFIG_OVERRIDE` is set.
-      // `DOTENV_CONFIG_OVERRIDE` and `DOTENV_CONFIG_PATH` are read from the environment a process
-      // starts with: set in the shell that starts listen, they apply to listen and to every agent;
-      // written as a line in the `.env` listen loads, they leave listen's own load alone but apply
-      // to every agent, which inherits them. With `DOTENV_CONFIG_PATH` set to a full path in the
-      // shell that starts listen, no workflow folder's `.env` reaches the environment (a relative
-      // path is read from each agent's own folder; as a line in listen's `.env`, it applies only to
-      // the agents). By default a `${secret:NAME}` in `realm.yaml` is read from the `.env` beside
-      // it either way; with `env` listed before `dotenv` in `secrets.sources` (or alone), the
-      // agent's environment — listen's, plus what its folder's `.env` added — comes first (#748).
+      // `realm agent` it starts. The same for its API key and its address, judged by the environment
+      // that agent will have (`agentEnvironment`): the shell's, then the `.env` of the folder listen is
+      // started in, when that is the workflow's own folder or one above it, then the others of the
+      // workflow's project that have a yes, and its own folder's. A file that `DOTENV_CONFIG_PATH`
+      // names by its full path counts as the shell, and no other is read then.
       const mounted = inputs
         .map((input) => input.definition)
         .filter((of) => of.trigger !== undefined);
+      const files = await listenSettings(mounted);
+      if (files.refusals.length > 0) {
+        const lines = files.refusals.map((why) => `Error: ${why}`);
+        const closing = 'Nothing was started.';
+        console.error(
+          lines.length === 1 ? `${lines[0]} ${closing}` : [...lines, closing].join('\n'),
+        );
+        process.exit(1);
+        return;
+      }
       const model = hasText(opts.model) ? opts.model : undefined;
       const modelFlags = {
         provider: opts.provider,
@@ -2811,16 +2820,13 @@ export const listenCommand = new Command('listen')
       /** Each workflow as its agents have it, by the files as they are now. */
       const judge = (): ListenJudgement =>
         judgeListenModels(
-          mounted.map((definition) => ({
-            definition,
-            ...agentEnvironment(definition.source_dir!),
-          })),
+          mounted.map((definition) => ({ definition, ...agentEnvironment(definition) })),
           modelFlags,
         );
       const judged = judge();
-      const { warnings } = judged;
+      const warnings = [...files.lines, ...judged.warnings];
       const refusals = judged.refusals.map(({ workflow, why }) =>
-        workflow === undefined ? why : `workflow '${workflow}': ${why}`,
+        workflow === undefined ? why : `workflow '${inert(workflow)}': ${why}`,
       );
       // What the vendors say of them: only a listen that was given its vendor knows where every run
       // goes; without `--provider` a workflow's folder can bring another key.
@@ -2862,7 +2868,10 @@ export const listenCommand = new Command('listen')
 
       let routes: Map<string, WorkflowEntry>;
       try {
-        routes = buildRouteTable(inputs, { env: process.env, logger });
+        const itsOwn = (of: WorkflowDefinition) =>
+          startOf() === undefined ? {} : { env: agentEnvironment(of).env };
+        const each = inputs.map((input) => ({ ...input, ...itsOwn(input.definition) }));
+        routes = buildRouteTable(each, { env: process.env, logger });
       } catch (err) {
         console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
         process.exit(1);
@@ -2914,6 +2923,7 @@ export const listenCommand = new Command('listen')
         home: home.path,
         lookAtModels: async (signal) => {
           // Each run reads realm.yaml again, so this does too.
+          forgetFiles();
           const now = judge();
           const found = await lookAtListenModels(now, signal);
           if (signal.aborted) return;

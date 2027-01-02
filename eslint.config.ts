@@ -242,6 +242,7 @@ const CLOCK_OUTSIDE_SITES = [
   'cli/src/lib/dedup-store.ts#InMemoryDedupStore.check',
   'cli/src/lib/dedup-store.ts#InMemoryDedupStore.evictExpired',
   'cli/src/lib/dedup-store.ts#InMemoryDedupStore.record',
+  'cli/src/lib/settings-yes.ts#writeAnswers',
   'cli/src/lib/webhook-verifiers.ts#verifyHmac',
   'cli/src/lib/webhook-verifiers.ts#verifyStripe',
   'cli/src/store/replay-store.ts#JsonFileReplayStore.save',

@@ -175,6 +175,7 @@ import {
 } from '../output/writer.js';
 import { readRunManifest, type RunManifest } from '../lib/read-run-manifest.js';
 import { openCliHome } from '../lib/home.js';
+import { shownEnvironment } from '../lib/settings-file.js';
 import { outboundWords, readOutboundRows, rowsOfOneQuestion } from '../lib/outbound-words.js';
 import { callbackLine, readCallbackView } from '../lib/callback/inspect-line.js';
 
@@ -2796,7 +2797,7 @@ export const inspectCommand = new Command('inspect')
         const after = writerTally();
         if (audience !== undefined && before !== undefined && after !== undefined) {
           const set = buildDisclosureSet({
-            env: process.env,
+            env: shownEnvironment(),
             cwd: process.cwd(),
             declared: manifest.declared,
             declaredState: manifest.declaredState,

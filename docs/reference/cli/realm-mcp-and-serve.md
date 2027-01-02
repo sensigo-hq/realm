@@ -33,8 +33,30 @@ When it starts, `realm mcp` prints one line to standard error: the gate-answers 
 A client that connects is told the server's name and version:
 
 ```json
-{ "name": "realm", "version": "0.51.0" }
+{ "name": "realm", "version": "0.52.0" }
 ```
+
+### Whose `.env` it reads
+
+An assistant opened in one shop's folder pays back an order of another shop. The refund uses the settings of the shop whose workflow runs, once you have said yes to that shop's `.env` with [`realm trust`](realm-trust.md): `realm mcp` never asks, because nobody sits at its terminal. Without the yes it goes on without the file, and the first reply that starts or goes on with a run of that shop says so in its `warnings`, so your assistant can tell you; the log says it too:
+
+```text
+Not used: /srv/shop/.env (PAY_URL, PAY_KEY), because Realm wasn't started in its folder. To use it from anywhere, in a terminal: realm trust /srv/shop
+```
+
+In a reply a path under your home folder starts with `~/`. The reply of a call that failed because the shop's code couldn't be loaded without the file has the line too. Your yes counts from the next call on: the server that runs needs no restart. An edited `.env` counts when the server is started again.
+
+One server can serve several shops, also at the same time. The code of the first shop whose run needs it runs in the server itself. The code of a shop with other values in its `.env` runs in a process of its own, which is started with its first step, stays until the server ends, and never has the first shop's values. That first step takes about half a second longer, and the process needs about 140 MB of memory. `realm serve` and `realm run drain` do the same.
+
+All the rules are in [Environment and files](../environment-and-files.md#the-env-file-in-the-current-folder).
+
+`realm mcp` doesn't start when the project's `.env` in the folder it is started in has a setting of Realm's own, so that a project can't decide what your assistant may answer. An assistant's app then only shows that Realm's tools are missing; the reason is in the server's log:
+
+```text
+Error: REALM_MCP_GATE_ANSWERS is set in /srv/shop/.env. Realm doesn't take its own settings from a .env that it finds. Set it in the shell or in the service's settings. Nothing was started.
+```
+
+`realm mcp --check` prints it too and ends with exit code 1. Added after version 0.51.0.
 
 ### `--project` has no default
 
@@ -98,6 +120,16 @@ Realm MCP server listening on http://127.0.0.1:3001/
 ```
 
 After these lines, `realm serve` prints the gate-answers value it runs with, and, in dev mode when that value is `permitted`, `Warning: dev mode — authentication is disabled: any process on this machine can call this server's tools, the gate answer tool included.` (added after version 0.47.0). Under the failure-text value `hidden`, it also prints the failure-text line shown for `realm mcp`, on standard output, after the gate-answers value (added after version 0.50.0). Then it prints nothing for the requests it handles.
+
+### Its settings and the `.env`
+
+Set `REALM_SERVE_TOKEN` in the shell, in the service's settings, or in a file that you name by its full path in `DOTENV_CONFIG_PATH`. Realm doesn't take it from a `.env` that it finds: `realm serve` then doesn't start, and says so as `realm mcp` does [above](#whose-env-it-reads). It doesn't start either in a folder whose `.env` belongs to none of the registered workflows:
+
+```text
+Error: Not used: /srv/ops/.env. Realm reads the .env of the project that runs, and no registered workflow is of this folder. Name it by its full path (DOTENV_CONFIG_PATH), or start Realm in another folder, or register its workflow first. Nothing was started.
+```
+
+Added after version 0.51.0.
 
 ### Requests
 
