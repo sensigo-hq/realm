@@ -10,6 +10,10 @@ All notable changes to this project are documented here.
 
 - **Realm now asks for js-yaml 4.3.3 or later**, so that upgrading Realm also replaces an older one that a project's lock file holds.
 
+### Fixed
+
+- **A command that has done its work now always ends on Node 24.** A nightly job runs `realm agent`, and the refunds are paid. Now and then the command printed its last line and then never ended, so the job waited for ever. The cause is [a bug in Node](https://github.com/nodejs/node/issues/64274), which only Node 26.15.1 and later correct. Until then `realm`, `realm-mcp` and the process that runs a project's code start with two of Node's compilers switched off, as Node 22 has them. A command takes up to a tenth of a second longer. A program of your own that uses Realm's packages is not changed. If a command of an older version is stuck: [A command that doesn't end](docs/guides/operate-runs.md#a-command-that-doesnt-end).
+
 ## [0.52.0] — 2027-01-02
 
 ### Upgrading

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // @sensigo/realm-cli — command-line interface for Realm
+import './lib/always-ends.js';
 import './lib/settings-entry.js';
 import { existsSync } from 'node:fs';
 import { shellWord } from '@sensigo/realm';

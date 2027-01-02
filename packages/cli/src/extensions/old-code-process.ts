@@ -1,6 +1,7 @@
 // old-code-process.ts — the process of one kept copy of a project's code (`old-code.ts` starts it), or of
 // today's code in its own folder. It imports the files the ordinary way, says what they export, and calls it
 // when asked.
+import '../lib/always-ends.js';
 import { mkdirSync, readFileSync } from 'node:fs';
 import Module, { registerHooks, type ResolveFnOutput } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
