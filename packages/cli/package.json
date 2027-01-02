@@ -1,6 +1,6 @@
 {
   "name": "@sensigo/realm-cli",
-  "version": "0.52.0",
+  "version": "0.52.1-dev.0",
   "publishConfig": {
     "access": "public"
   },
@@ -78,7 +78,7 @@
     "commander": "^15.0.0",
     "dotenv": "^17.4.0",
     "es-module-lexer": "3.0.6",
-    "js-yaml": "^4.2.0"
+    "js-yaml": "^4.3.3"
   },
   "bin": {
     "realm": "./dist/index.js"
