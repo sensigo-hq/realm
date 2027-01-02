@@ -36,9 +36,7 @@ describe('crossCopyNote (U6), per kind', () => {
     );
   });
   it('not_realm: nothing', () => {
-    expect(crossCopyNote(new Error('x'), WorkflowError)).toBe(
-      'broken on purpose, to see the check go red',
-    );
+    expect(crossCopyNote(new Error('x'), WorkflowError)).toBe('');
     expect(crossCopyNote('a string', WorkflowError)).toBe('');
   });
   it('a contract’s failure text carries the note (CLAIM_SINGLE_OWNER with a store refusing in another copy’s class)', async () => {

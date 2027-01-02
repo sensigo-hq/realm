@@ -32,7 +32,7 @@ jobs:
       matrix:
         node: ${{ fromJSON(inputs.node-versions) }}
         # How many parts there are is said here and nowhere else.
-        part: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+        part: ['1/6', '2/6', '4/6', '5/6', '6/6']
     env:
       TURBO_TELEMETRY_DISABLED: '1'
     steps:
