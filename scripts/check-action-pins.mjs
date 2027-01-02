@@ -265,8 +265,8 @@ async function checkActionPins(dir, rawResolver, retryDelayMs) {
     const { repoWithPath, repoBase, ref } = splitRefExpr(entry.refExpr);
 
     if (repoWithPath.startsWith('./')) {
-      // Local composite action — issue #326 rule 1's own carve-out: skipped-with-listing, never a
-      // finding. Nothing to pin-verify (no remote tag/SHA exists for a path inside this repo).
+      // Local composite action, or a workflow of this repository — issue #326 rule 1's own
+      // carve-out: skipped-with-listing, never a finding. Nothing to pin-verify (no remote tag/SHA exists for a path inside this repo).
       localSkipped.push(`${entry.file}:${entry.lineNumber} (${repoWithPath})`);
       continue;
     }
@@ -456,7 +456,7 @@ async function main() {
 
   if (localSkipped.length > 0) {
     console.log(
-      `ℹ ${localSkipped.length} local composite action(s) skipped (not remote-verifiable):`,
+      `ℹ ${localSkipped.length} local action(s) or workflow(s) skipped (not remote-verifiable):`,
     );
     for (const s of localSkipped) console.log(`  • ${s}`);
   }

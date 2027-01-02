@@ -1,0 +1,40 @@
+name: macOS
+
+# In a file of its own because it runs on main too, after each landing: a pull request often gets no
+# Mac machine. It is not a required check.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # macOS: the store package's tests, on a real runner (its mount table, `fullfsync`, the filesystem
+  # gate), and the test files that keep a copy of a project's code, choose it for a run, run
+  # it, move a run to it and remove it (hard links and their count, real paths, a second process and
+  # what stops it, what it sees of the project's folders, the project's own TypeScript loader, a
+  # listed Python environment), on Node 24.15.0, the Node the owner's Mac runs. The wider suite has
+  # never run on macOS; this job does not take it on.
+  store-sqlite-macos:
+    runs-on: macos-latest
+    env:
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The second Node, as in tests.yml.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.22.3'
+      - run: echo "REALM_OTHER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.15.0'
+          cache: 'npm'
+      - run: npm ci
+      # The test task builds the five packages first (turbo.json), then runs this package's tests.
+      - run: npx turbo run test --filter=@sensigo/realm-store-sqlite
+      - run: npx vitest run src/extensions/keep-project-code.test.ts src/extensions/old-code.test.ts src/extensions/run-code.test.ts src/extensions/old-code-files.test.ts src/extensions/jiti-check.test.ts src/extensions/old-copies.test.ts src/extensions/kept-node.test.ts src/extensions/run-python.test.ts src/extensions/program-look.test.ts src/commands/run-move-code.test.ts
+        working-directory: packages/cli

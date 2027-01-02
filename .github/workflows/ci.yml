@@ -1,8 +1,10 @@
 name: CI
 
+# On a pull request: the whole test suite in six parts (tests.yml), and beside it everything else. The
+# last job, `ci`, is the check that main requires. Main itself runs no tests after a landing: a pull
+# request must be up to date with main, so its tree is the one that was just tested. nightly.yml tests
+# main on every Node version each night.
 on:
-  push:
-    branches: [main]
   pull_request:
   # GitHub's merge queue runs a workflow only on this event, on the merge group it builds from the
   # queue's head and the pull request: the required checks (`ci`, `Analyse TypeScript`, `CodeQL`) must
@@ -13,24 +15,27 @@ permissions:
   contents: read
 
 jobs:
-  ci:
+  # A release is tested on the oldest Node 22 and Node 24 the store runs on too; any other pull request
+  # on the newest Node 24 alone, and on the others in the night.
+  tests:
+    uses: ./.github/workflows/tests.yml
+    with:
+      node-versions: >-
+        ${{ startsWith(github.head_ref, 'release/')
+        && '["24", "22.22.3", "24.15.0"]' || '["24"]' }}
+
+  # Everything beside the tests: pins, advisories, versions, the scripts' own tests, formatting, lint,
+  # build, website and types.
+  checks:
     runs-on: ubuntu-latest
     env:
       TURBO_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # A run keeps the Node it began with, so its checks need a second one, of the other major
-      # version (kept-node.test.ts). The next step puts this job's own Node first again.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22.22.3'
-      - run: echo "REALM_OTHER_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-          # The newest Node 24, not the one the runner has cached: a new Node reaches the runner
-          # image 5-13 days after its release, and Node 24.22.3's SQLite 3.54.1 let a listing bug
-          # pass a PR on 24.22.2 and fail main later (2026-11-20).
+          # The newest Node 24, not the one the runner has cached (see tests.yml).
           check-latest: true
           cache: 'npm'
       # If the version lookup fails, setup-node falls back to the cached Node without failing, so
@@ -68,7 +73,6 @@ jobs:
       - run: node --test 'scripts/test/*.test.mjs'
       - run: npm run format:check
       - run: npm run lint
-      - run: npm run test
       - run: npm run build
       # issue #620 PR-B — every class a package exports carries the release mark. Needs the built packages.
       - run: npm run check:brands
@@ -98,55 +102,29 @@ jobs:
       # only because typescript-eslint doesn't surface TS2307.) ~9-11s.
       - run: npm run typecheck:tests
 
-  # Every package says it runs on Node 22 or later (`engines`), but the job above tests Node 24
-  # only, so a break on Node 22 would ship unseen. This job runs the whole test suite on Node 22.
-  # 22.22.3 is the oldest Node 22 that the SQLite store of issue #616 will run on. It is a job of
-  # its own, not a matrix entry on the job above: the main branch's rules require a check named
-  # exactly `ci`, and a matrix would rename it.
-  node22:
-    runs-on: ubuntu-latest
-    env:
-      TURBO_TELEMETRY_DISABLED: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The second Node, as in `ci`.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-      - run: echo "REALM_OTHER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22.22.3'
-          cache: 'npm'
-      - run: npm ci
-      # `npm run test` builds the five packages first (turbo.json), so no separate build step.
-      - run: npm run test
-
-  # issue #616 PR-1a unit 11 — the SQLite store's floors, each in a job of its own (not a matrix entry
-  # of `ci`, whose name the main branch's rules require). None of these jobs is a required check:
-  # read them on every pull request that touches the store.
+  # The check that main's rules require, by this exact name. It is red unless every job it waits for
+  # passed and the parts together ran every test file in git, each once. `always()`: without it GitHub
+  # would skip this job when one before it fails or is cancelled, and a skipped check counts as passed.
   #
-  # Node 24.15.0 is the first Node 24 that bundles SQLite 3.51.3, the release that fixes SQLite's
-  # WAL-reset bug, and so the store's floor on the 24 line. The whole suite runs on it, as `node22`
-  # runs it on 22.22.3, the floor on the 22 line.
-  node24-floor:
+  # The two jobs below it are not waited for: read them on a pull request that touches the store.
+  ci:
+    needs: [tests, checks]
+    if: always()
     runs-on: ubuntu-latest
-    env:
-      TURBO_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The second Node, as in `ci`.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22.22.3'
-      - run: echo "REALM_OTHER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: '24.15.0'
-          cache: 'npm'
-      - run: npm ci
-      # `npm run test` builds the five packages first (turbo.json), so no separate build step.
-      - run: npm run test
+          pattern: tests-*
+          path: test-parts
+      - if: always()
+        run: node scripts/check-test-parts.mjs test-parts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          NODE_VERSIONS: ${{ needs.tests.outputs.node-versions }}
 
   # Below the floor: Node 22.22.2 and 24.14.1, the releases just before each floor, bundle SQLite
   # 3.51.2, which has the WAL-reset bug. The store must refuse to open there. The check asserts that
@@ -191,30 +169,3 @@ jobs:
       # The library and the testing package, with core and the store package by dependency.
       - run: npx turbo run build --filter=@sensigo/realm-mcp --filter=@sensigo/realm-testing
       - run: node packages/mcp-server/ci/library-on-node20.mjs
-
-  # macOS: the store package's tests, on a real runner (its mount table, `fullfsync`, the filesystem
-  # gate), and the test files that keep a copy of a project's code, choose it for a run, run
-  # it, move a run to it and remove it (hard links and their count, real paths, a second process and
-  # what stops it, what it sees of the project's folders, the project's own TypeScript loader, a
-  # listed Python environment), on Node 24.15.0, the Node the owner's Mac runs. The wider suite has
-  # never run on macOS; this job does not take it on.
-  store-sqlite-macos:
-    runs-on: macos-latest
-    env:
-      TURBO_TELEMETRY_DISABLED: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The second Node, as in `ci`.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22.22.3'
-      - run: echo "REALM_OTHER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-          cache: 'npm'
-      - run: npm ci
-      # The test task builds the five packages first (turbo.json), then runs this package's tests.
-      - run: npx turbo run test --filter=@sensigo/realm-store-sqlite
-      - run: npx vitest run src/extensions/keep-project-code.test.ts src/extensions/old-code.test.ts src/extensions/run-code.test.ts src/extensions/old-code-files.test.ts src/extensions/jiti-check.test.ts src/extensions/old-copies.test.ts src/extensions/kept-node.test.ts src/extensions/run-python.test.ts src/extensions/program-look.test.ts src/commands/run-move-code.test.ts
-        working-directory: packages/cli
