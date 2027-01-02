@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Realm now asks for js-yaml 4.3.3 or later**, so that upgrading Realm also replaces an older one that a project's lock file holds.
+
 ## [0.52.0] — 2027-01-02
 
 ### Upgrading
