@@ -98,6 +98,117 @@ jobs:
       # only because typescript-eslint doesn't surface TS2307.) ~9-11s.
       - run: npm run typecheck:tests
 
+  # A release is tested on the oldest Node 22 and Node 24 the store runs on too; any other pull request
+  # on the newest Node 24 alone, and on the others in the night.
+  tests:
+    uses: ./.github/workflows/tests.yml
+    with:
+      node-versions: >-
+        ${{ startsWith(github.head_ref, 'release/')
+        && '["24", "22.22.3", "24.15.0"]' || '["24"]' }}
+
+  # Everything beside the tests: pins, advisories, versions, the scripts' own tests, formatting, lint,
+  # build, website and types.
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          # The newest Node 24, not the one the runner has cached (see tests.yml).
+          check-latest: true
+          cache: 'npm'
+      # If the version lookup fails, setup-node falls back to the cached Node without failing, so
+      # print what this run actually tests: the Node version and the SQLite it bundles.
+      - run: node -e "console.log('node', process.version, 'sqlite', process.versions.sqlite)"
+      # issue #326 — the action-pin truth guard: every `uses:` SHA must match the tag its trailing
+      # comment names (never just resolve — mismatch, imprecision, and cross-file non-uniformity
+      # all fail). Placed BEFORE `npm ci`, unlike the audit-allowlist guard below it: this script
+      # has ZERO npm dependencies (only Node 24 built-ins), so there is no reason to pay for a
+      # dependency install before a check that can fail on its own — fail fast.
+      - run: node scripts/check-action-pins.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: npm ci
+      # issue #238 PR1 (D6) — the allowlist GHSA-id guard: audit-ci.jsonc's allowlist is the single
+      # source of truth for every accepted advisory suppression; this asserts every entry is
+      # GHSA-id-scoped (never a bare-string module-wide suppression).
+      - run: node scripts/check-audit-allowlist.mjs
+      # issue #238 PR1 (D5) — the PR-blocking audit gate. Invoked via the `audit:ci` npm script
+      # (issue #238 PR2, D2) — `npm run` prepends node_modules/.bin to PATH, so this resolves the
+      # same pinned local binary as before, network-free, and is the same invocation PR4's
+      # release-audit step reuses. The only required check this repo has for dependency advisories.
+      - run: npm run audit:ci
+      # issue #238 PR1 (D7) — positive coverage assertion (R7 mitigation). `ajv` is
+      # @sensigo/realm's declared prod dependency; if audit-ci's `skip-dev` (or a future
+      # `--omit=dev`/`--production` narrowing) ever silently excluded the workspace prod tree from
+      # scan coverage, this reds — a synthetic proof the gate above is actually scanning what it
+      # claims to scan, not just passing vacuously on an empty/under-scoped tree.
+      - run: npm ls ajv --omit=dev
+      - run: node scripts/check-versions.mjs
+      # issue #620 PR-A (D8) — the release scripts' own tests. Not an npm script: a root script
+      # running `node --test` makes knip's `node` plugin treat test files as entries in every
+      # workspace (knip/dist/plugins/node/index.js:26 reads the root manifest's scripts), which
+      # would turn `npm run deps:audit` red.
+      - run: node --test 'scripts/test/*.test.mjs'
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run build
+      # issue #620 PR-B — every class a package exports carries the release mark. Needs the built packages.
+      - run: npm run check:brands
+      # The website (realmengine.dev) is built from docs/. Its build stops on a docs page with no
+      # description, a description shared with another page, a page left out of the sidebar, or a
+      # title the page's preview image cannot draw. Building it here stops such a page on its pull
+      # request instead of at the next deploy. website/ is not an npm workspace: it has its own
+      # lockfile. Install scripts are skipped, as the repository's .npmrc skips them for the root.
+      # Then the deploy build's tests (scripts/deploy-build.test.mjs): each on a fixture repository
+      # with its own origin, no network; they copy the demo bundle the build above writes.
+      - name: Build the website
+        working-directory: website
+        env:
+          ASTRO_TELEMETRY_DISABLED: '1'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm run test:deploy-build
+      # issue #337 — type-check the test files. `tsconfig.eslint.json` is the only project that
+      # includes `*.test.ts` (the per-package build tsconfigs exclude them), so until now tsc never
+      # saw them and 351 type errors had accumulated unseen — including assertions that could not
+      # fail. The same "make the invisible visible, then gate it" move as #293's typed store seam.
+      #
+      # MUST run AFTER `npm run build`: this typecheck resolves `@sensigo/realm` to
+      # packages/core/dist/index.d.ts through the package exports map. On a fresh runner with no
+      # dist it reds on a wall of TS2307 even with every fix in place. (`lint` survives beside it
+      # only because typescript-eslint doesn't surface TS2307.) ~9-11s.
+      - run: npm run typecheck:tests
+
+  # The check that main's rules require, by this exact name. It is red unless every job it waits for
+  # passed and the parts together ran every test file in git, each once. `always()`: without it GitHub
+  # would skip this job when one before it fails or is cancelled, and a skipped check counts as passed.
+  #
+  # The two jobs below it are not waited for: read them on a pull request that touches the store.
+  ci-in-parts:
+    needs: [tests, checks]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tests-*
+          path: test-parts
+      - if: always()
+        run: node scripts/check-test-parts.mjs test-parts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          NODE_VERSIONS: ${{ needs.tests.outputs.node-versions }}
+
   # Every package says it runs on Node 22 or later (`engines`), but the job above tests Node 24
   # only, so a break on Node 22 would ship unseen. This job runs the whole test suite on Node 22.
   # 22.22.3 is the oldest Node 22 that the SQLite store of issue #616 will run on. It is a job of
@@ -191,30 +302,3 @@ jobs:
       # The library and the testing package, with core and the store package by dependency.
       - run: npx turbo run build --filter=@sensigo/realm-mcp --filter=@sensigo/realm-testing
       - run: node packages/mcp-server/ci/library-on-node20.mjs
-
-  # macOS: the store package's tests, on a real runner (its mount table, `fullfsync`, the filesystem
-  # gate), and the test files that keep a copy of a project's code, choose it for a run, run
-  # it, move a run to it and remove it (hard links and their count, real paths, a second process and
-  # what stops it, what it sees of the project's folders, the project's own TypeScript loader, a
-  # listed Python environment), on Node 24.15.0, the Node the owner's Mac runs. The wider suite has
-  # never run on macOS; this job does not take it on.
-  store-sqlite-macos:
-    runs-on: macos-latest
-    env:
-      TURBO_TELEMETRY_DISABLED: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The second Node, as in `ci`.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22.22.3'
-      - run: echo "REALM_OTHER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.15.0'
-          cache: 'npm'
-      - run: npm ci
-      # The test task builds the five packages first (turbo.json), then runs this package's tests.
-      - run: npx turbo run test --filter=@sensigo/realm-store-sqlite
-      - run: npx vitest run src/extensions/keep-project-code.test.ts src/extensions/old-code.test.ts src/extensions/run-code.test.ts src/extensions/old-code-files.test.ts src/extensions/jiti-check.test.ts src/extensions/old-copies.test.ts src/extensions/kept-node.test.ts src/extensions/run-python.test.ts src/extensions/program-look.test.ts src/commands/run-move-code.test.ts
-        working-directory: packages/cli

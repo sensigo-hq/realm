@@ -1,0 +1,73 @@
+name: Nightly tests
+
+# The whole test suite on every Node version Realm supports the store on. A pull request runs it on the
+# newest Node 24 only; a break that shows on another version is found here, the next morning at the
+# latest. By hand, on any branch: when a change touches the SQLite store or the Node a run keeps, and
+# on main after a landing that no pull request tested.
+#
+# No job here may be called `ci`: GitHub could take it for the check that main requires.
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # 03:17 UTC, off the full hour, when GitHub starts the most timed runs
+  workflow_dispatch:
+    inputs:
+      test-the-alarm:
+        description: 'Test the alarm: write the issue if something fails'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+    with:
+      # 22.22.3 and 24.15.0 are the oldest Node 22 and Node 24 whose SQLite (3.51.3) has the fix for
+      # SQLite's WAL-reset bug, and so the store's floors.
+      node-versions: '["24", "22.22.3", "24.15.0"]'
+
+  together:
+    name: All parts together
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tests-*
+          path: test-parts
+      - if: always()
+        run: node scripts/check-test-parts.mjs test-parts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          NODE_VERSIONS: ${{ needs.tests.outputs.node-versions }}
+
+  # Writes only for the timed run, or when the box is ticked: somebody who tries a branch by hand sees
+  # the result on the run's page.
+  alarm:
+    name: Alarm
+    needs: [tests, together]
+    if: >-
+      always()
+      && (needs.tests.result != 'success' || needs.together.result != 'success')
+      && (github.event_name == 'schedule' || inputs.test-the-alarm)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the names of this run's failed parts
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - run: node scripts/nightly-alarm.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_THE_ALARM: ${{ inputs.test-the-alarm }}

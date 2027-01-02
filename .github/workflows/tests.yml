@@ -1,0 +1,74 @@
+name: Tests
+
+# The whole test suite, split over several machines. Called by ci.yml for a pull request and by
+# nightly.yml for the night. One machine needed 45 to 70 minutes for it.
+#
+# Each part runs its share of every package's test files (vitest's own `--shard`, which deals the files
+# out by name) and keeps vitest's report. Whoever calls this adds the reports up
+# (scripts/check-test-parts.mjs): a part that is lost makes that red.
+
+on:
+  workflow_call:
+    inputs:
+      node-versions:
+        description: 'The Node versions to test, as a JSON list'
+        type: string
+        required: true
+    outputs:
+      node-versions:
+        description: 'The same list, for the job that adds the parts up'
+        value: ${{ inputs.node-versions }}
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: Node ${{ matrix.node }}, part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    strategy:
+      # A red part does not stop the others: one run shows everything that is broken.
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(inputs.node-versions) }}
+        # How many parts there are is said here and nowhere else.
+        part: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+    env:
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A run keeps the Node it began with, so its checks need a second one, of the other major
+      # version (kept-node.test.ts). The next step puts this job's own Node first again.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ startsWith(matrix.node, '22.') && '24.15.0' || '22.22.3' }}
+      - run: echo "REALM_OTHER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          # For '24': the newest Node 24, not the one the runner has cached. A new Node reaches the
+          # runner image 5-13 days after its release, and Node 24.22.3's SQLite 3.54.1 let a listing
+          # bug pass a PR on 24.22.2 and fail main later (2026-11-20).
+          check-latest: true
+          cache: 'npm'
+      # If the version lookup fails, setup-node falls back to the cached Node without failing, so
+      # print what this run actually tests: the Node version and the SQLite it bundles.
+      - run: node -e "console.log('node', process.version, 'sqlite', process.versions.sqlite)"
+      - run: npm ci
+      # Builds the five packages first (turbo.json), so no separate build step. `--continue`: a broken
+      # test in one package does not hide one in the next. Everything after `--` goes to each
+      # package's vitest; the first two reporters are the ones it uses here anyway.
+      - run: >-
+          npx turbo run test --concurrency=2 --continue --
+          --shard=${{ matrix.part }}
+          --reporter=default --reporter=github-actions
+          --reporter=json --outputFile.json=test-report.json
+      # Also from a red part, so that the count names only the files that really did not run. A part
+      # that is started again replaces its earlier report.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: tests-${{ matrix.node }}-${{ strategy.job-index }}
+          path: packages/*/test-report.json
+          retention-days: 7
+          overwrite: true
