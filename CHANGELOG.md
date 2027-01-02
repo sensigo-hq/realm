@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Realm now asks for js-yaml 4.3.3 or later**, so that upgrading Realm also replaces an older one that a project's lock file holds.
+
 ## [0.52.0] — 2027-01-02
 
 ### Upgrading
@@ -119,7 +125,7 @@ This version holds a security fix: see Security, below.
 ### Security
 
 - **`@sensigo/realm-cli` before 0.52.0** — one advisory, [GHSA-4m6r-x5v9-3h93](https://github.com/sensigo-hq/realm/security/advisories/GHSA-4m6r-x5v9-3h93). Upgrade to 0.52.0; the advisory gives the details.
-- **A YAML file made to do harm can no longer use up the memory of the `realm` that reads it.** With js-yaml 4.3.2 or earlier, the package Realm reads YAML with, a text of about 1 MB made for it could end the program ([GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j), high). Realm's commands and servers read YAML only from files on your machine: a workflow's file, its `realm.yaml`, a file of prices and the cases of `realm workflow test`. So the harm could only come in a file that somebody else wrote, such as a sample you try; what a webhook or an assistant sends is never read as YAML. A Realm installed or upgraded since 6 December 2026 already has the corrected 4.3.3, and upgrading brings it; `npm ls js-yaml` shows which one you have (add `-g` for a global install).
+- **A YAML file made to do harm can no longer use up the memory of the `realm` that reads it.** With js-yaml 4.3.2 or earlier, the package Realm reads YAML with, a text of about 1 MB made for it could end the program ([GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j), high). Realm's commands and servers read YAML only from files on your machine: a workflow's file, its `realm.yaml`, a file of prices and the cases of `realm workflow test`. So the harm could only come in a file that somebody else wrote, such as a sample you try; what a webhook or an assistant sends is never read as YAML. A new install has a corrected version (4.3.3 or later), and so has a global install once you upgrade it. A project that depends on `@sensigo/realm` itself can keep the old one in its lock file: run `npm update js-yaml` there. `npm ls js-yaml` shows which one you have (add `-g` for a global install).
 
 ## [0.51.0] — 2026-12-26
 

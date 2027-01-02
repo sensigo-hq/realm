@@ -1,6 +1,6 @@
 {
   "name": "@sensigo/realm-testing",
-  "version": "0.52.0",
+  "version": "0.52.1-dev.0",
   "publishConfig": {
     "access": "public"
   },
@@ -40,7 +40,7 @@
   },
   "dependencies": {
     "@sensigo/realm": "*",
-    "js-yaml": "^4.2.0"
+    "js-yaml": "^4.3.3"
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
